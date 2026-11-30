@@ -12,7 +12,7 @@ import { isNative } from "@/platform-config/platform";
 
 type Check = { label: string; ok: boolean; warn?: boolean; detail: string };
 
-/** Tells staff, in plain words, whether this till can save to the cloud. */
+/** Checks sign-in and the network services used for central saves. */
 export function ConnectionCheck() {
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,7 +59,7 @@ export function ConnectionCheck() {
       ok: relay.ok,
       warn: keyMissing,
       detail: relay.ok
-        ? "Writes can go through the server"
+        ? "The server relay is reachable"
         : noRoute
           ? serverUnreachableOnDevice()
             ? "No POS backend address is saved on this device — enter it in Settings → Database & Cloud Connection."
@@ -111,13 +111,13 @@ export function ConnectionCheck() {
     <div className="space-y-2 rounded-md border border-border px-3 py-2">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <p className="text-sm">Saving to the central database</p>
+          <p className="text-sm">Central connection check</p>
           <p className="text-xs text-muted-foreground">
-            Checks that shifts, sales and sign-ins from this till are accepted by the server.
+            Checks sign-in and server connectivity. To confirm a saved sale, check its central acceptance evidence.
           </p>
         </div>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void run()}>
-          {busy ? "Checking…" : "Run check"}
+          {busy ? "Checking…" : "Run connection check"}
         </Button>
       </div>
       {checks && (

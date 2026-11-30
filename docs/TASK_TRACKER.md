@@ -1,3 +1,29 @@
+## 30 November — Beta sale and stock report verification before Production
+
+The owner requires Beta sale and Stock Report acceptance before considering
+Production. Verify central acceptance for the same saved sale, its related
+movement, exact before and after balances, and zero on the enrolled Windows
+and web report paths. Keep the existing data and current release approvals.
+
+Live Beta contains verified exact openings with quantities 7 and 0. The two
+enrolled tills last supplied accepted writer receipts on 28 November. Both
+receipts have expired, and the hosted coverage head ends at the opening.
+Expose the exact saved opening through the existing read authorization. Keep
+verification of later dates and actual sale acceptance as independent gates.
+
+The isolated location with the 28 November physical opening has no hosted
+sale to verify. Another isolated location still has one sale header without
+items or tenders. Preserve that pending case for exact application recovery.
+The hosted routines currently set the verified-through time at opening
+publication. Later verification needs a guarded coverage publication that
+matches the accepted movement and all current writers. A fresh upload receipt
+alone must not extend coverage or certify a sale.
+
+The database connection check previously said it checked whether shifts and
+sales were accepted. Its implementation checks sign-in, the relay and server
+setup. Label those results as connection checks and keep acceptance of a saved
+sale tied to its own evidence.
+
 ## 30 November — Stock Report evidence and Beta Auto-merge
 
 The owner approved native GitHub Auto-merge for completed Beta changes and

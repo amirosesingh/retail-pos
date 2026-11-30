@@ -47,6 +47,12 @@ export type StockRolloutOpening =
  | {status:'waiting';branchId:string;reasons:string[]};
 export type StockRolloutReadiness={branchId:string;writers:number;confirmed:number;reasons:string[]};
 
+export function stockHistoryOpeningCutoff(page: StockHistoryPage | null | undefined): string | null {
+ if (page?.status !== 'incomplete' || !page.baselineAt || page.baselineAt === page.cutoff ||
+     !page.reasons.length || page.reasons.some(reason => reason !== 'BEFORE_BASELINE' && reason !== 'INCOMPLETE_MOVEMENTS')) return null;
+ return page.baselineAt;
+}
+
 export function stockHistoryExplanation(reason:string):string{
  switch(reason){
   case 'SCHEMA_NOT_INSTALLED':return 'This database needs the reviewed stock-history upgrade.';

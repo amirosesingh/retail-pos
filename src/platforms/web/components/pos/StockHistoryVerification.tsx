@@ -15,7 +15,7 @@ import { usePos } from "@/lib/pos-store";
 import { sessionEpoch } from "@/lib/session-epoch";
 import { canonicalStockInstant } from "@/lib/stock-as-of";
 import { loadStockHistoryPage, readStockRolloutReadiness, recordStockRolloutOpening } from "@/lib/stock-history-client";
-import { stockHistoryExplanation, type StockHistoryPage, type StockHistoryRequest, type StockRolloutOpening, type StockRolloutReadiness } from "@/lib/stock-history-report";
+import { stockHistoryExplanation, stockHistoryOpeningCutoff, type StockHistoryPage, type StockHistoryRequest, type StockRolloutOpening, type StockRolloutReadiness } from "@/lib/stock-history-report";
 import { stockDateTimeInput, stockEndOfDay } from "@/lib/stock-history-selection";
 import { stockHistoryDesktopReader, usesLocalStockHistory } from "@/lib/stock-report-desktop-reader";
 import { posTimeZone } from "@/lib/time-zone";
@@ -129,6 +129,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     }
   }
 
+  const openingCutoff = stockHistoryOpeningCutoff(inspection?.report);
   return <div className="space-y-4">
     <form className="flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); if (!inspection?.running) verify(); }}>
       <div className="space-y-1.5">
@@ -148,6 +149,8 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     {inspection?.running && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Checking coverage…</p>}
     {inspection?.error && <p role="alert" className="text-sm text-destructive">{inspection.error}</p>}
     {inspection?.report && <CoverageReadout report={inspection.report} />}
+    {openingCutoff && <Button type="button" variant="outline"
+      onClick={() => void read({ branchId, timeZone, cutoff: openingCutoff, limit: 1 })}>Verify saved opening time</Button>}
     {mayRecordOpening && rolloutReadinessError && <p role="status" className="text-sm text-muted-foreground">{rolloutReadinessError}</p>}
     {mayRecordOpening && rolloutReadiness && <div className="space-y-1 text-sm text-muted-foreground" role="status">
       {rolloutReadiness.writers > 0 && <p>{rolloutReadiness.confirmed} of {rolloutReadiness.writers} enrolled tills have a current accepted upload check.</p>}
