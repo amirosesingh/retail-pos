@@ -1,3 +1,11 @@
+## 30 November — Automatic Beta merge after verification
+
+The owner requires agents to merge completed, verified Beta features
+automatically after every applicable check is green on the exact reviewed PR
+head. Unfinished work and unresolved checks hold the PR open. Production
+promotion, installer publication and database changes retain their separate
+approval steps.
+
 ## 26 November — Advanced Inventory Reports architecture
 
 Extend the existing report route and admit all reads through the current

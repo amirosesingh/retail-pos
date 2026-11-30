@@ -34,13 +34,24 @@
   operator-managed database configuration. PR labels do not grant access or
   authorize production deployment.
 
-## Prompt incremental beta integration and verified promotion
+## Automatic Beta integration and verified promotion
 
-- Integrate each approved, independently reviewable fix into `beta` promptly
-  once its exact reviewed head passes required CI and relevant regression
-  checks. Do not accumulate finished PRs solely to wait for an unrelated batch.
-  Refresh the destination branch, reconcile conflicts without losing either
-  intended behavior, inspect the scoped diff and verify the merged result.
+- Treat an authorized, independently reviewable Beta PR as ready only when the
+  feature is complete, its normal workflow is verified, and the applicable
+  regression checks and evidence for shared features are recorded. Keep
+  unfinished PRs open and track what remains.
+- Verify the latest results for every applicable GitHub Actions job and
+  external check on the exact current PR head, including checks outside the
+  required list. A missing expected check, a pending run, a failure, a
+  cancellation, a timeout, or an unexpected skip blocks the merge. An
+  intentionally disabled or inapplicable check may be skipped. Fix or
+  diagnose failures and verify the next completed run. Recheck after head
+  changes and review the diff against current Beta before merging.
+- When the feature and its checks are ready, merge the exact reviewed head
+  automatically into `beta` during the task without asking for another merge
+  confirmation or waiting for an unrelated batch. Reconcile changes to the
+  destination while preserving both intended behaviors, then verify the
+  merged result. Apply this automatic merge rule to PRs targeting `beta` only.
 - Merge only the changed feature and necessary reviewed dependencies; never
   replace the repository or overwrite newer features with an older checkout.
   Keep each unfinished or failed item tracked separately, with a next step.
