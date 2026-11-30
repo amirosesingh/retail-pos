@@ -9,6 +9,7 @@
 import { supabaseConfig } from "./external-supabase-config";
 import { serviceRest, serviceKey } from "@/core/api/pos-relay.server";
 import { verifiedPinLinkProof, type GenerateLinkPayload } from "./verified-pin-proof";
+import { z } from "zod";
 
 export const INTERNAL_EMAIL_DOMAIN = "pos-internal.local";
 
@@ -29,26 +30,92 @@ async function adminFetch(path: string, init: RequestInit = {}) {
   return fetch(`${supabaseConfig().url}/auth/v1/${path}`, { ...init, headers });
 }
 
-/** Called only after staff-management authorization; return timestamps, never Auth profiles. */
-export async function staffLastSignIns(ids: string[], confirmations = new Map<string, boolean>()): Promise<Map<string, string>> {
+type StaffIdentityStatus =
+  | { status: "linked"; lastSignInAt: string | null; emailConfirmed: boolean }
+  | { status: "missing" };
+
+const identityBatchSize = 100;
+const identityRows = z.array(z.object({
+  auth_user_id: z.string().uuid(),
+  present: z.boolean(),
+  last_sign_in_at: z.string().nullable(),
+  email_confirmed: z.boolean().nullable(),
+}));
+
+function lastSignInTimestamp(value: string | null | undefined) {
+  return value && Number.isFinite(Date.parse(value)) ? value : null;
+}
+
+/** Called only after authorization to manage the staff rows requested. */
+export async function staffAuthIdentityStatuses(ids: string[]): Promise<Map<string, StaffIdentityStatus>> {
   const pending = [...new Set(ids.map(id => id.toLowerCase()))];
-  const result = new Map<string, string>();
+  const result = new Map<string, StaffIdentityStatus>();
   if (!pending.length) return result;
   const signal = AbortSignal.timeout(3000);
-  // Fetch only linked staff identities, with bounded concurrency and one
-  // shared deadline. Listing up to 20,000 unrelated Auth users made every
-  // visit wait for a directory scan merely to show optional timestamps.
+
+  for (let offset = 0; offset < pending.length && !signal.aborted; offset += identityBatchSize) {
+    const batch = pending.slice(offset, offset + identityBatchSize);
+    try {
+      const response = await serviceRest("rpc/staff_auth_identity_status", {
+        method: "POST",
+        body: JSON.stringify({ p_auth_user_ids: batch }),
+        redirect: "error",
+        signal,
+      });
+      if (!response.ok) {
+        // Older schemas have no batch RPC. Only PostgREST's missing-function
+        // response may fall back. A provider denial or outage stays unverified.
+        if (offset === 0 && response.status === 404) {
+          const error = await response.json() as { code?: string; message?: string } | null;
+          if (error?.code === "PGRST202" && typeof error.message === "string" &&
+              /^Could not find (?:the function )?public\.staff_auth_identity_status\(/.test(error.message))
+            return legacyStaffIdentityStatuses(pending, signal);
+        }
+        break;
+      }
+
+      const parsed = identityRows.safeParse(await response.json());
+      if (!parsed.success) break;
+      const requested = new Set(batch);
+      const returned = new Set<string>();
+      if (parsed.data.some(row => {
+        const id = row.auth_user_id.toLowerCase();
+        if (!requested.has(id) || returned.has(id)) return true;
+        returned.add(id);
+        return false;
+      })) break;
+
+      for (const row of parsed.data) {
+        const id = row.auth_user_id.toLowerCase();
+        if (!row.present) result.set(id, { status: "missing" });
+        else if (row.email_confirmed !== null) result.set(id, {
+          status: "linked", lastSignInAt: lastSignInTimestamp(row.last_sign_in_at), emailConfirmed: row.email_confirmed,
+        });
+      }
+    } catch { break; }
+  }
+  return result;
+}
+
+async function legacyStaffIdentityStatuses(pending: string[], signal: AbortSignal): Promise<Map<string, StaffIdentityStatus>> {
+  const result = new Map<string, StaffIdentityStatus>();
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(4, pending.length) }, async () => {
     while (next < pending.length && !signal.aborted) {
       const id = pending[next++];
       try {
-        const response = await adminFetch(`admin/users/${encodeURIComponent(id)}`, { signal });
+        const response = await adminFetch(`admin/users/${encodeURIComponent(id)}`, { redirect: "error", signal });
+        if (response.status === 404) {
+          const error = await response.json() as { code?: string; error_code?: string } | null;
+          if (error?.code === "user_not_found" || error?.error_code === "user_not_found") result.set(id, { status: "missing" });
+          continue;
+        }
         if (!response.ok) continue;
         const user = await response.json() as { id?: string; last_sign_in_at?: string; email_confirmed_at?: string | null };
         if (user.id?.toLowerCase() !== id) continue;
-        confirmations.set(id, Boolean(user.email_confirmed_at));
-        if (user.last_sign_in_at && Number.isFinite(Date.parse(user.last_sign_in_at))) result.set(id, user.last_sign_in_at);
+        result.set(id, {
+          status: "linked", lastSignInAt: lastSignInTimestamp(user.last_sign_in_at), emailConfirmed: Boolean(user.email_confirmed_at),
+        });
       } catch { /* Optional metadata must never prevent staff administration. */ }
     }
   }));

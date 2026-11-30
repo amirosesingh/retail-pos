@@ -290,6 +290,7 @@ describe("canonical Supabase SQL", () => {
       "supabase/migrations/20261118060529_deterministic_financial_fact_key_order.sql",
       "supabase/migrations/20261120082442_batched_scoped_feed.sql",
       "supabase/migrations/20261128142527_restrict_internal_pin_service_rpcs.sql",
+      "supabase/migrations/20261130014115_staff_auth_identity_status.sql",
       "supabase/reset.sql",
       "supabase/schema.sql",
       "supabase/sql/payment_commit_upgrade.sql",
