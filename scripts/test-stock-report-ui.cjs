@@ -90,6 +90,14 @@ function response(r){const cutoff=r.closedShiftId?'2026-11-05T13:00:00.1234567Z'
  };})};
  const row=(id,negative)=>({productId:id,locationId:r.branchId,name:r.branchId==='a'?'Fixture A product':'Fixture B product',sku:'00001',barcode:'0000001',quantity:negative?'-2':'9007199254740993',negative,
   ...(r.periodStart?{openingQuantity:negative?'1':'9007199254740991',inQuantity:negative?'0':'5',outQuantity:'3'}:{})});
+ if(model.savedOpening){
+  const baselineAt='2026-11-05T03:35:00.3858070Z';
+  if(cutoff!==baselineAt)return {...base,baselineAt,status:'incomplete',reasons:['INCOMPLETE_MOVEMENTS'],rows:[]};
+  return {...base,baselineAt,status:'complete',rows:[
+   {...row(first,false),name:'Stocked at opening',quantity:'7'},
+   {...row(second,false),name:'Zero at opening',quantity:'0'},
+  ].slice(0,r.limit??2)};
+ }
  if(model.movementReport&&r.periodStart)return {...base,rows:[
   {...row(first,false),openingQuantity:'0',inQuantity:'2',outQuantity:'2',quantity:'0'},
  ]};
@@ -528,6 +536,29 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    await panel.getByText('Unavailable',{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).branchId),'b');
    passed++;console.log('PASS verification runs for an exact date and clears the result when the location changes');await page.close();
+  }
+  {
+   const page=await fresh();await page.evaluate(()=>window.fixture.set({balanceBatch:true,savedOpening:true}));
+   await page.getByLabel('Stock report date',{exact:true}).fill('2026-11-05');
+   await page.getByRole('button',{name:'Generate Report',exact:true}).click();
+   await page.getByRole('button',{name:'View balances at saved opening time'}).click();
+   await page.getByText('Verified opening balances',{exact:true}).waitFor();
+   const table=page.getByRole('table',{name:'Stock at selected time'});
+   await table.getByRole('row',{name:/Stocked at opening/}).getByText('7',{exact:true}).waitFor();
+   await table.getByRole('row',{name:/Zero at opening/}).getByText('0',{exact:true}).waitFor();
+   const baseline='2026-11-05T03:35:00.3858070Z';
+   assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).cutoff),baseline);
+   await page.evaluate(()=>window.fixture.set({verification:true}));
+   const panel=page.getByRole('region',{name:'Stock History Verification'});
+   await panel.getByLabel(/Verification date/).fill('2026-11-05');
+   await panel.getByRole('button',{name:'Run Verification',exact:true}).click();
+   await panel.getByText('Partially Verified',{exact:true}).waitFor();
+   await panel.getByRole('button',{name:'Verify saved opening time',exact:true}).click();
+   await panel.getByText('Verified',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.fixture.calls.at(-1)),
+    {branchId:'a',timeZone:'Asia/Brunei',cutoff:baseline,limit:1});
+   assert.equal(await panel.getByRole('button',{name:'Verify saved opening time',exact:true}).count(),0);
+   passed++;console.log('PASS saved opening uses the exact cutoff and shows the verified stocked and zero quantities');await page.close();
   }
   console.log('PASS '+passed+' actual mounted Stock report groups');
  }finally{await browser?.close();await server?.close();}

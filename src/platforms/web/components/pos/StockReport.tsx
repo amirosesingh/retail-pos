@@ -21,7 +21,7 @@ import { exportStockHistoryCsv, exportStockHistoryXlsx, stockHistoryForExport } 
 import { syncState } from "@/lib/sync-status";
 import { currentPlatform } from "@/platform-config/features";
 import { stockDateTimeInput, stockEndOfDay, stockTimeChoices, type StockTimeChoice } from "@/lib/stock-history-selection";
-import { stockHistoryExplanation, type StockHistoryPage, type StockHistoryRequest, type StockHistoryRow } from "@/lib/stock-history-report";
+import { stockHistoryExplanation, stockHistoryOpeningCutoff, type StockHistoryPage, type StockHistoryRequest, type StockHistoryRow } from "@/lib/stock-history-report";
 import { stockReportDay } from "../../../../../electron/shared/stock-report-day.mjs";
 import { canonicalStockInstant, stockInstant } from "@/lib/stock-as-of";
 import { STOCK_ACTIVITY_BALANCE_PAGE_SIZE } from "@/lib/stock-activity-balances";
@@ -192,6 +192,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
   const active = activityIdentity === identity;
   const shownBusy = active && busy, shownExporting = active && exporting, shownError = active ? error : "";
   const grade = stockReportDisplayGrade(visiblePage);
+  const openingCutoff = stockHistoryOpeningCutoff(visiblePage);
   const historicalCutoff = !visiblePage?.reasons.includes("FUTURE_CUTOFF");
   const asOfCoverageMessage = visiblePage?.reasons.includes("NO_VERIFIED_OPENING") && historicalCutoff && !visibleRequest?.closedShiftId
     ? "Verified stock history has not started for this location."
@@ -504,12 +505,16 @@ export function StockReport({ branchId, branchName, initialView = "current", his
         {grade === "verified" && <p className="sr-only" data-stock-report-print-summary>Verified historical balances at {visiblePage.cutoff} · {visiblePage.timeZone}</p>}
       </header>
       {simpleHistory ? <>
+        {grade === "verified" && visiblePage.baselineAt === visiblePage.cutoff &&
+          <p className="text-sm font-medium">Verified opening balances</p>}
         {grade !== "verified" && <p className="text-sm text-muted-foreground" role="status">
           {grade === "provisional" ? "Recorded balances may change when outstanding stock movements arrive."
             : unresolvedShift || !historicalCutoff ? asOfCoverageMessage
               : before.loading || after.loading ? "Checking recorded stock balances…"
                 : `${asOfCoverageMessage} Recorded quantities include confirmed zeros. Unavailable means there is no confirmed balance for the selected time.`}
         </p>}
+        {openingCutoff && !unresolvedShift && <Button type="button" size="sm" variant="outline" disabled={shownBusy || shownExporting}
+          onClick={() => void read({ cutoff: openingCutoff, timeZone, branchId })}>View balances at saved opening time</Button>}
         <AsOfBalanceTable key={JSON.stringify([visiblePage.cutoff, searchText, zeroOnly])}
           rows={grade === "unavailable"
             ? balances.filter(matchesSearch)
