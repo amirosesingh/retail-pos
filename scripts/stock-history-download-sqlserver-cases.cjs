@@ -22,7 +22,10 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   const remote = movement();
   const databaseGuid = (await pool.request().query("SELECT LOWER(CONVERT(nvarchar(36),database_guid)) guid FROM sys.database_recovery_status WHERE database_id=DB_ID();")).recordset[0].guid;
   const installer = createStockHistoryInstaller(manager, databaseGuid);
-  const store = new StockHistoryStore(manager, { authorizeRead: async () => ({ branchId: scope.branchId, contextKey: "download-fixture", canViewInventory: true }) });
+  const reader = (authority = scope) => new StockHistoryStore(manager, { authorizeRead: async () => ({
+    ...authority, contextKey: "download-fixture", canViewInventory: true,
+  }) });
+  const store = reader();
   const query = (text, value) => pool.request().input("branch", scope.branchId).input("value", value ?? null).query(text);
   const state = async () => (await query(`SELECT (SELECT * FROM dbo.stock_history_heads WHERE store_id=@branch FOR JSON PATH) head,
    (SELECT * FROM dbo.stock_history_baselines WHERE store_id=@branch ORDER BY id FOR JSON PATH) baseline,
@@ -37,31 +40,33 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   };
   const payload = (cursor, row) => [cursor, through, row.payload_hash, row.payload_json];
   const replica = { tokenId: scope.terminalId, deviceUse: "management", deviceType: "pc" };
-  const receive = (generation, headCursor, selectedOpening, selectedRows, baseline = selectedBaseline, coverageState = "complete", changes, management = false) => {
-    const chunks = [["openings", JSON.stringify([selectedOpening])], ["movements", JSON.stringify(selectedRows)]];
+  const receive = (generation, headCursor, selectedOpening, selectedRows, baseline = selectedBaseline, coverageState = "complete", changes, management = false, destination = scope) => {
+    const chunks = [["openings", JSON.stringify([selectedOpening])]];
+    if (selectedRows.length) chunks.push(["movements", JSON.stringify(selectedRows)]);
     const manifest = { snapshotId: randomUUID(), headCursor, coverageGeneration: generation, coverageState,
       coverageFrom: String(contract.instant(baseline[1])), coverageThrough: String(contract.instant(through)), baseline,
       pages: chunks.map(([kind, raw]) => [kind, JSON.parse(raw).length, hash(raw)]),
     };
-    manifest.revision = hash(JSON.stringify([manifest.snapshotId, scope.projectOrigin, scope.branchId, scope.terminalId,
+    manifest.revision = hash(JSON.stringify([manifest.snapshotId, destination.projectOrigin, destination.branchId, destination.terminalId,
       manifest.headCursor, manifest.coverageGeneration, manifest.coverageState, manifest.coverageFrom, manifest.coverageThrough, manifest.baseline, manifest.pages]));
-    const response = { ...envelope, manifest };
+    const binding = { ...envelope, ...destination };
+    const response = { ...binding, manifest };
     const request = async ({ action, index, branchId, terminalId }) => {
-      assert.equal(branchId, scope.branchId);
-      assert.equal(terminalId, scope.terminalId);
+      assert.equal(branchId, destination.branchId);
+      assert.equal(terminalId, destination.terminalId);
       if (action === "manifest") return response;
-      return { ...envelope, snapshotId: manifest.snapshotId, revision: manifest.revision, index,
+      return { ...binding, snapshotId: manifest.snapshotId, revision: manifest.revision, index,
         kind: chunks[index][0], rowsJson: changes?.(chunks[index][1]) ?? chunks[index][1] };
     };
     if (management) {
       const source = { pool, fingerprint: "fixture-profile", stamp: "fixture-branches",
-        branches: [scope.branchId], terminal: replica, project: { projectOrigin: scope.projectOrigin } };
+        branches: [destination.branchId], terminal: replica, project: { projectOrigin: destination.projectOrigin } };
       return createManagementStockHistory({ manager, ready: () => true, cloud: {
         verifiedManagementStockScope: () => source, downloadStockHistory: request,
       } })(work => work(() => true));
     }
     const run = createStockHistoryDownloader({ ...installer, request });
-    return run(scope, () => undefined);
+    return run(destination, () => undefined);
   };
   const before = await state();
   assert.equal(await receive("11", "8", opening, [payload("8", remote)], undefined, undefined, undefined, true), "installed");
@@ -74,8 +79,8 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   assert.equal(JSON.parse(imported.movements)[0].ingested_cursor, 8);
   pass("owned download installs pinned opening and accepted cursor atomically with exact SQL quantity and original bytes");
 
-  const reopenManagementReader = (projectOrigin = scope.projectOrigin, terminalId = scope.terminalId) => {
-    const admission = { branchId: scope.branchId, contextKey: "new-session", projectOrigin, terminalId, canViewInventory: true };
+  const reopenManagementReader = (projectOrigin = scope.projectOrigin, terminalId = scope.terminalId, branchId = scope.branchId) => {
+    const admission = { branchId, contextKey: "new-session", projectOrigin, terminalId, canViewInventory: true };
     return createStockHistoryReader({ manager, session: { hasPosAuthority: () => true, epoch: () => 1, identity: () => null, touch: () => {} },
       terminal: () => replica, branch: () => null, isPosSender: () => true,
       managementHistoryAdmission: async () => ({ ...admission, assertCurrent: () => {},
@@ -89,6 +94,20 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   assert.equal(wrongReceiver.page.status, "unavailable");
   assert.deepEqual(wrongReceiver.page.rows, []);
   pass("a new Management reader loads only its receiving terminal's stored stock history without any cloud request");
+
+  for (const identity of [{ terminalId: randomUUID() }, { projectOrigin: "https://foreign.fixture" }]) {
+    const wrongReader = reader({ ...scope, ...identity });
+    const foreign = await wrongReader.readPage(managementRequest);
+    assert.equal(foreign.status, "unavailable");
+    assert.deepEqual(foreign.reasons, ["STOCK_HISTORY_REPLICA_MISMATCH"]);
+    assert.deepEqual(foreign.rows, []);
+    const foreignMovements = await wrongReader.readMovements({
+      ...managementRequest, sourceRevision: loaded.sourceRevision, productId: product.id,
+    });
+    assert.equal(foreignMovements.status, "unavailable");
+    assert.deepEqual(foreignMovements.rows, []);
+  }
+  pass("an Operations reader cannot reuse another terminal or project's downloaded ledger");
   const { readStockHistoryFrontierSnapshot } = require("../electron/db/stock-history-frontier-snapshot.cjs");
   const observation = await readStockHistoryFrontierSnapshot({ manager, branchId: scope.branchId, terminalId: scope.terminalId,
     assertCurrent: () => undefined, assertLease: () => true });
@@ -100,6 +119,19 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   const pending = movement(scope.terminalId);
   await inTx(async tx => store.insertMovements(tx, scope.branchId, [{ ...pending, author_proof_json: '{"fixture":"original"}' }]));
   const localSaved = await state();
+  const other = { ...scope, branchId: "another-ledger-fixture" };
+  const otherOpening = [randomUUID(), product.id, "0", "Separate branch product", null, "00040", other.branchId];
+  const otherBaseline = [randomUUID(), ...selectedBaseline.slice(1)];
+  assert.equal(await receive("11", "7", otherOpening, [], otherBaseline, "complete", undefined, true, other), "installed");
+  assert.deepEqual(await state(), localSaved);
+  const otherRequest = { ...managementRequest, branchId: other.branchId };
+  await assert.rejects(store.readPage(otherRequest), { code: "SYNC_BRANCH_FORBIDDEN" });
+  const otherReport = await reopenManagementReader(other.projectOrigin, other.terminalId, other.branchId)(null, otherRequest);
+  assert.equal(otherReport.page.status, "complete");
+  assert.equal(otherReport.page.rows[0].quantity, "0");
+  assert.equal(otherReport.page.rows[0].locationId, other.branchId);
+  pass("a Management PC reads two independent ledgers and downloading one leaves the other's pending work and cursor intact");
+
   const anotherRemote = movement();
   assert.equal(await receive("12", "9", opening, [payload("8", remote), payload("9", anotherRemote)]), "installed");
   const retained = await state();

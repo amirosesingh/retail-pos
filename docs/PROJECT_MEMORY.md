@@ -1,3 +1,12 @@
+## 30 November — Separate Stock History ledgers by branch
+
+The owner requires Operations terminals to use the ledger of their verified
+branch. Tills in one branch share its opening and accepted movement history
+and retain their own pending transactions and upload proofs. Authorized
+Management PCs can hold and view several separate branch replicas. Browser
+Management retains its authorized single-branch verification workflow.
+Changing the active report never changes the registered branch or sync scope.
+
 ## 30 November — Automatic Beta merge after verification
 
 The owner requires agents to merge completed, verified Beta features

@@ -1,4 +1,5 @@
 const { createHash } = require('node:crypto');
+const { binding: terminalBinding } = require('./verified-activation.cjs');
 const { StockHistoryStore } = require('./db/stock-history.cjs');
 const { identifier, fail } = require('./db/stock-history-contract.cjs');
 const { activityRequest, readStockActivity } = require('./db/stock-activity.cjs');
@@ -25,8 +26,12 @@ function createStockHistoryReader({manager,session,terminal,branch,isPosSender,c
     try {
       if (!isPosSender(event) || !session.hasPosAuthority()) fail('PERMISSION_DENIED');
       const request = activity ? activity.parse(raw) : safeRequest(raw,mode === true), pool = manager.pool, epoch = session.epoch();
-      const actor = session.identity(), registered = terminal();
-      if (registered?.deviceUse === 'management') {
+      const actor = session.identity(), registration = terminal();
+      let registered;
+      try { registered = terminalBinding(registration); } catch { fail('PERMISSION_DENIED'); }
+      if (registered?.platform !== 'pc') fail('PERMISSION_DENIED');
+      if (registered.mode === 'management') {
+        if (registration.deviceUse !== 'management') fail('PERMISSION_DENIED');
         const branchId = identifier(request.branchId);
         const admission = await managementHistoryAdmission?.(event, {
           branchId, exporting: request.export === true,
@@ -43,9 +48,9 @@ function createStockHistoryReader({manager,session,terminal,branch,isPosSender,c
         return {ok:true,page};
       }
       const registeredBranch = branch();
-      if (!pool || !actor || actor.source !== 'pos' || !UUID.test(actor.authorId ?? '') || !registered?.tokenId ||
-          !registeredBranch) fail('PERMISSION_DENIED');
-      const branchId = identifier(registeredBranch), authorId = identifier(actor.authorId,true);
+      if (!pool || !actor || actor.source !== 'pos' || !UUID.test(actor.authorId ?? '') ||
+          !registeredBranch || identifier(registeredBranch) !== registered.branchId) fail('PERMISSION_DENIED');
+      const branchId = registered.branchId, authorId = identifier(actor.authorId,true);
       const binding = () => JSON.stringify([terminal(),context()]);
       const original = binding();
       const contextKey = createHash('sha256').update(JSON.stringify([epoch,authorId,branchId,original])).digest('hex');
@@ -72,7 +77,7 @@ function createStockHistoryReader({manager,session,terminal,branch,isPosSender,c
         let projectOrigin = null;
         try { projectOrigin = new URL(context()[1]).origin; } catch { /* An unbound profile cannot read recorded replicas. */ }
         return {contextKey,branchId,canViewInventory,canExportReports,canViewShiftHistory,
-          projectOrigin,terminalId:identifier(registered.tokenId)};
+          projectOrigin,terminalId:registered.id};
       };
       const page = await readPage(pool, request, {branchId, assertCurrent, authorizeRead});
       assertCurrent(); session.touch();

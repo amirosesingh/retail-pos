@@ -1,4 +1,5 @@
 import { alignVerifiedScopeIds } from "@/lib/verified-scope-ids";
+import { sameBranchId } from "@/lib/branch-id";
 import { readAdoptionAccounts } from "@/lib/desktop-adoption-availability.server";
 import { currentRelayRequestContext } from "@/core/api/relay-request-context.server";
 /**
@@ -26,6 +27,7 @@ export type RelayScope = {
   /** Device-bound, read-only replication; never used for business writes. */
   managementReplica?: boolean;
   managementDevice?: boolean;
+  managementMobileDevice?: boolean;
   kind: "cashier" | "terminal" | "staff";
   label: string;
   storeId: string | null;
@@ -306,7 +308,7 @@ export async function resolveRelayScope(caller: {
   const branchMismatch = !!(
     row?.store_id &&
     caller.storeId &&
-    row.store_id.toLowerCase() !== caller.storeId.toLowerCase()
+    !sameBranchId(row.store_id, caller.storeId)
   );
   if (branchMismatch) throw new Error("This account is assigned to a different branch");
   if (!row && caller.kind !== "terminal") throw new Error("Active staff account required");
@@ -323,6 +325,7 @@ export async function resolveRelayScope(caller: {
     actorName: row?.full_name ?? caller.label ?? null,
     terminalId: caller.terminalId ?? null,
     ...(caller.managementDevice ? { managementDevice: true } : {}),
+    ...(caller.managementMobileDevice ? { managementMobileDevice: true } : {}),
     branchRestricted: Boolean(caller.terminalId && (row?.store_id || caller.storeId)),
     stale: branchMismatch || (!row && caller.kind !== "terminal"),
   };

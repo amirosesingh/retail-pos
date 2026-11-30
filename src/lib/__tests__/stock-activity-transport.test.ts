@@ -151,7 +151,7 @@ describe("native item activity", () => {
     const call = { input: vi.fn().mockReturnThis(), query };
     const handler = createStockHistoryReader({
       manager: { pool: { request: () => call } }, session,
-      terminal: () => ({ tokenId: "TEST-TILL", deviceUse: "till" }), branch: () => branchId,
+      terminal: () => ({ tokenId: "TEST-TILL", deviceUse: "operations", locationId: branchId }), branch: () => branchId,
       isPosSender: (event: object) => !!event,
     }, "activity");
     return { handler, person, row, call, session, invalidate: () => { epoch += 1; } };
