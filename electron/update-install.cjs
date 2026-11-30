@@ -12,7 +12,7 @@ function createUpdateInstall({ updater, prepare, allowQuit, recover, isBusy = ()
         }
         if (updater.status().status !== "ready") return { ok: false, error: "No update is ready. Check for updates first." };
         if (isBusy()) return { ok: false, code: "EPOS_BUSY", error: "Please finish the current transaction before updating." };
-        const saved = await prepare(true);
+        const saved = await prepare(true, false, true);
         if (!saved.ok) { recover(); return saved; }
         allowQuit();
         const result = await updater.install();

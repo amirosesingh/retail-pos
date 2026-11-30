@@ -166,14 +166,18 @@ function load() {
     }
     set({ status: "available", percent: 0, available: info?.version ?? null });
   });
-  autoUpdater.on("download-progress", (p) => set({ status: "downloading", percent: Math.round(p.percent || 0), transferred: p.transferred, total: p.total }));
+  autoUpdater.on("download-progress", (p) => {
+    const verifying = Number.isFinite(p.percent) && p.percent >= 100;
+    set({ status: "downloading", stage: verifying ? "verify" : "download",
+      percent: verifying ? 100 : Math.max(0, Math.min(99, Math.round(p.percent || 0))), transferred: p.transferred, total: p.total });
+  });
   autoUpdater.on("update-downloaded", (info) =>
     set({ status: "ready", percent: 100, available: info?.version ?? null, error: null, stage: null }),
   );
   autoUpdater.on("error", (err) => {
     const raw = String(err?.message || err);
     const { code, friendly } = netHttp.explainNetworkError(raw);
-    const stage = installing ? "install" : state.status === "downloading" ? "download" : "check";
+    const stage = installing ? "install" : state.status === "downloading" ? state.stage : "check";
     set({ status: "error", stage, code, detail: raw, error: friendly });
     if (stage === "install") { installing = false; installFailureHandler(); }
 
@@ -212,12 +216,12 @@ function downloadUpdate() {
   if (!updater || paused || installing || !state.available || !["available", "error"].includes(state.status)) return Promise.resolve(state);
   downloadPromise = (async () => {
     try {
-      set({ status: "downloading", percent: 0, error: null, stage: "download" });
+      set({ status: "downloading", percent: 0, error: null, stage: "download", detail: null, code: null });
       await updater.downloadUpdate();
     } catch (err) {
       const raw = String(err?.message || err);
       const { code, friendly } = netHttp.explainNetworkError(raw);
-      set({ status: "error", stage: "download", code, detail: raw, error: friendly });
+      set({ status: "error", stage: state.stage === "verify" ? "verify" : "download", code, detail: raw, error: friendly });
     }
     return state;
   })().finally(() => { downloadPromise = null; });
@@ -262,13 +266,17 @@ function install() {
   if (state.status !== "ready" || !autoUpdater) return { ok: false, error: "No update is ready." };
   installing = true;
   try {
+    const installerPath = autoUpdater.installerPath;
+    if (!installerPath || !fs.statSync(installerPath, { throwIfNoEntry: false })?.isFile())
+      throw new Error("The staged installer is missing. Check for updates to download it again.");
     // Supported NSIS lifecycle. Errors emitted synchronously are reflected in state.
     autoUpdater.quitAndInstall(true, true);
     if (state.status === "error") throw new Error(state.error);
     return { ok: true };
   } catch (error) {
     installing = false;
-    set({ status: "error", stage: "install", error: String(error?.message || error) });
+    if (state.status !== "error")
+      set({ status: "error", stage: "install", error: String(error?.message || error) });
     return { ok: false, error: state.error };
   }
 }
