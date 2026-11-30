@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { effectiveDatabaseMode, preferredDatabaseMode, subscribeDatabaseMode } from "@/core/local-db/db-mode";
+import { stockDisplayLocations } from "@/lib/all-shops-stock";
 import { canonicalBranchId, sameBranchId } from "@/lib/branch-id";
 import { isManagementDevice } from "@/lib/management-device";
+import { useManagementInventory } from "@/lib/management-inventory-client";
 import { useAuth } from "@/lib/pos-auth";
 import { usePos } from "@/lib/pos-store";
 import { sessionEpoch } from "@/lib/session-epoch";
@@ -15,14 +17,17 @@ import { canonicalStockInstant } from "@/lib/stock-as-of";
 import { loadStockHistoryPage, readStockRolloutReadiness, recordStockRolloutOpening } from "@/lib/stock-history-client";
 import { stockHistoryExplanation, type StockHistoryPage, type StockHistoryRequest, type StockRolloutOpening, type StockRolloutReadiness } from "@/lib/stock-history-report";
 import { stockDateTimeInput, stockEndOfDay } from "@/lib/stock-history-selection";
+import { stockHistoryDesktopReader, usesLocalStockHistory } from "@/lib/stock-report-desktop-reader";
 import { posTimeZone } from "@/lib/time-zone";
 import { currentPlatform, isWindowsShell } from "@/platform-config/features";
 import { RELEASE_CHANNEL } from "@/lib/release-channel";
+import { ThemedSelect } from "./ThemedSelect";
 
 type Inspection = { request: StockHistoryRequest; running: boolean; report?: StockHistoryPage; error?: string };
 
 function desktopHistoryAvailable() {
-  return !isWindowsShell() || (effectiveDatabaseMode() === "local" && !isManagementDevice());
+  return !isWindowsShell() || (typeof window !== "undefined" && usesLocalStockHistory() &&
+    Boolean(stockHistoryDesktopReader()?.stockHistory));
 }
 
 function CoverageReadout({ report }: { report: StockHistoryPage }) {
@@ -137,6 +142,9 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     </form>
     <p className="text-xs text-muted-foreground">{branchName} · Earlier dates use the end of the selected day. Today uses the time the check starts.</p>
     {dateError && <p role="alert" className="text-sm text-destructive">{dateError}</p>}
+    {!inspection && <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <Badge variant="outline">Not checked</Badge><span>Run verification to check the selected location and date.</span>
+    </div>}
     {inspection?.running && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Checking coverage…</p>}
     {inspection?.error && <p role="alert" className="text-sm text-destructive">{inspection.error}</p>}
     {inspection?.report && <CoverageReadout report={inspection.report} />}
@@ -147,7 +155,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
         : <p>The current writer checks passed. Activation still needs an exact opening cutoff.</p>}
     </div>}
     {mayRecordOpening && <div className="space-y-2 border-t pt-4">
-      <p className="text-sm text-muted-foreground">Record the location’s database quantities once at rollout. Movement coverage and till uploads are verified separately.</p>
+      <p className="text-sm text-muted-foreground">Save the location’s database quantities at the time of rollout. This does not count physical stock or establish quantities for earlier dates. Run verification to check whether till uploads and later movements are covered.</p>
       <Button type="button" variant="outline" disabled={recording || opening?.status === "recorded" || opening?.status === "already_verified"}
         onClick={() => void recordOpening()}>{recording ? "Recording opening…" : "Record rollout opening"}</Button>
       {openingError && <p role="alert" className="text-sm text-destructive">{openingError}</p>}
@@ -163,25 +171,49 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
 }
 
 export function StockHistoryVerification() {
-  const { can, isAdmin, authUserId, appUser, terminalUser, user, terminalStoreId } = useAuth();
-  const { currentStore } = usePos();
+  const { can, canSwitchStores, isAdmin, authUserId, appUser, terminalUser, user, terminalStoreId } = useAuth();
+  const { currentStore, stores } = usePos();
   const mode = useSyncExternalStore(subscribeDatabaseMode, effectiveDatabaseMode, preferredDatabaseMode);
   const timeZone = posTimeZone() || "Asia/Brunei";
   const heading = useId();
-  const branchId = canonicalBranchId(currentStore.id);
+  const [selection, setSelection] = useState<{ scope: string; branchId: string } | null>(null);
+  const [directoryAttempt, setDirectoryAttempt] = useState(0);
   const bound = canonicalBranchId(terminalStoreId || user?.storeId);
-  if (!can("can_manage_sync_backup") || !can("can_view_inventory")) return null;
-  const scopeReady = Boolean(branchId && (!bound || sameBranchId(bound, branchId)));
+  const allowed = can("can_manage_sync_backup") && can("can_view_inventory");
+  const management = isWindowsShell() && isManagementDevice();
+  const readerReady = desktopHistoryAvailable();
+  const identity = JSON.stringify([currentStore.id, bound, canSwitchStores, isAdmin, timeZone, mode, allowed, management, sessionEpoch(),
+    authUserId, appUser?.id, terminalUser?.cashierId, user?.staffId]);
+  const directory = useManagementInventory(allowed && management && readerReady ? { kind: "locations" } : null,
+    JSON.stringify([identity, directoryAttempt]));
+  if (!allowed) return null;
+
+  const locations = management ? (directory?.ok ? directory.locations.filter(store => !bound || sameBranchId(store.id, bound)) : [])
+    : stockDisplayLocations(stores.length ? stores : [currentStore], {
+      terminalStoreId, userStoreId: user?.storeId, currentStoreId: currentStore.id, canSwitchStores,
+    });
+  const location = (selection?.scope === identity && locations.find(store => sameBranchId(store.id, selection.branchId))) ||
+    locations.find(store => sameBranchId(store.id, currentStore.id)) || locations[0];
+  const branchId = canonicalBranchId(location?.id);
   const mayRecordOpening = RELEASE_CHANNEL === "beta" && currentPlatform() === "web" && isAdmin && Boolean(authUserId);
-  const scopeKey = JSON.stringify([branchId, timeZone, mode, sessionEpoch(), authUserId, appUser?.id, terminalUser?.cashierId, user?.staffId]);
-  return <section className="mt-4 space-y-4 rounded-2xl border border-border/70 bg-card p-4 sm:p-5" aria-labelledby={heading}>
+  const scopeKey = JSON.stringify([identity, branchId]);
+  return <section id="stock-history-verification" className="mt-4 space-y-4 rounded-2xl border border-border/70 bg-card p-4 sm:p-5" aria-labelledby={heading}>
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 id={heading} className="text-lg font-semibold">Stock History Verification</h2>
         <p className="mt-1 max-w-prose text-sm text-muted-foreground">Check the recorded inventory coverage for a location and date. Physical stock counts are assessed separately.</p></div>
       <Button asChild variant="outline" size="sm"><Link to="/reports/inventory">Open Stock Report</Link></Button>
     </header>
-    {!scopeReady ? <p role="status" className="text-sm text-muted-foreground">Choose an authorized location to check its stock history.</p>
-      : !desktopHistoryAvailable() ? <p role="status" className="text-sm text-muted-foreground">Verification on Electron requires the authorized local SQL Server stock-history reader.</p>
-        : <VerificationForm key={scopeKey} branchId={branchId} branchName={currentStore.name} timeZone={timeZone} mayRecordOpening={mayRecordOpening} />}
+    {!readerReady ? <p role="status" className="text-sm text-muted-foreground">Verification on Electron requires the authorized local SQL Server stock-history reader.</p>
+      : management && !directory ? <p role="status" className="text-sm text-muted-foreground">Checking authorized local inventory locations…</p>
+        : directory?.ok === false ? <p role="status" className="text-sm text-muted-foreground">{directory.error}{" "}
+          <Button type="button" size="sm" variant="link" onClick={() => setDirectoryAttempt(attempt => attempt + 1)}>Retry locations</Button>
+        </p> : branchId && location ? <>
+          {locations.length > 1 && <Label className="block max-w-sm space-y-1.5"><span>Verification location</span>
+            <ThemedSelect ariaLabel="Verification location" value={location.id}
+              options={locations.map(store => ({ value: store.id, label: store.name }))}
+              onChange={id => setSelection({ scope: identity, branchId: id })} />
+          </Label>}
+          <VerificationForm key={scopeKey} branchId={branchId} branchName={location.name} timeZone={timeZone} mayRecordOpening={mayRecordOpening} />
+        </> : <p role="status" className="text-sm text-muted-foreground">No authorized location is available to verify.</p>}
   </section>;
 }

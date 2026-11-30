@@ -19,7 +19,7 @@ const preview=${preview};
 export let model={branch:'a',name:preview?'Bandar flagship':'Fixture A',open:true,mount:true,inventory:true,export:true,shifts:true,zone:'Asia/Brunei',epoch:1,kind:'complete',liveQuantity:7,inventoryReady:true,inventoryPhase:'ready',movementKind:'complete',activity:preview,pagedActivity:false,failActivityContinuation:false};
 const listeners=new Set();export const calls=[],movementCalls=[],activityCalls=[],balanceCalls=[],exports=[],pending=[],commits=[];let defer=false,deferMovement=false,deferActivity=false,deferWorksheet=false;
 export const set=next=>{model={...model,...next};listeners.forEach(fn=>fn());};export const watch=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn);},()=>model);
-export const useAuth=()=>{const m=watch();return{ready:true,isAdmin:preview,canSwitchStores:preview,terminalStoreId:preview?null:m.branch,authUserId:'synthetic-report-user',user:{staffId:'fixture-'+m.epoch,name:'Demo manager'},permissions:{},can:key=>key==='can_view_inventory'?m.inventory:key==='can_export_reports'?m.export:key==='can_shift_closing_history_view'?m.shifts:preview&&key==='can_view_cost_margin'};};
+export const useAuth=()=>{const m=watch(),canSwitchStores=preview||m.verification;return{ready:true,isAdmin:preview,canSwitchStores,terminalStoreId:canSwitchStores?null:m.branch,authUserId:'synthetic-report-user',user:{staffId:'fixture-'+m.epoch,name:'Demo manager'},permissions:{},can:key=>key==='can_view_inventory'?m.inventory:key==='can_export_reports'?m.export:key==='can_shift_closing_history_view'?m.shifts:key==='can_manage_sync_backup'?m.verification:preview&&key==='can_view_cost_margin'};};
 const stores=[{id:'a',name:preview?'Bandar flagship':'Fixture A',groupId:'cluster-a',locationType:'store',active:true},
  {id:'b',name:preview?'Central warehouse':'Fixture B',groupId:preview?'cluster-a':'cluster-b',locationType:'central_warehouse',active:true}];
 const settings={integrations:{timeZone:'Asia/Brunei'},inventory:{costColumns:true},receipt:{companyName:'Retail POS Demo'}},transfers=[];
@@ -90,6 +90,9 @@ function response(r){const cutoff=r.closedShiftId?'2026-11-05T13:00:00.1234567Z'
  };})};
  const row=(id,negative)=>({productId:id,locationId:r.branchId,name:r.branchId==='a'?'Fixture A product':'Fixture B product',sku:'00001',barcode:'0000001',quantity:negative?'-2':'9007199254740993',negative,
   ...(r.periodStart?{openingQuantity:negative?'1':'9007199254740991',inQuantity:negative?'0':'5',outQuantity:'3'}:{})});
+ if(model.movementReport&&r.periodStart)return {...base,rows:[
+  {...row(first,false),openingQuantity:'0',inQuantity:'2',outQuantity:'2',quantity:'0'},
+ ]};
  if(model.kind==='incomplete')return{...base,baselineAt:undefined,reasons:['NO_VERIFIED_OPENING'],rows:[]};
  if(model.kind==='schema')return{...base,status:'unavailable',cutoff:r.cutoff,baselineAt:undefined,period:undefined,reasons:['SCHEMA_NOT_INSTALLED'],rows:[]};
  if(model.kind==='zero-pages')return{...base,status:'complete',rows:[
@@ -101,11 +104,20 @@ function response(r){const cutoff=r.closedShiftId?'2026-11-05T13:00:00.1234567Z'
  return record;
 }
 export const loadStockHistoryPage=async r=>{calls.push(r);if(model.kind==='error')throw new Error('Synthetic stock reader unavailable');const page=response(r);if(defer){defer=false;return new Promise(resolve=>pending.push(()=>resolve(page)));}return page;};
+export const readStockRolloutReadiness=()=>Promise.reject(new Error('Rollout is outside this fixture.'));
+export const recordStockRolloutOpening=readStockRolloutReadiness;
 export const loadStockHistoryMovements=async r=>{
  movementCalls.push(r);
  const {after,limit,...scope}=r;
  const first='40000000-0000-4000-8000-000000000001',second='40000000-0000-4000-8000-000000000002';
  const page={...scope,status:model.movementKind,reasons:[],baselineAt:'2026-11-01T00:00:00.0000000Z',next:null,rows:[]};
+ if(model.movementReport){
+  const effectiveAt='2026-11-05T01:00:00.0000000Z',later='2026-11-05T03:00:00.0000000Z';
+  return {...page,rows:[
+   {id:first,effectiveAt,recordedAt:effectiveAt,kind:'receiving',delta:'2'},
+   {id:second,effectiveAt:later,recordedAt:later,kind:'sale',delta:'-2'},
+  ]};
+ }
  if(preview){
   const eligible=sampleEvents(r.productId,r.branchId).filter(row=>row.occurredAt<=r.cutoff&&
    (!r.periodStart||row.occurredAt>=r.periodStart)&&(!after||row.occurredAt>after.effectiveAt||row.occurredAt===after.effectiveAt&&row.id>after.id));
@@ -171,9 +183,10 @@ export const xlsx={utils:{book_new:()=>({sheets:[]}),aoa_to_sheet:rows=>rows,jso
  fs.writeFileSync(path.join(directory,'xlsx.ts'),`export{utils,writeFile};import{xlsx}from'./fixture';const{utils,writeFile}=xlsx;`);
  fs.writeFileSync(path.join(directory,'shell.tsx'),`export const AppShell=({children})=><main>{children}</main>;`);
  fs.writeFileSync(path.join(directory,'main.tsx'),`import React,{useLayoutEffect}from'react';import{createRoot}from'react-dom/client';
-${preview?"import{StockAtTimeReport}from'@/routes/reports.inventory';import{setPosTimeZone}from'@/lib/time-zone';":"import{StockReport}from'@/platforms/web/components/pos/StockReport';import{CurrentInventoryReport}from'@/platforms/web/components/pos/CurrentInventoryReport';"}import*as f from'./fixture';import'@/styles.css';
+${preview?"import{StockAtTimeReport}from'@/routes/reports.inventory';import{setPosTimeZone}from'@/lib/time-zone';":"import{createMemoryHistory,createRootRoute,createRouter,RouterProvider}from'@tanstack/react-router';import{StockReport}from'@/platforms/web/components/pos/StockReport';import{CurrentInventoryReport}from'@/platforms/web/components/pos/CurrentInventoryReport';import{StockMovementReport}from'@/platforms/web/components/pos/StockMovementReport';import{StockHistoryVerification}from'@/platforms/web/components/pos/StockHistoryVerification';"}import*as f from'./fixture';import'@/styles.css';
 ${preview?"setPosTimeZone('Asia/Brunei');":""}
-window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits.push({branch:m.branch,epoch:m.epoch,inventory:m.inventory,export:m.export,text:document.getElementById('root')?.textContent});},[m]);return !m.mount?null:${preview?"<><div className='border-b border-border bg-muted px-6 py-2 text-xs font-medium text-muted-foreground'>Local Beta preview · Sample inventory</div><StockAtTimeReport/></>":"<main className='pos-page-container'>{m.inventory?(m.currentInventory?<CurrentInventoryReport branchId={m.branch} branchName={m.name}/>:<StockReport branchId={m.branch} branchName={m.name} initialView={m.balanceBatch?'history':'current'}/>):<p role='status'>Inventory permission is required to view this report.</p>}</main>"};}createRoot(document.getElementById('root')).render(<App/>);`);
+${preview?"":"const verificationRouter=createRouter({routeTree:createRootRoute({component:StockHistoryVerification}),history:createMemoryHistory({initialEntries:['/']})});"}
+window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits.push({branch:m.branch,epoch:m.epoch,inventory:m.inventory,export:m.export,text:document.getElementById('root')?.textContent});},[m]);return !m.mount?null:${preview?"<><div className='border-b border-border bg-muted px-6 py-2 text-xs font-medium text-muted-foreground'>Local Beta preview · Sample inventory</div><StockAtTimeReport/></>":"<main className='pos-page-container'>{m.inventory?(m.verification?<RouterProvider router={verificationRouter}/>:m.movementReport?<StockMovementReport branchId={m.branch} branchName={m.name}/>:m.currentInventory?<CurrentInventoryReport branchId={m.branch} branchName={m.name}/>:<StockReport branchId={m.branch} branchName={m.name} initialView={m.balanceBatch?'history':'current'}/>):<p role='status'>Inventory permission is required to view this report.</p>}</main>"};}createRoot(document.getElementById('root')).render(<App/>);`);
  if(refreshPreviewFixture){console.log('Refreshed the synthetic preview fixture.');return;}
  const{createServer}=await import('vite'),react=(await import('@vitejs/plugin-react')).default,tailwind=(await import('@tailwindcss/vite')).default;
  const{popupRuntimeAliases}=await import(pathToFileURL(path.join(root,'scripts/popup-runtime-aliases.mjs')).href);
@@ -479,6 +492,42 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    await page.getByRole('switch',{name:'Zero stock only'}).check();
    await zero.waitFor(); assert.equal(await quiet.count(),0);
    passed++;console.log('PASS As of Date fills quiet and zero balances per product, keeps unknown distinct, and excludes products created after the cutoff');await page.close();
+  }
+  {
+   const page=await fresh();
+   await page.evaluate(()=>window.fixture.set({movementReport:true,activity:true}));
+   await page.getByLabel('From date').fill('2026-11-05');
+   await page.getByLabel('To date').fill('2026-11-05');
+   await page.getByRole('button',{name:'Generate Report',exact:true}).click();
+   await page.getByRole('button',{name:'View movements',exact:true}).click();
+   const table=page.getByRole('table',{name:'Verified movement records'});
+   await table.getByRole('columnheader',{name:/^Before/}).waitFor();
+   await table.getByRole('columnheader',{name:/^After/}).waitFor();
+   const values=await table.locator('tbody tr').evaluateAll(rows=>rows.map(row=>Array.from(row.cells).slice(-3).map(cell=>cell.textContent)));
+   assert.deepEqual(values,[['+2','0','2'],['-2','2','0']]);
+   const recorded=page.getByRole('table',{name:'Recorded stock movements by date'}).getByRole('row',{name:/SALE-1/});
+   await recorded.waitFor();
+   assert.deepEqual((await recorded.getByRole('cell').allTextContents()).slice(-4),['-1','—','—','SALE-1']);
+   passed++;console.log('PASS Stock Movement shows verified before and after including zero, with missing legacy figures left blank');await page.close();
+  }
+  {
+   const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true}));
+   const panel=page.getByRole('region',{name:'Stock History Verification'});
+   await panel.getByText('Not checked',{exact:true}).waitFor();
+   await panel.getByLabel(/Verification date/).fill('2026-11-05');
+   await panel.getByRole('button',{name:'Run Verification',exact:true}).click();
+   await panel.getByText('Verified',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.fixture.calls.at(-1)),
+    {branchId:'a',timeZone:'Asia/Brunei',cutoff:'2026-11-05T15:59:59.9999999Z',limit:1});
+   await page.evaluate(()=>window.fixture.set({kind:'incomplete'}));
+   await panel.getByRole('combobox',{name:'Verification location'}).click();
+   await page.getByRole('option',{name:'Fixture B',exact:true}).click();
+   await panel.getByText('Not checked',{exact:true}).waitFor();
+   assert.equal(await panel.getByText('Verified',{exact:true}).count(),0);
+   await panel.getByRole('button',{name:'Run Verification',exact:true}).click();
+   await panel.getByText('Unavailable',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).branchId),'b');
+   passed++;console.log('PASS verification runs for an exact date and clears the result when the location changes');await page.close();
   }
   console.log('PASS '+passed+' actual mounted Stock report groups');
  }finally{await browser?.close();await server?.close();}

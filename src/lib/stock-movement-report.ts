@@ -2,7 +2,7 @@ import { canonicalStockInstant } from "./stock-as-of";
 import { stockDateTimeInput, stockEndOfDay } from "./stock-history-selection";
 import { STOCK_MOVEMENT_MAX_CALENDAR_DAYS } from "../../electron/shared/stock-report-day.mjs";
 import type { StockActivityPage } from "./stock-activity-query";
-import type { StockHistoryMovementPage } from "./stock-history-movements";
+import { STOCK_MOVEMENT_PAGE_SIZE, type StockHistoryMovementCursor, type StockHistoryMovementPage } from "./stock-history-movements";
 import type { StockHistoryPage, StockHistoryRequest, StockHistoryRow } from "./stock-history-report";
 
 export { STOCK_MOVEMENT_MAX_CALENDAR_DAYS };
@@ -59,6 +59,36 @@ export function verifiedMovementBreakdown(product: StockHistoryRow, page: StockH
     figures.set(movement.kind, group);
   }
   return incoming === BigInt(product.inQuantity) && outgoing === BigInt(product.outQuantity) ? [...figures.values()] : null;
+}
+
+export function stockMovementDisplayPage(page: StockHistoryMovementPage) {
+  const lookahead = page.rows[STOCK_MOVEMENT_PAGE_SIZE];
+  if (!lookahead) return { page };
+  const rows = page.rows.slice(0, STOCK_MOVEMENT_PAGE_SIZE);
+  const { effectiveAt, id } = rows[rows.length - 1]!;
+  return { page: { ...page, rows, next: { effectiveAt, id } }, followingEffectiveAt: lookahead.effectiveAt };
+}
+
+export function verifiedMovementBalances(product: StockHistoryRow, page: StockHistoryMovementPage,
+  after: StockHistoryMovementCursor | null, precedingQuantity?: string, followingEffectiveAt?: string) {
+  const startingQuantity = after ? precedingQuantity : product.openingQuantity;
+  if (page.status !== "complete" || !page.periodStart || page.branchId !== product.locationId ||
+      page.productId !== product.productId || startingQuantity == null || product.quantity == null) return null;
+
+  const rows = new Map<string, { before: bigint; after: bigint }>();
+  let quantity = BigInt(startingQuantity);
+  for (const [index, row] of page.rows.entries()) {
+    const before = quantity;
+    quantity += BigInt(row.delta);
+    const earlier = index > 0 ? page.rows[index - 1]?.effectiveAt : after?.effectiveAt;
+    const later = page.rows[index + 1]?.effectiveAt ?? followingEffectiveAt;
+    // The ID orders pagination. It does not establish the order of simultaneous movements.
+    if (earlier !== row.effectiveAt && later !== row.effectiveAt && (later !== undefined || !page.next)) {
+      rows.set(row.id, { before, after: quantity });
+    }
+  }
+  if (!page.next && quantity !== BigInt(product.quantity)) return null;
+  return { rows, endingQuantity: quantity.toString() };
 }
 
 export function verifiedMovementTimeline(openingQuantity: string | null | undefined, closingQuantity: string | null,
