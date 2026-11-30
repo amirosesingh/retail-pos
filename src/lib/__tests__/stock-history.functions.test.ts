@@ -52,12 +52,42 @@ describe('actual stock-history function with existing current-account scope reso
   row={...row,role:'admin',role_slug:'admin',store_id:null};
   await expect(call({branchId:'b'})).rejects.toThrow(/authorized branch/);expect(rest.mock.calls.some(([p])=>p==='rpc/pos_stock_history_page')).toBe(false);
  });
+ it('does not treat case-distinct legacy branch codes as the same terminal assignment',async()=>{
+  row={...row,role:'admin',role_slug:'admin',store_id:'A'};
+  await expect(call({branchId:'A'})).rejects.toThrow(/different branch/);
+  expect(rest.mock.calls.some(([path])=>path.startsWith('rpc/'))).toBe(false);
+ });
  it('allows only existing unrestricted Management scope and pins an assigned manager',async()=>{
   row={...row,role:'manager',role_slug:'supervisor',store_id:null,permissions:{can_view_inventory:true,can_use_management_pc:true}};
   verify.mockResolvedValue({kind:'cashier',staffUserId:'cashier',storeId:null,terminalId:terminal,managementDevice:true,label:'Manager'});
   rest.mockImplementation(async(path:string)=>path.startsWith('app_users?')?new Response(JSON.stringify([row])):new Response(JSON.stringify({...complete(),branchId:'b',rows:[]})));
   expect(await call({branchId:'b'})).toMatchObject({branchId:'b'});
   row.store_id='a';await expect(call({branchId:'b'})).rejects.toThrow(/authorized branch/);
+ });
+ it('requires unassigned native sessions to use a Management PC and preserves a branch-assigned mobile',async()=>{
+  row={...row,role:'admin',role_slug:'admin',store_id:null};
+  const native={kind:'staff',staffUserId:'cashier',storeId:null,terminalId:terminal,label:'Manager'};
+  verify.mockResolvedValue({...native,managementDevice:true,managementMobileDevice:true});
+  await expect(call()).rejects.toThrow(/assigned branch/);
+  verify.mockResolvedValue(native);
+  await expect(call()).rejects.toThrow(/assigned branch/);
+  verify.mockResolvedValue({kind:'cashier',staffUserId:'cashier',storeId:null,label:'Manager'});
+  await expect(call()).rejects.toThrow(/assigned branch/);
+  expect(rest.mock.calls.some(([path])=>path.startsWith('rpc/'))).toBe(false);
+  verify.mockResolvedValue({...native,managementDevice:true,managementMobileDevice:true});
+  row.store_id='a';
+  await expect(call()).resolves.toMatchObject({branchId:'a'});
+  await expect(call({branchId:'b'})).rejects.toThrow(/authorized branch/);
+ });
+ it('lets signed-in Web Management select one authorized branch without issuing a device replica',async()=>{
+  row={...row,role:'admin',role_slug:'admin',store_id:null};
+  verify.mockResolvedValue({kind:'staff',staffUserId:'cashier',storeId:null,label:'Web administrator'});
+  const data={sessionToken:'web-session',request};
+  const result=await loadStockHistoryPageDirect({data});
+  expect(result).toMatchObject({branchId:'a',status:'complete'});
+  const requestBody=JSON.parse(rest.mock.calls.find(([path])=>path==='rpc/pos_stock_history_page')![1].body);
+  expect(requestBody).toMatchObject({p_branch:'a',p_terminal:null});
+  await expect(loadStockHistoryPageDirect({data:{...data,request:{...request,branchIds:['a','b']}} as never})).rejects.toThrow();
  });
  it('rechecks actual disabled Management capability through the existing helper',async()=>{
   row={...row,role:'manager',role_slug:'supervisor',store_id:null,permissions:{can_view_inventory:true,can_use_management_pc:false}};

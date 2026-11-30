@@ -125,6 +125,31 @@ pending work. The test left the profile contents unchanged. Keep PR #514
 draft until hosted setup, opening publication and installed Beta Demo
 acceptance are complete.
 
+## 30 November — Branch isolation for Stock History
+
+The owner requires each Operations terminal to use only its assigned branch's
+stock ledger and each till to keep its own pending evidence. Authorized
+Management PCs may view several separate ledgers. Preserve Web Management's
+existing one-branch-at-a-time verification and the separate availability
+workflow. The ledger tables already key openings, movements and progress by
+branch. Verify independently that scope and provenance survive separate
+downloads, shared SQL storage, foreign requests and revoked permissions.
+Implement this access fix independently of automatic opening publication.
+
+The native ledger now rejects a downloaded copy for another project or
+recipient, including complete coverage and movement details. Main resolves
+the registered Operations branch before SQL access. The hosted reader
+rejects separate case-sensitive branch codes and requires an assigned branch
+on native devices outside authorized Management PCs. Existing Web
+Management still reads one authorized branch per request.
+
+TypeScript, 656 stock and authorization regressions, 92 disposable SQL
+Server stock-history groups, and 40 sync-pipeline checks passed. The two
+branch SQL test proved a Management reader can open both histories separately
+and downloading one preserves the other's pending journal and report
+cursor. This patch uses the existing schema. Installed-device acceptance
+remains pending.
+
 ## 30 November — Beta sale and stock report verification before Production
 
 The owner requires Beta sale and Stock Report acceptance before considering

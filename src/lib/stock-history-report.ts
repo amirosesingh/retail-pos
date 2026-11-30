@@ -95,6 +95,7 @@ export function stockHistoryExplanation(reason:string):string{
   case 'ROLLOUT_WRITER_ROSTER_UNCONFIRMED':return 'The registered stock writers need to be reconciled with this location’s approved scope.';
   case 'ROLLOUT_WRITERS_PENDING':return 'Some tills still need to confirm their latest stock uploads.';
   case 'MANAGEMENT_LOCAL_HISTORY_UNAVAILABLE':return 'Historical stock on a management terminal uses its authorized online report.';
+  case 'STOCK_HISTORY_REPLICA_MISMATCH':return 'This copy of stock history belongs to a different terminal or project. Check the active database profile and terminal registration.';
   default:return 'The requested historical stock could not be verified.';
  }
 }
