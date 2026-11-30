@@ -140,6 +140,7 @@ export function CurrentInventoryReport({ branchId, branchName, valuation = false
   const data = useMemo(() => buildCurrentInventory(products, locations, filters, visibleAt, branchId, mayValue,
     managementLocations ? scopedSellingPrice : undefined),
     [products, locations, filters, visibleAt, branchId, mayValue, managementLocations, scopedSellingPrice]);
+  const missingCost = mayValue && (data.cost === null || (valuation && data.rows.some(row => row.unitCost === null)));
   const allowedColumns = columns.filter((column, index) => column.key === "name" || ((!column.money || mayValue) &&
     !tableColumnHidden(state.settings.visibility?.hidden ?? {}, TABLE_ID, index,
       isAdmin ? "admin" : user?.metaRole ?? user?.role ?? null, user?.staffId ?? null, user?.permissions)));
@@ -363,9 +364,11 @@ export function CurrentInventoryReport({ branchId, branchName, valuation = false
       </div>
       <TablePagination {...pager} onPage={pager.setPage} onPageSize={pager.setPageSize} label="inventory rows" />
     </div>
-    {mayValue && (data.cost === null || data.retail === null) && <p role="status" className="text-xs text-muted-foreground">
-      Valuation is unavailable for some rows. Selling prices use the selected POS location's price scope.
-    </p>}
+    {mayValue && (missingCost || data.retail === null) &&
+      <div role="status" className="space-y-1 text-xs text-muted-foreground">
+        {missingCost && <p>Some products have no usable purchase cost in the catalogue. Stock with a confirmed zero quantity has a stock cost of zero.</p>}
+        {data.retail === null && <p>Some products have no usable selling price for their selected location.</p>}
+      </div>}
     <p className="text-xs text-muted-foreground">{freshness}{lastSyncAt ? ` · Last successful sync ${formatDateTime(lastSyncAt)}` : ""}</p>
     </>}
   </section>;

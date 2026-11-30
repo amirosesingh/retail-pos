@@ -508,7 +508,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
           {grade === "provisional" ? "Recorded balances may change when outstanding stock movements arrive."
             : unresolvedShift || !historicalCutoff ? asOfCoverageMessage
               : before.loading || after.loading ? "Checking recorded stock balances…"
-                : `${asOfCoverageMessage} Available activity can show recorded quantities for individual products.`}
+                : `${asOfCoverageMessage} Recorded quantities include confirmed zeros. Unavailable means there is no confirmed balance for the selected time.`}
         </p>}
         <AsOfBalanceTable key={JSON.stringify([visiblePage.cutoff, searchText, zeroOnly])}
           rows={grade === "unavailable"

@@ -1,3 +1,27 @@
+## 30 November — Stock Report evidence and Beta Auto-merge
+
+The owner approved native GitHub Auto-merge for completed Beta changes and
+requested a comparison of Beta and Production Stock Reports. Verify stock
+quantities including zero, movement balances, valuation cost availability and
+the Stock History Verification and rollout opening workflows. Show only
+supported quantities and costs, keep any incomplete historical coverage
+visible and preserve recorded data. Test the report on Beta before proposing
+a separate Production promotion.
+
+Read-only hosted checks found no verified opening or accepted stock-history
+movement in Production, and 1,802 activity rows with a change but no saved
+before or after balance. Beta had two verified openings, two explicitly zero
+opening rows and one incomplete location head. The catalogue had 223
+Production and 10 Beta rows without a usable current purchase cost.
+
+Show before and after quantities for ordered, verified movements. Leave
+simultaneous movement balances unknown when their order cannot be established.
+Use the existing authorized location and history readers for verification,
+including Management on Windows, and explain missing quantities and costs.
+Accept only genuine zero balances. Existing database evidence is read-only
+for this report change. Full historical coverage still needs a verified
+opening and accepted movements from every stock writer.
+
 ## 30 November — Automatically merge completed Beta features
 
 The owner requires completed and verified features to merge into Beta

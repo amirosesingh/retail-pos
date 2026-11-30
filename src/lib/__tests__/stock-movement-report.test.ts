@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
-import { movementActivityWithinRange, stockMovementRange, verifiedMovementBreakdown, verifiedMovementSummary, verifiedMovementTimeline } from "../stock-movement-report";
+import { movementActivityWithinRange, stockMovementDisplayPage, stockMovementRange, verifiedMovementBalances, verifiedMovementBreakdown, verifiedMovementSummary,
+  verifiedMovementTimeline } from "../stock-movement-report";
 import type { StockActivityPage } from "../stock-activity-query";
 import type { StockHistoryMovementPage } from "../stock-history-movements";
 import type { StockHistoryPage } from "../stock-history-report";
@@ -77,5 +78,45 @@ describe("inventory movement report dates and evidence", () => {
     expect(verifiedMovementBreakdown(product, movement)).toEqual([{ kind: "sale", incoming: 0n, outgoing: 2n }]);
     expect(verifiedMovementBreakdown({ ...product, outQuantity: "1" }, movement)).toBeNull();
     expect(verifiedMovementBreakdown(product, { ...movement, next: { id: productId, effectiveAt: time } })).toBeNull();
+  });
+
+  it("keeps exact before and after quantities across pages without assigning an order to simultaneous movements", () => {
+    const opening = 9007199254740993n;
+    const rows = Array.from({ length: 52 }, (_, index) => {
+      const second = index === 50 ? 49 : index;
+      const time = `2026-11-21T04:00:${String(second).padStart(2, "0")}.0000000Z`;
+      return { id: String(index), effectiveAt: time, recordedAt: time, delta: "-1", kind: "sale" as const };
+    });
+    const source: StockHistoryMovementPage = { branchId, timeZone, productId, cutoff: day.cutoff,
+      periodStart: day.opening, sourceRevision: "verified", status: "complete", reasons: [], rows: rows.slice(0, 51), next: rows[50]! };
+    const product = { productId, locationId: branchId, name: "Item", sku: null, barcode: null, negative: false,
+      openingQuantity: opening.toString(), quantity: (opening - 52n).toString() };
+    const first = stockMovementDisplayPage(source);
+    expect(first.page.rows).toHaveLength(50);
+    expect(first.page.next?.id).toBe("49");
+    const balances = verifiedMovementBalances(product, first.page, null, undefined, first.followingEffectiveAt);
+    expect(balances?.rows.get("0")).toEqual({ before: opening, after: opening - 1n });
+    expect(balances?.rows.has("49")).toBe(false);
+    const last = { ...source, rows: rows.slice(50), next: null };
+    expect(verifiedMovementBalances(product, last, first.page.next)).toBeNull();
+    const remainder = verifiedMovementBalances(product, last, first.page.next, balances?.endingQuantity);
+    expect(remainder?.rows.has("50")).toBe(false);
+    expect(remainder?.rows.get("51")).toEqual({ before: opening - 51n, after: opening - 52n });
+    expect(verifiedMovementBalances({ ...product, quantity: "0" }, last, first.page.next, balances?.endingQuantity)).toBeNull();
+  });
+
+  it("shows an exact zero at both sides of separate movements", () => {
+    const time = "2026-11-21T04:00:00.0000000Z";
+    const later = "2026-11-21T04:00:00.0000001Z";
+    const page: StockHistoryMovementPage = { branchId, timeZone, productId, cutoff: day.cutoff, periodStart: day.opening,
+      sourceRevision: "verified", status: "complete", reasons: [], next: null, rows: [
+        { id: "in", effectiveAt: time, recordedAt: time, kind: "receiving", delta: "1" },
+        { id: "out", effectiveAt: later, recordedAt: later, kind: "sale", delta: "-1" },
+      ] };
+    const product = { productId, locationId: branchId, name: "Item", sku: null, barcode: null, quantity: "0", negative: false, openingQuantity: "0" };
+    expect(verifiedMovementBalances(product, page, null)?.rows).toEqual(new Map([
+      ["in", { before: 0n, after: 1n }], ["out", { before: 1n, after: 0n }],
+    ]));
+    expect(verifiedMovementBalances(product, { ...page, status: "incomplete" }, null)).toBeNull();
   });
 });
