@@ -19,6 +19,11 @@ publication. Later verification needs a guarded coverage publication that
 matches the accepted movement and all current writers. A fresh upload receipt
 alone must not extend coverage or certify a sale.
 
+The database connection check previously said it checked whether shifts and
+sales were accepted. Its implementation checks sign-in, the relay and server
+setup. Label those results as connection checks and keep acceptance of a saved
+sale tied to its own evidence.
+
 ## 30 November — Stock Report evidence and Beta Auto-merge
 
 The owner approved native GitHub Auto-merge for completed Beta changes and
