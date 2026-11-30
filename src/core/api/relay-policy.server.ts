@@ -1,3 +1,4 @@
+import { getRequest } from "@tanstack/react-start/server";
 import { alignVerifiedScopeIds } from "@/lib/verified-scope-ids";
 import { readAdoptionAccounts } from "@/lib/desktop-adoption-availability.server";
 /**
@@ -232,14 +233,32 @@ type AppUserRow = {
 const SELECT_APP_USER = "select=id,user_id,full_name,store_id,role,role_slug,permissions,is_active";
 
 /**
- * Share concurrent lookups, but never reuse completed account authority.
- * A timed cache would keep accepting a permission after it was revoked.
+ * Cloudflare network I/O belongs to the request that started it. Only calls
+ * from that request may share a pending lookup. Every later read rechecks
+ * authority so account or permission changes take effect.
  */
-const userLookups = new Map<string, Promise<AppUserRow | null>>();
+const userLookupsByRequest = new WeakMap<Request, Map<string, Promise<AppUserRow | null>>>();
+
+function requestUserLookups() {
+  let request: Request;
+  try {
+    request = getRequest();
+  } catch {
+    // Direct Worker entry points and standalone server calls have no Start scope.
+    return undefined;
+  }
+  let lookups = userLookupsByRequest.get(request);
+  if (!lookups) {
+    lookups = new Map();
+    userLookupsByRequest.set(request, lookups);
+  }
+  return lookups;
+}
 
 async function fetchAppUser(filter: string, strictAvailability = false): Promise<AppUserRow | null> {
+  const userLookups = requestUserLookups();
   const key = strictAvailability ? `adoption:${filter}` : filter;
-  const pending = userLookups.get(key);
+  const pending = userLookups?.get(key);
   if (pending) return pending;
   const lookup = (async () => {
     const read = () => serviceRest(`app_users?${filter}&${SELECT_APP_USER}&limit=1`);
@@ -253,9 +272,9 @@ async function fetchAppUser(filter: string, strictAvailability = false): Promise
     const row = rows[0];
     return !row || row.is_active !== true ? null : row;
   })();
-  userLookups.set(key, lookup);
+  userLookups?.set(key, lookup);
   try { return await lookup; }
-  finally { if (userLookups.get(key) === lookup) userLookups.delete(key); }
+  finally { userLookups?.delete(key); }
 }
 
 const supervisorRole = (role: string | null, slug: string | null) =>
