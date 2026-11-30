@@ -1,6 +1,6 @@
-import { getRequest } from "@tanstack/react-start/server";
 import { alignVerifiedScopeIds } from "@/lib/verified-scope-ids";
 import { readAdoptionAccounts } from "@/lib/desktop-adoption-availability.server";
+import { currentRelayRequestContext } from "@/core/api/relay-request-context.server";
 /**
  * Server-side authorisation for the POS write relay.
  *
@@ -237,16 +237,11 @@ const SELECT_APP_USER = "select=id,user_id,full_name,store_id,role,role_slug,per
  * from that request may share a pending lookup. Every later read rechecks
  * authority so account or permission changes take effect.
  */
-const userLookupsByRequest = new WeakMap<Request, Map<string, Promise<AppUserRow | null>>>();
+const userLookupsByRequest = new WeakMap<object, Map<string, Promise<AppUserRow | null>>>();
 
 function requestUserLookups() {
-  let request: Request;
-  try {
-    request = getRequest();
-  } catch {
-    // Direct Worker entry points and standalone server calls have no Start scope.
-    return undefined;
-  }
+  const request = currentRelayRequestContext();
+  if (!request) return undefined;
   let lookups = userLookupsByRequest.get(request);
   if (!lookups) {
     lookups = new Map();

@@ -1,7 +1,7 @@
-import { createServerEntry } from "@tanstack/react-start/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveRelayScope } from "@/core/api/relay-policy.server";
-import { Route } from "@/routes/api/v1/pos/activity-preferences";
+import { withRelayRequest } from "@/core/api/relay-request-context.server";
+import server from "@/server";
 
 const { rest, verifyCaller } = vi.hoisted(() => ({ rest: vi.fn(), verifyCaller: vi.fn() }));
 vi.mock("@/core/api/pos-relay.server", () => ({
@@ -9,12 +9,16 @@ vi.mock("@/core/api/pos-relay.server", () => ({
   verifyRelayCaller: verifyCaller,
   RelayAuthenticationError: class extends Error {},
 }));
+vi.mock("@tanstack/react-start/server-entry", async () => {
+  const { Route } = await import("@/routes/api/v1/pos/activity-preferences");
+  const post = (Route as unknown as { options: { server: { handlers: {
+    POST: (input: { request: Request }) => Promise<Response>;
+  } } } }).options.server.handlers.POST;
+  return { default: { fetch: (request: Request) => post({ request }) } };
+});
 
 const caller = { kind: "staff", label: "Staff", authUserId: "auth-subject" } as const;
 const account = { id: "row", user_id: "staff", full_name: "Staff", role: "staff", is_active: true };
-const post = (Route as unknown as { options: { server: { handlers: {
-  POST: (input: { request: Request }) => Promise<Response>;
-} } } }).options.server.handlers.POST;
 
 const activityRequest = () => new Request("https://example.invalid/api/v1/pos/activity-preferences", {
   method: "POST",
@@ -34,7 +38,6 @@ beforeEach(() => {
 
 describe("hosted relay account authority", () => {
   it("reads authority independently for overlapping activity requests with the same subject", async () => {
-    const entry = createServerEntry({ fetch: request => post({ request }) });
     const firstStarted = deferred<void>();
     const firstAccount = deferred<Response>();
     const seenBranches: string[] = [];
@@ -52,9 +55,9 @@ describe("hosted relay account authority", () => {
       seenBranches.push(new URL(path, "https://example.invalid").searchParams.get("store_id") ?? "");
       return Response.json([]);
     });
-    const first = entry.fetch(activityRequest());
+    const first = server.fetch(activityRequest(), undefined, undefined);
     await firstStarted.promise;
-    const second = entry.fetch(activityRequest());
+    const second = server.fetch(activityRequest(), undefined, undefined);
     try {
       await vi.waitFor(() => expect(reads).toBe(2));
       expect((await second).status).toBe(200);
@@ -70,16 +73,13 @@ describe("hosted relay account authority", () => {
   it("coalesces only pending reads in the same request and checks for revocation on the next read", async () => {
     rest.mockImplementationOnce(() => Response.json([{ ...account, store_id: "branch-a" }]));
     rest.mockImplementationOnce(() => Response.json([{ ...account, is_active: false }]));
-    const entry = createServerEntry({
-      async fetch() {
-        const scopes = await Promise.all([resolveRelayScope(caller), resolveRelayScope(caller)]);
-        expect(scopes.map(scope => scope.storeId)).toEqual(["branch-a", "branch-a"]);
-        expect(rest).toHaveBeenCalledOnce();
-        await expect(resolveRelayScope(caller)).rejects.toThrow("Active staff account required");
-        expect(rest).toHaveBeenCalledTimes(2);
-        return new Response(null, { status: 204 });
-      },
+    const readInRequest = withRelayRequest(async () => {
+      const scopes = await Promise.all([resolveRelayScope(caller), resolveRelayScope(caller)]);
+      expect(scopes.map(scope => scope.storeId)).toEqual(["branch-a", "branch-a"]);
+      expect(rest).toHaveBeenCalledOnce();
+      await expect(resolveRelayScope(caller)).rejects.toThrow("Active staff account required");
+      expect(rest).toHaveBeenCalledTimes(2);
     });
-    expect((await entry.fetch(activityRequest())).status).toBe(204);
+    await readInRequest();
   });
 });
