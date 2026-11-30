@@ -2,8 +2,8 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {describe,it,expect,vi,beforeEach} from 'vitest';
 import {closedShiftEffects} from '../closed-shift-effects';
-const mocks=vi.hoisted(()=>({finalize:vi.fn()}));
-vi.mock('@/core/local-db/local-db',()=>({localDb:()=>({sync:{finalizeShiftClose:mocks.finalize}})}));
+const mocks=vi.hoisted(()=>({finalize:vi.fn(),localDb:vi.fn()}));
+vi.mock('@/core/local-db/local-db',()=>({localDb:mocks.localDb}));
 vi.mock('../session-draft',()=>({flushTicketDrafts:vi.fn()}));
 vi.mock('@/integrations/supabase/external-client',()=>({supabaseExternal:{}}));
 vi.mock('@/core/api/db-query',()=>({routedQuery:vi.fn()}));
@@ -17,7 +17,50 @@ function fixture({pending=0,failed=1,held=1}={}){
  const coordinator=new SyncCoordinator({pushWorker:{run:push,reader,stockHistory,cloud:{terminalId:()=> 't'}},pullWorker:{run:pull}});
  return {summary,stockHistory,reader,push,pull,coordinator};
 }
-beforeEach(()=>mocks.finalize.mockReset());
+beforeEach(() => {
+  mocks.finalize.mockReset();
+  mocks.localDb.mockReturnValue({ sync: { finalizeShiftClose: mocks.finalize } });
+});
+
+function runClosingSyncNotice() {
+  const dialog = readFileSync(new URL('../../platforms/web/components/pos/ShiftCloseDialog.tsx', import.meta.url), 'utf8');
+  const start = dialog.indexOf('      synchronize:', dialog.indexOf('await closedShiftEffects('));
+  const end = dialog.indexOf('\n    });', start);
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  const run = new Function('shift', 'synchronizeShiftClose', 'setSyncingClose', 'toast',
+    `return ({ ${dialog.slice(start, end)} }).synchronize();`);
+  const setSyncingClose = vi.fn();
+  const toast = { loading: vi.fn(() => 'closing-sync'), dismiss: vi.fn() };
+  return { result: run({ id: 'shift' }, synchronizeShiftClose, setSyncingClose, toast), setSyncingClose, toast };
+}
+
+describe('shift closing synchronization progress', () => {
+  it('shows no local upload progress for an already confirmed browser closure', async () => {
+    mocks.localDb.mockReturnValue(null);
+    const { result, setSyncingClose, toast } = runClosingSyncNotice();
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(toast.loading).not.toHaveBeenCalled();
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    expect(setSyncingClose).not.toHaveBeenCalled();
+    expect(mocks.finalize).not.toHaveBeenCalled();
+  });
+
+  it('shows progress during the native final sync and clears it when the upload fails', async () => {
+    let reject!: (error: Error) => void;
+    const promise = new Promise<never>((_, rejectPromise) => { reject = rejectPromise; });
+    mocks.finalize.mockReturnValue(promise);
+    const { result, setSyncingClose, toast } = runClosingSyncNotice();
+    expect(mocks.finalize).toHaveBeenCalledExactlyOnceWith('shift');
+    expect(toast.loading).toHaveBeenCalledExactlyOnceWith('Shift saved · checking synchronization…');
+    expect(setSyncingClose.mock.calls).toEqual([[true]]);
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    reject(new Error('Network interrupted'));
+    await expect(result).resolves.toMatchObject({ ok: false, error: 'Network interrupted' });
+    expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith('closing-sync');
+    expect(setSyncingClose.mock.calls).toEqual([[true], [false]]);
+  });
+});
 describe('optional report review never changes the core final acknowledgement barrier',()=>{
  it('returns honest counts and allUploaded false only for durably classified report rows',async()=>{
   const f=fixture();expect(await f.coordinator.runFinal({branchId:'a'})).toMatchObject({ok:true,final:true,allUploaded:false,reportHistoryPending:1,pending:0,failed:1});
