@@ -1,3 +1,10 @@
+## 30 November — Web shift close and synchronization notice
+
+The shared shift-close dialog displayed local synchronization progress on
+browser closures that were already confirmed by the central database. Tie
+progress to the native shift-close sync call and verify the browser and native
+paths separately. Preserve the closure, Z report, summary, and sync results.
+
 ## 30 November — Windows update from sign-in
 
 Repair the download retry and installation progress on current Beta, including

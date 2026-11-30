@@ -41,9 +41,13 @@ const stateOf = (row: Record<string, unknown>) =>
  * execute each closing step against the central database, so they have no
  * local journal to drain here.
  */
-export async function synchronizeShiftClose(shiftId: string): Promise<ShiftCloseSyncResult> {
+export async function synchronizeShiftClose(
+  shiftId: string,
+  beginProgress?: () => () => void,
+): Promise<ShiftCloseSyncResult> {
   const finalize = localDb()?.sync?.finalizeShiftClose;
   if (!finalize) return { ok: true };
+  const finishProgress = beginProgress?.();
   try {
     const result = await finalize(shiftId);
     if (!result.ok)
@@ -64,6 +68,8 @@ export async function synchronizeShiftClose(shiftId: string): Promise<ShiftClose
     };
   } catch (e) {
     return fail(e, "Shift synchronization failed.") as ShiftCloseSyncResult;
+  } finally {
+    finishProgress?.();
   }
 }
 
