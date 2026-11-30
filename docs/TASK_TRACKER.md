@@ -1,3 +1,11 @@
+## 30 November — Automatically merge completed Beta features
+
+The owner requires completed and verified features to merge into Beta
+automatically after every applicable check passes on the exact current PR
+head. Keep unfinished features and PRs with unresolved checks open. Update
+the agent rules and PR template, then verify this policy change through the
+same Beta integration process.
+
 ## 30 November — Web shift close and synchronization notice
 
 The shared shift-close dialog displayed local synchronization progress on
