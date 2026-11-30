@@ -3301,7 +3301,7 @@ function registerIpc() {
   installUpdateAfterSync = require("./update-install.cjs").createUpdateInstall({
     updater,
     isBusy: () => closeWriteBarrier.active.size > 0 || Boolean(closePreparation || jobManager.running || localDataPreparePromise) || ["enabled_connecting", "enabled_validating", "enabled_bootstrapping"].includes(databaseService.snapshot().state),
-    prepare: forUpdate => prepareApplicationClose(forUpdate, false, true),
+    prepare: prepareApplicationClose,
     allowQuit: () => {
       // Local saves have completed. Do not intercept electron-updater's quit and
       // replace its installation handoff with the ordinary app.exit path.
