@@ -88,6 +88,7 @@ type Row = {
   role: StaffRole;
   role_slug: string;
   email_confirmed?: boolean | null;
+  auth_link_status?: "linked" | "missing" | "unverified" | null;
   email: string;
   store_id: string | null;
   is_active: boolean;
@@ -258,6 +259,7 @@ export function StaffManager() {
             role_slug: String(r["role_slug"] ?? "").trim() || role,
             email: String(r["email"] ?? ""),
             email_confirmed: typeof r["email_confirmed"] === "boolean" ? r["email_confirmed"] : null,
+            auth_link_status: r.auth_link_status,
             store_id: (r["store_id"] as string | null) ?? null,
             is_active: r["is_active"] !== false,
             permissions: normalizePermissions(
@@ -523,6 +525,8 @@ export function StaffManager() {
         </p>
       )}
       {loadError && !offline && <p role="alert" className="rounded-lg border border-destructive/30 px-3 py-2 text-xs text-destructive">{loadError}</p>}
+      {!offline && !loadError && rows.some(row => row.auth_link_status === "unverified") &&
+        <p role="status" className="text-xs text-muted-foreground">Sign-in account status could not be checked for some staff. Refresh to retry.</p>}
       <Separator />
       <div className="relative max-w-sm">
         <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
@@ -561,7 +565,9 @@ export function StaffManager() {
                     <Badge variant="outline" className="px-1.5 py-0 text-[10px] leading-4">
                       {terminal ? "Terminal PIN sign-in" : "Email & password"}
                     </Badge>
-                    {!terminal && row.email_confirmed === false && (
+                    {row.auth_link_status === "missing" &&
+                      <p className="mt-1 text-[11px] font-medium text-destructive">Sign-in account link needs administrator repair.</p>}
+                    {!terminal && row.auth_link_status !== "missing" && row.email_confirmed === false && (
                       <div className="mt-1 text-[11px] text-muted-foreground">
                         Awaiting email verification
                         <Button variant="link" size="sm" className="h-auto px-1 py-0 text-[11px]" disabled={offline || sendingConfirmation !== null}

@@ -11,6 +11,27 @@ failure recovery. Production and Beta Windows manifests both served the
 expected package on a bounded byte-range request. A physical till restart
 through a packaged installer remains to be verified.
 
+## 30 November — Staff sign-in account status
+
+Production Auth logs recorded nine missing-user responses for three linked
+identities. Read-only checks confirmed three active legacy machine profiles
+with missing Auth links. The staff grid verifies login status through one
+bounded request per 100 identities and distinguishes a missing Auth identity
+from unavailable verification. Existing staff access checks remain in force.
+
+The [schema-only migration](../supabase/migrations/20261130014115_staff_auth_identity_status.sql)
+adds a service-only read and contains no data changes. The fresh Supabase
+schema includes the same definition. Its SHA-256 is
+`28013d4cb5a02284db1bbaed0f7faa7bc94d0c4ed3c770650003c9c409001367`.
+Hosted application requires exact approval. The prior lookup remains available
+when PostgREST confirms this specific function is absent. Rolling back the
+schema drops only `public.staff_auth_identity_status(uuid[])` and reloads the
+PostgREST schema cache.
+
+Relinking confirmed stale machine identities requires an authorized recovery
+workflow with exact terminal and replacement-identity proof. Existing records,
+terminal profiles and credentials have received no updates.
+
 ## 28 November — Supabase PIN service grants applied on Beta
 
 The owner approved the exact Retail POS Beta migration to align the four
