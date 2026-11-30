@@ -13,6 +13,14 @@ verified evidence, branch isolation, verified zero quantities and Before/After
 movements in the browser. Defer installed Windows and installer verification
 until after the web workflow is accepted.
 
+The owner authorized finishing PR #514 and merging into `beta` once the web
+workflow passes. The same-day check must obtain an authoritative hosted cutoff
+and retain it across automatic rechecks. Beta Demo must account for its
+registered writers and existing stock evidence before publishing its first
+verified opening. Record the exact verified cutoff and the report results before
+merging. Live schema application and a stocktake pause retain their separate
+approval boundaries.
+
 The Web Management draft now rechecks the same selected cutoff every 30
 seconds while the visible browser is online and the result is waiting for
 verification. It stops after verification. The disposable browser checks cover
@@ -21,6 +29,46 @@ The four focused suites passed 83 tests. The 1 December live Beta read found
 zero verified openings, zero approved writer scopes, zero accepted till
 checks and one unresolved stock effect at Beta Demo Shop. Signed-in live web
 acceptance remains pending. No hosted records or schema changed.
+
+On 1 December, signed-in Web Management on the live Beta origin ran Stock
+History Verification for Beta Demo Shop. Today’s check twice returned the
+future-cutoff reason alongside the missing opening. The completed 30 November
+cutoff returned the missing-opening reason without the future-cutoff reason.
+Both showed the missing approved writer scope and unresolved stock coverage.
+The shop’s live Current Stock report displayed quantities of 0, 16 and 28.
+Stock As of Date displayed 16 as recorded for one product and offered a
+recorded-balance check for two others. The 17–30 November movement report
+displayed four recorded sales with quantity changes and blank Before and After
+values. The application reported no verified history for this shop. The
+read-only Beta database check confirmed the outstanding stock effect has a
+matching source receipt. Web acceptance still needs authoritative first-opening
+publication, movement coverage and a reliable same-day cutoff. The tested
+origin was live Beta. Remote `beta` was `7964f07b799fcdafc088ad871ca21aebe6c59d89`.
+The deployed bundle revision was not independently identified. The automatic
+browser recheck is in draft PR #514 at `e76853d2f7936080ff90827a325e03885c78cd0a`.
+
+The same-day fix now samples PostgreSQL time inside the existing authorized
+point read and keeps its exact cutoff on every browser retry. The prepared
+schema adds only a service-only read function. Its Beta preflight found all
+dependencies installed and the new function absent. SHA-256 of
+`scripts/preparation/stock-history-verification-day.sql` is
+`1B910FAA1051C5D8104A6E7D7AD0ECBD27D6FFF4FD8B05055785D67DBDFDDC24`.
+Rollback after reverting the matching app code drops only the new function.
+Review and approve the exact file before applying it to Retail POS Beta
+`irjkmhgrjgcaoixcixut`.
+
+The live read-only check matched the Beta Demo change from 30 to 28 to a
+single receipt in its original transaction. The prepared receipt bridge
+associates fully matched effects with a first opening inside the existing
+authorized, fenced publication transaction. An unresolved effect still
+blocks publication when its receipt is missing or ambiguous. The bridge
+does not create a movement or certify earlier cutoffs. The ordinary shared
+cluster enrollment and writer proof for Beta Demo still need acceptance.
+The source checks passed 110 focused tests, 35 mounted Chromium groups,
+TypeScript and the Beta Cloudflare build. The browser used a two-minute
+clock skew to check that retries keep the exact database cutoff. Live schema
+application, publication of Beta Demo's opening and signed-in testing of
+this version are pending.
 
 The owner confirmed this must upgrade an operating shop with months of saved
 business data. Use the existing catalogue, product IDs, location assignments,

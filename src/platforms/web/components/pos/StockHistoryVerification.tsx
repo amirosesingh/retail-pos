@@ -73,7 +73,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
   const inputId = useId();
   const now = new Date();
   const today = stockDateTimeInput(now, timeZone).slice(0, 10);
-  const [selection, setSelection] = useState(() => ({ date: today, cutoff: verificationCutoff(today, timeZone, now) }));
+  const [selection, setSelection] = useState(() => ({ date: today, cutoff: verificationCutoff(today, timeZone, now), sampleCurrent: true }));
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [dateError, setDateError] = useState("");
   const [recording, setRecording] = useState(false);
@@ -86,6 +86,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
   const lastSyncAt = useSyncExternalStore(subscribeSyncState, () => syncState().lastSyncAt, () => null);
   const sequence = useRef(0);
   const recordSequence = useRef(0);
+  const hostedCutoff = useRef<string | null>(null);
   useEffect(() => () => { recordSequence.current++; }, []);
 
   async function recordOpening() {
@@ -119,15 +120,22 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     }, failure => {
       if (stillCurrent()) setRolloutReadinessError(failure instanceof Error ? failure.message : "The rollout writer evidence could not be checked.");
     });
-    async function readCutoff(cutoff: string) {
-      const report = await loadStockHistoryPage({ ...request, cutoff });
-      if (!sameBranchId(report.branchId, branchId) || report.timeZone !== timeZone || report.cutoff !== cutoff)
+    const { verificationDate, ...fixedRequest } = request;
+    async function readCutoff(cutoff: string, businessDate?: string) {
+      const report = await loadStockHistoryPage({ ...fixedRequest, cutoff, ...(businessDate ? { verificationDate: businessDate } : {}) });
+      const requestedTimeMatches = businessDate
+        ? stockDateTimeInput(new Date(report.cutoff), timeZone).slice(0, 10) === businessDate
+        : report.cutoff === cutoff;
+      if (!sameBranchId(report.branchId, branchId) || report.timeZone !== timeZone || !requestedTimeMatches)
         throw new Error("The history view returned a different location or cutoff.");
       return report;
     }
     try {
-      const report = await readCutoff(request.cutoff);
+      const report = await readCutoff(request.cutoff, verificationDate);
       if (!stillCurrent()) return;
+      if (verificationDate && !report.reasons.includes("SCHEMA_NOT_INSTALLED") && !report.reasons.includes("FUTURE_CUTOFF")) {
+        hostedCutoff.current = report.cutoff;
+      }
       let verifiedCutoff: string | undefined;
       for (const cutoff of stockHistoryVerificationCandidates(report)) {
         const earlier = await readCutoff(cutoff).catch(() => null);
@@ -145,25 +153,32 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
 
   function selectDate(date: string) {
     sequence.current++;
+    hostedCutoff.current = null;
     setInspection(null); setRolloutReadiness(null); setRolloutReadinessError(""); setDateError("");
     try {
-      setSelection({ date, cutoff: date ? verificationCutoff(date, timeZone) : "" });
+      const selectedAt = new Date();
+      setSelection({ date, cutoff: date ? verificationCutoff(date, timeZone, selectedAt) : "",
+        sampleCurrent: date === stockDateTimeInput(selectedAt, timeZone).slice(0, 10) });
     } catch {
-      setSelection({ date, cutoff: "" });
+      setSelection({ date, cutoff: "", sampleCurrent: false });
       setDateError("Choose today or an earlier date.");
     }
   }
 
-  const { date, cutoff } = selection;
+  const { date, cutoff, sampleCurrent } = selection;
   const checksCurrentTime = !web && date === today;
+  const samplesHostedTime = web && sampleCurrent;
   useEffect(() => {
     if (!cutoff) return;
-    const requestedCutoff = checksCurrentTime ? canonicalStockInstant(new Date().toISOString()) : cutoff;
     // Batch reconnect and sync notifications and defer until the date input settles.
     const controller = new AbortController();
-    const timer = window.setTimeout(() => void read({ branchId, timeZone, cutoff: requestedCutoff, limit: 1, verifiedOnly: true }, controller.signal), 250);
+    const timer = window.setTimeout(() => {
+      const requestedCutoff = checksCurrentTime ? canonicalStockInstant(new Date().toISOString()) : hostedCutoff.current ?? cutoff;
+      const verificationDate = samplesHostedTime && !hostedCutoff.current ? date : undefined;
+      void read({ branchId, timeZone, cutoff: requestedCutoff, limit: 1, verifiedOnly: true, verificationDate }, controller.signal);
+    }, 250);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [branchId, checksCurrentTime, cutoff, lastSyncAt, read, refresh, timeZone]);
+  }, [branchId, checksCurrentTime, cutoff, date, lastSyncAt, read, refresh, samplesHostedTime, timeZone]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -207,7 +222,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
       </div>
       <Button type="submit" disabled={!cutoff || inspection?.running}><ClipboardCheck aria-hidden="true" /> Check again</Button>
     </form>
-    <p className="text-xs text-muted-foreground">{branchName} · Earlier dates use the end of the selected day. Today uses the time the check starts.</p>
+    <p className="text-xs text-muted-foreground">{branchName} · Earlier dates use the end of the selected day. Today uses {web ? "the database time when" : "the time"} the check starts.</p>
     {dateError && <p role="alert" className="text-sm text-destructive">{dateError}</p>}
     {(!inspection && date && !dateError || inspection?.running) && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Checking coverage…</p>}
     {inspection?.error && <p role="alert" className="text-sm text-destructive">{inspection.error}</p>}

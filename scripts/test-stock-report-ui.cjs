@@ -111,7 +111,10 @@ function response(r){const cutoff=r.closedShiftId?'2026-11-05T13:00:00.1234567Z'
  if(model.kind==='ungraded')return{...record,status:'incomplete',reasons:['NO_VERIFIED_OPENING']};
  return record;
 }
-export const loadStockHistoryPage=async r=>{calls.push(r);if(model.kind==='error')throw new Error('Synthetic stock reader unavailable');const page=response(r);if(defer){defer=false;return new Promise(resolve=>pending.push(()=>resolve(page)));}return page;};
+export const loadStockHistoryPage=async r=>{calls.push(r);if(model.kind==='error')throw new Error('Synthetic stock reader unavailable');
+ const cutoff=r.verificationDate&&model.databaseClockSkewMs
+  ?new Date(Date.parse(r.cutoff)-model.databaseClockSkewMs).toISOString().replace('Z','0000Z'):r.cutoff;
+ const page=response({...r,cutoff});if(defer){defer=false;return new Promise(resolve=>pending.push(()=>resolve(page)));}return page;};
 export const readStockRolloutReadiness=()=>Promise.reject(new Error('Rollout is outside this fixture.'));
 export const recordStockRolloutOpening=readStockRolloutReadiness;
 export const loadStockHistoryMovements=async r=>{
@@ -565,11 +568,14 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
   }
   {
    const page=await fresh();
-   await page.clock.install();
-   await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete'}));
+   await page.clock.install({time:new Date('2026-11-30T23:12:00Z')});
+   await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',databaseClockSkewMs:120000}));
    const panel=page.getByRole('region',{name:'Stock History Verification'});
    await panel.getByText('Waiting for verification',{exact:true}).waitFor();
    const original=await page.evaluate(()=>window.fixture.calls[0]);
+   assert.equal(original.verificationDate,'2026-12-01');
+   const cutoff=await panel.locator('dt',{hasText:'Selected cutoff'}).locator('..').locator('time').getAttribute('datetime');
+   assert.equal(Date.parse(original.cutoff)-Date.parse(cutoff),120000);
    await page.evaluate(()=>{
     Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
     document.dispatchEvent(new Event('visibilitychange'));
@@ -584,13 +590,15 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    await page.clock.fastForward(31000);
    await page.clock.runFor(500);
    await panel.getByText('Verified',{exact:true}).waitFor();
-   assert.deepEqual(await page.evaluate(()=>window.fixture.calls.slice(0,2)),[original,original]);
+   assert.deepEqual(await page.evaluate(()=>window.fixture.calls[1]),
+    {branchId:'a',timeZone:'Asia/Brunei',cutoff,limit:1,verifiedOnly:true});
    await page.clock.fastForward(61000);
    assert.equal(await page.evaluate(()=>window.fixture.calls.length),2);
    await panel.getByRole('button',{name:'Check again',exact:true}).click();
    await page.waitForFunction(()=>window.fixture.calls.length===3);
+   assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).verificationDate),'2026-12-01');
    assert((await page.evaluate(()=>window.fixture.calls.at(-1).cutoff))>original.cutoff);
-   passed++;console.log('PASS visible Web Management verifies the original cutoff automatically, pauses when hidden and stops after verification');await page.close();
+   passed++;console.log('PASS visible Web Management uses the database cutoff despite clock skew, rechecks the exact time and stops after verification');await page.close();
   }
   console.log('PASS '+passed+' actual mounted Stock report groups');
  }finally{await browser?.close();await server?.close();}

@@ -124,6 +124,17 @@ describe('actual stock-history function with existing current-account scope reso
   rest.mockImplementation(async(path:string)=>path.startsWith('app_users?')?new Response(JSON.stringify([row])):new Response(JSON.stringify(shifted)));
   expect(await call({closedShiftId:product})).toMatchObject({cutoff:shifted.cutoff});await expect(call()).rejects.toThrow(/cutoff changed/);
  });
+ it('accepts the authorized database cutoff only for the requested point verification day',async()=>{
+  const verification={verificationDate:'2026-11-05',limit:1,verifiedOnly:true};
+  const selected={...complete(),cutoff:'2026-11-05T01:00:00.9876540Z'};
+  rest.mockImplementation(async(path:string)=>Response.json(path.startsWith('app_users?')?[row]:selected));
+  expect(await call(verification)).toMatchObject({cutoff:selected.cutoff});
+  const sent=JSON.parse(rest.mock.calls.find(([path])=>path==='rpc/pos_stock_history_verification_day')![1].body);
+  expect(sent).toEqual({p_actor:'cashier',p_terminal:terminal,p_branch:'a',p_day:'2026-11-05',p_zone:'Asia/Brunei'});
+  await expect(call({...verification,verificationDate:'2026-11-04'})).rejects.toThrow(/unexpected business date/);
+  await expect(call({...verification,branchId:'b'})).rejects.toThrow(/authorized branch/);
+  await expect(call({...verification,after:product})).rejects.toThrow(/point-in-time verification/);
+ });
  it('rejects response scope, precision, cursor and false completeness inconsistencies',()=>{
   for(const value of [{...complete(),pendingCount:'1'},{...complete(),sourceRevision:null},{...complete(),baselineAt:null},
    {...complete(),rows:[{...complete().rows[0],locationId:'b'}]},

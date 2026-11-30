@@ -12,6 +12,8 @@ export type StockHistoryRequest={
  export?:boolean;
  /** Read verified coverage without substituting a provisional recorded timeline. */
  verifiedOnly?:boolean;
+ /** A web verification starts with a cutoff sampled inside the database for this business date. */
+ verificationDate?:string;
  /** Resolve the exact saved CLOSED instant at the authorized source. */
  closedShiftId?:string;
  /** Optional opening business-day boundary for a movement period with an inclusive cutoff. */

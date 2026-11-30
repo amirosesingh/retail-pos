@@ -12,6 +12,7 @@ const rolloutSql = readFileSync("scripts/preparation/stock-history-rollout-obser
 const stocktakeSql = readFileSync("scripts/preparation/stock-history-physical-stocktakes.sql", "utf8");
 const cutoverSql = readFileSync("scripts/preparation/stock-history-stocktake-cutover.sql", "utf8");
 const activationSql = readFileSync("scripts/preparation/stock-history-rollout-activation.sql", "utf8");
+const receiptBridgeSql = readFileSync("scripts/preparation/stock-history-rollout-receipt-bridge.sql", "utf8");
 const zeroProduct = randomUUID();
 let fixture: Awaited<ReturnType<typeof createActualStockWriter>>;
 
@@ -30,6 +31,7 @@ beforeAll(async () => {
   await fixture.db.exec(rolloutSql);
   await fixture.db.exec(activationSql);
   await fixture.db.exec(activationSql);
+  await fixture.db.exec(receiptBridgeSql);
 }, 30_000);
 afterAll(async () => fixture?.db.close());
 beforeEach(async () => fixture.db.exec("BEGIN"));
@@ -269,7 +271,7 @@ it("addresses immutable lease and release readbacks to the exact enrolled termin
   expect(await scalar("SELECT count(*) FROM public.stock_history_baselines")).toBe(0);
 });
 
-it("activates a fenced reporting-only opening at database time, including zero stock", async () => {
+it.each(["no prior effect", "matching receipt", "missing receipt"])("checks %s at a fenced reporting-only opening", async (evidence) => {
   const { project, database, key, pair } = fixture.stockSourceFixture;
   const id = randomUUID(), marker = "CODEX-STOCK401-ROLLOUT";
   const scope = [fixture.admin, fixture.terminal, project, "A", id];
@@ -281,6 +283,20 @@ it("activates a fenced reporting-only opening at database time, including zero s
     "SELECT public.pos_stock_history_prepare_stocktake_pause($1,$2,$3,$4,$5)", args);
   const readReport = (cutoff: string) => scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)",
     [fixture.admin, fixture.terminal, cutoff]);
+  const hasLegacyEffect = evidence !== "no prior effect";
+  if (hasLegacyEffect) {
+    if (evidence === "matching receipt") {
+      const operation = await fixture.sourceOperation({ includeAdjustmentReceipt: true });
+      await operation.upload();
+    } else {
+      await fixture.db.query(`UPDATE public.products SET stock_quantity=7,
+        stock_by_store=jsonb_set(stock_by_store,'{A}','7') WHERE id=$1`, [fixture.product]);
+    }
+    await fixture.db.exec("SET CONSTRAINTS private.stock_history_effect_source_link, private.stock_history_receipt_effect_link IMMEDIATE");
+    expect(await preview()).toMatchObject({ ready: false, reasons: ["UNVALIDATED_STOCK_EFFECTS"] });
+    expect(await scalar(`SELECT jsonb_array_length(private.stock_history_first_opening_legacy_sources(
+      'A',clock_timestamp(),private.stock_history_opening_candidate('A')->'pairs'))`)).toBe(evidence === "matching receipt" ? 1 : 0);
+  }
   await fixture.db.exec(`ALTER TABLE public.stores ADD COLUMN IF NOT EXISTS parent_id text,
     ADD COLUMN IF NOT EXISTS archived_at timestamptz, ADD COLUMN IF NOT EXISTS code text;`);
   await fixture.db.query("UPDATE public.stores SET code=$1 WHERE id='A'", [marker]);
@@ -312,6 +328,13 @@ it("activates a fenced reporting-only opening at database time, including zero s
   await denied(() => activate([{ ...claim, databaseId: randomUUID() }]), "STOCK_CUTOVER_PROOFS_UNCONFIRMED");
   await denied(() => activate([claim], [fixture.admin, fixture.terminal, "https://other.fixture", "A", id]), "STOCK_CUTOVER_SCOPE_UNCONFIRMED");
   expect(await counts()).toEqual([0, 0, 0]);
+  if (evidence === "missing receipt") {
+    await denied(() => activate([claim]), "STOCK_CUTOVER_SOURCE_CHANGED");
+    expect(await counts()).toEqual([0, 0, 0]);
+    expect(await scalar("SELECT count(*) FROM private.stock_history_effect_coverage")).toBe(0);
+    expect(await fixture.stock()).toBe("7");
+    return;
+  }
   const before = await dbTime();
   const opened = await activate([claim]);
   const after = await dbTime();
@@ -321,8 +344,13 @@ it("activates a fenced reporting-only opening at database time, including zero s
   expect(await readReport(opened.cutoff)).toMatchObject({ status: "complete" });
   expect(await readReport(after)).toMatchObject({ reasons: expect.arrayContaining(["INCOMPLETE_MOVEMENTS"]) });
   const pairs = await scalar("SELECT jsonb_object_agg(product_id::text,quantity::text) FROM public.stock_history_openings WHERE baseline_id=$1", [id]);
-  expect(pairs).toEqual({ [fixture.product]: "10", [zeroProduct]: "0" });
-  expect(await fixture.stock()).toBe("10");
+  const expectedBalance = hasLegacyEffect ? "7" : "10";
+  expect(pairs).toEqual({ [fixture.product]: expectedBalance, [zeroProduct]: "0" });
+  expect(await fixture.stock()).toBe(expectedBalance);
+  expect(await scalar("SELECT count(*) FROM public.stock_history_movements")).toBe(0);
+  expect(await scalar("SELECT count(*) FROM private.stock_history_effect_coverage WHERE baseline_id=$1 AND movement_id IS NULL", [id]))
+    .toBe(hasLegacyEffect ? 1 : 0);
+  await expect(readReport(before)).resolves.toMatchObject({ reasons: expect.arrayContaining(["BEFORE_BASELINE"]), rows: [] });
   await scalar("SELECT public.pos_stock_history_release_stocktake_pause($1,$2,$3,$4,$5)", scope);
   expect(await activate([claim])).toEqual(opened);
   await denied(() => activate([{ ...claim, fenceGeneration: randomUUID() }]), "STOCK_CUTOVER_REPLAY_CONFLICT");

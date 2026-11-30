@@ -20,6 +20,7 @@ export async function loadStockHistoryPage(input:StockHistoryRequest):Promise<St
  const request=stockHistoryRequestSchema.parse(input),epoch=sessionEpoch(),native=usesLocalStockHistory();
  const current=()=>{if(sessionEpoch()!==epoch||usesLocalStockHistory()!==native)throw Object.assign(new Error('The signed-in account or database changed. Open the report again.'),{code:'SESSION_CHANGED'});};
  if(native){
+  if(request.verificationDate)throw new Error('The hosted verification cutoff is available in Web Management.');
   const bridge=stockHistoryDesktopReader();
   if(!bridge?.stockHistory)throw new Error('This desktop version does not include the stock-history reader. Update the app before opening this report.');
   const result=await bridge.stockHistory(request);current();
