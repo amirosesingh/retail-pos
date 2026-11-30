@@ -288,7 +288,10 @@ class StockHistoryStore{
      JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.terminalId') download_terminal,
      b.cutoff_at_raw,CONVERT(nvarchar(30),b.cutoff_ticks) cutoff_ticks,b.captured_at_raw,CONVERT(nvarchar(30),b.source_cursor) source_cursor,b.expected_pairs,b.verification_state,
      CONVERT(nvarchar(40),SYSUTCDATETIME(),127)+N'Z' read_at,
-     (SELECT COUNT_BIG(*) FROM dbo.stock_history_movements m WITH(HOLDLOCK,NOWAIT) WHERE m.store_id=h.store_id AND CONVERT(varbinary(max),m.store_id)=CONVERT(varbinary(max),h.store_id) AND m.ingested_cursor IS NULL) pending_count,
+     (SELECT COUNT_BIG(*) FROM dbo.stock_history_movements m WITH(HOLDLOCK,NOWAIT)
+      WHERE m.store_id=h.store_id AND CONVERT(varbinary(max),m.store_id)=CONVERT(varbinary(max),h.store_id)
+       AND m.ingested_cursor IS NULL
+       AND (m.clock_state<>N'verified' OR m.effective_ticks<=CONVERT(decimal(20,0),@history_ticks))) pending_at_cutoff,
      (SELECT COUNT_BIG(*) FROM dbo.stock_history_movements m WITH(HOLDLOCK,NOWAIT) WHERE m.store_id=h.store_id AND CONVERT(varbinary(max),m.store_id)=CONVERT(varbinary(max),h.store_id) AND m.ingested_cursor<=h.committed_cursor
       AND m.effective_ticks>b.cutoff_ticks AND m.effective_ticks<=CONVERT(decimal(20,0),@history_ticks) AND m.clock_state<>N'verified') uncertain_count,
      (SELECT COUNT_BIG(*) FROM dbo.stock_history_movements m WITH(HOLDLOCK,NOWAIT) WHERE m.store_id=h.store_id AND CONVERT(varbinary(max),m.store_id)=CONVERT(varbinary(max),h.store_id) AND m.ingested_cursor<=h.committed_cursor
@@ -316,7 +319,7 @@ class StockHistoryStore{
     downloadMatches);
    const exactOpening=recordedProof&&!period&&meta.cutoff_ticks===cutoffTicks&&
     BigInt(String(meta.baseline_changed_count??0))===0n;
-   const recorded=recordedProof&&!exactOpening&&!input.export&&!closedShift&&!movements;
+   const recorded=recordedProof&&!exactOpening&&!input.verifiedOnly&&!input.export&&!closedShift&&!movements;
    const readAt=recorded?contract.utc(BigInt(meta.coverage_through_ticks)):meta?.read_at;
    const reasons=[];
    if(!recorded&&readAt&&contract.instant(cutoff)>contract.instant(readAt))reasons.push('FUTURE_CUTOFF');
@@ -326,7 +329,7 @@ class StockHistoryStore{
     if(contract.instant(cutoff)<contract.instant(meta.cutoff_at_raw)||(period&&contract.instant(period.start)<=contract.instant(meta.cutoff_at_raw)))reasons.push('BEFORE_BASELINE');
     if((!recorded&&!exactOpening&&meta.coverage_state!=='complete')||meta.coverage_from_ticks==null||meta.coverage_through_ticks==null||
       BigInt(String(meta.coverage_from_ticks??0))>BigInt(String(meta.cutoff_ticks??0))||BigInt(String(meta.coverage_through_ticks??0))<BigInt(cutoffTicks))reasons.push('INCOMPLETE_MOVEMENTS');
-    if(BigInt(String(meta.pending_count??0))>0n)reasons.push('PENDING_UPLOADS');
+    if(BigInt(String(meta.pending_at_cutoff??0))>0n)reasons.push('PENDING_UPLOADS');
     if(!recorded&&BigInt(String(meta.uncertain_count??0))>0n)reasons.push('CLOCK_UNVERIFIED');
     if(!recorded&&BigInt(String(meta.baseline_changed_count??0))>0n)reasons.push('BASELINE_PREHISTORY_CHANGED');
     if(!recorded&&BigInt(String(meta.missing_opening_count??0))>0n)reasons.push('MISSING_OPENING');
@@ -337,8 +340,8 @@ class StockHistoryStore{
    if(reasons.length){
     const latestRecorded=recorded&&reasons.length===1&&reasons[0]==='INCOMPLETE_MOVEMENTS'&&BigInt(cutoffTicks)>BigInt(meta.coverage_through_ticks);
     return{status:reasons.some(reason=>['BEFORE_BASELINE','FUTURE_CUTOFF'].includes(reason))?'unsupported':'incomplete',reasons,cutoff,timeZone:zone,branchId:branch,
-     baselineAt:meta?.cutoff_at_raw??null,coverageThroughTicks:meta?.coverage_through_ticks==null?null:String(meta.coverage_through_ticks),
-     pendingCount:String(meta?.pending_count??0),sourceRevision:revision,...(period?{period}:{}),
+     baselineAt:meta?.cutoff_at_raw??null,coverageThroughTicks:meta?.coverage_through_ticks==null||(input.verifiedOnly&&recordedProof)?null:String(meta.coverage_through_ticks),
+     pendingCount:String(meta?.pending_at_cutoff??0),sourceRevision:revision,...(period?{period}:{}),
      ...(latestRecorded?{readAt,recordedThrough:readAt}:{}),rows:[],next:null};}
    if(movements){
     return {status:'complete',reasons:[],baselineAt:meta.cutoff_at_raw,...await readVerifiedMovements(this.request(tx),movements,meta)};

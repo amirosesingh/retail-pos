@@ -6,7 +6,7 @@ export const stockHistoryRequestSchema=z.object({
  cutoff:exactInstant,timeZone:z.string().min(1).max(100).refine(value=>{try{new Intl.DateTimeFormat('en',{timeZone:value}).format(0);return true;}catch{return false;}},'Choose a valid time zone.'),
  branchId:z.string().min(1).max(128).optional(),after:z.string().uuid().nullable().optional(),
  sourceRevision:z.string().min(1).max(512).nullable().optional(),limit:z.number().int().min(1).max(500).optional(),
- export:z.boolean().optional(),closedShiftId:z.string().uuid().optional(),periodStart:exactInstant.optional(),
+ export:z.boolean().optional(),verifiedOnly:z.boolean().optional(),closedShiftId:z.string().uuid().optional(),periodStart:exactInstant.optional(),
 }).strict();
 const units=z.string().regex(/^-?(?:0|[1-9]\d{0,37})$/);
 const responseSchema=z.object({

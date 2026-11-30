@@ -1,4 +1,6 @@
-/** Transport contract only. Rows must come from the authorized SQL adapter;
+import {stockInstant,stockInstantFromTicks} from './stock-as-of';
+
+/** Rows must come from the authorized SQL adapter.
  * current product stock and activity rows are never historical substitutes. */
 export type StockHistoryRequest={
  cutoff:string;
@@ -8,6 +10,8 @@ export type StockHistoryRequest={
  sourceRevision?:string|null;
  limit?:number;
  export?:boolean;
+ /** Read verified coverage without substituting a provisional recorded timeline. */
+ verifiedOnly?:boolean;
  /** Resolve the exact saved CLOSED instant at the authorized source. */
  closedShiftId?:string;
  /** Optional opening business-day boundary for a movement period with an inclusive cutoff. */
@@ -51,6 +55,19 @@ export function stockHistoryOpeningCutoff(page: StockHistoryPage | null | undefi
  if (page?.status !== 'incomplete' || !page.baselineAt || page.baselineAt === page.cutoff ||
      !page.reasons.length || page.reasons.some(reason => reason !== 'BEFORE_BASELINE' && reason !== 'INCOMPLETE_MOVEMENTS')) return null;
  return page.baselineAt;
+}
+
+/** Each candidate must be read again from the authorized source before display. */
+export function stockHistoryVerificationCandidates(page: StockHistoryPage): string[] {
+ if (page.status !== 'incomplete' || !page.baselineAt) return [];
+ const opening = stockInstant(page.baselineAt), requested = stockInstant(page.cutoff);
+ if (opening >= requested) return [];
+ const candidates = [page.baselineAt];
+ if (!page.recordedThrough && !page.coverage && page.coverageThroughTicks) {
+  const through = BigInt(page.coverageThroughTicks);
+  if (through > opening && through < requested) candidates.unshift(stockInstantFromTicks(through));
+ }
+ return candidates;
 }
 
 export function stockHistoryExplanation(reason:string):string{

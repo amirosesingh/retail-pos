@@ -31,6 +31,9 @@ describe('actual stock-history function with existing current-account scope reso
   rest.mockClear();
   expect(await call({sourceRevision:recordedRevision})).toMatchObject(recorded);
   expect(rest.mock.calls.filter(([path])=>path.startsWith('rpc/')).map(([path])=>path)).toEqual(['rpc/pos_stock_history_recorded_page']);
+  rest.mockClear();
+  expect(await call({verifiedOnly:true})).toMatchObject(unavailable);
+  expect(rest.mock.calls.filter(([path])=>path.startsWith('rpc/')).map(([path])=>path)).toEqual(['rpc/pos_stock_history_page']);
   rest.mockClear();row={...row,role:'admin',role_slug:'admin'};
   expect(await call({export:true})).toMatchObject(unavailable);
   expect(rest.mock.calls.some(([path])=>path==='rpc/pos_stock_history_recorded_page')).toBe(false);

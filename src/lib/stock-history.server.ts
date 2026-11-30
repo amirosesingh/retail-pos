@@ -108,7 +108,7 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
    throw new Error('The recorded stock history returned unexpected evidence.');
   return page;
  };
- const allowRecorded=!request.export&&!request.closedShiftId;
+ const allowRecorded=!request.verifiedOnly&&!request.export&&!request.closedShiftId;
  if(allowRecorded&&request.sourceRevision?.startsWith('stock-history-recorded.v1:')){
   const page=await readRecorded();
   if(page)return page;

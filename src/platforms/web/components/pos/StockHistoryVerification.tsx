@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "@tanstack/react-router";
 import { ClipboardCheck, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -15,24 +15,24 @@ import { usePos } from "@/lib/pos-store";
 import { sessionEpoch } from "@/lib/session-epoch";
 import { canonicalStockInstant } from "@/lib/stock-as-of";
 import { loadStockHistoryPage, readStockRolloutReadiness, recordStockRolloutOpening } from "@/lib/stock-history-client";
-import { stockHistoryExplanation, stockHistoryOpeningCutoff, type StockHistoryPage, type StockHistoryRequest, type StockRolloutOpening, type StockRolloutReadiness } from "@/lib/stock-history-report";
+import { stockHistoryExplanation, stockHistoryVerificationCandidates, type StockHistoryPage, type StockHistoryRequest, type StockRolloutOpening, type StockRolloutReadiness } from "@/lib/stock-history-report";
 import { stockDateTimeInput, stockEndOfDay } from "@/lib/stock-history-selection";
 import { stockHistoryDesktopReader, usesLocalStockHistory } from "@/lib/stock-report-desktop-reader";
+import { subscribeSyncState, syncState } from "@/lib/sync-status";
 import { posTimeZone } from "@/lib/time-zone";
 import { currentPlatform, isWindowsShell } from "@/platform-config/features";
 import { RELEASE_CHANNEL } from "@/lib/release-channel";
 import { ThemedSelect } from "./ThemedSelect";
 
-type Inspection = { request: StockHistoryRequest; running: boolean; report?: StockHistoryPage; error?: string };
+type Inspection = { running: boolean; report?: StockHistoryPage; verifiedCutoff?: string; error?: string };
 
 function desktopHistoryAvailable() {
   return !isWindowsShell() || (typeof window !== "undefined" && usesLocalStockHistory() &&
     Boolean(stockHistoryDesktopReader()?.stockHistory));
 }
 
-function CoverageReadout({ report }: { report: StockHistoryPage }) {
-  const level = report.status === "complete" ? "Verified" : report.status === "incomplete" &&
-    (report.baselineAt || report.coverage || report.recordedThrough) ? "Partially Verified" : "Unavailable";
+function CoverageReadout({ report, verifiedCutoff }: { report: StockHistoryPage; verifiedCutoff?: string }) {
+  const level = report.status === "complete" ? "Verified" : report.status === "incomplete" ? "Waiting for verification" : "Unavailable";
   const dateTime = new Intl.DateTimeFormat(undefined, { timeZone: report.timeZone, dateStyle: "medium", timeStyle: "long" });
   const time = (instant: string) => <time dateTime={instant} title={instant}>{dateTime.format(new Date(instant))}</time>;
   const coverage = report.coverage;
@@ -40,6 +40,7 @@ function CoverageReadout({ report }: { report: StockHistoryPage }) {
     <div className="flex flex-wrap items-center gap-2"><strong className="text-sm">Coverage at selected cutoff</strong><Badge variant="outline">{level}</Badge></div>
     <dl className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
       <div><dt className="text-xs text-muted-foreground">Selected cutoff</dt><dd>{time(report.cutoff)}</dd></div>
+      {verifiedCutoff && <div><dt className="text-xs text-muted-foreground">Earlier verified cutoff</dt><dd>{time(verifiedCutoff)}</dd></div>}
       {report.baselineAt && <div><dt className="text-xs text-muted-foreground">Opening balance recorded at</dt><dd>{time(report.baselineAt)}</dd></div>}
       {report.readAt && <div><dt className="text-xs text-muted-foreground">Last verification read</dt><dd>{time(report.readAt)}</dd></div>}
       {report.recordedThrough && <div><dt className="text-xs text-muted-foreground">Accepted records available through</dt><dd>{time(report.recordedThrough)}</dd></div>}
@@ -72,8 +73,9 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
   const [openingError, setOpeningError] = useState("");
   const [rolloutReadiness, setRolloutReadiness] = useState<StockRolloutReadiness | null>(null);
   const [rolloutReadinessError, setRolloutReadinessError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const lastSyncAt = useSyncExternalStore(subscribeSyncState, () => syncState().lastSyncAt, () => null);
   const sequence = useRef(0);
-  useEffect(() => () => { sequence.current++; }, []);
   const recordSequence = useRef(0);
   useEffect(() => () => { recordSequence.current++; }, []);
 
@@ -92,11 +94,11 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     }
   }
 
-  async function read(request: StockHistoryRequest) {
+  const read = useCallback(async (request: StockHistoryRequest, signal: AbortSignal) => {
     if (!desktopHistoryAvailable()) return;
     const attempt = ++sequence.current, epoch = sessionEpoch();
-    const stillCurrent = () => sequence.current === attempt && sessionEpoch() === epoch && desktopHistoryAvailable();
-    setInspection({ request, running: true });
+    const stillCurrent = () => !signal.aborted && sequence.current === attempt && sessionEpoch() === epoch && desktopHistoryAvailable();
+    setInspection({ running: true });
     setRolloutReadiness(null);
     setRolloutReadinessError("");
     if (mayRecordOpening) void readStockRolloutReadiness(branchId).then(result => {
@@ -104,53 +106,71 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     }, failure => {
       if (stillCurrent()) setRolloutReadinessError(failure instanceof Error ? failure.message : "The rollout writer evidence could not be checked.");
     });
-    try {
-      const report = await loadStockHistoryPage(request);
-      if (!stillCurrent()) return;
-      if (!sameBranchId(report.branchId, branchId) || report.timeZone !== timeZone || report.cutoff !== request.cutoff)
+    async function readCutoff(cutoff: string) {
+      const report = await loadStockHistoryPage({ ...request, cutoff });
+      if (!sameBranchId(report.branchId, branchId) || report.timeZone !== timeZone || report.cutoff !== cutoff)
         throw new Error("The history view returned a different location or cutoff.");
-      setInspection({ request, running: false, report });
-    } catch {
-      if (stillCurrent()) setInspection({ request, running: false, error: "Stock history could not be read for this location and cutoff. Retry verification." });
+      return report;
     }
-  }
+    try {
+      const report = await readCutoff(request.cutoff);
+      if (!stillCurrent()) return;
+      let verifiedCutoff: string | undefined;
+      for (const cutoff of stockHistoryVerificationCandidates(report)) {
+        const earlier = await readCutoff(cutoff).catch(() => null);
+        if (!stillCurrent()) return;
+        if (earlier?.status === "complete" && earlier.baselineAt === report.baselineAt) {
+          verifiedCutoff = earlier.cutoff;
+          break;
+        }
+      }
+      setInspection({ running: false, report, verifiedCutoff });
+    } catch {
+      if (stillCurrent()) setInspection({ running: false, error: "Stock history could not be read for this location and cutoff. Check again." });
+    }
+  }, [branchId, mayRecordOpening, timeZone]);
 
-  function verify() {
-    setDateError("");
+  useEffect(() => {
     const now = new Date(), currentDay = stockDateTimeInput(now, timeZone).slice(0, 10);
+    if (!date) return;
+    let cutoff: string;
     try {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > currentDay) throw new Error();
-      const cutoff = date === currentDay ? canonicalStockInstant(now.toISOString()) : stockEndOfDay(date, timeZone).cutoff;
-      // The source reports its accepted-ledger coverage on the first page. Only
-      // one bounded row is needed to obtain this result and its metadata.
-      void read({ branchId, timeZone, cutoff, limit: 1 });
+      cutoff = date === currentDay ? canonicalStockInstant(now.toISOString()) : stockEndOfDay(date, timeZone).cutoff;
     } catch {
       setDateError("Choose today or an earlier date.");
+      return;
     }
-  }
+    // Batch reconnect and sync notifications and defer until the date input settles.
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => void read({ branchId, timeZone, cutoff, limit: 1, verifiedOnly: true }, controller.signal), 250);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [branchId, date, lastSyncAt, read, refresh, timeZone]);
 
-  const openingCutoff = stockHistoryOpeningCutoff(inspection?.report);
+  useEffect(() => {
+    const onOnline = () => setRefresh(attempt => attempt + 1);
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
+
   return <div className="space-y-4">
-    <form className="flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); if (!inspection?.running) verify(); }}>
+    <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
+      event.preventDefault();
+      if (date && !inspection?.running) setRefresh(attempt => attempt + 1);
+    }}>
       <div className="space-y-1.5">
         <Label htmlFor={inputId}>Verification date · {timeZone}</Label>
         <Input id={inputId} type="date" value={date} max={today} onChange={event => {
           sequence.current++; setInspection(null); setRolloutReadiness(null); setRolloutReadinessError(""); setDateError(""); setDate(event.target.value);
         }} />
       </div>
-      <Button type="submit" disabled={!date || inspection?.running}><ClipboardCheck aria-hidden="true" /> Run Verification</Button>
-      {inspection?.error && <Button type="button" variant="outline" onClick={() => void read(inspection.request)}>Retry Verification</Button>}
+      <Button type="submit" disabled={!date || inspection?.running}><ClipboardCheck aria-hidden="true" /> Check again</Button>
     </form>
     <p className="text-xs text-muted-foreground">{branchName} · Earlier dates use the end of the selected day. Today uses the time the check starts.</p>
     {dateError && <p role="alert" className="text-sm text-destructive">{dateError}</p>}
-    {!inspection && <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-      <Badge variant="outline">Not checked</Badge><span>Run verification to check the selected location and date.</span>
-    </div>}
-    {inspection?.running && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Checking coverage…</p>}
+    {(!inspection && date && !dateError || inspection?.running) && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Checking coverage…</p>}
     {inspection?.error && <p role="alert" className="text-sm text-destructive">{inspection.error}</p>}
-    {inspection?.report && <CoverageReadout report={inspection.report} />}
-    {openingCutoff && <Button type="button" variant="outline"
-      onClick={() => void read({ branchId, timeZone, cutoff: openingCutoff, limit: 1 })}>Verify saved opening time</Button>}
+    {inspection?.report && <CoverageReadout report={inspection.report} verifiedCutoff={inspection.verifiedCutoff} />}
     {mayRecordOpening && rolloutReadinessError && <p role="status" className="text-sm text-muted-foreground">{rolloutReadinessError}</p>}
     {mayRecordOpening && rolloutReadiness && <div className="space-y-1 text-sm text-muted-foreground" role="status">
       {rolloutReadiness.writers > 0 && <p>{rolloutReadiness.confirmed} of {rolloutReadiness.writers} enrolled tills have a current accepted upload check.</p>}
@@ -158,7 +178,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
         : <p>The current writer checks passed. Activation still needs an exact opening cutoff.</p>}
     </div>}
     {mayRecordOpening && <div className="space-y-2 border-t pt-4">
-      <p className="text-sm text-muted-foreground">Save the location’s database quantities at the time of rollout. This does not count physical stock or establish quantities for earlier dates. Run verification to check whether till uploads and later movements are covered.</p>
+      <p className="text-sm text-muted-foreground">Save the location’s database quantities at the time of rollout. A physical count and proof of till uploads and later movements are separate.</p>
       <Button type="button" variant="outline" disabled={recording || opening?.status === "recorded" || opening?.status === "already_verified"}
         onClick={() => void recordOpening()}>{recording ? "Recording opening…" : "Record rollout opening"}</Button>
       {openingError && <p role="alert" className="text-sm text-destructive">{openingError}</p>}

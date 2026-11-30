@@ -1,3 +1,95 @@
+## 30 November — Automatic Stock History on Web Management
+
+The owner wants existing locations to enable automatic stock verification
+from Web Management, starting with Beta Demo Shop and its one registered
+Windows till. Enabling a shop is a one-time authorized action. Updates must
+resume the saved opening and verification progress. Routine checks require
+no operator click, and incomplete evidence must never be presented as fully
+verified. Keep rollout and data changes in the existing approval boundaries.
+
+The owner confirmed this must upgrade an operating shop with months of saved
+business data. Use the existing catalogue, product IDs, location assignments,
+stock quantities, and saved sales, payments, shifts and stock records. Require
+no product re-entry, zero initialization, reimport, or branch replacement.
+Establish the opening as a reporting snapshot of existing scoped quantities at
+the supported cutoff. Retain and continue processing all pending work. Earlier
+dates are verified only when the existing evidence supports those dates.
+
+Online, verification can advance when authoritative receipts support the
+cutoff. Offline, a till retains and displays its last valid downloaded
+coverage and queues new work. An unresolved movement at or before the
+requested time, or a movement without trusted timing, still blocks that
+local report. A later movement with verified timing does not invalidate a
+previously complete report at an earlier supported cutoff.
+
+- Replace the test-only two-till enrollment dependency with an authorized
+  existing-location workflow. Verify the actual terminal and physical SQL
+  identity and account for every enabled stock writer, including hosted
+  routes. Preserve existing registrations and any saved stock history.
+- Establish a single, consistent opening through the application after the
+  writers' accepted work covers the cutoff. Preserve exact product/location
+  identities and explicit zero quantities. Identify a database opening as
+  recorded stock, with physical count and any stocktake pause separately
+  approved. Preserve earlier verified openings on upgrades and retries.
+- Use the existing sync coordinator, pending journal, operation identities,
+  accepted movement receipts and exact source binding. Keep central database
+  acceptance time for offline sales and retain the original sale time
+  separately. Beta already has the rehearsed sale acceptance-time readers
+  from closed PR #499. Review and reuse the relevant parts against current
+  Beta without replacing its newer code. Extend writer acceptance to the
+  other supported stock changes and product births, including explicit zero.
+- Add a hosted, repeatable verification workflow that runs after relevant
+  acceptance and reconnect and catches up automatically after a missed wake.
+  Bind publication to the same opening, approved writer set and exact
+  accepted movements. Advance only to a fully supported cutoff. Show the
+  last verified time and an actionable waiting reason in Web Management and
+  Stock Report. Downloads must install the same verified revision in local SQL
+  before advancing its saved progress.
+- Before activation or release, verify Beta Demo from Web Management with
+  its actual enrolled Windows build and isolated test stock. Rehearse the
+  upgrade on an existing populated database, with nonzero and verified-zero
+  stock and retained sales, payments, shifts, and pending offline work. Compare
+  record IDs, quantities, and saved transaction evidence before and after
+  enabling the feature. Record a sale
+  offline, restart and reconnect, and read back the same operation, lines,
+  payment and single stock change centrally. Verify both the web and local
+  report, exact Before and After including zero, safe duplicate retry, and
+  a cloud-origin stock change returning to the till without an upload echo.
+  Exercise the delayed or absent writer case and resume automatically.
+
+Scope review started from Beta `cfa49d4a8300231445faf3b403a148e8577760d5`.
+On 30 November a fresh read-only check in the isolated Retail POS Beta project
+confirmed Beta Demo Shop has one registered Windows till, zero approved
+writer scopes, zero enrolled tills, zero accepted till coverage checks and
+zero verified openings. The existing native capture depends on pilot
+configuration. The hosted acceptance readers do not publish ongoing
+full-location coverage.
+
+The first source changes automatically read verification after branch/date
+selection, reconnect and native sync updates. The report uses the existing
+authorized reader, keeps the selected cutoff separate from an independently
+verified earlier cutoff, and never counts provisional records as verified.
+The native background read does not extend the operator's idle session. A
+pending movement with proven timing after the cutoff no longer excludes
+earlier verified local coverage. Pending movements with unknown timing or
+at/before the cutoff still block. The local reader changes no business rows,
+pending receipts, sync cursors or existing SQL schema.
+
+Local verification passed 34 mounted Chromium scenarios and 91 disposable
+SQL Server LocalDB groups. The broad stock suite passed 618 tests, and the
+three focused verification and authorization suites passed 57 tests after
+the idle-session check was added. These fixtures cover zero quantities,
+movement Before and After, reconnect refresh, and a stale location response.
+They do not establish installed Beta Demo acceptance.
+
+The remaining implementation is the authorized ordinary-shop writer
+enrollment and automatic server publication of fully proven coverage across
+supported stock writers, with the same evidence reaching the installed till.
+The two-slot synthetic pilot cannot enroll Beta Demo Shop. Preserve the
+reviewed stocktake pause boundary and check the exact migration and target
+before any future live application. Installed Beta Demo acceptance, the
+required GitHub checks and Production promotion are separate pending gates.
+
 ## 30 November — Beta sale and stock report verification before Production
 
 The owner requires Beta sale and Stock Report acceptance before considering

@@ -521,21 +521,25 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
   {
    const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true}));
    const panel=page.getByRole('region',{name:'Stock History Verification'});
-   await panel.getByText('Not checked',{exact:true}).waitFor();
+   await panel.getByText('Verified',{exact:true}).waitFor();
    await panel.getByLabel(/Verification date/).fill('2026-11-05');
-   await panel.getByRole('button',{name:'Run Verification',exact:true}).click();
+   await page.waitForFunction(()=>window.fixture.calls.at(-1)?.cutoff==='2026-11-05T15:59:59.9999999Z');
    await panel.getByText('Verified',{exact:true}).waitFor();
    assert.deepEqual(await page.evaluate(()=>window.fixture.calls.at(-1)),
-    {branchId:'a',timeZone:'Asia/Brunei',cutoff:'2026-11-05T15:59:59.9999999Z',limit:1});
+    {branchId:'a',timeZone:'Asia/Brunei',cutoff:'2026-11-05T15:59:59.9999999Z',limit:1,verifiedOnly:true});
+   await page.evaluate(()=>{window.fixture.deferNext();window.dispatchEvent(new Event('online'));});
+   await page.waitForFunction(()=>window.fixture.pending.length===1);
    await page.evaluate(()=>window.fixture.set({kind:'incomplete'}));
    await panel.getByRole('combobox',{name:'Verification location'}).click();
    await page.getByRole('option',{name:'Fixture B',exact:true}).click();
-   await panel.getByText('Not checked',{exact:true}).waitFor();
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   await page.evaluate(()=>window.fixture.resolve());
    assert.equal(await panel.getByText('Verified',{exact:true}).count(),0);
-   await panel.getByRole('button',{name:'Run Verification',exact:true}).click();
-   await panel.getByText('Unavailable',{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).branchId),'b');
-   passed++;console.log('PASS verification runs for an exact date and clears the result when the location changes');await page.close();
+   await page.evaluate(()=>{window.fixture.set({kind:'complete'});window.dispatchEvent(new Event('online'));});
+   await panel.getByText('Verified',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).branchId),'b');
+   passed++;console.log('PASS selected branch and date are automatically checked, prior scope is cleared, and reconnect retries');await page.close();
   }
   {
    const page=await fresh();await page.evaluate(()=>window.fixture.set({balanceBatch:true,savedOpening:true}));
@@ -551,14 +555,13 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    await page.evaluate(()=>window.fixture.set({verification:true}));
    const panel=page.getByRole('region',{name:'Stock History Verification'});
    await panel.getByLabel(/Verification date/).fill('2026-11-05');
-   await panel.getByRole('button',{name:'Run Verification',exact:true}).click();
-   await panel.getByText('Partially Verified',{exact:true}).waitFor();
-   await panel.getByRole('button',{name:'Verify saved opening time',exact:true}).click();
-   await panel.getByText('Verified',{exact:true}).waitFor();
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   await panel.locator('dt', {hasText:'Earlier verified cutoff'}).locator('..').locator('time[datetime="'+baseline+'"]').waitFor();
+   await panel.locator('dt', {hasText:'Selected cutoff'}).locator('..').locator('time[datetime="2026-11-05T15:59:59.9999999Z"]').waitFor();
    assert.deepEqual(await page.evaluate(()=>window.fixture.calls.at(-1)),
-    {branchId:'a',timeZone:'Asia/Brunei',cutoff:baseline,limit:1});
-   assert.equal(await panel.getByRole('button',{name:'Verify saved opening time',exact:true}).count(),0);
-   passed++;console.log('PASS saved opening uses the exact cutoff and shows the verified stocked and zero quantities');await page.close();
+    {branchId:'a',timeZone:'Asia/Brunei',cutoff:baseline,limit:1,verifiedOnly:true});
+   assert.equal(await panel.getByText('Verified',{exact:true}).count(),0);
+   passed++;console.log('PASS exact saved opening is independently rechecked beside a waiting later cutoff, with verified stocked and zero quantities');await page.close();
   }
   console.log('PASS '+passed+' actual mounted Stock report groups');
  }finally{await browser?.close();await server?.close();}

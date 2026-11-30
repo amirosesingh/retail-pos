@@ -70,7 +70,10 @@ export function stockInstant(value: string): bigint {
   return BigInt(milliseconds) * 10_000n - offset * 600_000_000n + BigInt((parts[7] ?? "").padEnd(7, "0"));
 }
 export function canonicalStockInstant(value:string):string{
-  const ticks=stockInstant(value);
+  return stockInstantFromTicks(stockInstant(value));
+}
+
+export function stockInstantFromTicks(ticks:bigint):string{
   let seconds=ticks/10_000_000n,fraction=ticks%10_000_000n;
   if(fraction<0){seconds--;fraction+=10_000_000n;}
   const date=new Date(Number(seconds*1000n));
