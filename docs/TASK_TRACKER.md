@@ -85,6 +85,25 @@ confirmation, and a branch switch away and back. Hosted notification delivery
 still needs a fresh isolated Beta browser opening and close with matching
 activity and summary read-back.
 
+## 30 November — isolate concurrent relay authority lookups
+
+The Production Worker recorded an HTTP server error on
+`POST /api/v1/pos/activity-preferences` at 19:47:54 Brunei time on November 28.
+Cloudflare reported a promise from another request in `resolveRelayScope`.
+The event preceded v1.4.85 activation at 19:53:13 that evening. Both the
+v1.4.85 tag and the Beta baseline retained the shared in-flight account read.
+Keep concurrent account reads inside the request that owns their network I/O.
+The existing Worker fetch entry owns the scope for direct and framework
+routes without loading the framework on the direct path.
+Preserve fresh permission reads, strict outage handling, existing notification
+scope and all business data.
+
+120 focused tests passed on the current Beta base, including overlapping
+notification requests for the same verified account and an account revocation
+after a completed read. A loopback Workerd smoke test held the first lookup
+and verified that a second request completed with its own branch result.
+TypeScript, scoped lint and the Beta Worker build passed.
+
 ## 23 November — approved two-till protected financial rollout
 
 The owner approved an application-managed protected financial enrollment only
