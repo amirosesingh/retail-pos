@@ -1,3 +1,16 @@
+## 30 November — Windows update from sign-in
+
+Repair the download retry and installation progress on current Beta, including
+the signed-out path and the shared Settings actions. Keep download and restart
+as separate actions, verify local saves before restarting, and preserve pending
+cloud uploads. Windows Beta installer publication requires owner approval.
+
+The signed-out Chromium fixture exercised download retry, the verification
+ring with and without reduced motion, saving status, the installer handoff and
+failure recovery. Production and Beta Windows manifests both served the
+expected package on a bounded byte-range request. A physical till restart
+through a packaged installer remains to be verified.
+
 ## 28 November — Supabase PIN service grants applied on Beta
 
 The owner approved the exact Retail POS Beta migration to align the four

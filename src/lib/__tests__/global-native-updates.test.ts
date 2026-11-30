@@ -8,7 +8,8 @@ const mocks = vi.hoisted(() => ({
   native: true,
   platform: "ios",
   orb: undefined as ComponentProps<typeof NativeUpdateOrb> | undefined,
-  desktop: { supported: true, state: { status: "idle", percent: 0, available: undefined as string | undefined }, installing: false,
+  desktop: { supported: true, state: { status: "idle", percent: 0, available: undefined as string | undefined,
+    stage: undefined as string | undefined }, installing: false,
     check: vi.fn(), download: vi.fn(), install: vi.fn() },
   android: { available: false, state: { supported: true, latest: null as string | null,
     checking: false, downloading: false, percent: 0, readyUri: null as string | null, error: null as string | null },
@@ -25,7 +26,9 @@ vi.mock("@/components/ui/native-update-orb", async importOriginal => {
     return h(original.NativeUpdateOrb, props);
   } };
 });
-vi.mock("@/lib/app-updates", () => ({ useAppUpdates: () => mocks.desktop, updateBridge: () => null }));
+vi.mock("@/lib/app-updates", async load => ({
+  ...await load<typeof import("@/lib/app-updates")>(), useAppUpdates: () => mocks.desktop, updateBridge: () => null,
+}));
 vi.mock("@/platform-config/platform", () => ({ isElectron: () => mocks.native }));
 vi.mock("@/platforms/mobile/android-updates", () => ({ useAndroidUpdates: () => mocks.android }));
 vi.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => mocks.native, getPlatform: () => mocks.platform } }));
@@ -37,7 +40,7 @@ import { DesktopUpdateBanner } from "@/platforms/windows/components/DesktopUpdat
 import { AndroidUpdateBanner } from "@/platforms/mobile/components/AndroidUpdateBanner";
 import { IosUpdateBanner } from "@/platforms/ios/ui";
 
-beforeEach(() => { vi.clearAllMocks(); mocks.native = true; mocks.platform = "ios"; mocks.orb = undefined; });
+beforeEach(() => { vi.clearAllMocks(); mocks.native = true; mocks.platform = "ios"; mocks.orb = undefined; mocks.desktop.state.stage = undefined; });
 describe("global native update controls without an authenticated session", () => {
   it("shows Windows updates before sign-in only while an update exists", () => {
     for (const status of ["idle", "current", "unavailable", "error", "checking"]) {
@@ -58,6 +61,20 @@ describe("global native update controls without an authenticated session", () =>
     expect(renderToStaticMarkup(h(DesktopUpdateBanner))).toBe("");
     expect(mocks.desktop.download).toHaveBeenCalledOnce();
     expect(mocks.desktop.install).toHaveBeenCalledOnce();
+  });
+  it("spins the centered ring during verification and retries a failed verification from sign-in", () => {
+    Object.assign(mocks.desktop.state, { status: "downloading", stage: "verify", available: "1.0.1", percent: 100 });
+    const html = renderToStaticMarkup(h(DesktopUpdateBanner));
+    expect(html).toContain("Verifying downloaded update");
+    expect(html).toMatch(/<svg [^>]*motion-safe:animate-spin[^>]*>/);
+    expect(html).not.toMatch(/<circle [^>]*animate-spin/);
+    expect(mocks.orb?.progress).toBeUndefined();
+    mocks.desktop.state.status = "error";
+    renderToStaticMarkup(h(DesktopUpdateBanner));
+    mocks.orb?.onClick();
+    expect(mocks.desktop.download).toHaveBeenCalledOnce();
+    expect(mocks.desktop.check).not.toHaveBeenCalled();
+    expect(mocks.desktop.install).not.toHaveBeenCalled();
   });
   it("hides Android controls when current and keeps download/install available without sign-in", () => {
     mocks.android.available = false;
@@ -101,5 +118,7 @@ describe("global native update controls without an authenticated session", () =>
     const root = readFileSync("src/routes/__root.tsx", "utf8");
     expect(root.match(/<AppUpdateNotices \/>/g)).toHaveLength(1);
     expect(root.indexOf("<AppUpdateNotices />")).toBeLessThan(root.indexOf("<NativeBoot>"));
+    expect(root.match(/<DesktopCloseSyncStatus \/>/g)).toHaveLength(1);
+    expect(root.slice(root.indexOf("function AppUpdateNotices"), root.indexOf("function TillRuntime"))).toContain("<DesktopCloseSyncStatus />");
   });
 });

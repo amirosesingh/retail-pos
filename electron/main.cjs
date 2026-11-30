@@ -1143,12 +1143,14 @@ async function verifyLocalStorageForExit(requireConnected = false) {
   });
 }
 
-function prepareApplicationClose(forUpdate = false, syncLater = false) {
+function prepareApplicationClose(forUpdate = false, syncLater = false, keepUpdateProgress = false) {
   if(closePreparation)return closePreparation;
   closePreparation=(async()=>{
     let closeStage="renderer";
+    let handingOffUpdate = false;
+    const report = message => reportCloseProgress({ active: true, purpose: keepUpdateProgress ? "update" : "close", message });
     mainWindow?.setEnabled(false);
-    reportCloseProgress({ active: true, message: 'Saving pending activity and finishing local writes…' });
+    report("Saving pending activity and finishing local writes…");
     try {
       if (forUpdate && closeWriteBarrier.active.size) throw new Error("Please finish the current transaction before updating.");
       await flushRendererBeforeClose(forUpdate);
@@ -1158,18 +1160,19 @@ function prepareApplicationClose(forUpdate = false, syncLater = false) {
       const restoring = startupDatabaseRestore;
       if (restoring) {
         closeStage = "local-storage";
-        reportCloseProgress({ active: true, message: "Finishing the local database check…" });
+        report("Finishing the local database check…");
         const settled = await settleWithin(() => restoring);
         if (!settled.ok) throw new Error("The local database check is still finishing. Try closing when it completes.");
       }
       if (forUpdate || syncLater) {
         closeStage = "local-storage";
-        reportCloseProgress({ active: true, message: "Checking saved local data…" });
+        report("Checking saved local data…");
         const checked = await settleWithin(() => verifyLocalStorageForExit(syncLater), SHUTDOWN_SYNC_TIMEOUT_MS);
         if (checked.timedOut) throw new Error("Local database work is still finishing. Try again when it finishes.");
         if (!checked.ok) throw new Error(checked.error?.message ?? "The saved local database could not be read. Retry installation after checking the local connection.");
         // Local verification leaves cloud acknowledgements and pending shift
         // closures for the next authorized synchronization.
+        handingOffUpdate = keepUpdateProgress;
         return { ok: true, locallySaved: true, synchronized: false, syncDeferred: true };
       }
       // Once accepted writes are durable, a signed-out quit needs neither a
@@ -1190,7 +1193,12 @@ function prepareApplicationClose(forUpdate = false, syncLater = false) {
       diagnostics.logConnection("shutdown.prepare.failed",{category:"application",stage:closeStage,code:error?.code??"ECLOSE",message:String(error?.message??error)});
       closeWriteBarrier.reopen();
       return {ok:false,stage:closeStage,error:String(error?.message??error)};
-    } finally { reportCloseProgress({ active: false }); if(mainWindow&&!mainWindow.isDestroyed())mainWindow.setEnabled(true); }
+    } finally {
+      if (!handingOffUpdate) {
+        reportCloseProgress({ active: false });
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setEnabled(true);
+      }
+    }
   })();
   closePreparation.then(result=>{if(!result.ok)closePreparation=null;},()=>{closePreparation=null;});
   return closePreparation;
@@ -3275,15 +3283,17 @@ function registerIpc() {
     } catch (err) { return { ok: false, printers: [], error: fail(err).error }; }
   });
 
-  updater.onInstallFailure(() => {
+  const recoverUpdate = () => {
     shutdownFlushStarted = false;
     quitting = false;
     shutdownFlushComplete = false;
     allowMainWindowClose = false;
     closePreparation = null;
     closeWriteBarrier.reopen();
-    mainWindow?.setEnabled(true);
-  });
+    reportCloseProgress({ active: false });
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setEnabled(true);
+  };
+  updater.onInstallFailure(recoverUpdate);
   ipcMain.handle("update:status", () => updater.status());
   ipcMain.handle("update:history", () => updater.history());
   ipcMain.handle("update:check", () => updater.check());
@@ -3291,19 +3301,15 @@ function registerIpc() {
   installUpdateAfterSync = require("./update-install.cjs").createUpdateInstall({
     updater,
     isBusy: () => closeWriteBarrier.active.size > 0 || Boolean(closePreparation || jobManager.running || localDataPreparePromise) || ["enabled_connecting", "enabled_validating", "enabled_bootstrapping"].includes(databaseService.snapshot().state),
-    prepare: prepareApplicationClose,
+    prepare: forUpdate => prepareApplicationClose(forUpdate, false, true),
     allowQuit: () => {
       // Local saves have completed. Do not intercept electron-updater's quit and
       // replace its installation handoff with the ordinary app.exit path.
       shutdownFlushComplete = true;
       allowMainWindowClose = true;
+      reportCloseProgress({ active: true, purpose: "update", message: "Starting the Windows installer…" });
     },
-    recover: () => {
-      shutdownFlushComplete = false;
-      allowMainWindowClose = false;
-      closePreparation = null;
-      closeWriteBarrier.reopen();
-    },
+    recover: recoverUpdate,
   });
   const updateFromWindow = (event, download) => event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame
     ? installUpdateAfterSync(download)

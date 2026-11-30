@@ -97,7 +97,7 @@ function mainClose({
 } = {}) {
   const source = readFileSync(join(__dirname, '../electron/main.cjs'), 'utf8');
   const declarations = source.slice(source.indexOf('function flushRendererBeforeClose('), source.indexOf('\napp.on("second-instance"'));
-  const calls = [], pendingShiftCloseSync = new Set(['saved-shift']);
+  const calls = [], progress = [], pendingShiftCloseSync = new Set(['saved-shift']);
   const profile = { database: 'isolated_update_fixture' };
   const queries = [];
   const pool = { request: () => ({
@@ -112,7 +112,7 @@ function mainClose({
   const handlers = runInNewContext(declarations + '\n({ prepareApplicationClose })', {
     adminSession: { hasPosAuthority: () => signedIn },
     closePreparation: null, closeWriteBarrier, pendingShiftCloseSync, startupDatabaseRestore,
-    mainWindow: null, reportCloseProgress() {},
+    mainWindow: null, reportCloseProgress(status) { progress.push(status); },
     isManagementDevice: () => false,
     databaseService: { snapshot: () => { calls.push('sql-state'); return { enabled: localEnabled && !localRecoveryPending, configured: true, tradingReady: localEnabled && !localRecoveryPending, localRecoveryPending }; } },
     databaseManager: { pool, profile: { ...profile, database: connectedDatabase }, isConnected: () => true },
@@ -123,7 +123,7 @@ function mainClose({
     settleWithin: async work => { try { return { ok: true, value: await work() }; } catch { return { ok: false }; } },
     diagnostics: { logConnection() {} },
   });
-  return { ...handlers, calls, pendingShiftCloseSync, queries };
+  return { ...handlers, calls, progress, pendingShiftCloseSync, queries };
 }
 
 test('login screen waits for accepted local writes then exits without requiring SQL, sync or a ready installer', async () => {
@@ -261,6 +261,18 @@ test('install accepts durable offline data without an upload or a false ACK', as
   assert.equal(updating.pendingShiftCloseSync.size, 1);
   assert.equal(updating.queries.length, 1);
   assert.ok(!/\b(?:UPDATE|DELETE|INSERT|TRUNCATE)\b/i.test(updating.queries[0]));
+});
+
+test('update preparation keeps progress visible for installer handoff and clears it on a save failure', async () => {
+  const successful = mainClose();
+  assert.equal((await successful.prepareApplicationClose(true, false, true)).ok, true);
+  assert.equal(successful.progress[0].purpose, 'update');
+  assert.equal(successful.progress.at(-1).active, true);
+  assert.match(successful.progress.at(-1).message, /Checking saved local data/);
+  const failed = mainClose({ localRead: async () => { throw new Error('Local storage unavailable'); } });
+  assert.equal((await failed.prepareApplicationClose(true, false, true)).ok, false);
+  assert.equal(failed.progress.at(-1).active, false);
+  assert.ok(failed.calls.includes('reopen'));
 });
 
 test('install waits for the active sync lease before verifying local storage', async () => {
