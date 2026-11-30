@@ -25,6 +25,13 @@ import { RELEASE_CHANNEL } from "@/lib/release-channel";
 import { ThemedSelect } from "./ThemedSelect";
 
 type Inspection = { running: boolean; report?: StockHistoryPage; verifiedCutoff?: string; error?: string };
+const WEB_VERIFICATION_RECHECK_MS = 30_000;
+
+function verificationCutoff(date: string, timeZone: string, now = new Date()): string {
+  const currentDay = stockDateTimeInput(now, timeZone).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > currentDay) throw new Error("Choose today or an earlier date.");
+  return date === currentDay ? canonicalStockInstant(now.toISOString()) : stockEndOfDay(date, timeZone).cutoff;
+}
 
 function desktopHistoryAvailable() {
   return !isWindowsShell() || (typeof window !== "undefined" && usesLocalStockHistory() &&
@@ -64,8 +71,9 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
   branchId: string; branchName: string; timeZone: string; mayRecordOpening: boolean;
 }) {
   const inputId = useId();
-  const today = stockDateTimeInput(new Date(), timeZone).slice(0, 10);
-  const [date, setDate] = useState(today);
+  const now = new Date();
+  const today = stockDateTimeInput(now, timeZone).slice(0, 10);
+  const [selection, setSelection] = useState(() => ({ date: today, cutoff: verificationCutoff(today, timeZone, now) }));
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [dateError, setDateError] = useState("");
   const [recording, setRecording] = useState(false);
@@ -74,6 +82,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
   const [rolloutReadiness, setRolloutReadiness] = useState<StockRolloutReadiness | null>(null);
   const [rolloutReadinessError, setRolloutReadinessError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const web = currentPlatform() === "web";
   const lastSyncAt = useSyncExternalStore(subscribeSyncState, () => syncState().lastSyncAt, () => null);
   const sequence = useRef(0);
   const recordSequence = useRef(0);
@@ -86,7 +95,10 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     setRecording(true); setOpening(null); setOpeningError("");
     try {
       const result = await recordStockRolloutOpening(branchId);
-      if (current()) setOpening(result);
+      if (current()) {
+        setOpening(result);
+        if (result.status !== "waiting") setRefresh(attempt => attempt + 1);
+      }
     } catch (failure) {
       if (current()) setOpeningError(failure instanceof Error ? failure.message : "The rollout opening could not be recorded.");
     } finally {
@@ -98,7 +110,8 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     if (!desktopHistoryAvailable()) return;
     const attempt = ++sequence.current, epoch = sessionEpoch();
     const stillCurrent = () => !signal.aborted && sequence.current === attempt && sessionEpoch() === epoch && desktopHistoryAvailable();
-    setInspection({ running: true });
+    setInspection(previous => previous?.report?.cutoff === request.cutoff
+      ? { ...previous, running: true } : { running: true });
     setRolloutReadiness(null);
     setRolloutReadinessError("");
     if (mayRecordOpening) void readStockRolloutReadiness(branchId).then(result => {
@@ -130,41 +143,69 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     }
   }, [branchId, mayRecordOpening, timeZone]);
 
-  useEffect(() => {
-    const now = new Date(), currentDay = stockDateTimeInput(now, timeZone).slice(0, 10);
-    if (!date) return;
-    let cutoff: string;
+  function selectDate(date: string) {
+    sequence.current++;
+    setInspection(null); setRolloutReadiness(null); setRolloutReadinessError(""); setDateError("");
     try {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > currentDay) throw new Error();
-      cutoff = date === currentDay ? canonicalStockInstant(now.toISOString()) : stockEndOfDay(date, timeZone).cutoff;
+      setSelection({ date, cutoff: date ? verificationCutoff(date, timeZone) : "" });
     } catch {
+      setSelection({ date, cutoff: "" });
       setDateError("Choose today or an earlier date.");
-      return;
     }
+  }
+
+  const { date, cutoff } = selection;
+  const checksCurrentTime = !web && date === today;
+  useEffect(() => {
+    if (!cutoff) return;
+    const requestedCutoff = checksCurrentTime ? canonicalStockInstant(new Date().toISOString()) : cutoff;
     // Batch reconnect and sync notifications and defer until the date input settles.
     const controller = new AbortController();
-    const timer = window.setTimeout(() => void read({ branchId, timeZone, cutoff, limit: 1, verifiedOnly: true }, controller.signal), 250);
+    const timer = window.setTimeout(() => void read({ branchId, timeZone, cutoff: requestedCutoff, limit: 1, verifiedOnly: true }, controller.signal), 250);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [branchId, date, lastSyncAt, read, refresh, timeZone]);
+  }, [branchId, checksCurrentTime, cutoff, lastSyncAt, read, refresh, timeZone]);
 
   useEffect(() => {
-    const onOnline = () => setRefresh(attempt => attempt + 1);
+    const onOnline = () => {
+      if (!web || document.visibilityState === "visible") setRefresh(attempt => attempt + 1);
+    };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
-  }, []);
+  }, [web]);
+
+  const waiting = !inspection?.running && inspection?.report?.status === "incomplete";
+  useEffect(() => {
+    if (!web || !waiting) return;
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        timer = window.setTimeout(() => setRefresh(attempt => attempt + 1), WEB_VERIFICATION_RECHECK_MS);
+      }
+    };
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("offline", schedule);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("offline", schedule);
+    };
+  }, [web, waiting]);
 
   return <div className="space-y-4">
     <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
       event.preventDefault();
-      if (date && !inspection?.running) setRefresh(attempt => attempt + 1);
+      if (cutoff && !inspection?.running) {
+        selectDate(date);
+        setRefresh(attempt => attempt + 1);
+      }
     }}>
       <div className="space-y-1.5">
         <Label htmlFor={inputId}>Verification date · {timeZone}</Label>
-        <Input id={inputId} type="date" value={date} max={today} onChange={event => {
-          sequence.current++; setInspection(null); setRolloutReadiness(null); setRolloutReadinessError(""); setDateError(""); setDate(event.target.value);
-        }} />
+        <Input id={inputId} type="date" value={date} max={today} onChange={event => selectDate(event.target.value)} />
       </div>
-      <Button type="submit" disabled={!date || inspection?.running}><ClipboardCheck aria-hidden="true" /> Check again</Button>
+      <Button type="submit" disabled={!cutoff || inspection?.running}><ClipboardCheck aria-hidden="true" /> Check again</Button>
     </form>
     <p className="text-xs text-muted-foreground">{branchName} · Earlier dates use the end of the selected day. Today uses the time the check starts.</p>
     {dateError && <p role="alert" className="text-sm text-destructive">{dateError}</p>}

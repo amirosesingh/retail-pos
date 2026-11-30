@@ -563,6 +563,35 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    assert.equal(await panel.getByText('Verified',{exact:true}).count(),0);
    passed++;console.log('PASS exact saved opening is independently rechecked beside a waiting later cutoff, with verified stocked and zero quantities');await page.close();
   }
+  {
+   const page=await fresh();
+   await page.clock.install();
+   await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete'}));
+   const panel=page.getByRole('region',{name:'Stock History Verification'});
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   const original=await page.evaluate(()=>window.fixture.calls[0]);
+   await page.evaluate(()=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.fixture.set({kind:'complete'});
+   });
+   await page.clock.fastForward(31000);
+   assert.equal(await page.evaluate(()=>window.fixture.calls.length),1);
+   await page.evaluate(()=>{
+    Reflect.deleteProperty(document,'visibilityState');
+    document.dispatchEvent(new Event('visibilitychange'));
+   });
+   await page.clock.fastForward(31000);
+   await page.clock.runFor(500);
+   await panel.getByText('Verified',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.fixture.calls.slice(0,2)),[original,original]);
+   await page.clock.fastForward(61000);
+   assert.equal(await page.evaluate(()=>window.fixture.calls.length),2);
+   await panel.getByRole('button',{name:'Check again',exact:true}).click();
+   await page.waitForFunction(()=>window.fixture.calls.length===3);
+   assert((await page.evaluate(()=>window.fixture.calls.at(-1).cutoff))>original.cutoff);
+   passed++;console.log('PASS visible Web Management verifies the original cutoff automatically, pauses when hidden and stops after verification');await page.close();
+  }
   console.log('PASS '+passed+' actual mounted Stock report groups');
  }finally{await browser?.close();await server?.close();}
 }

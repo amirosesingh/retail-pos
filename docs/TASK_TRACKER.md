@@ -7,6 +7,21 @@ resume the saved opening and verification progress. Routine checks require
 no operator click, and incomplete evidence must never be presented as fully
 verified. Keep rollout and data changes in the existing approval boundaries.
 
+The owner prioritized completing and accepting the Web Management workflow
+first on 1 December. Verify the requested cutoff, the last independently
+verified evidence, branch isolation, verified zero quantities and Before/After
+movements in the browser. Defer installed Windows and installer verification
+until after the web workflow is accepted.
+
+The Web Management draft now rechecks the same selected cutoff every 30
+seconds while the visible browser is online and the result is waiting for
+verification. It stops after verification. The disposable browser checks cover
+this retry behavior, branch isolation, verified zero and movement Before/After.
+The four focused suites passed 83 tests. The 1 December live Beta read found
+zero verified openings, zero approved writer scopes, zero accepted till
+checks and one unresolved stock effect at Beta Demo Shop. Signed-in live web
+acceptance remains pending. No hosted records or schema changed.
+
 The owner confirmed this must upgrade an operating shop with months of saved
 business data. Use the existing catalogue, product IDs, location assignments,
 stock quantities, and saved sales, payments, shifts and stock records. Require
