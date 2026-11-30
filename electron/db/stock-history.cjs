@@ -282,6 +282,8 @@ class StockHistoryStore{
    const meta=(await request.query(`SELECT b.id baseline_id,h.coverage_state,CONVERT(nvarchar(30),h.committed_cursor) committed_cursor,
      CONVERT(nvarchar(30),h.local_committed_cursor) local_committed_cursor,CONVERT(nvarchar(30),h.coverage_generation) coverage_generation,
      CONVERT(nvarchar(30),h.coverage_from_ticks) coverage_from_ticks,CONVERT(nvarchar(30),h.coverage_through_ticks) coverage_through_ticks,
+     CASE WHEN EXISTS(SELECT 1 FROM OPENJSON(h.terminal_watermarks) parsed
+      WHERE parsed.[key] COLLATE Latin1_General_100_BIN2=N'stockHistoryDownload') THEN 1 ELSE 0 END download_present,
      JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.recorded') recorded_history,
      JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.headCursor') recorded_cursor,
      JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.projectOrigin') download_project,
@@ -307,6 +309,10 @@ class StockHistoryStore{
      WHERE h.store_id=@history_branch AND CONVERT(varbinary(max),h.store_id)=CONVERT(varbinary(max),@history_branch);`)).recordset?.[0];
    const downloadMatches=Boolean(scope.projectOrigin&&scope.terminalId&&
     meta?.download_project===scope.projectOrigin&&meta.download_terminal===scope.terminalId);
+   if(meta?.download_present===1&&!downloadMatches)return{
+    status:'unavailable',reasons:['STOCK_HISTORY_REPLICA_MISMATCH'],cutoff,timeZone:zone,
+    branchId:branch,...(period?{period}:{}),rows:[],next:null,
+   };
    if(scope.requiresReplicaProof&&!downloadMatches)return{
     status:'unavailable',reasons:[meta?.baseline_id?'UNVERIFIED_OPENING':'NO_VERIFIED_OPENING'],cutoff,timeZone:zone,
     branchId:branch,...(period?{period}:{}),rows:[],next:null,

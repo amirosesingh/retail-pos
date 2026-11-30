@@ -481,6 +481,16 @@
   installs the evidence and advances the report head. Preserve local pending
   work, its original payloads, and its acknowledgement path. A report download
   grants no authority to clear a business upload or rewrite current stock.
+- Keep one stock ledger per branch. Tills in the same branch retain their
+  own original upload evidence and synchronize to that branch's opening,
+  movement ledger and cursor. An authorized Management PC may receive several
+  separate branch ledgers for reporting. Web Management may inspect one
+  authorized branch per report or verification request. A native device with
+  neither an assigned branch nor Management PC authority cannot read historical
+  branch ledgers. A downloaded ledger must match the reader's registered
+  recipient and configured project even on shared or repurposed SQL storage.
+  A report read or a branch change never copies, acknowledges or reroutes
+  another branch's pending movements.
 - Conserve each branch's stock in a product merge. In the same authoritative
   operation, credit the surviving product only with quantities from products
   actually accepted for removal. Held products retain their stock and audit

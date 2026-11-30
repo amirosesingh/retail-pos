@@ -24,6 +24,8 @@ export async function authorizeStockHistoryRead(proof:CallerProof,request:Pick<S
  if(!owner&&scope.permissions['page:inventory']===false)throw new Error('Inventory permission is required.');
  if(request.export&&!owner&&(scope.permissions.can_export_reports!==true||scope.permissions['page:reports']===false))throw new Error('Report export permission is required.');
  if(request.closedShiftId&&!owner&&(scope.permissions.can_shift_closing_history_view!==true||scope.permissions['page:shifts']===false))throw new Error('Shift history permission is required for a saved closing cutoff.');
+ if(!scope.storeId&&(scope.kind==='cashier'||scope.terminalId)&&(!scope.managementDevice||scope.managementMobileDevice))
+  throw new Error('This terminal needs an assigned branch to read Stock History. Use an authorized Management PC to view multiple branch ledgers.');
  const branchId=request.branchId??scope.storeId;
  if(!branchId||((scope.storeId||!canCrossBranches(scope))&&(!scope.storeId||!sameBranchId(scope.storeId,branchId))))
   throw new Error('You can only read historical stock for your authorized branch.');
