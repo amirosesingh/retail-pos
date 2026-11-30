@@ -10521,3 +10521,10 @@ for the canonical stock receipt, keep the audit, receipt and effect together,
 and prove exact retries. Preserve the failed synthetic adjustment and its
 pending Stock History movement. Keep production and saved POS profiles outside
 this work. Installer publication remains a separate owner action.
+
+## 30 November — Route approval hold cleanup by supported record type
+
+Production logged three rejected sales PATCH requests filtered by the purchase
+and stock-count approval marker. Keep hold reads, writes and cleanup scoped to
+the two tables that own those columns. Preserve the existing sale correction
+approval and append-only audit path. This fix needs no schema change.
