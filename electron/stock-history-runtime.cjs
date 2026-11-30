@@ -1,6 +1,7 @@
 "use strict";
 
 const { createHash } = require("node:crypto");
+const { performance } = require("node:perf_hooks");
 const { StockHistoryStore } = require("./db/stock-history.cjs");
 const { StockHistoryOutbox } = require("./db/stock-history-outbox.cjs");
 const { createStockHistoryInstaller } = require("./db/stock-history-download.cjs");
@@ -54,17 +55,21 @@ function matchesFinalizedSale(sale, operationId, author) {
     birth.after.shiftId === event.shiftId;
 }
 
-function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, terminal, branch, project, ready, stocktakeBackend }) {
+function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, terminal, branch, project, ready, stocktakeBackend,
+  allowPreopening = false }) {
   const active = pilotEnrollment(enrollment);
-  const sourceContext = () => {
-    if (!active || !ready()) return null;
+  const operationsSource = () => {
+    if (!ready()) return null;
     try {
       const source = cloud.requestContext(false);
-      if (operationsScope(source) !== active.branchId || recordId(source.terminal.tokenId) !== active.terminalId ||
-          source.base !== active.backendOrigin || source.project.projectOrigin !== active.projectOrigin || source.pool !== manager.pool)
-        return null;
-      return source;
+      return source.pool === manager.pool ? { ...source, branchId: operationsScope(source) } : null;
     } catch { return null; }
+  };
+  const sourceContext = () => {
+    if (!active) return null;
+    const source = operationsSource();
+    return source && source.branchId === active.branchId && recordId(source.terminal.tokenId) === active.terminalId &&
+      source.base === active.backendOrigin && source.project.projectOrigin === active.projectOrigin ? source : null;
   };
   const sourceGuard = source => () => {
     const current = sourceContext();
@@ -179,6 +184,43 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
     ...createStockHistoryInstaller(manager, active.databaseGuid), request: input => cloud.downloadStockHistory(input),
   }) : null;
   let downloading = null;
+  let preopeningScope = null;
+  const sameSource = (a, b) => Boolean(a && b && a.pool === b.pool && a.fingerprint === b.fingerprint);
+
+  // Discover the scope on the existing post-sync download lane, outside the
+  // trading lease. The stock observation still runs under that lease.
+  async function refreshPreopeningScope(branchId) {
+    if (!allowPreopening || !session.hasPosAuthority()) return;
+    const source = operationsSource();
+    if (!source || source.branchId !== branchId) return;
+    if (!sameSource(preopeningScope?.source, source))
+      preopeningScope = { source, checkAfter: 0, approvedUntil: 0, observer: null };
+    const state = preopeningScope;
+    if (performance.now() < state.checkAfter) return;
+    state.checkAfter = performance.now() + 30000;
+    state.approvedUntil = 0;
+    const scope = await cloud.stockPreopeningScope({ branchId, terminalId: recordId(source.terminal.tokenId) });
+    if (preopeningScope !== state || !session.hasPosAuthority() || !sameSource(source, operationsSource())) return;
+    state.checkAfter = performance.now() + 300000;
+    state.approvedUntil = scope ? state.checkAfter : 0;
+    if (scope?.databaseId !== state.databaseId) {
+      state.databaseId = scope?.databaseId;
+      state.observer = scope && createStockCoverageFrontierRuntime({
+        manager, keys, session, terminal, branch, project, cloud,
+        context: () => operationsSource()?.fingerprint,
+        expectedDatabaseGuid: scope.databaseId,
+        preopening: true,
+      });
+    }
+  }
+
+  function observeBeforeOpening(branchId, assertLease) {
+    const state = preopeningScope;
+    if (!state?.observer || state.source.branchId !== branchId) return;
+    const stillCurrent = () => assertLease() === true && session.hasPosAuthority() && preopeningScope === state &&
+      performance.now() < state.approvedUntil && sameSource(state.source, operationsSource());
+    if (stillCurrent()) return state.observer.run({ assertLease: stillCurrent });
+  }
 
   return Object.freeze({
     capture, uploader,
@@ -203,7 +245,9 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
       return Boolean(author);
     },
     async observe({ branchId, assertLease }) {
-      if (!frontier || active.branchId !== branchId || !session.hasPosAuthority() || assertLease() !== true) return;
+      if (!session.hasPosAuthority() || assertLease() !== true) return;
+      if (!frontier) return observeBeforeOpening(branchId, assertLease);
+      if (active.branchId !== branchId) return;
       const source = sourceContext();
       if (!source) return;
       const store = new StockHistoryStore(manager, { assertCurrent: sourceGuard(source), expectedDatabaseGuid: active.databaseGuid });
@@ -211,7 +255,8 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
       return frontier.run({ assertLease: () => assertLease() === true && sourceContext()?.fingerprint === source.fingerprint });
     },
     download({ branchId, runInstall }) {
-      if (!downloader || active.branchId !== branchId || downloading || !session.hasPosAuthority()) return;
+      if (!downloader) return refreshPreopeningScope(branchId);
+      if (active.branchId !== branchId || downloading || !session.hasPosAuthority()) return;
       const source = sourceContext();
       if (!source) return;
       const assertSource = sourceGuard(source), epoch = session.epoch();

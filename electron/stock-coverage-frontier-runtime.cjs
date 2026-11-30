@@ -13,9 +13,10 @@ const observed=(state,reason=null)=>Object.freeze({state,...(reason?{reason}:{})
 const sameSnapshot=(a,b)=>a?.available===true&&b?.available===true&&JSON.stringify([a.databaseKey,a.sourceSequence,a.sourceRoot,a.sourceGeneration,a.gapHash,a.pending])===
  JSON.stringify([b.databaseKey,b.sourceSequence,b.sourceRoot,b.sourceGeneration,b.gapHash,b.pending]);
 function createStockCoverageFrontierRuntime({manager,keys,session,terminal,branch,project,context=()=>null,cloud,
- readSnapshot=readStockHistoryFrontierSnapshot,now=()=>performance.now(),expectedDatabaseGuid=null,stocktakeBackend=null}){
+ readSnapshot=readStockHistoryFrontierSnapshot,now=()=>performance.now(),expectedDatabaseGuid=null,stocktakeBackend=null,
+ preopening=false}){
  let active=null,nextAt=0,lastKey=null,lastPool=null,last=observed('unavailable','NOT_OBSERVED'),pending=null;
- const fence=stocktakeBackend&&createStocktakeFence({manager,drain:stocktakeBackend.drain,readSnapshot});
+ const fence=(stocktakeBackend||preopening)&&createStocktakeFence({manager,drain:stocktakeBackend?.drain,readSnapshot});
  function capture(assertLease,forStocktake=false,trace){
   if(typeof assertLease!=='function'||!session.hasPosAuthority?.())fail('ESTOCK_FRONTIER_AUTHOR_UNAVAILABLE');
   const person=session.identity(),device=terminalBinding(terminal()),branchId=contract.identifier(branch());
@@ -51,10 +52,14 @@ function createStockCoverageFrontierRuntime({manager,keys,session,terminal,branc
   assertCurrent();return{binding,branchId,key,pool,subject:person.canonicalSubject,assertCurrent,assertLease,databaseId,trace};
  }
  async function snapshot(capture){
-  capture.assertCurrent();const result=await readSnapshot({manager,branchId:capture.branchId,terminalId:capture.binding.terminalId,assertCurrent:capture.assertCurrent,assertLease:capture.assertLease});
+  capture.assertCurrent();
+  const result=preopening?await fence.enrollmentSnapshot(capture):
+   await readSnapshot({manager,branchId:capture.branchId,terminalId:capture.binding.terminalId,assertCurrent:capture.assertCurrent,assertLease:capture.assertLease});
   capture.assertCurrent();
   if(expectedDatabaseGuid&&result.available&&result.databaseId!==expectedDatabaseGuid)
    return {available:false,reason:'DATABASE_SCOPE_CHANGED'};
+  if(preopening&&result.available&&result.openingAbsent!==true)
+   return {available:false,reason:'OPENING_ALREADY_PRESENT'};
   return result;
  }
  async function originalKey(capture){
@@ -154,7 +159,7 @@ function createStockCoverageFrontierRuntime({manager,keys,session,terminal,branc
     fail('ESTOCK_STOCKTAKE_ENROLLMENT_UNCONFIRMED');
    return result;
  }
- const stocktake=fence&&Object.freeze({
+ const stocktake=stocktakeBackend&&Object.freeze({
   enroll:input=>submitTillProof('enroll',input),
   approveFinancial:input=>submitTillProof('approveFinancial',input),
   async arm({assertLease,stocktakeId}){

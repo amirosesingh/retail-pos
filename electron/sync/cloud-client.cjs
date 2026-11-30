@@ -526,6 +526,19 @@ class CloudClient {
   registerFinancialBoundary(batch) { return this.pushAggregate({...batch,registerFinancialBoundary:true}); }
   requestStockFrontierChallenge(batch){return this.stockFrontierRequest('challenge',batch);}
   acceptStockFrontier(batch){return this.stockFrontierRequest('accept',batch);}
+  async stockPreopeningScope({branchId,terminalId}) {
+    const source=this.requestContext(false),{identifier,fail}=require('../db/stock-history-contract.cjs');
+    if(groupedSettings.operationsScope(source)!==branchId||recordId(source.terminal.tokenId)!==terminalId)
+      fail('ESTOCK_HISTORY_CONTEXT_CHANGED');
+    const result=await this.request({sqlServerStockFrontier:{version:1,action:'preopening-scope',branchId,terminalId:identifier(terminalId,true)}});
+    this.assertRequestContext(source,false);
+    if(result?.ok!==true||result.version!==1||result.branchId!==branchId||result.terminalId!==terminalId)
+      fail('ESTOCK_FRONTIER_ACK_UNCONFIRMED');
+    if(result.preopening===null)return null;
+    if(result.preopening?.projectOrigin!==source.project.projectOrigin)
+      fail('ESTOCK_HISTORY_CONTEXT_CHANGED');
+    return {databaseId:identifier(result.preopening.databaseId,true)};
+  }
   stockFrontierRequest(action,batch){
     const{identifier,fail}=require('../db/stock-history-contract.cjs'),terminal=this.terminalStore.read()??{},branch=terminal.locationId??terminal.storeId??terminal.branchId;
     const fields=action==='challenge'?['branchId','terminalId','challengeId','authorId','keyId']:['branchId','terminalId','frontierJson','proofJson'];

@@ -90,6 +90,41 @@ reviewed stocktake pause boundary and check the exact migration and target
 before any future live application. Installed Beta Demo acceptance, the
 required GitHub checks and Production promotion are separate pending gates.
 
+Owner clarified that the upgrade must start on the existing Beta Demo Windows
+till even if there has never been a verified opening. The first observation
+must accept an explicitly absent opening while keeping ordinary pending work,
+unknown source evidence and a changed physical database as blockers. Use the
+registered Operations terminal and its existing SQL profile and sign-in.
+Keep pre-opening evidence separate from activation and retain the approved
+synthetic pilot and ordinary checkout paths.
+
+The draft now lets the Beta Windows sync coordinator collect a signed
+first-opening observation on an ordinary till without the synthetic pilot
+flag. Discovery runs outside the trading lease and checks the Beta Worker
+origin, Supabase origin, selected location, existing registration and expected
+physical SQL GUID via the scoped Worker setting
+`POS_STOCK_HISTORY_PREOPENING_TILL`. Main checks the actual SQL GUID and
+keeps the normal authority, pending journal, and unknown evidence guards.
+This setting enables observation only. An existing opening is never replaced.
+
+Live read-only investigation found that Beta Demo shares a cluster with one
+other active location. It has one nonzero legacy stock effect on a current
+product with its matching central receipt, but no admitted history movement
+for that effect. The isolated pilot guard cannot certify this shared
+location. Keep that receipt and stock intact. A verified opening still needs
+the existing-shop workflow to account for the legacy effect and all eligible
+writers without touching the neighboring location.
+
+Local checks for this change passed 706 stock and sync regression tests,
+30 real disposable SQL Server pre-opening/frontier groups, 14 existing
+database-upgrade tests, 40 sync-pipeline tests and the 70-table SQL Server
+registry check. TypeScript and the Windows renderer build passed. The
+disposable SQL test recorded a nonzero product and an
+existing checkpoint, then proved that a missing opening is distinct from
+pending work. The test left the profile contents unchanged. Keep PR #514
+draft until hosted setup, opening publication and installed Beta Demo
+acceptance are complete.
+
 ## 30 November — Beta sale and stock report verification before Production
 
 The owner requires Beta sale and Stock Report acceptance before considering

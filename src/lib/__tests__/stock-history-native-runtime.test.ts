@@ -20,7 +20,7 @@ const operations = [{ table: "products", kind: "update", match: { id: product },
 const movement = { operationId: operation, branchId: enrollment.branchId, terminalId: enrollment.terminalId, kind: "transfer" };
 const history = { aggregateId: operation, changes: [{ entity_type: "stock_history_movements" }] };
 
-function fixture(configured: typeof enrollment | null = enrollment) {
+function fixture(configured: typeof enrollment | null = enrollment, allowPreopening = false) {
   const pool = {}, tx = {};
   const terminal = { tokenId: enrollment.terminalId, locationId: enrollment.branchId, deviceUse: "operations", deviceType: "pc",
     deviceBindingProof: "a".repeat(64) };
@@ -28,7 +28,7 @@ function fixture(configured: typeof enrollment | null = enrollment) {
     profile: { id: "fixture" }, pool, fingerprint: "verified-source" };
   const person = { source: "pos", level: "staff", branchId: enrollment.branchId, authorId: actor, canonicalSubject: "pilot-actor" };
   let epoch = 1;
-  const cloud = { requestContext: vi.fn(() => source), assertRequestContext: vi.fn(), pushStockHistory: vi.fn() };
+  const cloud = { requestContext: vi.fn(() => source), assertRequestContext: vi.fn(), pushStockHistory: vi.fn(), stockPreopeningScope: vi.fn() };
   const query = vi.fn();
   class Request {
     input() { return this; }
@@ -38,7 +38,7 @@ function fixture(configured: typeof enrollment | null = enrollment) {
   const prepareKey = vi.fn();
   const signStockEvent = vi.fn(() => ({ signature: "fixture-stock-proof" }));
   const runtime = createStockHistoryRuntime({
-    enrollment: configured, manager, cloud, keys: { prepare: prepareKey, signStockEvent },
+    enrollment: configured, allowPreopening, manager, cloud, keys: { prepare: prepareKey, signStockEvent },
     session: { hasPosAuthority: () => true, identity: () => person, epoch: () => epoch, hasPermission: vi.fn(() => true) },
     terminal: () => terminal, branch: () => enrollment.branchId, project: () => enrollment.projectOrigin, ready: () => true,
   });
@@ -76,6 +76,27 @@ describe("Main stock history pilot scope", () => {
     expect(f.cloud.pushStockHistory).not.toHaveBeenCalled();
     await expect(f.runtime.uploader.upload({ ...history, changes: [...history.changes, { entity_type: "sales" }] },
       enrollment.branchId, enrollment.terminalId)).rejects.toMatchObject({ code: "ESTOCK_HISTORY_ACK_UNCONFIRMED" });
+  });
+
+  it("discovers preopening scope on the Beta download pass without enabling a stock writer", async () => {
+    const stable = fixture(null), beta = fixture(null, true);
+    const branchId = enrollment.branchId;
+    const runInstall = vi.fn();
+    const skipped = { branchId, runInstall };
+    await stable.runtime.download(skipped);
+    expect(stable.cloud.stockPreopeningScope).not.toHaveBeenCalled();
+
+    beta.cloud.stockPreopeningScope.mockResolvedValue(null);
+    await beta.runtime.observe({ branchId, assertLease: () => true });
+    expect(beta.cloud.stockPreopeningScope).not.toHaveBeenCalled();
+    await beta.runtime.download({ ...skipped, branchId: "another-shop" });
+    expect(beta.cloud.stockPreopeningScope).not.toHaveBeenCalled();
+    await beta.runtime.download(skipped);
+    await beta.runtime.download(skipped);
+    expect(beta.cloud.stockPreopeningScope).toHaveBeenCalledExactlyOnceWith({ branchId, terminalId: enrollment.terminalId });
+    expect(beta.runtime.capture).toBeNull();
+    expect(beta.query).not.toHaveBeenCalled();
+    expect(runInstall).not.toHaveBeenCalled();
   });
 
   it("rejects a foreign source before querying SQL or loading authority", async () => {

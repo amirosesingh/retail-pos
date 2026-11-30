@@ -2,13 +2,14 @@ import{createRequire}from'node:module';
 import{createHash,generateKeyPairSync,sign}from'node:crypto';
 import{beforeEach,describe,it,expect,vi}from'vitest';
 import{stockCoverageFrontierJson}from'../../../electron/shared/stock-coverage-frontier.mjs';
-const h=vi.hoisted(()=>({rest:vi.fn(),authority:vi.fn(),caller:vi.fn()}));
+const h=vi.hoisted(()=>({rest:vi.fn(),authority:vi.fn(),caller:vi.fn(),env:vi.fn()}));
 vi.mock('@/core/api/pos-relay.server',()=>({serviceRest:h.rest,verifyRelayCaller:h.caller,hasServiceKey:()=>true,runRelayOp:vi.fn(),runRelayRead:vi.fn()}));
-vi.mock('@/core/api/relay-policy.server',()=>({canCrossBranches:()=>false,resolveRelayScope:async()=>({kind:'terminal',storeId:'a',terminalId:'t',permissions:{},role:'terminal'})}));
+vi.mock('@/core/api/relay-policy.server',()=>({canCrossBranches:()=>false,resolveRelayScope:async(caller:{terminal?:{id?:string}})=>({kind:'terminal',storeId:'a',terminalId:caller.terminal?.id??'t',permissions:{},role:'terminal'})}));
 vi.mock('../management-replica.server',()=>({managementReplicaScope:async()=>null}));
 vi.mock('../session-verify.server',()=>({branchExists:async()=>true}));
 vi.mock('../desktop-database-authority.server',()=>({databaseAuthority:h.authority}));
-vi.mock('../external-supabase-config',()=>({supabaseConfig:()=>({url:'https://stock.fixture',key:'fixture'}),runtimeEnvValue:()=>undefined}));
+vi.mock('../external-supabase-config',()=>({supabaseConfig:()=>({url:'https://stock.fixture',key:'fixture'}),runtimeEnvValue:h.env}));
+vi.mock('../release-channel',()=>({RELEASE_CHANNEL:'beta'}));
 import{handleSyncRequest}from'../sync-endpoint.server';
 const require=createRequire(import.meta.url),protocol=require('../../../electron/security/stock-event-author-protocol.cjs'),pair=generateKeyPairSync('ed25519');
 const author='11111111-1111-4111-8111-111111111111',key='22222222-2222-4222-8222-222222222222',challenge='33333333-3333-4333-8333-333333333333',database='44444444-4444-4444-8444-444444444444';
@@ -24,6 +25,7 @@ function accepted(unknown='0'){
 const requestChallenge=()=>({version:1,action:'challenge',branchId:'a',terminalId:'t',challengeId:challenge,authorId:author,keyId:key});
 const call=(operation:unknown=accepted(),extra={})=>handleSyncRequest(new Request('https://pos.fixture/api/v1/pos/sync',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({terminalToken:'t',deviceBindingProof:'a'.repeat(64),sqlServerStockFrontier:operation,...extra})}));
 beforeEach(()=>{
+ h.env.mockReset();
  h.caller.mockReset().mockResolvedValue({kind:'terminal',storeId:'a',terminal:descriptor});
  h.authority.mockReset().mockResolvedValue({authorId:author,subject:'cashier',branchId:'a',level:'staff',permissions:{can_process_sale:true}});
  h.rest.mockReset().mockImplementation(async(path:string,options:RequestInit)=>{
@@ -35,6 +37,21 @@ beforeEach(()=>{
  });
 });
 describe('same authenticated native relay for stock frontier metadata',()=>{
+ it('offers preopening observation for only the configured Beta Windows registration, without a database write',async()=>{
+  const terminalId='55555555-5555-4555-8555-555555555555';
+  const operation={version:1,action:'preopening-scope',branchId:'a',terminalId};
+  const candidate={backendOrigin:'https://pos.fixture',projectOrigin:'https://stock.fixture',branchId:'a',terminalId,databaseId:database};
+  h.caller.mockResolvedValue({kind:'terminal',storeId:'a',terminal:{...descriptor,id:terminalId}});
+  const scope=()=>call(operation,{terminalToken:terminalId}).then(r=>r.json());
+  expect(await scope()).toMatchObject({ok:true,preopening:null});
+  h.env.mockImplementation((name:string)=>name==='POS_STOCK_HISTORY_PREOPENING_TILL'?JSON.stringify(candidate):undefined);
+  expect(await scope()).toMatchObject({ok:true,preopening:{projectOrigin:'https://stock.fixture',databaseId:database}});
+  candidate.backendOrigin='https://different.fixture';
+  expect(await scope()).toMatchObject({ok:true,preopening:null});
+  expect((await call(operation,{terminalToken:terminalId,deviceBindingProof:undefined})).status).toBe(403);
+  expect((await call({...operation,branchId:'b'},{terminalToken:terminalId})).status).toBe(403);
+  expect(h.rest).not.toHaveBeenCalled();
+ });
  it('routes a bounded challenge without adding a report/stock write entitlement',async()=>{
   const result=await call(requestChallenge());expect(result.status).toBe(200);expect(await result.json()).toMatchObject({ok:true,challenge:{challengeId:challenge,nonce:'A'.repeat(43)}});
   expect(h.authority).not.toHaveBeenCalled();expect(h.rest).toHaveBeenCalledTimes(1);

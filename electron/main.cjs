@@ -99,6 +99,8 @@ const shiftAuthority = new (require("./shift-authority.cjs").ShiftAuthorAuthorit
 const { installedStockHistoryEnrollment, createStockHistoryRuntime } = require("./stock-history-runtime.cjs");
 const stockHistory = createStockHistoryRuntime({
   enrollment: installedStockHistoryEnrollment(process.env),
+  allowPreopening: /^\d+\.\d+\.\d+-beta\.\d+$/.test(app.getVersion()) ||
+    (!app.isPackaged && process.env.POS_RELEASE_CHANNEL === 'beta'),
   manager: databaseManager, cloud: syncCloud, keys: shiftAuthorKeys, session: adminSession,
   terminal:()=>terminalStore.read(), branch:localBranchId, project:()=>cloudCredentials.read({strict:true})?.url,
   stocktakeBackend: {

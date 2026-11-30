@@ -277,6 +277,7 @@ async function readStockHistoryFrontierSnapshot({manager,branchId,terminalId,ass
   if(await store.identity(requestOwner)!==databaseKey){onContextChanged?.('sql-identity');fail('ESTOCK_HISTORY_CONTEXT_CHANGED');}guard();
   const diagnostics=[...gaps.values()].sort((a,b)=>JSON.stringify(a)<JSON.stringify(b)?-1:JSON.stringify(a)>JSON.stringify(b)?1:0);
   const result=Object.freeze({available:true,databaseId,databaseKey,branchId:branch,terminalId:terminal,observedAt,
+   ...(firstStocktake?{openingAbsent:firstOpeningAbsent}:{}),
    sourceSequence:last?.sequence??'0',sourceRoot:last?.root??null,
    sourceGeneration:hash(['stock-history.frontier-state.v1',databaseKey,branch,terminal,streamFingerprints,movementSummaryFingerprints,sourceFingerprints,movementFingerprints,journalFingerprints,
     ...(transaction?[heads,priorOpening]:[])]),

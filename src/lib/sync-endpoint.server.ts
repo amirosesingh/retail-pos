@@ -681,6 +681,7 @@ const bodySchema = z.object({
   sqlServerStocktakeCutover: stocktakeCutoverSchema.optional(),
   sqlServerProductMerge: stockHistoryProductMergeRelaySchema.optional(),
   sqlServerStockFrontier:z.discriminatedUnion('action',[
+    z.object({version:z.literal(1),action:z.literal('preopening-scope'),branchId:z.string().min(1).max(128),terminalId:z.string().uuid()}).strict(),
     z.object({version:z.literal(1),action:z.literal('challenge'),branchId:z.string().min(1).max(128),terminalId:z.string().min(1).max(128),
       challengeId:z.string().uuid(),authorId:z.string().uuid(),keyId:z.string().uuid()}).strict(),
     z.object({version:z.literal(1),action:z.literal('accept'),branchId:z.string().min(1).max(128),terminalId:z.string().min(1).max(128),
@@ -988,7 +989,8 @@ export async function handleSyncRequest(request: Request): Promise<Response> {
   try {
     const { managementReplicaScope } = await import("./management-replica.server");
     const replicaScope = await managementReplicaScope(body);
-    const strictAvailability = groupedRequest || body.sqlServerStockHistoryDownload || body.sqlServerStocktakeCutover || body.sqlServerProductMerge
+    const strictAvailability = groupedRequest || body.sqlServerStockHistoryDownload || body.sqlServerStocktakeCutover || body.sqlServerProductMerge ||
+      body.sqlServerStockFrontier?.action === 'preopening-scope'
       ? { strictAvailability: true } : undefined;
     const caller = replicaScope ? null : await verifyRelayCaller(body,
       body.sqlServerProductMerge ? { strictAvailability: true, rejectUnboundCashier: true } : strictAvailability);
@@ -1095,9 +1097,12 @@ export async function handleSyncRequest(request: Request): Promise<Response> {
 
   if(body.sqlServerStockFrontier){
     if(!verifiedTerminal||!scope.terminalId)return Response.json({ok:false,code:'TERMINAL_REQUIRED',error:'A verified terminal is required.'},{status:403});
+    if(body.sqlServerStockFrontier.action==='preopening-scope'&&(!body.deviceBindingProof||scope.stale||
+      scope.terminalId!==verifiedTerminal.id||scope.storeId!==verifiedTerminal.branchId))
+      return Response.json({ok:false,code:'SYNC_BRANCH_FORBIDDEN'},{status:403});
     try{
       const{stockCoverageFrontierOperation}=await import('./stock-coverage-frontier.server');
-      return Response.json(await stockCoverageFrontierOperation(body.sqlServerStockFrontier,verifiedTerminal));
+      return Response.json(await stockCoverageFrontierOperation(body.sqlServerStockFrontier,verifiedTerminal,request.url));
     }catch(error){
       const known=error&&typeof error==='object'&&'status'in error&&'code'in error;
       return Response.json({ok:false,code:known?error.code:'ESTOCK_FRONTIER_UNAVAILABLE',error:'Stock writer coverage remains unconfirmed. No stock or saved work was changed.'},{status:known?Number(error.status):503});

@@ -57,6 +57,21 @@ async function source({sourceId=id(),operationId=operation,guid=databaseId,store
  databaseId=String((await pool.request().query('SELECT database_guid FROM sys.database_recovery_status WHERE database_id=DB_ID();')).recordset[0].database_guid).toLowerCase();
  operation=id();product=id();
  await pool.request().input('id',product).query("INSERT dbo.products(id,name,sku,stock_by_store) VALUES(@id,N'Fixture',N'00001',N'{\"a\":3,\"A\":99}');");
+ const beforePreopening=await saved(),preopening=new sql.Transaction(pool);
+ await preopening.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+ try{
+  const observed=await read({...options(),transaction:preopening,firstStocktake:true});
+  assert.equal(observed.available,true);assert.equal(observed.databaseId,databaseId);assert.equal(observed.openingAbsent,true);
+  assert.deepEqual(observed.pending,{business:'0',metadata:'0',unsigned:'0',unknown:'0'});
+  assert.equal(observed.coverageProven,false);
+  await new sql.Request(preopening).input('id',id()).query(`
+   INSERT dbo.sync_change_journal(entity_type,entity_id,operation,branch_id,entity_version,aggregate_id)
+   VALUES(N'products',N'fixture',N'update',N'a',1,@id);`);
+  const pending=await read({...options(),transaction:preopening,firstStocktake:true});
+  assert.equal(pending.openingAbsent,true);assert.equal(pending.pending.business,'1');assert.equal(pending.coverageProven,false);
+ }finally{await preopening.rollback();}
+ assert.equal(await saved(),beforePreopening);
+ pass('a populated existing SQL profile can prove it has no opening while retained work stays pending and no coverage is granted');
  const store=new StockHistoryStore(manager),tx=new sql.Transaction(pool);await tx.begin();
  try{
   await store.ensureHead(tx,'a');
