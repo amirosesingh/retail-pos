@@ -52,6 +52,8 @@ export type StockRolloutOpening =
  | {status:'recorded';branchId:string;cutoff:string;productCount:number}
  | {status:'waiting';branchId:string;reasons:string[]};
 export type StockRolloutReadiness={branchId:string;writers:number;confirmed:number;reasons:string[]};
+export type StockRolloutEnrollment={branchId:string;status:'enrolled'}|
+ {branchId:string;status:'waiting';reasons:string[]};
 
 export function stockHistoryOpeningCutoff(page: StockHistoryPage | null | undefined): string | null {
  if (page?.status !== 'incomplete' || !page.baselineAt || page.baselineAt === page.cutoff ||
@@ -94,6 +96,8 @@ export function stockHistoryExplanation(reason:string):string{
   case 'CAPTURE_CONTRACT_UNVERIFIED':return 'The stock history capture schema could not be verified.';
   case 'UNSCOPED_STOCK_PAIRS':return 'Some stocked products could not be matched to this location’s catalogue.';
   case 'ROLLOUT_SCOPE_UNCONFIRMED':return 'This location has no approved writer scope for ledger activation.';
+  case 'ROLLOUT_EXISTING_SHOP_NOT_CONFIGURED':return 'The Beta server still needs the approved till and local SQL Server database for this location.';
+  case 'ROLLOUT_EXISTING_SHOP_SLOT_IN_USE':return 'An existing location is already enrolled in this rollout.';
   case 'ROLLOUT_WRITER_ROSTER_UNCONFIRMED':return 'The registered stock writers need to be reconciled with this location’s approved scope.';
   case 'ROLLOUT_WRITERS_PENDING':return 'Some tills still need to confirm their latest stock uploads.';
   case 'MANAGEMENT_LOCAL_HISTORY_UNAVAILABLE':return 'Historical stock on a management terminal uses its authorized online report.';

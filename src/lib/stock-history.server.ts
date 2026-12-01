@@ -1,5 +1,5 @@
 import type {CallerProof} from './privileged-caller.server';
-import type {StockHistoryPage,StockHistoryRequest,StockRolloutOpening,StockRolloutReadiness} from './stock-history-report';
+import type {StockHistoryPage,StockHistoryRequest,StockRolloutEnrollment,StockRolloutOpening,StockRolloutReadiness} from './stock-history-report';
 import {checkedStockHistoryPage,stockHistoryRequestSchema} from './stock-history-validation';
 import {sameBranchId} from './branch-id';
 import {stockDateTimeInput} from './stock-history-selection';
@@ -65,6 +65,34 @@ export async function readStockRolloutReadiness(proof:CallerProof,branch:string)
   confirmed:z.number().int().min(0).max(16),reasons:z.array(z.string().max(64)).max(10)}).parse(payload);
  if(!sameBranchId(result.branchId,branchId)||result.confirmed>result.writers)throw new Error('The rollout source returned invalid writer evidence.');
  return result;
+}
+
+export async function enrollExistingStockShop(proof:CallerProof,branch:string,requestUrl:string):Promise<StockRolloutEnrollment>{
+ const {scope,branchId}=await authorizeStockRollout(proof,branch);
+ if(scope.kind!=='staff'||scope.terminalId)throw new Error('Existing-shop enrollment requires a Web Management administrator.');
+ const [{serviceRest},{supabaseConfig},{configuredStockPreopeningTill}]=await Promise.all([
+  import('@/core/api/pos-relay.server'),import('./external-supabase-config'),import('./stock-coverage-frontier.server'),
+ ]);
+ const project=new URL(supabaseConfig().url).origin;
+ const device=configuredStockPreopeningTill(branchId,project,requestUrl);
+ if(!device)return{branchId,status:'waiting',reasons:['ROLLOUT_EXISTING_SHOP_NOT_CONFIGURED']};
+ const response=await serviceRest('rpc/pos_stock_history_enroll_existing_shop',{method:'POST',redirect:'error',body:JSON.stringify({
+  p_actor:scope.staffUserId,p_terminal:null,p_project:project,p_branch:branchId,p_writer:device.terminalId,p_database:device.databaseId,
+ })});
+ const payload=await response.json().catch(()=>null);
+ if(!response.ok){
+  if(response.status===404&&payload?.code==='PGRST202'&&String(payload.message).includes('pos_stock_history_enroll_existing_shop'))
+   return{branchId,status:'waiting',reasons:['SCHEMA_NOT_INSTALLED']};
+  if(payload?.code==='55P03'||payload?.message==='STOCK_CUTOVER_ENROLLMENT_BUSY')
+   throw new Error('A stock operation is in progress. Try enrollment again when it finishes.');
+  if(payload?.message==='STOCK_CUTOVER_ROSTER_UNCONFIRMED')
+   return{branchId,status:'waiting',reasons:['ROLLOUT_WRITER_ROSTER_UNCONFIRMED']};
+  throw new Error('The shop could not be enrolled for Stock History.');
+ }
+ return z.discriminatedUnion('status',[
+  z.object({branchId:z.literal(branchId),status:z.literal('enrolled')}).strict(),
+  z.object({branchId:z.literal(branchId),status:z.literal('waiting'),reasons:z.array(z.string().max(64)).min(1).max(10)}).strict(),
+ ]).parse(payload);
 }
 
 export async function recordStockRolloutOpening(proof:CallerProof,branch:string):Promise<StockRolloutOpening>{

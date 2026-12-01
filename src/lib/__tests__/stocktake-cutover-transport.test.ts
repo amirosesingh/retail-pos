@@ -169,4 +169,26 @@ describe("verified Stock Report cutover transport", () => {
     serviceRest.mockResolvedValueOnce(Response.json({ ...result, cutoff: "2026-11-21" }));
     expect((await request()).status).toBe(503);
   });
+
+  it("keeps an existing Beta shop on the exact one-till rollout route", async () => {
+    runtimeEnvValue.mockImplementation(name => name === "POS_STOCK_HISTORY_PREOPENING_TILL" ? JSON.stringify({
+      backendOrigin: "https://relay.fixture", projectOrigin: "https://beta.fixture", branchId: "A", terminalId, databaseId,
+    }) : undefined);
+    const cutoff = "2026-11-21T00:01:00.0000000Z";
+    const proof = { terminalId, databaseId, challengeId: terminalId, fenceGeneration: stocktakeId,
+      localFencedAt: cutoff, localExpiresAt: "2026-11-21T00:05:00.0000000Z" };
+    const request = (proofs = [proof], origin = "https://relay.fixture") => stocktakeCutover(
+      { ...scope, action: "activate-rollout", proofs }, terminal, "verified-admin", signal, `${origin}/api/v1/pos/sync`);
+    expect((await request([proof, proof])).status).toBe(403);
+    expect((await request([{ ...proof, databaseId: stocktakeId }])).status).toBe(403);
+    expect((await request([proof], "https://other.fixture")).status).toBe(403);
+    release.value = "stable";
+    expect((await request()).status).toBe(403);
+    expect(serviceRest).not.toHaveBeenCalled();
+    release.value = "beta";
+    serviceRest.mockResolvedValueOnce(Response.json({ branchId: "A", baselineId: stocktakeId, cutoff,
+      verificationState: "verified", openingKind: "system_snapshot", productCount: 2 }));
+    expect((await request()).status).toBe(200);
+    expect(serviceRest).toHaveBeenCalledWith("rpc/pos_stock_history_activate_rollout", expect.objectContaining({ redirect: "error" }));
+  });
 });

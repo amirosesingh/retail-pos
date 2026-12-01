@@ -2,6 +2,7 @@ import { z } from "zod";
 import { serviceRest } from "@/core/api/pos-relay.server";
 import { runtimeEnvValue, supabaseConfig } from "./external-supabase-config";
 import { RELEASE_CHANNEL } from "./release-channel";
+import { configuredStockPreopeningTill } from "./stock-coverage-frontier.server";
 import type { VerifiedTerminalDescriptor } from "./terminal-binding.server";
 
 const uuid = z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
@@ -80,15 +81,25 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
   let parameters: Record<string, unknown> = tillProof ? scope : { ...scope, p_id: input.stocktakeId };
   if (tillProof || rollout) {
     const pilot = boundPilot(input.branchId, projectOrigin, requestUrl);
-    if (!pilot) return Response.json({ ok: false, code: "STOCK_CUTOVER_SCOPE_DENIED" }, { status: 403 });
-    const admitted = rollout
-      ? pilot.allowRolloutActivation === true && pilot.tills.some(till => till.terminalId === input.terminalId) &&
-        input.proofs.length === pilot.tills.length && pilot.tills.every(till =>
-          input.proofs.some(proof => proof.terminalId === till.terminalId && proof.databaseId === till.databaseId))
-      : (input.action !== "approve-financial" || pilot.allowFinancialApproval === true) &&
-        pilot.tills.some(till => till.terminalId === input.terminalId && till.databaseId === input.databaseId);
-    if (!admitted) return Response.json({ ok: false, code: "STOCK_CUTOVER_SCOPE_DENIED" }, { status: 403 });
-    if (tillProof) {
+    if (rollout) {
+      if (pilot) {
+        if (pilot.allowRolloutActivation !== true || !pilot.tills.some(till => till.terminalId === input.terminalId) ||
+            input.proofs.length !== pilot.tills.length || !pilot.tills.every(till =>
+              input.proofs.some(proof => proof.terminalId === till.terminalId && proof.databaseId === till.databaseId)))
+          return Response.json({ ok: false, code: "STOCK_CUTOVER_SCOPE_DENIED" }, { status: 403 });
+      } else {
+        // The ordinary till still needs the same owned lease and local fence.
+        // This admission binds the request to the approved physical writer.
+        const existing = configuredStockPreopeningTill(input.branchId, projectOrigin, requestUrl);
+        if (syntheticBranch.safeParse(input.branchId).success || !existing || existing.terminalId !== input.terminalId ||
+            input.proofs.length !== 1 || input.proofs[0]?.terminalId !== existing.terminalId ||
+            input.proofs[0]?.databaseId !== existing.databaseId)
+          return Response.json({ ok: false, code: "STOCK_CUTOVER_SCOPE_DENIED" }, { status: 403 });
+      }
+    } else if (tillProof) {
+      if (!pilot || (input.action === "approve-financial" && pilot.allowFinancialApproval !== true) ||
+          !pilot.tills.some(till => till.terminalId === input.terminalId && till.databaseId === input.databaseId))
+        return Response.json({ ok: false, code: "STOCK_CUTOVER_SCOPE_DENIED" }, { status: 403 });
       parameters = { ...scope, p_database: input.databaseId, p_challenge: input.challengeId,
         ...(input.action === "enroll" ? { p_previous: pilot.previousBranchId, p_marker: pilot.marker, p_cohort: pilot.tills } : {}) };
     }

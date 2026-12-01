@@ -1,13 +1,18 @@
 import {getPosCallerAuth} from './pos-caller-auth';
 import {hostedFunction} from './hosted-function-client';
-import {loadStockHistoryPageDirect,readStockRolloutReadinessDirect,recordStockRolloutOpeningDirect} from './stock-history.functions';
+import {enrollExistingStockShopDirect,loadStockHistoryPageDirect,readStockRolloutReadinessDirect,recordStockRolloutOpeningDirect} from './stock-history.functions';
 import {checkedStockHistoryPage,stockHistoryRequestSchema} from './stock-history-validation';
 import {sessionEpoch} from './session-epoch';
 import {stockHistoryDesktopReader,usesLocalStockHistory} from './stock-report-desktop-reader';
-import type {StockHistoryPage,StockHistoryRequest,StockRolloutOpening,StockRolloutReadiness} from './stock-history-report';
+import type {StockHistoryPage,StockHistoryRequest,StockRolloutEnrollment,StockRolloutOpening,StockRolloutReadiness} from './stock-history-report';
 const hosted=hostedFunction('stock-history.page',loadStockHistoryPageDirect);
 const rollout=hostedFunction('stock-history.rollout-opening',recordStockRolloutOpeningDirect);
 const rolloutReadiness=hostedFunction('stock-history.rollout-readiness',readStockRolloutReadinessDirect);
+const existingShopEnrollment=hostedFunction('stock-history.enroll-existing-shop',enrollExistingStockShopDirect);
+export async function enrollExistingStockShop(branchId:string):Promise<StockRolloutEnrollment>{
+ const proof=await getPosCallerAuth();
+ return existingShopEnrollment({data:{...proof,branchId}});
+}
 export async function readStockRolloutReadiness(branchId:string):Promise<StockRolloutReadiness>{
  const proof=await getPosCallerAuth();
  return rolloutReadiness({data:{...proof,branchId}});

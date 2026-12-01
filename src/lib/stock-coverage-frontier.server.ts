@@ -10,7 +10,7 @@ type Base={version:1;branchId:string;terminalId:string};
 export type StockCoverageFrontierOperation=Base&({action:'preopening-scope'}|{action:'challenge';challengeId:string;authorId:string;keyId:string}|{action:'accept';frontierJson:string;proofJson:string});
 const encoder=new TextEncoder(),fail=(code='ESTOCK_FRONTIER_UNCONFIRMED',status=503):never=>{throw new ShiftAuthorError(code,'Stock writer coverage remains unconfirmed.',status);};
 
-function preopeningScope(input:Base,projectOrigin:string,requestUrl:string|undefined){
+export function configuredStockPreopeningTill(branchId:string,projectOrigin:string,requestUrl:string|undefined){
  if(RELEASE_CHANNEL!=='beta'||!requestUrl)return null;
  const origin=new URL(requestUrl).origin;
  if(!origin.startsWith('https://'))return null;
@@ -19,9 +19,11 @@ function preopeningScope(input:Base,projectOrigin:string,requestUrl:string|undef
  let configured:Record<string,unknown>;
  try{configured=JSON.parse(raw);}catch{return null;}
  if(!configured||Object.keys(configured).length!==5||configured.backendOrigin!==origin||
-    configured.projectOrigin!==projectOrigin||configured.branchId!==input.branchId||configured.terminalId!==input.terminalId||
-    typeof configured.databaseId!=='string'||!(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/).test(configured.databaseId))return null;
- return{projectOrigin,databaseId:configured.databaseId};
+    configured.projectOrigin!==projectOrigin||configured.branchId!==branchId)return null;
+ const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ const {terminalId,databaseId}=configured;
+ if(typeof terminalId!=='string'||typeof databaseId!=='string'||!uuid.test(terminalId)||!uuid.test(databaseId))return null;
+ return{terminalId,databaseId};
 }
 
 /** Verified native sync lane only. No opening/stock/financial acknowledgement. */
@@ -32,7 +34,9 @@ export async function stockCoverageFrontierOperation(input:StockCoverageFrontier
  if(input.version!==1||!['challenge','accept','preopening-scope'].includes(input.action)||encoder.encode(JSON.stringify(input)).length>20480)return fail('ESTOCK_FRONTIER_INVALID',400);
  if(input.action==='preopening-scope'){
   if(input.branchId!==terminal.branchId)return fail('SYNC_BRANCH_FORBIDDEN',403);
-  return{ok:true,version:1,branchId:input.branchId,terminalId:terminal.id,preopening:preopeningScope(input,project,requestUrl)};
+  const approved=configuredStockPreopeningTill(input.branchId,project,requestUrl);
+  const preopening=approved?.terminalId===input.terminalId?{projectOrigin:project,databaseId:approved.databaseId}:null;
+  return{ok:true,version:1,branchId:input.branchId,terminalId:terminal.id,preopening};
  }
  if(input.action==='challenge'){
   challengeId=input.challengeId;endpoint='pos_stock_history_frontier_challenge';

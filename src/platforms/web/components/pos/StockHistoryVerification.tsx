@@ -14,8 +14,8 @@ import { useAuth } from "@/lib/pos-auth";
 import { usePos } from "@/lib/pos-store";
 import { sessionEpoch } from "@/lib/session-epoch";
 import { canonicalStockInstant } from "@/lib/stock-as-of";
-import { loadStockHistoryPage, readStockRolloutReadiness, recordStockRolloutOpening } from "@/lib/stock-history-client";
-import { stockHistoryExplanation, stockHistoryVerificationCandidates, type StockHistoryPage, type StockHistoryRequest, type StockRolloutOpening, type StockRolloutReadiness } from "@/lib/stock-history-report";
+import { enrollExistingStockShop, loadStockHistoryPage, readStockRolloutReadiness, recordStockRolloutOpening } from "@/lib/stock-history-client";
+import { stockHistoryExplanation, stockHistoryVerificationCandidates, type StockHistoryPage, type StockHistoryRequest, type StockRolloutEnrollment, type StockRolloutOpening, type StockRolloutReadiness } from "@/lib/stock-history-report";
 import { stockDateTimeInput, stockEndOfDay } from "@/lib/stock-history-selection";
 import { stockHistoryDesktopReader, usesLocalStockHistory } from "@/lib/stock-report-desktop-reader";
 import { subscribeSyncState, syncState } from "@/lib/sync-status";
@@ -79,6 +79,9 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
   const [recording, setRecording] = useState(false);
   const [opening, setOpening] = useState<StockRolloutOpening | null>(null);
   const [openingError, setOpeningError] = useState("");
+  const [enrolling, setEnrolling] = useState(false);
+  const [enrollment, setEnrollment] = useState<StockRolloutEnrollment | null>(null);
+  const [enrollmentError, setEnrollmentError] = useState("");
   const [rolloutReadiness, setRolloutReadiness] = useState<StockRolloutReadiness | null>(null);
   const [rolloutReadinessError, setRolloutReadinessError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -89,8 +92,26 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
   const hostedCutoff = useRef<string | null>(null);
   useEffect(() => () => { recordSequence.current++; }, []);
 
+  async function enrollTill() {
+    if (!mayRecordOpening || enrolling || recording) return;
+    const attempt = ++recordSequence.current, epoch = sessionEpoch();
+    const current = () => recordSequence.current === attempt && sessionEpoch() === epoch;
+    setEnrolling(true); setEnrollment(null); setEnrollmentError("");
+    try {
+      const result = await enrollExistingStockShop(branchId);
+      if (current()) {
+        setEnrollment(result);
+        if (result.status === "enrolled") setRefresh(attempt => attempt + 1);
+      }
+    } catch (failure) {
+      if (current()) setEnrollmentError(failure instanceof Error ? failure.message : "The till could not be enrolled.");
+    } finally {
+      if (current()) setEnrolling(false);
+    }
+  }
+
   async function recordOpening() {
-    if (!mayRecordOpening || recording) return;
+    if (!mayRecordOpening || enrolling || recording) return;
     const attempt = ++recordSequence.current, epoch = sessionEpoch();
     const current = () => recordSequence.current === attempt && sessionEpoch() === epoch;
     setRecording(true); setOpening(null); setOpeningError("");
@@ -167,7 +188,8 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
 
   const { date, cutoff, sampleCurrent } = selection;
   const checksCurrentTime = !web && date === today;
-  const samplesHostedTime = web && sampleCurrent;
+  const useDatabaseClock = RELEASE_CHANNEL === "beta" && web;
+  const samplesHostedTime = useDatabaseClock && sampleCurrent;
   useEffect(() => {
     if (!cutoff) return;
     // Batch reconnect and sync notifications and defer until the date input settles.
@@ -222,7 +244,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
       </div>
       <Button type="submit" disabled={!cutoff || inspection?.running}><ClipboardCheck aria-hidden="true" /> Check again</Button>
     </form>
-    <p className="text-xs text-muted-foreground">{branchName} · Earlier dates use the end of the selected day. Today uses {web ? "the database time when" : "the time"} the check starts.</p>
+    <p className="text-xs text-muted-foreground">{branchName} · Earlier dates use the end of the selected day. Today uses {useDatabaseClock ? "the database time when" : "the time"} the check starts.</p>
     {dateError && <p role="alert" className="text-sm text-destructive">{dateError}</p>}
     {(!inspection && date && !dateError || inspection?.running) && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Checking coverage…</p>}
     {inspection?.error && <p role="alert" className="text-sm text-destructive">{inspection.error}</p>}
@@ -234,8 +256,17 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
         : <p>The current writer checks passed. Activation still needs an exact opening cutoff.</p>}
     </div>}
     {mayRecordOpening && <div className="space-y-2 border-t pt-4">
+      {(enrolling || rolloutReadiness?.reasons.includes("ROLLOUT_SCOPE_UNCONFIRMED")) && enrollment?.status !== "enrolled" &&
+        <Button type="button" variant="outline" disabled={enrolling || recording} onClick={() => void enrollTill()}>
+          {enrolling ? "Enrolling till…" : "Enroll existing till"}
+        </Button>}
+      {enrollmentError && <p role="alert" className="text-sm text-destructive">{enrollmentError}</p>}
+      {enrollment && <p role="status" className="text-sm text-muted-foreground">
+        {enrollment.status === "enrolled" ? "Till enrolled. The verified opening still needs to be published."
+          : enrollment.reasons.map(stockHistoryExplanation).join(" ")}
+      </p>}
       <p className="text-sm text-muted-foreground">Save the location’s database quantities at the time of rollout. A physical count and proof of till uploads and later movements are separate.</p>
-      <Button type="button" variant="outline" disabled={recording || opening?.status === "recorded" || opening?.status === "already_verified"}
+      <Button type="button" variant="outline" disabled={enrolling || recording || opening?.status === "recorded" || opening?.status === "already_verified"}
         onClick={() => void recordOpening()}>{recording ? "Recording opening…" : "Record rollout opening"}</Button>
       {openingError && <p role="alert" className="text-sm text-destructive">{openingError}</p>}
       {opening && <p role="status" className="text-sm text-muted-foreground">

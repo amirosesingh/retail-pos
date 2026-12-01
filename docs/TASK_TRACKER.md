@@ -21,6 +21,11 @@ verified opening. Record the exact verified cutoff and the report results before
 merging. Live schema application and a stocktake pause retain their separate
 approval boundaries.
 
+On 1 December the owner asked to finish the remaining work. Integrate the
+independent same-day fix on current Beta and verify it through signed-in Web
+Management. Keep PR #514 open for ordinary-shop enrollment, first-opening
+coverage and automatic verification until its own acceptance is complete.
+
 The Web Management draft now rechecks the same selected cutoff every 30
 seconds while the visible browser is online and the result is waiting for
 verification. It stops after verification. The disposable browser checks cover
@@ -57,6 +62,16 @@ Rollback after reverting the matching app code drops only the new function.
 Review and approve the exact file before applying it to Retail POS Beta
 `irjkmhgrjgcaoixcixut`.
 
+The owner approved the exact same-day file on 1 December. After all four
+GitHub workflows passed on `758bd578b58f1fcdf7c21e1dcd0c5b5dfdb13ea5`, the
+Supabase migration tool applied it once to Retail POS Beta. The ledger
+entry is `20261130235708 stock_history_verification_day`. Read-back matched
+function body MD5 `1c7676bf06a69b16263e96064e923f25`, the reviewed function
+settings and service-role-only execution. Beta Demo still had zero verified
+openings, writer scopes and accepted till proofs. The dedicated live Beta
+Worker disables version preview URLs, so signed-in acceptance of the draft
+build remains pending. The separate receipt-bridge file is still prepared.
+
 The live read-only check matched the Beta Demo change from 30 to 28 to a
 single receipt in its original transaction. The prepared receipt bridge
 associates fully matched effects with a first opening inside the existing
@@ -69,6 +84,27 @@ TypeScript and the Beta Cloudflare build. The browser used a two-minute
 clock skew to check that retries keep the exact database cutoff. Live schema
 application, publication of Beta Demo's opening and signed-in testing of
 this version are pending.
+
+The existing-shop workflow now uses the approved device configuration already
+used for pre-opening observation. A Web Management Administrator can enroll
+the branch only after a fresh accepted proof matches the configured physical
+till, current author and registered writer roster. The schema provides one
+independently guarded slot for this first existing-shop rollout and retains
+both existing pilot guards. Enrollment creates no opening or stocktake lease.
+The native authority path requires a separately authorized hosted lease and
+the existing local writer fence before an opening can be published.
+
+The isolated tests enrolled a private shop next to an active location in the
+same cluster, rejected a wrong SQL database and an unconfirmed latest proof,
+and activated the first exact opening with quantities seven and zero. The
+matching legacy receipt was linked within opening publication. The sibling's
+stock could change independently. No earlier cutoff was certified. The change
+passed 116 focused tests, 36 mounted Chromium groups, TypeScript, scoped lint
+and the Beta Cloudflare build. Real device evidence and continuous verified
+coverage after the opening remain to be established.
+
+The independently tested clock correction merged into Beta via PR #516 at
+`c2692e899d3a2f2011fd8cdcb3b19488e619cc1e` after all four workflows passed.
 
 The owner confirmed this must upgrade an operating shop with months of saved
 business data. Use the existing catalogue, product IDs, location assignments,

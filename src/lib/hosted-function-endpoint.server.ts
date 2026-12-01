@@ -56,6 +56,7 @@ const handlers: Record<string, (data: unknown) => Promise<unknown>> = Object.fre
   "stock-history.activity-balances": async (data) => (await import("./stock-history.functions")).loadStockActivityBalancesDirect({ data: data as never }),
   "stock-history.rollout-opening": async (data) => (await import("./stock-history.functions")).recordStockRolloutOpeningDirect({ data: data as never }),
   "stock-history.rollout-readiness": async (data) => (await import("./stock-history.functions")).readStockRolloutReadinessDirect({ data: data as never }),
+  "stock-history.enroll-existing-shop": async (data) => (await import("./stock-history.functions")).enrollExistingStockShopDirect({ data: data as never }),
   "sku.reserveSkuLease": async (data) => (await import("./sku.functions")).reserveSkuLease({ data: data as never }),
   "shift-summary.publishCompleteShiftSummary": async (data) => (await import("./shift-summary.functions")).publishCompleteShiftSummary({ data: data as never }),
   "shift-alert-settings.saveGlobalShiftAlerts": async (data) => (await import("./shift-alert-settings.functions")).saveGlobalShiftAlerts({ data: data as never }),

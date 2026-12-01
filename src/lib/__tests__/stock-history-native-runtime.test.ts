@@ -20,7 +20,7 @@ const operations = [{ table: "products", kind: "update", match: { id: product },
 const movement = { operationId: operation, branchId: enrollment.branchId, terminalId: enrollment.terminalId, kind: "transfer" };
 const history = { aggregateId: operation, changes: [{ entity_type: "stock_history_movements" }] };
 
-function fixture(configured: typeof enrollment | null = enrollment, allowPreopening = false) {
+function fixture(configured: typeof enrollment | null = enrollment, allowPreopening = false, withCutover = false) {
   const pool = {}, tx = {};
   const terminal = { tokenId: enrollment.terminalId, locationId: enrollment.branchId, deviceUse: "operations", deviceType: "pc",
     deviceBindingProof: "a".repeat(64) };
@@ -37,12 +37,14 @@ function fixture(configured: typeof enrollment | null = enrollment, allowPreopen
   const manager = { pool, sql: () => ({ Request }) };
   const prepareKey = vi.fn();
   const signStockEvent = vi.fn(() => ({ signature: "fixture-stock-proof" }));
+  const stocktakeBackend = withCutover ? { loadLease: vi.fn(), drain: vi.fn() } : undefined;
   const runtime = createStockHistoryRuntime({
-    enrollment: configured, allowPreopening, manager, cloud, keys: { prepare: prepareKey, signStockEvent },
-    session: { hasPosAuthority: () => true, identity: () => person, epoch: () => epoch, hasPermission: vi.fn(() => true) },
+    enrollment: configured, allowPreopening, manager, cloud, stocktakeBackend, keys: { prepare: prepareKey, signStockEvent },
+    session: { hasPosAuthority: () => true, identity: () => person, epoch: () => epoch, hasPermission: vi.fn(() => true),
+      hasLevel: (level: string) => person.level === level },
     terminal: () => terminal, branch: () => enrollment.branchId, project: () => enrollment.projectOrigin, ready: () => true,
   });
-  return { runtime, manager, source, person, terminal, tx, query, cloud, prepareKey, signStockEvent, switchActor: () => { epoch++; } };
+  return { runtime, manager, source, person, terminal, tx, query, cloud, stocktakeBackend, prepareKey, signStockEvent, switchActor: () => { epoch++; } };
 }
 
 function exactCapture(f: ReturnType<typeof fixture>, before = 4, after = 2) {
@@ -97,6 +99,24 @@ describe("Main stock history pilot scope", () => {
     expect(beta.runtime.capture).toBeNull();
     expect(beta.query).not.toHaveBeenCalled();
     expect(runInstall).not.toHaveBeenCalled();
+  });
+
+  it("requires a current approved ordinary source and a hosted lease before preparing a local fence", async () => {
+    const f = fixture(null, true, true);
+    f.person.level = "admin";
+    const request = { assertLease: () => true, stocktakeId: operation };
+    await expect(f.runtime.stocktake("arm", request)).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_UNAVAILABLE" });
+    expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
+    f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: enrollment.databaseGuid });
+    await f.runtime.download({ branchId: enrollment.branchId, runInstall: vi.fn() });
+    await expect(f.runtime.stocktake("approve-financial", request)).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_INVALID" });
+    await expect(f.runtime.stocktake("arm", request)).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_SCOPE" });
+    expect(f.stocktakeBackend?.loadLease).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      terminalId: enrollment.terminalId, databaseId: enrollment.databaseGuid, stocktakeId: operation,
+    }), "arm");
+    expect(f.query).not.toHaveBeenCalled();
+    f.source.fingerprint = "different-profile";
+    await expect(f.runtime.stocktake("arm", request)).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_UNAVAILABLE" });
   });
 
   it("rejects a foreign source before querying SQL or loading authority", async () => {

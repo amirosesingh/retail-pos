@@ -13,6 +13,9 @@ const stocktakeSql = readFileSync("scripts/preparation/stock-history-physical-st
 const cutoverSql = readFileSync("scripts/preparation/stock-history-stocktake-cutover.sql", "utf8");
 const activationSql = readFileSync("scripts/preparation/stock-history-rollout-activation.sql", "utf8");
 const receiptBridgeSql = readFileSync("scripts/preparation/stock-history-rollout-receipt-bridge.sql", "utf8");
+const pilotEnrollmentSql = readFileSync("scripts/preparation/stock-history-stocktake-enrollment.sql", "utf8");
+const parallelEnrollmentSql = readFileSync("scripts/preparation/stock-history-parallel-pilot-enrollment.sql", "utf8");
+const existingShopEnrollmentSql = readFileSync("scripts/preparation/stock-history-existing-shop-enrollment.sql", "utf8");
 const zeroProduct = randomUUID();
 let fixture: Awaited<ReturnType<typeof createActualStockWriter>>;
 
@@ -41,6 +44,28 @@ async function scalar<T>(sql: string, args: unknown[] = []): Promise<T> {
   return fixture.scalar(sql, args);
 }
 
+async function submitOpeningFrontier(pendingBusiness: string) {
+  const { project, database, key, pair } = fixture.stockSourceFixture;
+  const challengeId = randomUUID();
+  const challenge = await scalar<{ nonce: string; cohortHash: string; issuedAt: string }>(
+    "SELECT public.pos_stock_history_frontier_challenge($1,$2,'A',$3,$4,$5)",
+    [challengeId, project, fixture.terminal, fixture.author, key]);
+  const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+  const frontier = stockCoverageFrontierJson({
+    version: 1, projectOrigin: project, branchId: "A", terminalId: fixture.terminal,
+    authorId: fixture.author, databaseId: database, challengeId, nonce: challenge.nonce,
+    cohortHash: challenge.cohortHash, writerRevision: "stock-history-source.v1",
+    sourceSequence: "0", sourceRoot: null, sourceGeneration: "a".repeat(64), gapHash: hash("[]"),
+    pending: { business: pendingBusiness, metadata: "0", unsigned: "0", unknown: "0" }, observedAt: challenge.issuedAt,
+  });
+  const fields = { version: 1, algorithm: "Ed25519", keyId: key, projectOrigin: project,
+    terminalId: fixture.terminal, authorId: fixture.author, subject: fixture.author, branchId: "A",
+    challengeId, frontierHash: hash(frontier) };
+  const proof = JSON.stringify({ ...fields, signature: sign(null, Buffer.from(stockCoverageFrontierMessage(fields)), pair.privateKey).toString("base64url") });
+  return scalar("SELECT public.pos_stock_history_accept_frontier($1,'A',$2,$3,$4,true)",
+    [project, fixture.terminal, frontier, proof]);
+}
+
 const preview = (actor = fixture.admin, branch = "A") => scalar<Plan>(
   "SELECT public.pos_stock_history_opening_plan($1,$2,$3)", [actor, fixture.terminal, branch]);
 
@@ -62,7 +87,7 @@ const initializeRollout = (actor = fixture.admin, branch = "A") => scalar(
 
 describe("isolated recorded stock openings", () => {
   it("checks rollout readiness without opening a writer fence or changing stock", async () => {
-    const { project, database, key, pair } = fixture.stockSourceFixture;
+    const { project, database } = fixture.stockSourceFixture;
     const readiness = (actor = fixture.admin, origin = project, branch = "A") => scalar(
       "SELECT public.pos_stock_history_rollout_readiness($1,$2,$3,$4)", [actor, fixture.terminal, origin, branch]);
     expect(await readiness()).toEqual({ branchId: "A", writers: 0, confirmed: 0, reasons: ["ROLLOUT_SCOPE_UNCONFIRMED"] });
@@ -78,32 +103,40 @@ describe("isolated recorded stock openings", () => {
     expect(await readiness(fixture.admin, "https://different.example")).toMatchObject({
       writers: 0, confirmed: 0, reasons: ["ROLLOUT_SCOPE_UNCONFIRMED"],
     });
-    const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-    async function observeWriter(pendingBusiness: string) {
-      const challengeId = randomUUID();
-      const challenge = await scalar<{ nonce: string; cohortHash: string; issuedAt: string }>(
-        "SELECT public.pos_stock_history_frontier_challenge($1,$2,'A',$3,$4,$5)",
-        [challengeId, project, fixture.terminal, fixture.author, key]);
-      const frontier = stockCoverageFrontierJson({
-        version: 1, projectOrigin: project, branchId: "A", terminalId: fixture.terminal,
-        authorId: fixture.author, databaseId: database, challengeId, nonce: challenge.nonce,
-        cohortHash: challenge.cohortHash, writerRevision: "stock-history-source.v1",
-        sourceSequence: "0", sourceRoot: null, sourceGeneration: "a".repeat(64), gapHash: hash("[]"),
-        pending: { business: pendingBusiness, metadata: "0", unsigned: "0", unknown: "0" }, observedAt: challenge.issuedAt,
-      });
-      const fields = { version: 1, algorithm: "Ed25519", keyId: key, projectOrigin: project,
-        terminalId: fixture.terminal, authorId: fixture.author, subject: fixture.author, branchId: "A",
-        challengeId, frontierHash: hash(frontier) };
-      const proof = JSON.stringify({ ...fields, signature: sign(null, Buffer.from(stockCoverageFrontierMessage(fields)), pair.privateKey).toString("base64url") });
-      return scalar("SELECT public.pos_stock_history_accept_frontier($1,'A',$2,$3,$4,true)",
-        [project, fixture.terminal, frontier, proof]);
-    }
-    expect(await observeWriter("0")).toMatchObject({ state: "accepted" });
+    expect(await submitOpeningFrontier("0")).toMatchObject({ state: "accepted" });
     expect(await readiness()).toEqual({ branchId: "A", writers: 1, confirmed: 1, reasons: [] });
-    expect(await observeWriter("3")).toMatchObject({ state: "unconfirmed", reasons: ["PENDING_BUSINESS"] });
+    expect(await submitOpeningFrontier("3")).toMatchObject({ state: "unconfirmed", reasons: ["PENDING_BUSINESS"] });
     expect(await readiness()).toEqual({ branchId: "A", writers: 1, confirmed: 0, reasons: ["ROLLOUT_WRITERS_PENDING"] });
     expect(await counts()).toEqual([0, 0, 0]);
     expect(await scalar("SELECT count(*) FROM private.stock_history_cutover_leases")).toBe(0);
+    expect(await fixture.stock()).toBe("10");
+  });
+
+  it("enrolls an existing private shop beside another location only from its approved physical till proof", async () => {
+    const { project, database } = fixture.stockSourceFixture;
+    await fixture.db.exec(pilotEnrollmentSql);
+    await fixture.db.exec(parallelEnrollmentSql);
+    await fixture.db.exec(existingShopEnrollmentSql);
+    await fixture.db.exec(`ALTER TABLE public.stores ADD COLUMN IF NOT EXISTS parent_id text,
+      ADD COLUMN IF NOT EXISTS archived_at timestamptz,ADD COLUMN IF NOT EXISTS code text;
+      UPDATE public.stores SET code=id,group_id='fixture-cluster' WHERE id IN('A','B');`);
+    const enroll = (args = [fixture.admin, null, project, "A", fixture.terminal, database]) => scalar(
+      "SELECT public.pos_stock_history_enroll_existing_shop($1,$2,$3,$4,$5,$6)", args);
+    const waiting = { branchId: "A", status: "waiting", reasons: ["ROLLOUT_WRITERS_PENDING"] };
+    expect(await enroll()).toEqual(waiting);
+    await denied(() => enroll([fixture.author, fixture.terminal, project, "A", fixture.terminal, database]), /STOCK_(?:OPENING_ADMIN_REQUIRED|HISTORY_ACTOR_DENIED|HISTORY_PERMISSION_DENIED)/);
+    await denied(() => enroll([fixture.admin, fixture.terminal, project, "B", fixture.terminal, database]), "STOCK_HISTORY_BRANCH_DENIED");
+    expect(await submitOpeningFrontier("0")).toMatchObject({ state: "accepted" });
+    expect(await enroll([fixture.admin, fixture.terminal, project, "A", fixture.terminal, randomUUID()])).toEqual(waiting);
+    expect(await submitOpeningFrontier("1")).toMatchObject({ state: "unconfirmed" });
+    expect(await enroll()).toEqual(waiting);
+    expect(await submitOpeningFrontier("0")).toMatchObject({ state: "accepted" });
+    expect(await enroll()).toEqual({ branchId: "A", status: "enrolled" });
+    expect(await enroll()).toEqual({ branchId: "A", status: "enrolled" });
+    expect(await scalar("SELECT count(*) FROM private.stock_history_cutover_scope WHERE store_id='A'")).toBe(1);
+    expect(await scalar("SELECT count(*) FROM private.stock_history_cutover_scope WHERE store_id='B'")).toBe(0);
+    expect(await scalar("SELECT count(*) FROM private.stock_history_cutover_leases")).toBe(0);
+    expect(await scalar("SELECT count(*) FROM public.stock_history_baselines")).toBe(0);
     expect(await fixture.stock()).toBe("10");
   });
 
@@ -299,9 +332,19 @@ it.each(["no prior effect", "matching receipt", "missing receipt"])("checks %s a
   }
   await fixture.db.exec(`ALTER TABLE public.stores ADD COLUMN IF NOT EXISTS parent_id text,
     ADD COLUMN IF NOT EXISTS archived_at timestamptz, ADD COLUMN IF NOT EXISTS code text;`);
-  await fixture.db.query("UPDATE public.stores SET code=$1 WHERE id='A'", [marker]);
-  await scalar("SELECT private.stock_history_install_cutover_guard($1,'A',$2,ARRAY[$3::uuid],ARRAY[$4::uuid])",
-    [project, marker, fixture.terminal, database]);
+  if (evidence === "matching receipt") {
+    await fixture.db.exec(pilotEnrollmentSql);
+    await fixture.db.exec(parallelEnrollmentSql);
+    await fixture.db.exec(existingShopEnrollmentSql);
+    await fixture.db.exec("UPDATE public.stores SET code=id,group_id='fixture-cluster' WHERE id IN('A','B');");
+    expect(await submitOpeningFrontier("0")).toMatchObject({ state: "accepted" });
+    expect(await scalar("SELECT public.pos_stock_history_enroll_existing_shop($1,$2,$3,'A',$4,$5)",
+      [fixture.admin, fixture.terminal, project, fixture.terminal, database])).toEqual({ branchId: "A", status: "enrolled" });
+  } else {
+    await fixture.db.query("UPDATE public.stores SET code=$1 WHERE id='A'", [marker]);
+    await scalar("SELECT private.stock_history_install_cutover_guard($1,'A',$2,ARRAY[$3::uuid],ARRAY[$4::uuid])",
+      [project, marker, fixture.terminal, database]);
+  }
   const lease = await prepare();
   const claim = { terminalId: fixture.terminal, databaseId: database, challengeId: randomUUID(),
     fenceGeneration: randomUUID(), localFencedAt: await dbTime(), localExpiresAt: lease.leaseExpiresAt };
@@ -351,6 +394,11 @@ it.each(["no prior effect", "matching receipt", "missing receipt"])("checks %s a
   expect(await scalar("SELECT count(*) FROM private.stock_history_effect_coverage WHERE baseline_id=$1 AND movement_id IS NULL", [id]))
     .toBe(hasLegacyEffect ? 1 : 0);
   await expect(readReport(before)).resolves.toMatchObject({ reasons: expect.arrayContaining(["BEFORE_BASELINE"]), rows: [] });
+  if (evidence === "matching receipt") {
+    await fixture.db.query("UPDATE public.products SET stock_by_store=jsonb_set(stock_by_store,'{B}','4') WHERE id=$1", [fixture.product]);
+    expect(await fixture.stock()).toBe("7");
+    expect(await scalar("SELECT stock_by_store->>'B' FROM public.products WHERE id=$1", [fixture.product])).toBe("4");
+  }
   await scalar("SELECT public.pos_stock_history_release_stocktake_pause($1,$2,$3,$4,$5)", scope);
   expect(await activate([claim])).toEqual(opened);
   await denied(() => activate([{ ...claim, fenceGeneration: randomUUID() }]), "STOCK_CUTOVER_REPLAY_CONFLICT");

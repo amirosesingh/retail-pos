@@ -17,9 +17,9 @@ export{formatDateTime,posDayKey,inPosDayRange}from'../../src/lib/time-zone';
 ${preview?"import{stockDateTimeInput,stockEndOfDay}from'@/lib/stock-history-selection';":""}
 const preview=${preview};
 export let model={branch:'a',name:preview?'Bandar flagship':'Fixture A',open:true,mount:true,inventory:true,export:true,shifts:true,zone:'Asia/Brunei',epoch:1,kind:'complete',liveQuantity:7,inventoryReady:true,inventoryPhase:'ready',movementKind:'complete',activity:preview,pagedActivity:false,failActivityContinuation:false};
-const listeners=new Set();export const calls=[],movementCalls=[],activityCalls=[],balanceCalls=[],exports=[],pending=[],commits=[];let defer=false,deferMovement=false,deferActivity=false,deferWorksheet=false;
+const listeners=new Set();export const calls=[],movementCalls=[],activityCalls=[],balanceCalls=[],enrollmentCalls=[],exports=[],pending=[],commits=[];let defer=false,deferMovement=false,deferActivity=false,deferWorksheet=false;
 export const set=next=>{model={...model,...next};listeners.forEach(fn=>fn());};export const watch=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn);},()=>model);
-export const useAuth=()=>{const m=watch(),canSwitchStores=preview||m.verification;return{ready:true,isAdmin:preview,canSwitchStores,terminalStoreId:canSwitchStores?null:m.branch,authUserId:'synthetic-report-user',user:{staffId:'fixture-'+m.epoch,name:'Demo manager'},permissions:{},can:key=>key==='can_view_inventory'?m.inventory:key==='can_export_reports'?m.export:key==='can_shift_closing_history_view'?m.shifts:key==='can_manage_sync_backup'?m.verification:preview&&key==='can_view_cost_margin'};};
+export const useAuth=()=>{const m=watch(),canSwitchStores=preview||m.verification;return{ready:true,isAdmin:preview||Boolean(m.enrollmentCase),canSwitchStores,terminalStoreId:canSwitchStores?null:m.branch,authUserId:'synthetic-report-user',user:{staffId:'fixture-'+m.epoch,name:'Demo manager'},permissions:{},can:key=>key==='can_view_inventory'?m.inventory:key==='can_export_reports'?m.export:key==='can_shift_closing_history_view'?m.shifts:key==='can_manage_sync_backup'?m.verification:preview&&key==='can_view_cost_margin'};};
 const stores=[{id:'a',name:preview?'Bandar flagship':'Fixture A',groupId:'cluster-a',locationType:'store',active:true},
  {id:'b',name:preview?'Central warehouse':'Fixture B',groupId:preview?'cluster-a':'cluster-b',locationType:'central_warehouse',active:true}];
 const settings={integrations:{timeZone:'Asia/Brunei'},inventory:{costColumns:true},receipt:{companyName:'Retail POS Demo'}},transfers=[];
@@ -115,8 +115,16 @@ export const loadStockHistoryPage=async r=>{calls.push(r);if(model.kind==='error
  const cutoff=r.verificationDate&&model.databaseClockSkewMs
   ?new Date(Date.parse(r.cutoff)-model.databaseClockSkewMs).toISOString().replace('Z','0000Z'):r.cutoff;
  const page=response({...r,cutoff});if(defer){defer=false;return new Promise(resolve=>pending.push(()=>resolve(page)));}return page;};
-export const readStockRolloutReadiness=()=>Promise.reject(new Error('Rollout is outside this fixture.'));
-export const recordStockRolloutOpening=readStockRolloutReadiness;
+export const readStockRolloutReadiness=async branchId=>model.enrollmentCase==='enrolled'
+ ?{branchId,writers:1,confirmed:1,reasons:[]}
+ :{branchId,writers:0,confirmed:0,reasons:['ROLLOUT_SCOPE_UNCONFIRMED']};
+export const recordStockRolloutOpening=()=>Promise.reject(new Error('Opening is outside this fixture.'));
+export const enrollExistingStockShop=async branchId=>{
+ enrollmentCalls.push(branchId);
+ if(model.enrollmentCase!=='ready')return{branchId,status:'waiting',reasons:['ROLLOUT_WRITERS_PENDING']};
+ set({enrollmentCase:'enrolled'});
+ return{branchId,status:'enrolled'};
+};
 export const loadStockHistoryMovements=async r=>{
  movementCalls.push(r);
  const {after,limit,...scope}=r;
@@ -207,7 +215,8 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
   const entry={name:'stock-report-preview-entry',configureServer(vite){vite.middlewares.use((req,res,next)=>{
    if(req.url==='/'&&preview){res.writeHead(302,{Location:pagePath});res.end();return;} next();
   });}};
-  server=await createServer({configFile:false,envFile:false,root,cacheDir:path.join(directory,'.vite'),plugins:[entry,react(),tailwind()],resolve:{alias:[
+  server=await createServer({configFile:false,envFile:false,root,cacheDir:path.join(directory,'.vite'),plugins:[entry,react(),tailwind()],
+   define:preview?{}:{'import.meta.env.VITE_POS_RELEASE_CHANNEL':JSON.stringify('beta')},resolve:{alias:[
    ...['pos-auth','pos-store','use-report-shifts','session-epoch','stock-history-client','stock-history-movements-client','stock-activity-client','personal-appearance','management-device','sync-summary','sync-status',...(!preview?['time-zone']:[])].map(name=>({find:new RegExp('^@/lib/'+name+'$'),replacement:fixture})),
    {find:/^(?:@\/platforms\/web\/components\/pos\/|\.\/)AppShell$/,replacement:path.join(directory,'shell.tsx')},
    ...(!preview?[{find:/^xlsx$/,replacement:path.join(directory,'xlsx.ts')},{find:/^@\/lib\/report-export$/,replacement:fixture}]:[]),...popupRuntimeAliases(),{find:'@',replacement:path.join(root,'src')},
@@ -599,6 +608,22 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).verificationDate),'2026-12-01');
    assert((await page.evaluate(()=>window.fixture.calls.at(-1).cutoff))>original.cutoff);
    passed++;console.log('PASS visible Web Management uses the database cutoff despite clock skew, rechecks the exact time and stops after verification');await page.close();
+  }
+  {
+   const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',enrollmentCase:'waiting'}));
+   const panel=page.getByRole('region',{name:'Stock History Verification'});
+   const enroll=panel.getByRole('button',{name:'Enroll existing till',exact:true});
+   await enroll.waitFor();
+   assert.equal(await page.evaluate(()=>window.fixture.enrollmentCalls.length),0);
+   await enroll.click();
+   await panel.getByText('Some tills still need to confirm their latest stock uploads.',{exact:true}).waitFor();
+   await page.evaluate(()=>window.fixture.set({enrollmentCase:'ready'}));
+   await enroll.click();
+   await panel.getByText('Till enrolled. The verified opening still needs to be published.',{exact:true}).waitFor();
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.fixture.enrollmentCalls),['a','a']);
+   assert.equal(await panel.getByText('Verified',{exact:true}).count(),0);
+   passed++;console.log('PASS explicit shop enrollment keeps pending and published stock-history states distinct');await page.close();
   }
   console.log('PASS '+passed+' actual mounted Stock report groups');
  }finally{await browser?.close();await server?.close();}

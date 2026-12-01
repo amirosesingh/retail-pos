@@ -1,8 +1,11 @@
 import {beforeEach,describe,it,expect,vi} from 'vitest';
-const {rest,verify}=vi.hoisted(()=>({rest:vi.fn(),verify:vi.fn()}));
+const {rest,verify,runtimeEnvValue,getRequest}=vi.hoisted(()=>({rest:vi.fn(),verify:vi.fn(),runtimeEnvValue:vi.fn(),getRequest:vi.fn()}));
 vi.mock('@/core/api/pos-relay.server',()=>({serviceRest:rest,verifyRelayCaller:verify}));
+vi.mock('../release-channel',()=>({RELEASE_CHANNEL:'beta'}));
+vi.mock('../external-supabase-config',()=>({runtimeEnvValue,supabaseConfig:()=>({url:'https://beta.fixture'})}));
+vi.mock('@tanstack/react-start/server',()=>({getRequest}));
 vi.mock('@tanstack/react-start',()=>({createServerFn:()=>({validator:(parse:(value:unknown)=>unknown)=>({handler:(fn:(input:{data:unknown})=>unknown)=>async(input:{data:unknown})=>fn({data:parse(input.data)})})})}));
-import {loadStockHistoryMovementsDirect,loadStockHistoryPageDirect} from '../stock-history.functions';
+import {enrollExistingStockShopDirect,loadStockHistoryMovementsDirect,loadStockHistoryPageDirect} from '../stock-history.functions';
 import {checkedStockHistoryPage} from '../stock-history-validation';
 const terminal='10000000-0000-4000-8000-000000000001',product='20000000-0000-4000-8000-000000000001';
 const request={cutoff:'2026-11-05T01:00:00.0000001Z',timeZone:'Asia/Brunei',branchId:'a'};
@@ -18,6 +21,30 @@ const call=(extra={})=>loadStockHistoryPageDirect({data:{terminalToken:terminal,
 const movementsRequest={...request,productId:product,sourceRevision:'source-1'};
 const callMovements=(extra={})=>loadStockHistoryMovementsDirect({data:{terminalToken:terminal,deviceBindingProof:'a'.repeat(64),cashierToken:'signed',request:{...movementsRequest,...extra}}});
 describe('actual stock-history function with existing current-account scope resolver',()=>{
+ it('enrolls only the device approved for this Beta origin and branch through Web Management',async()=>{
+  const route='https://relay.fixture/api/v1/pos/sync';
+  getRequest.mockReturnValue(new Request(route));
+  runtimeEnvValue.mockReturnValue(JSON.stringify({backendOrigin:'https://relay.fixture',projectOrigin:'https://beta.fixture',
+   branchId:'a',terminalId:terminal,databaseId:product}));
+  const enroll=(branchId='a')=>enrollExistingStockShopDirect({data:{sessionToken:'web-session',branchId}});
+  const staff={kind:'staff',staffUserId:'cashier',storeId:'a',label:'Back office'};
+  verify.mockResolvedValue(staff);
+  await expect(enroll()).rejects.toThrow(/administrator/i);
+  row={...row,role:'admin',role_slug:'admin'};
+  await expect(enroll('b')).rejects.toThrow(/authorized branch/);
+  verify.mockResolvedValue({...staff,terminalId:terminal});
+  await expect(enroll()).rejects.toThrow(/Web Management/i);
+  verify.mockResolvedValue(staff);
+  getRequest.mockReturnValue(new Request('https://elsewhere.fixture/api/v1/pos/sync'));
+  await expect(enroll()).resolves.toMatchObject({status:'waiting',reasons:['ROLLOUT_EXISTING_SHOP_NOT_CONFIGURED']});
+  expect(rest.mock.calls.some(([path])=>path.startsWith('rpc/'))).toBe(false);
+  getRequest.mockReturnValue(new Request(route));
+  rest.mockImplementation(async(path:string)=>Response.json(path.startsWith('app_users?')?[row]:{branchId:'a',status:'enrolled'}));
+  await expect(enroll()).resolves.toEqual({branchId:'a',status:'enrolled'});
+  const [,init]=rest.mock.calls.find(([path])=>path==='rpc/pos_stock_history_enroll_existing_shop')!;
+  expect(init.redirect).toBe('error');
+  expect(JSON.parse(init.body)).toEqual({p_actor:'cashier',p_terminal:null,p_project:'https://beta.fixture',p_branch:'a',p_writer:terminal,p_database:product});
+ });
  it('reads a recorded-only timeline after strict history reports an unproved cutoff',async()=>{
   const recordedRevision='stock-history-recorded.v1:exact-source';
   const unavailable={...complete(),status:'incomplete',reasons:['INCOMPLETE_MOVEMENTS','CLOCK_UNVERIFIED'],rows:[]};
