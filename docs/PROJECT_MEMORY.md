@@ -11,6 +11,8 @@ Changing the active report never changes the registered branch or sync scope.
 
 The 1 December instruction for Stock Ledger PR #514 specifically requires
 explicit owner approval to merge. Continue implementation on that draft.
+The owner prioritized hosted database and Web Management acceptance before
+installed Windows acceptance for this feature.
 
 The owner requires agents to merge completed, verified Beta features
 automatically after every applicable check is green on the exact reviewed PR

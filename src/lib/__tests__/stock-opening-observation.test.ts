@@ -106,6 +106,8 @@ it("recovers an exact older activity pair through its same original receipt with
   expect(await read([receiptId, randomUUID()])).toEqual([{ id: receiptId, productId: fixture.product, branchId: "A",
     recordedActivityAt: at, delta: -2, before: 10, after: 8 }]);
   expect(await read()).toHaveLength(1);
+  expect(await read([receiptId, ...Array.from({ length: 499 }, () => randomUUID())])).toHaveLength(1);
+  await denied(() => read(Array.from({ length: 501 }, () => randomUUID())), "STOCK_HISTORY_ACTIVITY_INVALID");
   expect(await scalar("SELECT has_function_privilege('authenticated','public.pos_stock_history_receipted_activity(text,text,text,uuid[])','EXECUTE')")).toBe(false);
   await denied(() => read([receiptId], "B"), "STOCK_HISTORY_BRANCH_DENIED");
   await fixture.db.query("UPDATE public.item_activity_logs SET stock_before=9 WHERE id=$1", [receiptId]);

@@ -1,5 +1,23 @@
 ## 30 November — Automatic Stock History on Web Management
 
+### 1 December — Hosted database and Web Management first
+
+The owner deferred installed Windows acceptance. Continue hosted SQL,
+authorized web writers and reporting on draft PR #514. Accept the online
+workflow before returning to installed Windows testing. Beta Demo still has
+one registered PC and no verified opening. Deferring its test does not prove
+that writer has no pending stock changes. Keep it in the completeness checks.
+The approved live schema and stocktake boundaries still apply.
+
+Live Beta has the database-clock and per-product balance readers. The new
+receipt and dated-cost readers and existing-shop enrollment are still
+prepared. The Draft now reuses exact receipt evidence in Web Management's
+per-product Stock As of Date lookup. A scoped batch includes at most 500
+requested activity IDs and preserves the recorded, provisional grade. The
+draft read rejects cross-product ambiguity and withholds a balance if the
+nearest later movement proves a different starting quantity. The hosted
+fixture establishes a supported recorded balance of 28 from the older pair.
+
 ### 1 December — Finish the existing draft through installed acceptance
 
 The owner directs that PR #514 remain the sole draft for this feature and
@@ -99,7 +117,7 @@ independently provable original source before it can certify earlier dates.
 | --- | --- | --- |
 | Retail POS Beta hosted | `stock-history-existing-shop-enrollment.sql` | `123288d7039aa7c8e681300320fb8b8bfc6845fedb25698fe52aa15f5580bea7` |
 | Retail POS Beta hosted | `stock-history-rollout-receipt-bridge.sql` | `5c7cedd24da06dff88a3c11c15b6bf9c7caba9e645b13cd4febdf44eb8a77cb8` |
-| Retail POS Beta hosted | `stock-history-receipted-activity.sql` | `73fb2802e8e8ebf723f52310c15918506bba5f845aa04ba5739d6271ea842d6a` |
+| Retail POS Beta hosted | `stock-history-receipted-activity.sql` | `3b7e0b950fa594014eaa8ab51f24fc28279f696f495e9da3824ee101ab22d25d` |
 | Retail POS Beta hosted | `stock-history-reconciled-continuation.sql` | `b0722c90c7512e789b1b59a250e447c78428ff91dcb74862d25d19f858ebf269` |
 | Retail POS Beta hosted | `stock-history-opening-costs.sql` | `97ef1c8852e9bfd54ce211052482dc1c39f17ee127131e148ed1fde9cf5775a4` |
 | Beta Demo physical SQL Server | `retail-pos-existing-upgrade-1.4.82.sql` (25–30) | `090f24031a07660c2d36512d2b38197a06491bb28408ccaafdbb66fc400a4730` |

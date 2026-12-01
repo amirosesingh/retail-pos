@@ -5,7 +5,7 @@ CREATE OR REPLACE FUNCTION public.pos_stock_history_receipted_activity(p_actor t
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 BEGIN
  PERFORM private.stock_history_authorize_read(p_actor,p_terminal,p_branch,false);
- IF p_ids IS NULL OR array_ndims(p_ids) IS DISTINCT FROM 1 OR cardinality(p_ids) NOT BETWEEN 1 AND 100
+ IF p_ids IS NULL OR array_ndims(p_ids) IS DISTINCT FROM 1 OR cardinality(p_ids) NOT BETWEEN 1 AND 500
   OR array_position(p_ids,NULL::uuid) IS NOT NULL
  THEN RAISE EXCEPTION 'STOCK_HISTORY_ACTIVITY_INVALID'; END IF;
  RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',a.id,'productId',a.product_id,'branchId',a.store_id,
