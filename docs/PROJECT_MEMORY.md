@@ -13,6 +13,9 @@ The 1 December instruction for Stock Ledger PR #514 specifically requires
 explicit owner approval to merge. Continue implementation on that draft.
 The owner prioritized hosted database and Web Management acceptance before
 installed Windows acceptance for this feature.
+An existing verified opening is reused. When one is absent on upgrade, the
+first opening uses the shop's existing authoritative stock at the first
+safe cutoff. Earlier dates require their own complete evidence.
 
 The owner requires agents to merge completed, verified Beta features
 automatically after every applicable check is green on the exact reviewed PR

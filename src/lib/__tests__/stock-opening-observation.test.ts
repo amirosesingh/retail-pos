@@ -335,7 +335,7 @@ it("addresses immutable lease and release readbacks to the exact enrolled termin
   expect(await scalar("SELECT count(*) FROM public.stock_history_baselines")).toBe(0);
 });
 
-it.each(["no prior effect", "matching receipt", "missing receipt"])("checks %s at a fenced reporting-only opening", async (evidence) => {
+it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled without older receipts"])("checks %s at a fenced reporting-only opening", async (evidence) => {
   const { project, database, key, pair } = fixture.stockSourceFixture;
   const id = randomUUID(), marker = "CODEX-STOCK401-ROLLOUT";
   const scope = [fixture.admin, fixture.terminal, project, "A", id];
@@ -348,12 +348,18 @@ it.each(["no prior effect", "matching receipt", "missing receipt"])("checks %s a
   const readReport = (cutoff: string) => scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)",
     [fixture.admin, fixture.terminal, cutoff]);
   const hasLegacyEffect = evidence !== "no prior effect";
+  const snapshotOnly = evidence === "enrolled without older receipts";
   await fixture.db.query("UPDATE public.products SET cost_price=1.2345 WHERE id=$1", [fixture.product]);
   if (hasLegacyEffect) {
     if (evidence === "matching receipt") {
       const operation = await fixture.sourceOperation({ includeAdjustmentReceipt: true });
       await operation.upload();
     } else {
+      if (snapshotOnly) {
+        await fixture.db.query(`UPDATE public.products SET stock_quantity=9,
+          stock_by_store=jsonb_set(stock_by_store,'{A}','9') WHERE id=$1`, [fixture.product]);
+        await fixture.db.exec("SELECT pg_sleep(0.003)");
+      }
       await fixture.db.query(`UPDATE public.products SET stock_quantity=7,
         stock_by_store=jsonb_set(stock_by_store,'{A}','7') WHERE id=$1`, [fixture.product]);
     }
@@ -361,10 +367,28 @@ it.each(["no prior effect", "matching receipt", "missing receipt"])("checks %s a
     expect(await preview()).toMatchObject({ ready: false, reasons: ["UNVALIDATED_STOCK_EFFECTS"] });
     expect(await scalar(`SELECT jsonb_array_length(private.stock_history_first_opening_legacy_sources(
       'A',clock_timestamp(),private.stock_history_opening_candidate('A')->'pairs'))`)).toBe(evidence === "matching receipt" ? 1 : 0);
+    if (snapshotOnly) {
+      const summarize = (quantity: string) => scalar(`SELECT private.stock_history_first_opening_snapshot_effects(
+        'A',clock_timestamp(),jsonb_build_array(jsonb_build_object('id',$1::text,'quantity',$2::text)),'[]'::jsonb)`,
+      [fixture.product, quantity]);
+      expect(await summarize("7")).toEqual(expect.arrayContaining([
+        expect.objectContaining({ before: "10", after: "9" }), expect.objectContaining({ before: "9", after: "7" }),
+      ]));
+      expect(await summarize("8")).toBeNull();
+      await fixture.db.exec("SAVEPOINT broken_opening_chain");
+      try {
+        await fixture.db.query(`INSERT INTO private.stock_history_accepted_effects
+          (transaction_id,store_id,product_id,previous_quantity,next_quantity,quantity_delta,operation,product_snapshot)
+          VALUES(txid_current(),'A',$1,100,7,-93,'UPDATE','{}')`, [fixture.product]);
+        expect(await summarize("7")).toBeNull();
+      } finally {
+        await fixture.db.exec("ROLLBACK TO SAVEPOINT broken_opening_chain; RELEASE SAVEPOINT broken_opening_chain");
+      }
+    }
   }
   await fixture.db.exec(`ALTER TABLE public.stores ADD COLUMN IF NOT EXISTS parent_id text,
     ADD COLUMN IF NOT EXISTS archived_at timestamptz, ADD COLUMN IF NOT EXISTS code text;`);
-  if (evidence === "matching receipt") {
+  if (evidence === "matching receipt" || snapshotOnly) {
     await fixture.db.exec(pilotEnrollmentSql);
     await fixture.db.exec(parallelEnrollmentSql);
     await fixture.db.exec(existingShopEnrollmentSql);
@@ -432,7 +456,12 @@ it.each(["no prior effect", "matching receipt", "missing receipt"])("checks %s a
   expect(await costs(opened.cutoff)).toMatchObject([{ unitCost: "1.2345" }]);
   expect(await scalar("SELECT count(*) FROM public.stock_history_movements")).toBe(0);
   expect(await scalar("SELECT count(*) FROM private.stock_history_effect_coverage WHERE baseline_id=$1 AND movement_id IS NULL", [id]))
-    .toBe(hasLegacyEffect ? 1 : 0);
+    .toBe(snapshotOnly ? 2 : hasLegacyEffect ? 1 : 0);
+  if (snapshotOnly) {
+    expect(await scalar("SELECT terminal_watermarks->'openingSnapshotOnlyEffects' FROM public.stock_history_baselines WHERE id=$1", [id]))
+      .toEqual({ count: 2, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(await initializeRollout()).toEqual({ status: "already_verified", branchId: "A", cutoff: opened.cutoff });
+  }
   await expect(readReport(before)).resolves.toMatchObject({ reasons: expect.arrayContaining(["BEFORE_BASELINE"]), rows: [] });
   if (evidence === "matching receipt") {
     await fixture.db.query("UPDATE public.products SET stock_by_store=jsonb_set(stock_by_store,'{B}','4') WHERE id=$1", [fixture.product]);

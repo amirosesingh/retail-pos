@@ -1,5 +1,27 @@
 ## 30 November — Automatic Stock History on Web Management
 
+### 1 December — Start the verified ledger from existing stock on upgrade
+
+The owner confirmed the first-opening rule. When the upgraded application
+finds an existing verified opening for the location, reuse it. For a shop
+without one, use its existing authoritative stock at the first supported
+cutoff on or after the upgrade. Account for all pending writers and keep
+the recorded cutoff tied to the actual capture time. Months of incomplete
+older movement history must not force a zero opening or make a safe current
+opening depend on reconstructing those earlier dates. Prove earlier dates
+separately when the original evidence supports them. Keep this in draft
+PR #514 with hosted acceptance first and the existing live approval boundaries.
+
+The fenced hosted opening now accepts an enrolled existing shop when older
+unreceipted central effects reconcile exactly to the authoritative snapshot.
+An immutable association links those effects to the current opening. The
+opening records a count and digest, while earlier ledger dates still need
+their own evidence. A broken chain, quantity mismatch, incomplete capture
+contract, or pending writer still holds publication. The isolated test opens
+at seven after captured changes of 10 → 9 → 7 without older receipts, records
+the separate zero quantity, and reuses the same opening and time on retry.
+The automatic upgrade trigger and live approval/acceptance are still open.
+
 ### 1 December — Hosted database and Web Management first
 
 The owner deferred installed Windows acceptance. Continue hosted SQL,
@@ -116,10 +138,10 @@ independently provable original source before it can certify earlier dates.
 | Target | Prepared file in dependency order | SHA-256 |
 | --- | --- | --- |
 | Retail POS Beta hosted | `stock-history-existing-shop-enrollment.sql` | `123288d7039aa7c8e681300320fb8b8bfc6845fedb25698fe52aa15f5580bea7` |
-| Retail POS Beta hosted | `stock-history-rollout-receipt-bridge.sql` | `5c7cedd24da06dff88a3c11c15b6bf9c7caba9e645b13cd4febdf44eb8a77cb8` |
+| Retail POS Beta hosted | `stock-history-rollout-receipt-bridge.sql` | `122a1c40da225e038cbe3535bd2cf8f25845d4e2984e726729391b7048b442ef` |
 | Retail POS Beta hosted | `stock-history-receipted-activity.sql` | `3b7e0b950fa594014eaa8ab51f24fc28279f696f495e9da3824ee101ab22d25d` |
 | Retail POS Beta hosted | `stock-history-reconciled-continuation.sql` | `b0722c90c7512e789b1b59a250e447c78428ff91dcb74862d25d19f858ebf269` |
-| Retail POS Beta hosted | `stock-history-opening-costs.sql` | `97ef1c8852e9bfd54ce211052482dc1c39f17ee127131e148ed1fde9cf5775a4` |
+| Retail POS Beta hosted | `stock-history-opening-costs.sql` | `37ccc47cd909157264efa5b441f1e592c352de87ce5cadc575478f76b56bb922` |
 | Beta Demo physical SQL Server | `retail-pos-existing-upgrade-1.4.82.sql` (25–30) | `090f24031a07660c2d36512d2b38197a06491bb28408ccaafdbb66fc400a4730` |
 | Beta Demo physical SQL Server | `031_stock_history_effective_ledger.sql` | `f371e4a6f3e31b64d7827b597635198edf522f7b1b83b0d135715a832f01ff65` |
 | Beta Demo physical SQL Server | `stock-history-stocktake-fence.sql` | `bfd3ea9bf934fff6db3340e2f1fb6fe9c05587be7556e47faf8927eacb29872a` |

@@ -71,3 +71,4 @@
 /scripts/preparation/stock-history-receipted-activity.sql text eol=lf
 /scripts/preparation/stock-history-reconciled-continuation.sql text eol=lf
 /scripts/preparation/stock-history-opening-costs.sql text eol=lf
+/scripts/preparation/stock-history-rollout-receipt-bridge.sql text eol=lf

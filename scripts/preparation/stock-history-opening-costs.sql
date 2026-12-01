@@ -20,6 +20,7 @@ DECLARE
  body text;
  definition text;
  normalized text;
+ reviewed_bodies text[]:=ARRAY['be4c81530a6ddf7879ac344b08e0ec7d','d82d7305a4ecb69affa7912677de9017'];
  lock_rows text:=$lock$ IF candidate->'ready' IS DISTINCT FROM 'true'::jsonb
   AND candidate->'reasons' IS DISTINCT FROM '["UNVALIDATED_STOCK_EFFECTS"]'::jsonb
  THEN RAISE EXCEPTION 'STOCK_CUTOVER_SOURCE_CHANGED'; END IF;
@@ -35,8 +36,8 @@ $record$;
 BEGIN
  SELECT prosrc,pg_get_functiondef(oid) INTO STRICT body,definition FROM pg_proc WHERE oid=signature;
  normalized:=replace(body,E'\r\n',E'\n');
- IF md5(normalized)<>'be4c81530a6ddf7879ac344b08e0ec7d' THEN
-  IF md5(replace(replace(normalized,lock_rows,''),record_costs,''))='be4c81530a6ddf7879ac344b08e0ec7d'
+ IF NOT md5(normalized)=ANY(reviewed_bodies) THEN
+  IF md5(replace(replace(normalized,lock_rows,''),record_costs,''))=ANY(reviewed_bodies)
    AND position(lock_rows||' activated_at:=clock_timestamp();' IN normalized)>0
    AND position(record_costs||' INSERT INTO public.stock_history_heads' IN normalized)>0 THEN RETURN; END IF;
   RAISE EXCEPTION 'STOCK_HISTORY_OPENING_COST_DEPENDENCY_CHANGED';
