@@ -1,3 +1,16 @@
+## 1 December — Database clock for same-day Stock History Verification
+
+The owner asked to finish the Stock History work. Integrate the independently
+reviewable same-day correction on Beta while the automatic opening work stays in
+PR #514. On 1 December live Beta incorrectly rejected a same-day cutoff as
+future. Use the database's point-in-time read for that check and keep earlier
+dates, recorded-activity fallback and Windows reports on their existing paths.
+The reviewed clock function was already applied to Retail POS Beta as migration
+`20261130235708`. Verify the result on signed-in Beta Web Management.
+The focused application and database suites passed 77 tests. The 35 mounted
+browser groups include the database cutoff with the browser two minutes ahead.
+TypeScript, scoped lint and the Beta Cloudflare build passed.
+
 ## 30 November — Branch isolation for Stock History
 
 The owner requires each Operations terminal to use only its assigned branch's

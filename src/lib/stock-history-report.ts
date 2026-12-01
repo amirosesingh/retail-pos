@@ -8,6 +8,8 @@ export type StockHistoryRequest={
  sourceRevision?:string|null;
  limit?:number;
  export?:boolean;
+ /** A Beta web check can resolve its exact cutoff from the database's clock. */
+ verificationDate?:string;
  /** Resolve the exact saved CLOSED instant at the authorized source. */
  closedShiftId?:string;
  /** Optional opening business-day boundary for a movement period with an inclusive cutoff. */

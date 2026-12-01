@@ -64,6 +64,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
 }) {
   const inputId = useId();
   const today = stockDateTimeInput(new Date(), timeZone).slice(0, 10);
+  const useDatabaseClock = RELEASE_CHANNEL === "beta" && currentPlatform() === "web";
   const [date, setDate] = useState(today);
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [dateError, setDateError] = useState("");
@@ -107,7 +108,10 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     try {
       const report = await loadStockHistoryPage(request);
       if (!stillCurrent()) return;
-      if (!sameBranchId(report.branchId, branchId) || report.timeZone !== timeZone || report.cutoff !== request.cutoff)
+      const matchesCutoff = request.verificationDate
+        ? stockDateTimeInput(new Date(report.cutoff), timeZone).slice(0, 10) === request.verificationDate
+        : report.cutoff === request.cutoff;
+      if (!sameBranchId(report.branchId, branchId) || report.timeZone !== timeZone || !matchesCutoff)
         throw new Error("The history view returned a different location or cutoff.");
       setInspection({ request, running: false, report });
     } catch {
@@ -123,7 +127,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
       const cutoff = date === currentDay ? canonicalStockInstant(now.toISOString()) : stockEndOfDay(date, timeZone).cutoff;
       // The source reports its accepted-ledger coverage on the first page. Only
       // one bounded row is needed to obtain this result and its metadata.
-      void read({ branchId, timeZone, cutoff, limit: 1 });
+      void read({ branchId, timeZone, cutoff, limit: 1, ...(useDatabaseClock && date === currentDay ? { verificationDate: date } : {}) });
     } catch {
       setDateError("Choose today or an earlier date.");
     }
@@ -141,7 +145,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
       <Button type="submit" disabled={!date || inspection?.running}><ClipboardCheck aria-hidden="true" /> Run Verification</Button>
       {inspection?.error && <Button type="button" variant="outline" onClick={() => void read(inspection.request)}>Retry Verification</Button>}
     </form>
-    <p className="text-xs text-muted-foreground">{branchName} · Earlier dates use the end of the selected day. Today uses the time the check starts.</p>
+    <p className="text-xs text-muted-foreground">{branchName} · Earlier dates use the end of the selected day. Today uses {useDatabaseClock ? "the database time when" : "the time"} the check starts.</p>
     {dateError && <p role="alert" className="text-sm text-destructive">{dateError}</p>}
     {!inspection && <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
       <Badge variant="outline">Not checked</Badge><span>Run verification to check the selected location and date.</span>
