@@ -185,6 +185,7 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
   }) : null;
   let downloading = null;
   let preopeningScope = null;
+  let openingAttempt = null;
   const sameSource = (a, b) => Boolean(a && b && a.pool === b.pool && a.fingerprint === b.fingerprint);
 
   // Discover the scope on the existing post-sync download lane, outside the
@@ -196,15 +197,17 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
     if (!sameSource(preopeningScope?.source, source))
       preopeningScope = { source, checkAfter: 0, approvedUntil: 0, observer: null };
     const state = preopeningScope;
-    if (performance.now() < state.checkAfter) return;
+    if (performance.now() < state.checkAfter) return state;
     state.checkAfter = performance.now() + 30000;
     state.approvedUntil = 0;
     const scope = await cloud.stockPreopeningScope({ branchId, terminalId: recordId(source.terminal.tokenId) });
     if (preopeningScope !== state || !session.hasPosAuthority() || !sameSource(source, operationsSource())) return;
     state.checkAfter = performance.now() + 300000;
     state.approvedUntil = scope ? state.checkAfter : 0;
+    state.automaticRollout = scope?.automaticRollout === true;
     if (scope?.databaseId !== state.databaseId) {
       state.databaseId = scope?.databaseId;
+      state.openingComplete = false;
       state.observer = scope && createStockCoverageFrontierRuntime({
         manager, keys, session, terminal, branch, project, cloud,
         context: () => operationsSource()?.fingerprint,
@@ -213,6 +216,7 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
         preopening: true,
       });
     }
+    return state;
   }
 
   function observeBeforeOpening(branchId, assertLease) {
@@ -221,6 +225,26 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
     const stillCurrent = () => assertLease() === true && session.hasPosAuthority() && preopeningScope === state &&
       performance.now() < state.approvedUntil && sameSource(state.source, operationsSource());
     if (stillCurrent()) return state.observer.run({ assertLease: stillCurrent });
+  }
+
+  async function resumeConfiguredOpening(branchId, runInstall) {
+    const state = await refreshPreopeningScope(branchId);
+    if (!state?.automaticRollout || !state.observer?.stocktake || state.openingComplete || openingAttempt ||
+        !session.hasLevel("admin") || performance.now() < (state.nextOpeningAttempt ?? 0)) return;
+    const epoch = session.epoch();
+    state.nextOpeningAttempt = performance.now() + 30_000;
+    openingAttempt = runInstall(assertLease => {
+      const current = () => assertLease() === true && session.epoch() === epoch && session.hasLevel("admin") &&
+        preopeningScope === state && performance.now() < state.approvedUntil && sameSource(state.source, operationsSource());
+      if (!current()) return;
+      return state.observer.stocktake.finishOpening({ assertLease: current });
+    });
+    try {
+      const result = await openingAttempt;
+      if (result?.state === "verified") state.openingComplete = true;
+      else if (result?.reason === "ROLLOUT_WINDOW_CLOSED" || result?.reason === "ROLLOUT_LEASE_ENDED")
+        state.nextOpeningAttempt = performance.now() + 300_000;
+    } finally { openingAttempt = null; }
   }
 
   return Object.freeze({
@@ -266,7 +290,7 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
       return frontier.run({ assertLease: () => assertLease() === true && sourceContext()?.fingerprint === source.fingerprint });
     },
     download({ branchId, runInstall }) {
-      if (!downloader) return refreshPreopeningScope(branchId);
+      if (!downloader) return resumeConfiguredOpening(branchId, runInstall);
       if (active.branchId !== branchId || downloading || !session.hasPosAuthority()) return;
       const source = sourceContext();
       if (!source) return;

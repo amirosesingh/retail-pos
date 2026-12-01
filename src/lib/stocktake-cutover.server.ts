@@ -2,7 +2,7 @@ import { z } from "zod";
 import { serviceRest } from "@/core/api/pos-relay.server";
 import { runtimeEnvValue, supabaseConfig } from "./external-supabase-config";
 import { RELEASE_CHANNEL } from "./release-channel";
-import { configuredStockPreopeningTill } from "./stock-coverage-frontier.server";
+import { configuredStockPreopeningTill, configuredStockRolloutWindow } from "./stock-coverage-frontier.server";
 import type { VerifiedTerminalDescriptor } from "./terminal-binding.server";
 
 const uuid = z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
@@ -21,6 +21,8 @@ export const stocktakeCutoverSchema = z.discriminatedUnion("action", [
   z.object({ ...identity, action: z.literal("lease"), databaseId: uuid, purpose: z.enum(["arm", "confirm", "release"]) }).strict(),
   z.object({ ...identity, action: z.literal("arm"), proofs }).strict(),
   z.object({ ...identity, action: z.literal("activate-rollout"), proofs }).strict(),
+  z.object({ ...scopeIdentity, action: z.literal("resume-rollout"), databaseId: uuid }).strict(),
+  z.object({ ...identity, action: z.literal("finish-rollout"), proofs: proofs.length(1) }).strict(),
   z.object({ ...identity, action: z.literal("seal"), rosterHash: digest, cutoff: instant, counts }).strict(),
   z.object({ ...identity, action: z.literal("review") }).strict(),
   z.object({ ...identity, action: z.literal("publish"), evidenceHash: digest, proofs }).strict(),
@@ -70,6 +72,8 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
     lease: "load_stocktake_lease",
     arm: "arm_stocktake_pause",
     "activate-rollout": "activate_rollout",
+    "resume-rollout": "start_automatic_rollout",
+    "finish-rollout": "finish_automatic_rollout",
     seal: "seal_stocktake",
     review: "stocktake_for_review",
     publish: "publish_stocktake",
@@ -77,9 +81,17 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
     "release-status": "load_stocktake_release",
   };
   const tillProof = input.action === "enroll" || input.action === "approve-financial";
-  const rollout = input.action === "activate-rollout";
-  let parameters: Record<string, unknown> = tillProof ? scope : { ...scope, p_id: input.stocktakeId };
-  if (tillProof || rollout) {
+  const rollout = input.action === "activate-rollout" || input.action === "finish-rollout";
+  const automatic = input.action === "resume-rollout" || input.action === "finish-rollout";
+  let parameters: Record<string, unknown> = "stocktakeId" in input ? { ...scope, p_id: input.stocktakeId } : scope;
+  if (automatic) {
+    const window = configuredStockRolloutWindow(input.branchId, projectOrigin, requestUrl);
+    const submitted = input.action === "resume-rollout" ? input : input.proofs[0];
+    if (!window || submitted.terminalId !== terminal.id || window.terminalId !== terminal.id || submitted.databaseId !== window.databaseId)
+      return Response.json({ ok: false, code: "STOCK_CUTOVER_SCOPE_DENIED" }, { status: 403 });
+    parameters = { ...parameters, p_since: window.since, p_until: window.until,
+      ...(input.action === "resume-rollout" ? { p_database: window.databaseId } : {}) };
+  } else if (tillProof || rollout) {
     const pilot = boundPilot(input.branchId, projectOrigin, requestUrl);
     if (rollout) {
       if (pilot) {
@@ -119,7 +131,7 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
     return Response.json({ ok: false, code: "STOCK_CUTOVER_TOO_LARGE" }, { status: 413 });
   try {
     const response = await serviceRest("rpc/pos_stock_history_" + names[input.action],
-      { method: "POST", body: requestBytes, signal, ...(tillProof || rollout ? { redirect: "error" as const } : {}) });
+      { method: "POST", body: requestBytes, signal, ...(tillProof || rollout || automatic ? { redirect: "error" as const } : {}) });
     const raw = await response.text();
     // An armed count returns the frozen roster. Review also includes each
     // recorded count, so both use the bounded full-stocktake response limit.
@@ -135,7 +147,18 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
         : code === "STOCK_CUTOVER_UNAVAILABLE" ? 503 : 409;
       return Response.json({ ok: false, code }, { status });
     }
-    const verified = tillProof
+    const verified = input.action === "resume-rollout"
+      ? z.discriminatedUnion("state", [
+        z.object({ branchId: z.literal(input.branchId), state: z.literal("waiting"), reason: z.enum([
+          "ROLLOUT_SCOPE_UNCONFIRMED", "ROLLOUT_WRITERS_PENDING", "ROLLOUT_WINDOW_CLOSED",
+          "ROLLOUT_LEASE_ENDED", "ROLLOUT_ORIGINAL_ADMIN_REQUIRED", "ROLLOUT_CUTOVER_BUSY",
+        ]) }).strict(),
+        z.object({ branchId: z.literal(input.branchId), state: z.literal("draining"), stocktakeId: uuid }).strict(),
+        z.object({ branchId: z.literal(input.branchId), state: z.literal("verified"), cutoff: instant,
+          stocktakeId: uuid.optional(), fenceGeneration: uuid.optional() }).strict()
+          .refine(value => Boolean(value.stocktakeId) === Boolean(value.fenceGeneration)),
+      ]).parse(result)
+      : tillProof
       ? z.object({ branchId: z.literal(input.branchId), projectOrigin: z.literal(projectOrigin), terminalId: z.literal(terminal.id),
         databaseId: z.literal(input.databaseId), cohortReady: z.boolean() }).strict().parse(result)
       : rollout

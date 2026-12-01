@@ -20,6 +20,7 @@ const openingCostsSql = readFileSync("scripts/preparation/stock-history-opening-
 const pilotEnrollmentSql = readFileSync("scripts/preparation/stock-history-stocktake-enrollment.sql", "utf8");
 const parallelEnrollmentSql = readFileSync("scripts/preparation/stock-history-parallel-pilot-enrollment.sql", "utf8");
 const existingShopEnrollmentSql = readFileSync("scripts/preparation/stock-history-existing-shop-enrollment.sql", "utf8");
+const automaticRolloutSql = readFileSync("scripts/preparation/stock-history-automatic-rollout.sql", "utf8");
 const zeroProduct = randomUUID();
 let fixture: Awaited<ReturnType<typeof createActualStockWriter>>;
 
@@ -337,18 +338,33 @@ it("addresses immutable lease and release readbacks to the exact enrolled termin
 
 it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled without older receipts"])("checks %s at a fenced reporting-only opening", async (evidence) => {
   const { project, database, key, pair } = fixture.stockSourceFixture;
-  const id = randomUUID(), marker = "CODEX-STOCK401-ROLLOUT";
-  const scope = [fixture.admin, fixture.terminal, project, "A", id];
+  const marker = "CODEX-STOCK401-ROLLOUT";
+  const scope = [fixture.admin, fixture.terminal, project, "A", randomUUID()];
   const hash = (value: string) => createHash("sha256").update(value).digest("hex");
   const dbTime = () => scalar<string>("SELECT private.stock_history_cutover_utc(clock_timestamp())");
   const activate = (proofs: unknown, args = scope) => scalar<{ cutoff: string }>(
     "SELECT public.pos_stock_history_activate_rollout($1,$2,$3,$4,$5,$6::jsonb)", [...args, JSON.stringify(proofs)]);
   const prepare = (args = scope) => scalar<{ leaseIssuedAt: string; leaseExpiresAt: string }>(
     "SELECT public.pos_stock_history_prepare_stocktake_pause($1,$2,$3,$4,$5)", args);
+  const windows = await scalar<{ since: string; until: string }>(`SELECT jsonb_build_object(
+    'since',clock_timestamp()-interval '1 minute','until',clock_timestamp()+interval '10 minutes')`);
+  const resume = (databaseId = database, window = windows) => scalar<{
+    state: string; stocktakeId?: string; fenceGeneration?: string; cutoff?: string; reason?: string;
+  }>("SELECT public.pos_stock_history_start_automatic_rollout($1,$2,$3,$4,$5,$6,$7)",
+    [...scope.slice(0, 4), databaseId, window.since, window.until]);
+  const publish = (proofs: unknown) => scalar<{ cutoff: string }>(
+    "SELECT public.pos_stock_history_finish_automatic_rollout($1,$2,$3,$4,$5,$6,$7,$8::jsonb)",
+    [...scope, windows.since, windows.until, JSON.stringify(proofs)]);
+  const progress = () => scalar("SELECT public.pos_stock_history_rollout_progress($1,NULL,$2,$3)",
+    [fixture.admin, project, "A"]);
   const readReport = (cutoff: string) => scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)",
     [fixture.admin, fixture.terminal, cutoff]);
   const hasLegacyEffect = evidence !== "no prior effect";
   const snapshotOnly = evidence === "enrolled without older receipts";
+  if (snapshotOnly) {
+    await fixture.db.exec("ALTER TABLE public.products ADD COLUMN IF NOT EXISTS is_archived boolean DEFAULT false");
+    await fixture.db.query("UPDATE public.products SET is_archived=true WHERE id=$1", [zeroProduct]);
+  }
   await fixture.db.query("UPDATE public.products SET cost_price=1.2345 WHERE id=$1", [fixture.product]);
   if (hasLegacyEffect) {
     if (evidence === "matching receipt") {
@@ -401,6 +417,24 @@ it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled wit
     await scalar("SELECT private.stock_history_install_cutover_guard($1,'A',$2,ARRAY[$3::uuid],ARRAY[$4::uuid])",
       [project, marker, fixture.terminal, database]);
   }
+  if (snapshotOnly) {
+    await fixture.db.exec(automaticRolloutSql);
+    await fixture.db.exec(automaticRolloutSql);
+    expect(await scalar("SELECT has_function_privilege('authenticated','public.pos_stock_history_start_automatic_rollout(text,text,text,text,uuid,timestamptz,timestamptz)','EXECUTE')"))
+      .toBe(false);
+    expect(await resume(randomUUID())).toMatchObject({ state: "waiting", reason: "ROLLOUT_SCOPE_UNCONFIRMED" });
+    const future = await scalar<typeof windows>(`SELECT jsonb_build_object(
+      'since',clock_timestamp()+interval '1 hour','until',clock_timestamp()+interval '2 hours')`);
+    expect(await resume(database, future)).toMatchObject({ state: "waiting", reason: "ROLLOUT_WINDOW_CLOSED" });
+    expect(await scalar("SELECT count(*) FROM private.stock_history_cutover_leases")).toBe(0);
+    const state = await resume();
+    expect(state).toMatchObject({ state: "draining", stocktakeId: expect.any(String) });
+    scope[4] = state.stocktakeId!;
+    expect(await resume()).toEqual(state);
+    expect(await progress()).toMatchObject({ opening: { state: "draining" } });
+    expect(await scalar("SELECT count(*) FROM private.stock_history_cutover_leases")).toBe(1);
+  }
+  const id = scope[4];
   const lease = await prepare();
   const claim = { terminalId: fixture.terminal, databaseId: database, challengeId: randomUUID(),
     fenceGeneration: randomUUID(), localFencedAt: await dbTime(), localExpiresAt: lease.leaseExpiresAt };
@@ -435,12 +469,13 @@ it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled wit
     return;
   }
   const before = await dbTime();
-  const opened = await activate([claim]);
+  const opened = await (snapshotOnly ? publish([claim]) : activate([claim]));
   const after = await dbTime();
   expect(opened).toEqual({ baselineId: id, branchId: "A", cutoff: expect.any(String), verificationState: "verified",
     openingKind: "system_snapshot", productCount: 2 });
   expect(opened.cutoff > before && opened.cutoff < after).toBe(true);
-  expect(await readReport(opened.cutoff)).toMatchObject({ status: "complete" });
+  expect(await readReport(opened.cutoff)).toMatchObject({ status: "complete",
+    rows: expect.arrayContaining([expect.objectContaining({ productId: zeroProduct, quantity: "0" })]) });
   expect(await readReport(after)).toMatchObject({ reasons: expect.arrayContaining(["INCOMPLETE_MOVEMENTS"]) });
   const pairs = await scalar("SELECT jsonb_object_agg(product_id::text,quantity::text) FROM public.stock_history_openings WHERE baseline_id=$1", [id]);
   const expectedBalance = hasLegacyEffect ? "7" : "10";
@@ -461,6 +496,12 @@ it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled wit
     expect(await scalar("SELECT terminal_watermarks->'openingSnapshotOnlyEffects' FROM public.stock_history_baselines WHERE id=$1", [id]))
       .toEqual({ count: 2, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
     expect(await initializeRollout()).toEqual({ status: "already_verified", branchId: "A", cutoff: opened.cutoff });
+    expect(await resume()).toEqual({ state: "verified", branchId: "A", cutoff: opened.cutoff,
+      stocktakeId: id, fenceGeneration: claim.fenceGeneration });
+    expect(await progress()).toMatchObject({ opening: { state: "verified", kind: "database_reconciled", cutoff: opened.cutoff } });
+    expect(await publish([claim])).toEqual(opened);
+    expect(await scalar("SELECT released_at IS NOT NULL FROM private.stock_history_cutover_leases WHERE id=$1", [id])).toBe(true);
+    expect(await scalar("SELECT active_id FROM private.stock_history_cutover_scope WHERE store_id='A'")).toBeNull();
   }
   await expect(readReport(before)).resolves.toMatchObject({ reasons: expect.arrayContaining(["BEFORE_BASELINE"]), rows: [] });
   if (evidence === "matching receipt") {
@@ -476,7 +517,7 @@ it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled wit
   await denied(() => activate([claim], next), "STOCK_CUTOVER_ALREADY_PUBLISHED");
   expect(await counts()).toEqual([1, 2, 0]);
   expect(await scalar("SELECT has_function_privilege('authenticated','public.pos_stock_history_activate_rollout(text,text,text,text,uuid,jsonb)','EXECUTE')")).toBe(false);
-  if (evidence !== "no prior effect") return;
+  if (evidence !== "no prior effect" && !snapshotOnly) return;
   await scalar("SELECT public.pos_stock_history_release_stocktake_pause($1,$2,$3,$4,$5)", next);
   const prefixStart = recordedContinuationSql.indexOf("CREATE FUNCTION private.stock_history_recorded_through");
   const prefixEnd = recordedContinuationSql.indexOf("-- Keep the independently verified opening", prefixStart);
@@ -489,7 +530,8 @@ it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled wit
 
   const operation = await fixture.sourceOperation();
   await operation.upload();
-  expect(await fixture.stock()).toBe("7");
+  const afterAdjustment = snapshotOnly ? "4" : "7";
+  expect(await fixture.stock()).toBe(afterAdjustment);
   expect(await inspect()).toBeNull();
   const accepted = await operation.accept();
   const cutoffTicks = await scalar<string>("SELECT private.stock_history_ticks($1)::text", [accepted.receipts[0].acceptedAt]);
@@ -498,7 +540,7 @@ it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled wit
   expect(await inspect()).toBe(cutoffTicks);
   expect(await scalar("SELECT count(*) FROM public.stock_history_movements")).toBe(1);
   expect(await scalar("SELECT coverage_state FROM public.stock_history_heads WHERE store_id='A'")).toBe("incomplete");
-  expect(await fixture.stock()).toBe("7");
+  expect(await fixture.stock()).toBe(afterAdjustment);
   expect(await scalar("SELECT private.stock_history_recorded_through('B')::text")).toBeNull();
 
   await fixture.db.query("UPDATE public.products SET stock_by_store=jsonb_set(stock_by_store,'{A}','6') WHERE id=$1", [fixture.product]);

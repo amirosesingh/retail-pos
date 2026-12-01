@@ -119,6 +119,22 @@ describe("Main stock history pilot scope", () => {
     await expect(f.runtime.stocktake("arm", request)).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_UNAVAILABLE" });
   });
 
+  it("runs the approved one-time opening only for the current administrator when the exclusive lane is acquired", async () => {
+    const f = fixture(null, true, true);
+    f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: enrollment.databaseGuid, automaticRollout: true });
+    const runInstall = vi.fn(async (work: (ownsLease: () => boolean) => unknown) => {
+      f.switchActor();
+      return work(() => true);
+    });
+    await f.runtime.download({ branchId: enrollment.branchId, runInstall });
+    expect(runInstall).not.toHaveBeenCalled();
+    f.person.level = "admin";
+    await f.runtime.download({ branchId: enrollment.branchId, runInstall });
+    expect(runInstall).toHaveBeenCalledTimes(1);
+    expect(f.query).not.toHaveBeenCalled();
+    expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
+  });
+
   it("rejects a foreign source before querying SQL or loading authority", async () => {
     const f = fixture();
     f.source.base = "https://different.fixture";

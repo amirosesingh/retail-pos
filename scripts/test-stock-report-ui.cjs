@@ -122,8 +122,10 @@ export const loadStockHistoryPage=async r=>{calls.push(r);if(model.kind==='error
  const cutoff=r.verificationDate&&model.databaseClockSkewMs
   ?new Date(Date.parse(r.cutoff)-model.databaseClockSkewMs).toISOString().replace('Z','0000Z'):r.cutoff;
  const page=response({...r,cutoff});if(defer){defer=false;return new Promise(resolve=>pending.push(()=>resolve(page)));}return page;};
-export const readStockRolloutReadiness=async branchId=>model.enrollmentCase==='enrolled'
- ?{branchId,writers:1,confirmed:1,reasons:[]}
+export const readStockRolloutReadiness=async branchId=>['enrolled','draining','verified'].includes(model.enrollmentCase)
+ ?{branchId,writers:1,confirmed:1,reasons:[],
+  ...(model.enrollmentCase==='draining'?{opening:{state:'draining'}}:{}),
+  ...(model.enrollmentCase==='verified'?{opening:{state:'verified',kind:'database_reconciled',cutoff:'2026-11-30T23:10:00.0000000Z'}}:{})}
  :{branchId,writers:0,confirmed:0,reasons:['ROLLOUT_SCOPE_UNCONFIRMED']};
 export const recordStockRolloutOpening=()=>Promise.reject(new Error('Opening is outside this fixture.'));
 export const enrollExistingStockShop=async branchId=>{
@@ -264,7 +266,7 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
     await balances.getByRole('row',{name:/Current branch A stock/}).getByText('No recorded balance',{exact:true}).waitFor();
     assert.equal(await balances.getByText('Added after the cutoff',{exact:true}).count(),0);
     assert.equal(await balances.getByText('9007199254740993',{exact:true}).count(),0);
-    const opening=page.getByText(/This location needs a verified opening stocktake/);assert.equal(await opening.isVisible(),false);
+    const opening=page.getByText(/This location needs a verified opening\./);assert.equal(await opening.isVisible(),false);
     assert.equal(await page.getByRole('alert').count(),0);
     await coverageDetails(page).click();await opening.waitFor();
    }
@@ -670,11 +672,20 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    await panel.getByText('Some tills still need to confirm their latest stock uploads.',{exact:true}).waitFor();
    await page.evaluate(()=>window.fixture.set({enrollmentCase:'ready'}));
    await enroll.click();
-   await panel.getByText('Till enrolled. The verified opening still needs to be published.',{exact:true}).waitFor();
+   await panel.getByText('Till enrolled. Verification can finish during the approved rollout window after the till confirms its uploads.',{exact:true}).waitFor();
    await panel.getByText('Waiting for verification',{exact:true}).waitFor();
    assert.deepEqual(await page.evaluate(()=>window.fixture.enrollmentCalls),['a','a']);
    assert.equal(await panel.getByText('Verified',{exact:true}).count(),0);
-   passed++;console.log('PASS explicit shop enrollment keeps pending and published stock-history states distinct');await page.close();
+   await page.evaluate(()=>{window.fixture.set({enrollmentCase:'draining'});window.dispatchEvent(new Event('online'));});
+   await panel.getByText('The till is proving its final uploads for the one-time opening.',{exact:true}).waitFor();
+   assert.equal(await panel.getByRole('button',{name:'Record rollout opening',exact:true}).count(),0);
+   await page.evaluate(()=>{window.fixture.set({enrollmentCase:'verified'});window.dispatchEvent(new Event('online'));});
+   const opening=panel.getByText(/Verified database-reconciled opening at/);
+   await opening.waitFor();
+   assert.equal(await opening.locator('time').getAttribute('datetime'),'2026-11-30T23:10:00.0000000Z');
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.fixture.enrollmentCalls),['a','a']);
+   passed++;console.log('PASS Web Management enrollment shows automatic drain and the verified opening independently of later coverage');await page.close();
   }
   console.log('PASS '+passed+' actual mounted Stock report groups');
  }finally{await browser?.close();await server?.close();}

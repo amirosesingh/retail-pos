@@ -200,7 +200,10 @@ function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFronti
  const enrollmentSnapshot=capture=>inTransaction(capture,transaction=>readSnapshot({manager,
   transaction,firstStocktake:true,branchId:capture.branchId,terminalId:capture.binding.terminalId,
   assertCurrent:capture.assertCurrent,assertLease:capture.assertLease,onContextChanged:reason=>capture.trace?.('context',reason)}));
- return Object.freeze({arm,drainBeforeProof,observe,release,suppressNormalObservation,enrollmentSnapshot});
+ function checkLocalCapability(capture) {
+  return inTransaction(capture,(transaction,sql)=>scopedRequest(sql,transaction,capture,{id:null}).query(localDefinitionSql));
+ }
+ return Object.freeze({arm,drainBeforeProof,observe,release,suppressNormalObservation,enrollmentSnapshot,checkLocalCapability});
 }
 
 module.exports={checkedLease,createStocktakeFence,stocktakeGapHash};

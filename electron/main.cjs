@@ -111,6 +111,8 @@ const stockHistory = createStockHistoryRuntime({
       syncCloud.loadStocktakeLease({ branchId, terminalId, databaseId, stocktakeId, purpose }),
     loadRelease: ({ branchId, terminalId, databaseId, stocktakeId }) =>
       syncCloud.loadStocktakeRelease({ branchId, terminalId, databaseId, stocktakeId }),
+    resumeRollout: request => syncCloud.automaticStockRollout("resume-rollout", request),
+    finishRollout: request => syncCloud.automaticStockRollout("finish-rollout", request),
   },
   ready:()=>{
     const state=databaseService.snapshot();

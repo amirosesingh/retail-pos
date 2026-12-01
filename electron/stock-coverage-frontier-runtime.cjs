@@ -192,6 +192,28 @@ function createStockCoverageFrontierRuntime({manager,keys,session,terminal,branc
    captured.assertCurrent();
    return fence.release(captured,lease,fenceGeneration,released);
   },
+  async finishOpening({assertLease}){
+   const captured=capture(assertLease,true);
+   await fence.checkLocalCapability(captured);
+   captured.assertCurrent();
+   const request={branchId:captured.branchId,terminalId:captured.binding.terminalId,databaseId:captured.databaseId};
+   const state=await stocktakeBackend.resumeRollout(request);
+   captured.assertCurrent();
+   if(state.state==='waiting')return state;
+   if(state.state==='verified'){
+    if(state.stocktakeId)await stocktake.release({assertLease,stocktakeId:state.stocktakeId,fenceGeneration:state.fenceGeneration});
+    return state;
+   }
+   const stocktakeId=state.stocktakeId;
+   await stocktake.arm({assertLease,stocktakeId});
+   captured.assertCurrent();
+   const proof=await stocktake.prove({assertLease,stocktakeId,phase:'arm'});
+   captured.assertCurrent();
+   const opening=await stocktakeBackend.finishRollout({...request,stocktakeId,proof});
+   captured.assertCurrent();
+   await stocktake.release({assertLease,stocktakeId,fenceGeneration:proof.fenceGeneration});
+   return {state:'verified',cutoff:opening.cutoff};
+  },
  });
  function run({assertLease}={}){
   if(active)return active;

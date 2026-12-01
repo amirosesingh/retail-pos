@@ -1,5 +1,30 @@
 ## 30 November — Automatic Stock History on Web Management
 
+### 1 December — Resume the one-time opening through normal sync
+
+The owner asked to retry the iPhone check and finish this work in draft PR
+#514. Verify hosted reports first, identify the exact SQL for separate live
+approval and hold the merge. Automate the existing fenced opening for an
+enrolled shop only within an explicitly approved shop and time window. The
+current registered till must prove its accepted upload prefix at the cutoff.
+
+The draft now runs the approved opening through the ordinary post-sync
+path. It checks the physical SQL Server identity and the installed fence
+definitions before asking the hosted service to begin. The service reuses an
+existing verified opening, or gives the same enrolled administrator the same
+durable five-minute lease on retry. The till fences its stock writer, drains
+and signs the accepted upload cutoff. The hosted opening and release commit
+together. After a lost reply the original release and fence generation can
+be read again. Web Management displays the pending drain and the published
+database-reconciled opening separately from coverage after the cutoff.
+
+This route is limited to the current approved one-till existing-shop
+enrollment. No fleet-wide enrollment, multi-till rollout, or independent
+effective-time publisher is supplied by this change. Continued recorded
+coverage still requires exact accepted movements and a matching scoped
+stock balance. Live Beta has no verified Demo opening or any of the six
+prepared hosted changes.
+
 ### 1 December — Start the verified ledger from existing stock on upgrade
 
 The owner confirmed the first-opening rule. When the upgraded application
@@ -20,7 +45,8 @@ their own evidence. A broken chain, quantity mismatch, incomplete capture
 contract, or pending writer still holds publication. The isolated test opens
 at seven after captured changes of 10 → 9 → 7 without older receipts, records
 the separate zero quantity, and reuses the same opening and time on retry.
-The automatic upgrade trigger and live approval/acceptance are still open.
+The scoped automatic trigger is described above. Live approval and
+acceptance are still open.
 
 ### 1 December — Hosted database and Web Management first
 
@@ -62,7 +88,7 @@ test work if a protected live step is pending. Production remains separate.
 
 | Requirement | Current result |
 | --- | --- |
-| Existing-shop opening | The isolated fenced database opening publishes verified quantities, including zero, and preserves prior inventory and a sibling location. The prepared enrollment still needs an approved roster and runtime cutover. The generic automatic enrollment/first opening is unfinished. Live Beta Demo has zero writer scopes and verified openings. |
+| Existing-shop opening | The isolated one-till rollout resumes the same durable lease, publishes the database-reconciled balance and releases the hosted fence in one transaction. Web can distinguish that opening from later movement coverage. The enrolled approved roster, installed till prerequisites and live rollout window remain required. Fleet-wide enrollment and multi-till automatic cutover remain open. Live Beta Demo has zero writer scopes and verified openings. |
 | Older stock movements | Live read-only source joins matched the same sale activity ID, receipt and accepted transaction effect for 30 → 28. The activity has empty Before/After and no saved sale ID. Its activity time differs from the receipt time. The draft fills the two values from the immutable effect and retains the activity's saved date. This supplies recorded movement detail. It does not certify earlier balances, write a legacy movement into the ledger, or recover other unsupported source kinds. |
 | Continuous writers and verification | A released, fenced database opening can now derive recorded coverage from a complete, reconciled, centrally admitted movement prefix, including an adjustment in the disposable fixture. The recorded reader keeps its provisional grade. The effective-time publisher, independently scheduled work, no-movement progress, ordinary Windows writer activation and complete hosted/native writer matrix remain unfinished. |
 | Quantity availability | A fixture demonstrates a zero opening and exact anchored quantities. Missing or conflicting receipt/effect evidence still stays unknown. Current quantity remains independent. Earlier unsupported ranges, newly scoped/archived/deleted pairs and all missing-source kinds still need integrated acceptance. |
@@ -142,6 +168,7 @@ independently provable original source before it can certify earlier dates.
 | Retail POS Beta hosted | `stock-history-receipted-activity.sql` | `3b7e0b950fa594014eaa8ab51f24fc28279f696f495e9da3824ee101ab22d25d` |
 | Retail POS Beta hosted | `stock-history-reconciled-continuation.sql` | `b0722c90c7512e789b1b59a250e447c78428ff91dcb74862d25d19f858ebf269` |
 | Retail POS Beta hosted | `stock-history-opening-costs.sql` | `37ccc47cd909157264efa5b441f1e592c352de87ce5cadc575478f76b56bb922` |
+| Retail POS Beta hosted | `stock-history-automatic-rollout.sql` | `c0f4b6bb2f19f24adf8455ece2431242d7d54163a3be50a97f8ffbb233714e68` |
 | Beta Demo physical SQL Server | `retail-pos-existing-upgrade-1.4.82.sql` (25–30) | `090f24031a07660c2d36512d2b38197a06491bb28408ccaafdbb66fc400a4730` |
 | Beta Demo physical SQL Server | `031_stock_history_effective_ledger.sql` | `f371e4a6f3e31b64d7827b597635198edf522f7b1b83b0d135715a832f01ff65` |
 | Beta Demo physical SQL Server | `stock-history-stocktake-fence.sql` | `bfd3ea9bf934fff6db3340e2f1fb6fe9c05587be7556e47faf8927eacb29872a` |
@@ -153,6 +180,22 @@ operations. The short live writer pause, Windows installation and hosted
 schema approval are separate. The read/report changes can roll back to the
 previous application version. Retain accepted evidence and pending uploads.
 Any schema rollback needs its own reviewed definitions and must preserve rows.
+
+For live Beta Web Management acceptance, approve the six hosted files above
+in that order for project `irjkmhgrjgcaoixcixut`. Confirm the committed
+migration ledger and installed routine signatures, service-only execute
+grants and exact target before proceeding. Stage the candidate on an
+authorized Beta endpoint before signing in. For Beta Demo's actual first
+opening, separately confirm the enrolled physical till, its required local
+schema and installer, and the authorized rollout interval. The trusted
+`POS_STOCK_HISTORY_AUTOMATIC_ROLLOUT_WINDOW` setting binds the same HTTPS
+backend, project, branch, terminal and database as
+`POS_STOCK_HISTORY_PREOPENING_TILL`, with exact UTC `since` and `until`
+values. With the setting absent no automatic lease can start. On failure
+or interruption, inspect the existing lease through the app and allow the
+guard to expire if needed. Establish a fresh approved window only after
+reviewing the blocker. Verify the same opening cutoff, product quantities,
+one later authorized movement and existing stock before production review.
 
 The owner wants existing locations to enable automatic stock verification
 from Web Management, starting with Beta Demo Shop and its one registered

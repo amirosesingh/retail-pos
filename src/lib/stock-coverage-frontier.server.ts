@@ -26,6 +26,21 @@ export function configuredStockPreopeningTill(branchId:string,projectOrigin:stri
  return{terminalId,databaseId};
 }
 
+export function configuredStockRolloutWindow(branchId:string, projectOrigin:string, requestUrl?:string) {
+ const till = configuredStockPreopeningTill(branchId, projectOrigin, requestUrl);
+ const raw = runtimeEnvValue('POS_STOCK_HISTORY_AUTOMATIC_ROLLOUT_WINDOW');
+ if (!till || !requestUrl || !raw || encoder.encode(raw).length > 1024) return null;
+ try {
+  const window = JSON.parse(raw);
+  if (!window || Object.keys(window).length !== 7 || window.backendOrigin !== new URL(requestUrl).origin ||
+      window.projectOrigin !== projectOrigin || window.branchId !== branchId || window.terminalId !== till.terminalId ||
+      window.databaseId !== till.databaseId || typeof window.since !== 'string' || typeof window.until !== 'string') return null;
+  const duration = stockInstant(window.until) - stockInstant(window.since);
+  if (duration < 3_000_000_000n || duration > 864_000_000_000n) return null;
+  return { ...till, since: window.since as string, until: window.until as string };
+ } catch { return null; }
+}
+
 /** Verified native sync lane only. No opening/stock/financial acknowledgement. */
 export async function stockCoverageFrontierOperation(input:StockCoverageFrontierOperation,terminal:VerifiedTerminalDescriptor,requestUrl?:string){
  if(terminal.platform!=='pc'||terminal.mode!=='operations'||!terminal.branchId||input.terminalId!==terminal.id||
@@ -35,7 +50,8 @@ export async function stockCoverageFrontierOperation(input:StockCoverageFrontier
  if(input.action==='preopening-scope'){
   if(input.branchId!==terminal.branchId)return fail('SYNC_BRANCH_FORBIDDEN',403);
   const approved=configuredStockPreopeningTill(input.branchId,project,requestUrl);
-  const preopening=approved?.terminalId===input.terminalId?{projectOrigin:project,databaseId:approved.databaseId}:null;
+  const preopening=approved?.terminalId===input.terminalId?{projectOrigin:project,databaseId:approved.databaseId,
+   ...(configuredStockRolloutWindow(input.branchId,project,requestUrl)?{automaticRollout:true}:{})}:null;
   return{ok:true,version:1,branchId:input.branchId,terminalId:terminal.id,preopening};
  }
  if(input.action==='challenge'){

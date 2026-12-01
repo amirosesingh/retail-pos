@@ -55,7 +55,8 @@ export type StockRolloutOpening =
  | {status:'already_verified';branchId:string;cutoff:string}
  | {status:'recorded';branchId:string;cutoff:string;productCount:number}
  | {status:'waiting';branchId:string;reasons:string[]};
-export type StockRolloutReadiness={branchId:string;writers:number;confirmed:number;reasons:string[]};
+export type StockRolloutReadiness={branchId:string;writers:number;confirmed:number;reasons:string[];
+ opening?:{state:'draining'}|{state:'verified';cutoff:string;kind:'database_reconciled'|'verified_opening'}};
 export type StockRolloutEnrollment={branchId:string;status:'enrolled'}|
  {branchId:string;status:'waiting';reasons:string[]};
 
@@ -83,7 +84,7 @@ export function stockHistoryExplanation(reason:string):string{
   case 'SCHEMA_NOT_INSTALLED':return 'This database needs the reviewed stock-history upgrade.';
   case 'MULTI_DAY_SCHEMA_NOT_INSTALLED':return 'This database needs the reviewed multi-day stock-history upgrade to verify this date range.';
   case 'PARTIAL_SCHEMA':case 'UNKNOWN_SCHEMA':return 'The stock-history database structure needs review; existing stock has not been changed.';
-  case 'NO_VERIFIED_OPENING':return 'This location needs a verified opening stocktake. Historical quantities can be shown from that opening when movement coverage is verified.';
+  case 'NO_VERIFIED_OPENING':return 'This location needs a verified opening. An enrolled shop can establish it from reconciled database stock after its till uploads are confirmed.';
   case 'UNVERIFIED_OPENING':return 'The opening balance is not fully verified.';
   case 'MISSING_OPENING':return 'An item has no verified opening or creation evidence in this historical scope.';
   case 'BEFORE_BASELINE':return 'This date is earlier than the verified opening balance.';

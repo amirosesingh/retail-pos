@@ -53,16 +53,26 @@ export async function readStockRolloutReadiness(proof:CallerProof,branch:string)
  const [{serviceRest},{supabaseConfig}]=await Promise.all([
   import('@/core/api/pos-relay.server'),import('./external-supabase-config'),
  ]);
- const response=await serviceRest('rpc/pos_stock_history_rollout_readiness',{method:'POST',body:JSON.stringify({
+ const request={method:'POST',body:JSON.stringify({
   p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_project:new URL(supabaseConfig().url).origin,
- })});
- const payload=await response.json().catch(()=>null);
+ })};
+ const read=async(name:string)=>{
+  const response=await serviceRest('rpc/'+name,request);
+  return {response,payload:await response.json().catch(()=>null)};
+ };
+ let {response,payload}=await read('pos_stock_history_rollout_progress');
+ if(response.status===404&&payload?.code==='PGRST202'&&String(payload.message).includes('pos_stock_history_rollout_progress'))
+  ({response,payload}=await read('pos_stock_history_rollout_readiness'));
  if(!response.ok){
   if(response.status===404&&payload?.code==='PGRST202')throw new Error('This database needs the reviewed Stock Report rollout upgrade.');
   throw new Error('The rollout writer evidence could not be checked.');
  }
  const result=z.object({branchId:rolloutBranch,writers:z.number().int().min(0).max(16),
-  confirmed:z.number().int().min(0).max(16),reasons:z.array(z.string().max(64)).max(10)}).parse(payload);
+  confirmed:z.number().int().min(0).max(16),reasons:z.array(z.string().max(64)).max(10),
+  opening:z.discriminatedUnion('state',[
+   z.object({state:z.literal('draining')}).strict(),
+   z.object({state:z.literal('verified'),cutoff:rolloutCutoff,kind:z.enum(['database_reconciled','verified_opening'])}).strict(),
+  ]).optional()}).parse(payload);
  if(!sameBranchId(result.branchId,branchId)||result.confirmed>result.writers)throw new Error('The rollout source returned invalid writer evidence.');
  return result;
 }
