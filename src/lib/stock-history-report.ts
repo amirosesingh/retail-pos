@@ -14,6 +14,8 @@ export type StockHistoryRequest={
  verifiedOnly?:boolean;
  /** A Beta web check can resolve its exact cutoff from the database's clock. */
  verificationDate?:string;
+ /** Include authorized dated cost for products at a supported cutoff. */
+ valuation?:boolean;
  /** Resolve the exact saved CLOSED instant at the authorized source. */
  closedShiftId?:string;
  /** Optional opening business-day boundary for a movement period with an inclusive cutoff. */
@@ -23,6 +25,7 @@ export type StockHistoryRow={
  productId:string;locationId:string;name:string;sku:string|null;barcode:string|null;
  quantity:string|null;negative:boolean|null;
  openingQuantity?:string|null;inQuantity?:string|null;outQuantity?:string|null;
+ unitCost?:string;stockCost?:string;
 };
 export type StockHistoryPage={
  status:'unavailable'|'unsupported'|'incomplete'|'complete';
@@ -38,6 +41,7 @@ export type StockHistoryPage={
  sourceRevision?:string|null;
  pendingCount?:string;
  restatable?:true;
+ valuationReadFailed?:true;
  /** Accepted ledger and all-writer knowledge are separate. No clock proof. */
  coverage?:{acceptedLedger:'complete'|'incomplete';writers:'confirmed'|'pending'|'unknown';
   balanceGrade:'verified'|'recorded_provisional';timeGrade:'recorded'|'author_entered'|'mixed'};

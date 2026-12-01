@@ -13,6 +13,10 @@ const stocktakeSql = readFileSync("scripts/preparation/stock-history-physical-st
 const cutoverSql = readFileSync("scripts/preparation/stock-history-stocktake-cutover.sql", "utf8");
 const activationSql = readFileSync("scripts/preparation/stock-history-rollout-activation.sql", "utf8");
 const receiptBridgeSql = readFileSync("scripts/preparation/stock-history-rollout-receipt-bridge.sql", "utf8");
+const receiptedActivitySql = readFileSync("scripts/preparation/stock-history-receipted-activity.sql", "utf8");
+const recordedContinuationSql = readFileSync("scripts/preparation/stock-history-recorded-continuation.sql", "utf8");
+const reconciledContinuationSql = readFileSync("scripts/preparation/stock-history-reconciled-continuation.sql", "utf8");
+const openingCostsSql = readFileSync("scripts/preparation/stock-history-opening-costs.sql", "utf8");
 const pilotEnrollmentSql = readFileSync("scripts/preparation/stock-history-stocktake-enrollment.sql", "utf8");
 const parallelEnrollmentSql = readFileSync("scripts/preparation/stock-history-parallel-pilot-enrollment.sql", "utf8");
 const existingShopEnrollmentSql = readFileSync("scripts/preparation/stock-history-existing-shop-enrollment.sql", "utf8");
@@ -35,6 +39,9 @@ beforeAll(async () => {
   await fixture.db.exec(activationSql);
   await fixture.db.exec(activationSql);
   await fixture.db.exec(receiptBridgeSql);
+  await fixture.db.exec(receiptedActivitySql);
+  await fixture.db.exec(openingCostsSql);
+  await fixture.db.exec(openingCostsSql);
 }, 30_000);
 afterAll(async () => fixture?.db.close());
 beforeEach(async () => fixture.db.exec("BEGIN"));
@@ -84,6 +91,28 @@ const counts = () => scalar("SELECT jsonb_build_array((SELECT count(*) FROM publ
 
 const initializeRollout = (actor = fixture.admin, branch = "A") => scalar(
   "SELECT public.pos_stock_history_initialize_rollout_opening($1,$2,$3)", [actor, fixture.terminal, branch]);
+
+it("recovers an exact older activity pair through its same original receipt without writing stock or history", async () => {
+  const operation = await fixture.sourceOperation({ quantity: "-2", includeAdjustmentReceipt: true });
+  const receiptId = operation.operations.find((entry: { table: string }) => entry.table === "stock_delta_applied").rows[0].movement_id;
+  await operation.upload();
+  await fixture.db.exec("SET CONSTRAINTS private.stock_history_effect_source_link, private.stock_history_receipt_effect_link IMMEDIATE");
+  const at = "2026-11-04T11:00:00.1234560Z";
+  const read = (ids = [receiptId], branch = "A") => scalar(
+    "SELECT public.pos_stock_history_receipted_activity($1,$2,$3,$4::uuid[])", [fixture.admin, fixture.terminal, branch, ids]);
+  expect(await read()).toEqual([]);
+  await fixture.db.query(`INSERT INTO public.item_activity_logs(id,product_id,store_id,activity_type,quantity_delta,created_at)
+    VALUES($1,$2,'A','adjustment',-2,$3::timestamptz)`, [receiptId, fixture.product, at]);
+  expect(await read([receiptId, randomUUID()])).toEqual([{ id: receiptId, productId: fixture.product, branchId: "A",
+    recordedActivityAt: at, delta: -2, before: 10, after: 8 }]);
+  expect(await read()).toHaveLength(1);
+  expect(await scalar("SELECT has_function_privilege('authenticated','public.pos_stock_history_receipted_activity(text,text,text,uuid[])','EXECUTE')")).toBe(false);
+  await denied(() => read([receiptId], "B"), "STOCK_HISTORY_BRANCH_DENIED");
+  await fixture.db.query("UPDATE public.item_activity_logs SET stock_before=9 WHERE id=$1", [receiptId]);
+  expect(await read()).toEqual([]);
+  expect(await fixture.stock()).toBe("8");
+  expect(await scalar("SELECT count(*) FROM public.stock_history_movements")).toBe(0);
+});
 
 describe("isolated recorded stock openings", () => {
   it("checks rollout readiness without opening a writer fence or changing stock", async () => {
@@ -317,6 +346,7 @@ it.each(["no prior effect", "matching receipt", "missing receipt"])("checks %s a
   const readReport = (cutoff: string) => scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)",
     [fixture.admin, fixture.terminal, cutoff]);
   const hasLegacyEffect = evidence !== "no prior effect";
+  await fixture.db.query("UPDATE public.products SET cost_price=1.2345 WHERE id=$1", [fixture.product]);
   if (hasLegacyEffect) {
     if (evidence === "matching receipt") {
       const operation = await fixture.sourceOperation({ includeAdjustmentReceipt: true });
@@ -390,6 +420,14 @@ it.each(["no prior effect", "matching receipt", "missing receipt"])("checks %s a
   const expectedBalance = hasLegacyEffect ? "7" : "10";
   expect(pairs).toEqual({ [fixture.product]: expectedBalance, [zeroProduct]: "0" });
   expect(await fixture.stock()).toBe(expectedBalance);
+  const costs = (at: string, actor = fixture.admin) => scalar(
+    "SELECT public.pos_stock_history_opening_costs($1,$2,'A',$3,$4::uuid[])", [actor, fixture.terminal, at, [fixture.product, zeroProduct]]);
+  expect(await costs(opened.cutoff)).toEqual([{ productId: fixture.product, unitCost: "1.2345",
+    stockCost: hasLegacyEffect ? "8.6415" : "12.3450" }]);
+  expect(await costs(before)).toEqual([]);
+  await denied(() => costs(opened.cutoff, fixture.author), /STOCK_HISTORY_(?:COST_)?PERMISSION_DENIED/);
+  await fixture.db.query("UPDATE public.products SET cost_price=2.3456 WHERE id=$1", [fixture.product]);
+  expect(await costs(opened.cutoff)).toMatchObject([{ unitCost: "1.2345" }]);
   expect(await scalar("SELECT count(*) FROM public.stock_history_movements")).toBe(0);
   expect(await scalar("SELECT count(*) FROM private.stock_history_effect_coverage WHERE baseline_id=$1 AND movement_id IS NULL", [id]))
     .toBe(hasLegacyEffect ? 1 : 0);
@@ -407,4 +445,32 @@ it.each(["no prior effect", "matching receipt", "missing receipt"])("checks %s a
   await denied(() => activate([claim], next), "STOCK_CUTOVER_ALREADY_PUBLISHED");
   expect(await counts()).toEqual([1, 2, 0]);
   expect(await scalar("SELECT has_function_privilege('authenticated','public.pos_stock_history_activate_rollout(text,text,text,text,uuid,jsonb)','EXECUTE')")).toBe(false);
+  if (evidence !== "no prior effect") return;
+  await scalar("SELECT public.pos_stock_history_release_stocktake_pause($1,$2,$3,$4,$5)", next);
+  const prefixStart = recordedContinuationSql.indexOf("CREATE FUNCTION private.stock_history_recorded_through");
+  const prefixEnd = recordedContinuationSql.indexOf("-- Keep the independently verified opening", prefixStart);
+  await fixture.db.exec(recordedContinuationSql.slice(prefixStart, prefixEnd));
+  await fixture.db.exec(reconciledContinuationSql);
+  const inspect = () => scalar("SELECT private.stock_history_recorded_through('A')::text");
+  expect(await inspect()).toBeNull();
+  expect(await scalar("SELECT has_function_privilege('service_role','private.stock_history_reconciled_recorded_through(text)','EXECUTE')")).toBe(false);
+  await fixture.db.exec(reconciledContinuationSql);
+
+  const operation = await fixture.sourceOperation();
+  await operation.upload();
+  expect(await fixture.stock()).toBe("7");
+  expect(await inspect()).toBeNull();
+  const accepted = await operation.accept();
+  const cutoffTicks = await scalar<string>("SELECT private.stock_history_ticks($1)::text", [accepted.receipts[0].acceptedAt]);
+  expect(await inspect()).toBe(cutoffTicks);
+  expect(await operation.accept()).toEqual(accepted);
+  expect(await inspect()).toBe(cutoffTicks);
+  expect(await scalar("SELECT count(*) FROM public.stock_history_movements")).toBe(1);
+  expect(await scalar("SELECT coverage_state FROM public.stock_history_heads WHERE store_id='A'")).toBe("incomplete");
+  expect(await fixture.stock()).toBe("7");
+  expect(await scalar("SELECT private.stock_history_recorded_through('B')::text")).toBeNull();
+
+  await fixture.db.query("UPDATE public.products SET stock_by_store=jsonb_set(stock_by_store,'{A}','6') WHERE id=$1", [fixture.product]);
+  expect(await inspect()).toBeNull();
+  expect(await fixture.stock()).toBe("6");
 });

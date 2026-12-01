@@ -1,6 +1,6 @@
 import type {CallerProof} from './privileged-caller.server';
 import type {StockHistoryPage,StockHistoryRequest,StockRolloutEnrollment,StockRolloutOpening,StockRolloutReadiness} from './stock-history-report';
-import {checkedStockHistoryPage,stockHistoryRequestSchema} from './stock-history-validation';
+import {checkedStockHistoryPage,stockHistoryCostSchema,stockHistoryRequestSchema} from './stock-history-validation';
 import {sameBranchId} from './branch-id';
 import {stockDateTimeInput} from './stock-history-selection';
 import {RELEASE_CHANNEL} from './release-channel';
@@ -116,6 +116,8 @@ export async function recordStockRolloutOpening(proof:CallerProof,branch:string)
 export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryRequest):Promise<StockHistoryPage>{
  const request=stockHistoryRequestSchema.parse(input);
  const {scope,branchId}=await authorizeStockHistoryRead(proof,request);
+ if(request.valuation&&scope.role!=='admin'&&scope.roleSlug!=='admin'&&scope.permissions.can_view_cost_margin!==true)
+  throw new Error('Cost and margin permission is required for historical stock valuation.');
  const {serviceRest}=await import('@/core/api/pos-relay.server');
  const readRecorded=async(cutoff=request.cutoff):Promise<StockHistoryPage|null>=>{
   const rpc='pos_stock_history_recorded_page';
@@ -178,7 +180,25 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
     page.reasons.includes('INCOMPLETE_MOVEMENTS')&&page.reasons.every(reason=>
      ['INCOMPLETE_MOVEMENTS','CLOCK_UNVERIFIED','BASELINE_PREHISTORY_CHANGED'].includes(reason)))
   return await readRecorded(page.cutoff)??page;
- return page;
+ if(!request.valuation||page.status!=='complete'||page.baselineAt!==page.cutoff||!page.rows.length)return page;
+ const rpcCosts='pos_stock_history_opening_costs';
+ const productIds=new Set(page.rows.map(row=>row.productId));
+ const costResponse=await serviceRest('rpc/'+rpcCosts,{method:'POST',redirect:'error',body:JSON.stringify({
+  p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_cutoff:page.cutoff,p_products:[...productIds],
+ })}).catch(()=>null);
+ if(!costResponse||costResponse.status>=500)return {...page,valuationReadFailed:true};
+ const costs=await costResponse.json().catch(()=>null) as unknown;
+ if(!costResponse.ok){
+  const error=costs as {code?:string;message?:string}|null;
+  if(costResponse.status===404&&error?.code==='PGRST202'&&error.message?.includes(rpcCosts))return page;
+  throw new Error('Dated stock costs could not be read for this location.');
+ }
+ const byProduct=new Map<string,{unitCost:string;stockCost:string}>();
+ for(const {productId,unitCost,stockCost} of z.array(stockHistoryCostSchema).max(productIds.size).parse(costs)){
+  if(!productIds.has(productId)||byProduct.has(productId))throw new Error('Dated costs do not match the selected stock report.');
+  byProduct.set(productId,{unitCost,stockCost});
+ }
+ return checkedStockHistoryPage({...page,rows:page.rows.map(row=>({...row,...byProduct.get(row.productId)}))},branchId);
 }
 
 export async function readStockHistoryMovements(proof:CallerProof,input:StockHistoryMovementRequest):Promise<StockHistoryMovementPage>{

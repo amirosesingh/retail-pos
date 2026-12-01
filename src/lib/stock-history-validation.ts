@@ -8,23 +8,30 @@ export const stockHistoryRequestSchema=z.object({
  sourceRevision:z.string().min(1).max(512).nullable().optional(),limit:z.number().int().min(1).max(500).optional(),
  export:z.boolean().optional(),verifiedOnly:z.boolean().optional(),closedShiftId:z.string().uuid().optional(),periodStart:exactInstant.optional(),
  verificationDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+ valuation:z.boolean().optional(),
 }).strict().refine(request=>!request.verificationDate||(request.limit===1&&
- !request.after&&!request.sourceRevision&&!request.export&&!request.closedShiftId&&!request.periodStart),
+ !request.after&&!request.sourceRevision&&!request.export&&!request.closedShiftId&&!request.periodStart&&!request.valuation),
  'The database cutoff can only start a point-in-time verification.');
 const units=z.string().regex(/^-?(?:0|[1-9]\d{0,37})$/);
+export const stockHistoryCostSchema=z.object({productId:z.string().uuid(),
+ unitCost:z.string().regex(/^(?:0|[1-9]\d{0,18})(?:\.\d{1,12})?$/),
+ stockCost:z.string().regex(/^-?(?:0|[1-9]\d{0,56})(?:\.\d{1,12})?$/),
+}).strict();
 const responseSchema=z.object({
  status:z.enum(['unavailable','unsupported','incomplete','complete']),reasons:z.array(z.string().min(1).max(80)).max(20),
  cutoff:exactInstant,timeZone:z.string().min(1).max(100),branchId:z.string().min(1).max(128),
  baselineAt:exactInstant.nullable().optional(),readAt:exactInstant.optional(),coverageThroughTicks:z.string().regex(/^-?\d{1,20}$/).nullable().optional(),
  recordedThrough:exactInstant.optional(),
  sourceRevision:z.string().min(1).max(512).nullable().optional(),pendingCount:z.string().regex(/^\d{1,20}$/).optional(),restatable:z.literal(true).optional(),
+ valuationReadFailed:z.literal(true).optional(),
  period:z.object({start:exactInstant,endExclusive:exactInstant,through:exactInstant,fullDay:z.boolean()}).optional(),
  coverage:z.object({acceptedLedger:z.enum(['complete','incomplete']),writers:z.enum(['confirmed','pending','unknown']),
   balanceGrade:z.enum(['verified','recorded_provisional']),timeGrade:z.enum(['recorded','author_entered','mixed'])}).strict().optional(),
  rows:z.array(z.object({productId:z.string().uuid(),locationId:z.string().min(1).max(128),name:z.string().max(200000),sku:z.string().max(20000).nullable(),
   barcode:z.string().max(20000).nullable(),quantity:units.nullable(),negative:z.boolean().nullable(),
   openingQuantity:units.nullable().optional(),inQuantity:z.string().regex(/^(?:0|[1-9]\d{0,37})$/).nullable().optional(),
-  outQuantity:z.string().regex(/^(?:0|[1-9]\d{0,37})$/).nullable().optional()})).max(500),next:z.string().uuid().nullable(),
+  outQuantity:z.string().regex(/^(?:0|[1-9]\d{0,37})$/).nullable().optional(),
+  unitCost:stockHistoryCostSchema.shape.unitCost.optional(),stockCost:stockHistoryCostSchema.shape.stockCost.optional()})).max(500),next:z.string().uuid().nullable(),
 });
 export function checkedStockHistoryPage(input:unknown,branchId?:string):StockHistoryPage{
  if(new TextEncoder().encode(JSON.stringify(input)).byteLength>262144)throw new Error('The stock report page exceeds its safe response limit.');
@@ -34,6 +41,9 @@ export function checkedStockHistoryPage(input:unknown,branchId?:string):StockHis
   if(row.locationId!==page.branchId||ids.has(row.productId.toLowerCase())||
     (row.quantity===null?row.negative!==null:row.negative!==(BigInt(row.quantity)<0n)))throw new Error('The stock report returned inconsistent quantities or scope.');
   ids.add(row.productId.toLowerCase());
+  if((row.unitCost!==undefined||row.stockCost!==undefined)&&
+   (page.status!=='complete'||page.baselineAt!==page.cutoff||row.unitCost===undefined||row.stockCost===undefined))
+   throw new Error('Dated valuation is unavailable for this stock balance.');
   const terms=[row.openingQuantity,row.inQuantity,row.outQuantity];
   if(page.period){
    if(terms.some(value=>value===undefined)||(row.quantity===null?terms.some(value=>value!==null):terms.some(value=>value===null)||BigInt(row.openingQuantity!)+BigInt(row.inQuantity!)-BigInt(row.outQuantity!)!==BigInt(row.quantity)))

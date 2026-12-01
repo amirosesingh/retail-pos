@@ -1,5 +1,102 @@
 ## 30 November — Automatic Stock History on Web Management
 
+### 1 December — Finish the existing draft through installed acceptance
+
+The owner directs that PR #514 remain the sole draft for this feature and
+requires explicit approval before merging it. Starting evidence is PR head
+`f053b406ed580d0e885e3b3a7318a8edc74b8a8e` on Beta `c2692e899`.
+The earlier permission to merge after passing checks is superseded for #514.
+
+Complete automatic existing-shop enrollment and database-reconciled opening,
+recover eligible dated legacy movements, publish verified coverage through
+every supported stock writer, resolve historical quantity gaps with supported
+evidence, implement dated costs under existing costing rules, and reconcile
+without changing operational stock. Trace and rerun the fifteen Windows test
+failures, compare with the unchanged baseline, and retain the individual
+results. Rehearse upgrade, overlapping commits, retries, restart and offline
+synchronization using disposable existing databases. Keep live Beta acceptance
+and exact schema/installer approval separate. Continue independent source and
+test work if a protected live step is pending. Production remains separate.
+
+#### Draft implementation and remaining acceptance
+
+| Requirement | Current result |
+| --- | --- |
+| Existing-shop opening | The isolated fenced database opening publishes verified quantities, including zero, and preserves prior inventory and a sibling location. The prepared enrollment still needs an approved roster and runtime cutover. The generic automatic enrollment/first opening is unfinished. Live Beta Demo has zero writer scopes and verified openings. |
+| Older stock movements | Live read-only source joins matched the same sale activity ID, receipt and accepted transaction effect for 30 → 28. The activity has empty Before/After and no saved sale ID. Its activity time differs from the receipt time. The draft fills the two values from the immutable effect and retains the activity's saved date. This supplies recorded movement detail. It does not certify earlier balances, write a legacy movement into the ledger, or recover other unsupported source kinds. |
+| Continuous writers and verification | A released, fenced database opening can now derive recorded coverage from a complete, reconciled, centrally admitted movement prefix, including an adjustment in the disposable fixture. The recorded reader keeps its provisional grade. The effective-time publisher, independently scheduled work, no-movement progress, ordinary Windows writer activation and complete hosted/native writer matrix remain unfinished. |
+| Quantity availability | A fixture demonstrates a zero opening and exact anchored quantities. Missing or conflicting receipt/effect evidence still stays unknown. Current quantity remains independent. Earlier unsupported ranges, newly scoped/archived/deleted pairs and all missing-source kinds still need integrated acceptance. |
+| Historical valuation | A new fenced opening records the configured catalogue unit cost at its exact locked cutoff. The authorized Web report displays the frozen unit cost and quantity × cost. Changing today's cost leaves the opening value unchanged. No evidence means a separate unavailable cost; verified zero keeps value zero. Dated cost changes beyond that opening, older cost recovery, retail values and native SQL valuation remain unfinished. |
+| Automatic reconciliation | The recorded reader checks the immutable payload, exact receipt effect IDs, per-product Before/After chain and current scoped balance. Mismatches suppress continuation; the reader changes no quantity, cursor or approval. Durable discrepancy review and incremental processing across long histories remain open. |
+| Migration and installed acceptance | Reviewed-schema candidates and disposable checks only. The real `POS_Local_Beta` is schema 24 and lacks the ledger and fence. Live Beta lacks existing-shop enrollment, the receipt bridge and the new candidates. The Beta reader body has a separate fingerprint; the preparation recognizes the reviewed bodies and retains the old physical reader. |
+
+The writers still need integrated proof by source. The native runtime has
+specific paths for checkout sales, refunds, receiving, adjustments and new
+catalogue items under its approved configuration. Transfers use the existing
+central dispatch and receipt stages. Separate prepared lanes cover product
+merges, stocktake adjustments, sponsorship and missed bills. An exchange must
+prove both sides; cancellation and reversal must prove their original operation.
+Write-offs, catalogue lifecycle, direct hosted inventory and native-to-hosted
+timing need independent verification. A central stock-effect capture proves a
+committed delta where its contract applies. It cannot supply a missing source
+document, original business time, or an authorized writer in another location.
+
+#### Windows baseline comparison
+
+The first run used Windows Node 24 with Git CRLF checkout conversion, the
+sandboxed Workerd launch, and a heavily concurrent run. The unchanged
+`f053b406` checkout was rerun with the repository's Node 22.22.2, LF sources,
+local loopback and four workers. Fourteen original failures passed on that
+baseline. The credential check again timed out. The separate financial
+collation suite also passed all 12 tests after its timed-out setup/teardown.
+
+| Original failing test | Original failure and correction |
+| --- | --- |
+| Native history-resume transaction and crash boundaries | Node 24 emitted the spec reporter while the wrapper asserted TAP counters. Requested TAP explicitly. |
+| Native administrator epochs, sealed keys and legacy-only signatures | Spec output lacked the expected TAP count. Requested TAP explicitly. |
+| Exact retained-graph classifier | Spec output lacked the expected TAP count. Requested TAP explicitly. |
+| Recovery-evidence safety tests | The child printed zero failures in spec format; the TAP assertion could not see it. Requested TAP explicitly. |
+| Protected PostgreSQL projection, admission, byte bound and cursor | Exact canonical SQL parity differed between CRLF migration and LF canonical schema. Declared LF for the migration. |
+| Protected history projection upgrade preserves privacy and migration guards | Exact definition/parity compared CRLF migration bytes with the LF schema. Declared LF for the two reviewed inputs. |
+| Exact shift graph Workerd wire/privacy and authorization | Local isolated Worker startup assertion failed. Passed with the unchanged source and usable loopback. |
+| Malformed protected Workerd responses | Isolated Worker did not start. Passed with the unchanged source and usable loopback. |
+| No legacy generated database client imports | File-inventory test timed out under contention. Passed with four workers on the unchanged source. |
+| Windows native SQL driver loadable | The check reached its timeout in the original run. Passed with four workers on the unchanged source. |
+| SQL Server checkpoint resumes branch bootstrap | Test reached its 20-second timeout. Passed with four workers on the unchanged source. |
+| No committed credentials | Timed out again on the clean baseline. Directory entries now include types, so normal files need no per-entry filesystem stat. The scanned roots, extensions and credential rules stay the same. |
+| Offline sale then refund before first upload | Test reached its 20-second timeout before finishing. Passed with four workers on the unchanged source. |
+| Canonical Supabase manual upgrade, CLI migrations, installer and reset | Test reached its 20-second timeout. Passed with four workers on the unchanged source. |
+| Zero-stock product merge retirement and all-held receipt | Disposable PostgreSQL setup exceeded its hook timeout. Passed with four workers on the unchanged source. |
+
+#### Prepared Beta targets and recovery
+
+Review the exact head and the targets before approving any live step. The
+read-only checks confirmed PostgreSQL 17.11 on Retail POS Beta project
+`irjkmhgrjgcaoixcixut` and schema 24 on `localhost\LCRPOS` / `POS_Local_Beta`.
+The existing hosted recorded function body is `806d7fbca81031d27c685380f1d67ca4`.
+Its exact observed body was rehearsed in disposable PostgreSQL with the
+candidate wrapper and passed an identical retry. No hosting configuration or
+live records changed during these checks.
+
+| Target | Prepared file in dependency order | SHA-256 |
+| --- | --- | --- |
+| Retail POS Beta hosted | `stock-history-existing-shop-enrollment.sql` | `123288d7039aa7c8e681300320fb8b8bfc6845fedb25698fe52aa15f5580bea7` |
+| Retail POS Beta hosted | `stock-history-rollout-receipt-bridge.sql` | `5c7cedd24da06dff88a3c11c15b6bf9c7caba9e645b13cd4febdf44eb8a77cb8` |
+| Retail POS Beta hosted | `stock-history-receipted-activity.sql` | `73fb2802e8e8ebf723f52310c15918506bba5f845aa04ba5739d6271ea842d6a` |
+| Retail POS Beta hosted | `stock-history-reconciled-continuation.sql` | `b0722c90c7512e789b1b59a250e447c78428ff91dcb74862d25d19f858ebf269` |
+| Retail POS Beta hosted | `stock-history-opening-costs.sql` | `97ef1c8852e9bfd54ce211052482dc1c39f17ee127131e148ed1fde9cf5775a4` |
+| Beta Demo physical SQL Server | `retail-pos-existing-upgrade-1.4.82.sql` (25–30) | `090f24031a07660c2d36512d2b38197a06491bb28408ccaafdbb66fc400a4730` |
+| Beta Demo physical SQL Server | `031_stock_history_effective_ledger.sql` | `f371e4a6f3e31b64d7827b597635198edf522f7b1b83b0d135715a832f01ff65` |
+| Beta Demo physical SQL Server | `stock-history-stocktake-fence.sql` | `bfd3ea9bf934fff6db3340e2f1fb6fe9c05587be7556e47faf8927eacb29872a` |
+
+Revalidate schema, fingerprints, grants, history and physical database identity
+with a backup before use. Apply each reviewed payload with exactly one
+transaction owner. Enrollment, cutoff and synthetic activity are application
+operations. The short live writer pause, Windows installation and hosted
+schema approval are separate. The read/report changes can roll back to the
+previous application version. Retain accepted evidence and pending uploads.
+Any schema rollback needs its own reviewed definitions and must preserve rows.
+
 The owner wants existing locations to enable automatic stock verification
 from Web Management, starting with Beta Demo Shop and its one registered
 Windows till. Enabling a shop is a one-time authorized action. Updates must

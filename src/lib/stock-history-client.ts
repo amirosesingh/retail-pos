@@ -28,7 +28,8 @@ export async function loadStockHistoryPage(input:StockHistoryRequest):Promise<St
   if(request.verificationDate)throw new Error('The hosted verification cutoff is available in Web Management.');
   const bridge=stockHistoryDesktopReader();
   if(!bridge?.stockHistory)throw new Error('This desktop version does not include the stock-history reader. Update the app before opening this report.');
-  const result=await bridge.stockHistory(request);current();
+  const localRequest={...request};delete localRequest.valuation;
+  const result=await bridge.stockHistory(localRequest);current();
   if(!result.ok)throw Object.assign(new Error(result.error||'Historical stock could not be read from local SQL Server.'),{code:result.code});
   return checkedStockHistoryPage(result.page,request.branchId);
  }

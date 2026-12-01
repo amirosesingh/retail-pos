@@ -19,7 +19,7 @@ const preview=${preview};
 export let model={branch:'a',name:preview?'Bandar flagship':'Fixture A',open:true,mount:true,inventory:true,export:true,shifts:true,zone:'Asia/Brunei',epoch:1,kind:'complete',liveQuantity:7,inventoryReady:true,inventoryPhase:'ready',movementKind:'complete',activity:preview,pagedActivity:false,failActivityContinuation:false};
 const listeners=new Set();export const calls=[],movementCalls=[],activityCalls=[],balanceCalls=[],enrollmentCalls=[],exports=[],pending=[],commits=[];let defer=false,deferMovement=false,deferActivity=false,deferWorksheet=false;
 export const set=next=>{model={...model,...next};listeners.forEach(fn=>fn());};export const watch=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn);},()=>model);
-export const useAuth=()=>{const m=watch(),canSwitchStores=preview||m.verification;return{ready:true,isAdmin:preview||Boolean(m.enrollmentCase),canSwitchStores,terminalStoreId:canSwitchStores?null:m.branch,authUserId:'synthetic-report-user',user:{staffId:'fixture-'+m.epoch,name:'Demo manager'},permissions:{},can:key=>key==='can_view_inventory'?m.inventory:key==='can_export_reports'?m.export:key==='can_shift_closing_history_view'?m.shifts:key==='can_manage_sync_backup'?m.verification:preview&&key==='can_view_cost_margin'};};
+export const useAuth=()=>{const m=watch(),canSwitchStores=preview||m.verification;return{ready:true,isAdmin:preview||Boolean(m.enrollmentCase),canSwitchStores,terminalStoreId:canSwitchStores?null:m.branch,authUserId:'synthetic-report-user',user:{staffId:'fixture-'+m.epoch,name:'Demo manager'},permissions:{},can:key=>key==='can_view_inventory'?m.inventory:key==='can_export_reports'?m.export:key==='can_shift_closing_history_view'?m.shifts:key==='can_manage_sync_backup'?m.verification:(preview||m.costMargin)&&key==='can_view_cost_margin'};};
 const stores=[{id:'a',name:preview?'Bandar flagship':'Fixture A',groupId:'cluster-a',locationType:'store',active:true},
  {id:'b',name:preview?'Central warehouse':'Fixture B',groupId:preview?'cluster-a':'cluster-b',locationType:'central_warehouse',active:true}];
 const settings={integrations:{timeZone:'Asia/Brunei'},inventory:{costColumns:true},receipt:{companyName:'Retail POS Demo'}},transfers=[];
@@ -107,6 +107,13 @@ function response(r){const cutoff=r.closedShiftId?'2026-11-05T13:00:00.1234567Z'
   {...row(r.after?second:first,false),name:r.after?'Historical zero stock':'Historical earlier balance',quantity:r.after?'0':'7'},
  ],next:r.after?null:first};
  const record={...base,rows:r.after?[row(second,true)]:[row(first,false)],next:r.after?null:first};
+ if(model.historicalValuation){
+  const opening='2026-11-05T15:59:59.9999999Z',priced=r.valuation&&r.cutoff===opening;
+  return {...record,baselineAt:opening,next:null,rows:[
+   {...row(first,false),name:'Opening stock item',quantity:'8',...(priced?{unitCost:'1.2345',stockCost:'9.8760'}:{})},
+   {...row(second,false),name:'Opening zero item',quantity:'0'},
+  ]};
+ }
  if(model.kind==='provisional')return{...record,status:'incomplete',reasons:['WRITER_COVERAGE_PENDING'],coverage:{acceptedLedger:'complete',writers:'pending',balanceGrade:'recorded_provisional',timeGrade:'author_entered'}};
  if(model.kind==='ungraded')return{...record,status:'incomplete',reasons:['NO_VERIFIED_OPENING']};
  return record;
@@ -205,7 +212,7 @@ export const xlsx={utils:{book_new:()=>({sheets:[]}),aoa_to_sheet:rows=>rows,jso
 ${preview?"import{StockAtTimeReport}from'@/routes/reports.inventory';import{setPosTimeZone}from'@/lib/time-zone';":"import{createMemoryHistory,createRootRoute,createRouter,RouterProvider}from'@tanstack/react-router';import{StockReport}from'@/platforms/web/components/pos/StockReport';import{CurrentInventoryReport}from'@/platforms/web/components/pos/CurrentInventoryReport';import{StockMovementReport}from'@/platforms/web/components/pos/StockMovementReport';import{StockHistoryVerification}from'@/platforms/web/components/pos/StockHistoryVerification';"}import*as f from'./fixture';import'@/styles.css';
 ${preview?"setPosTimeZone('Asia/Brunei');":""}
 ${preview?"":"const verificationRouter=createRouter({routeTree:createRootRoute({component:StockHistoryVerification}),history:createMemoryHistory({initialEntries:['/']})});"}
-window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits.push({branch:m.branch,epoch:m.epoch,inventory:m.inventory,export:m.export,text:document.getElementById('root')?.textContent});},[m]);return !m.mount?null:${preview?"<><div className='border-b border-border bg-muted px-6 py-2 text-xs font-medium text-muted-foreground'>Local Beta preview · Sample inventory</div><StockAtTimeReport/></>":"<main className='pos-page-container'>{m.inventory?(m.verification?<RouterProvider router={verificationRouter}/>:m.movementReport?<StockMovementReport branchId={m.branch} branchName={m.name}/>:m.currentInventory?<CurrentInventoryReport branchId={m.branch} branchName={m.name}/>:<StockReport branchId={m.branch} branchName={m.name} initialView={m.balanceBatch?'history':'current'}/>):<p role='status'>Inventory permission is required to view this report.</p>}</main>"};}createRoot(document.getElementById('root')).render(<App/>);`);
+window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits.push({branch:m.branch,epoch:m.epoch,inventory:m.inventory,export:m.export,text:document.getElementById('root')?.textContent});},[m]);return !m.mount?null:${preview?"<><div className='border-b border-border bg-muted px-6 py-2 text-xs font-medium text-muted-foreground'>Local Beta preview · Sample inventory</div><StockAtTimeReport/></>":"<main className='pos-page-container'>{m.inventory?(m.verification?<RouterProvider router={verificationRouter}/>:m.movementReport?<StockMovementReport branchId={m.branch} branchName={m.name}/>:m.currentInventory?<CurrentInventoryReport branchId={m.branch} branchName={m.name}/>:<StockReport key={String(m.historicalValuation)} branchId={m.branch} branchName={m.name} initialView={m.balanceBatch||m.historicalValuation?'history':'current'} historicalValuation={m.historicalValuation}/>):<p role='status'>Inventory permission is required to view this report.</p>}</main>"};}createRoot(document.getElementById('root')).render(<App/>);`);
  if(refreshPreviewFixture){console.log('Refreshed the synthetic preview fixture.');return;}
  const{createServer}=await import('vite'),react=(await import('@vitejs/plugin-react')).default,tailwind=(await import('@tailwindcss/vite')).default;
  const{popupRuntimeAliases}=await import(pathToFileURL(path.join(root,'scripts/popup-runtime-aliases.mjs')).href);
@@ -635,6 +642,23 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    await page.clock.runFor(500);
    await page.waitForFunction(count=>window.fixture.calls.length===count,++reads);
    passed++;console.log('PASS Web Management backs off bounded retries at the same cutoff and resumes after reconnect');await page.close();
+  }
+  {
+   const page=await fresh();await page.evaluate(()=>window.fixture.set({historicalValuation:true,costMargin:true}));
+   const submit=page.getByRole('button',{name:'Generate Report',exact:true});
+   await page.getByLabel('Stock report date',{exact:true}).fill('2026-11-05');await submit.click();
+   const table=page.getByRole('table',{name:'Stock at selected time'});
+   const stocked=table.getByRole('row',{name:/Opening stock item/});
+   await stocked.getByText('1.2345',{exact:true}).waitFor();await stocked.getByText('9.8760',{exact:true}).waitFor();
+   const zero=table.getByRole('row',{name:/Opening zero item/});
+   await zero.getByText('Unavailable',{exact:true}).waitFor();
+   assert.equal(await zero.getByText('0',{exact:true}).count(),2);
+   await page.getByLabel('Stock report date',{exact:true}).fill('2026-11-06');await submit.click();
+   await stocked.getByText('8',{exact:true}).waitFor();
+   assert.equal(await stocked.getByText('Unavailable',{exact:true}).count(),2);
+   await page.evaluate(()=>window.fixture.set({costMargin:false}));
+   assert.equal(await table.getByRole('columnheader',{name:'Dated unit cost'}).count(),0);
+   passed++;console.log('PASS historical valuation uses saved cutoff costs, preserves quantity and zero value, and hides costs after revocation');await page.close();
   }
   {
    const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',enrollmentCase:'waiting'}));

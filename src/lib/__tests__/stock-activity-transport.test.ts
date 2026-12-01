@@ -97,6 +97,28 @@ describe("authorized hosted item activity", () => {
       await expect(readStockActivityPage({}, request)).rejects.toThrow();
     }
   });
+
+  it("fills a missing pair from exact receipt evidence with the original activity time", async () => {
+    const evidence = { id: movementId, productId, branchId, recordedActivityAt: stock.created_at,
+      delta: -2, before: 30, after: 28 };
+    const setup = (response: () => Response) => mocks.rest.mockImplementation(async (path: string) => {
+      if (path.startsWith("rpc/")) return response();
+      return Response.json(path.startsWith("stock_adjustments?") ? [] : [{ ...sale,
+        quantity_delta: -2, stock_before: null, stock_after: null }]);
+    });
+    setup(() => Response.json([evidence]));
+    await expect(readStockActivityPage({}, request)).resolves.toMatchObject({ rows: [{ before: 30, after: 28,
+      occurredAt: "2026-11-23T03:00:00.1234550Z" }] });
+    expect(mocks.rest).toHaveBeenLastCalledWith("rpc/pos_stock_history_receipted_activity", expect.objectContaining({
+      body: JSON.stringify({ p_actor: "tester", p_terminal: null, p_branch: branchId, p_ids: [movementId] }),
+    }));
+    setup(() => Response.json({ code: "PGRST202", message: "Missing pos_stock_history_receipted_activity" }, { status: 404 }));
+    await expect(readStockActivityPage({}, request)).resolves.toMatchObject({ rows: [{ before: null, after: null }] });
+    for (const conflict of [{ branchId: "Other" }, { recordedActivityAt: cutoff }, { after: 29 }]) {
+      setup(() => Response.json([{ ...evidence, ...conflict }]));
+      await expect(readStockActivityPage({}, request)).rejects.toThrow(/does not match/);
+    }
+  });
 });
 
 describe("hosted per-product balance evidence", () => {

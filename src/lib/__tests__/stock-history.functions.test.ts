@@ -88,6 +88,25 @@ describe('actual stock-history function with existing current-account scope reso
   const sent=JSON.parse(rest.mock.calls.find(([path])=>path==='rpc/pos_stock_history_page')![1].body);
   expect(sent).toMatchObject({p_actor:'cashier',p_terminal:terminal,p_branch:'a',p_cutoff:request.cutoff});
  });
+ it('requires cost permission and reads exact opening cost by returned product without changing quantity',async()=>{
+  const amount={productId:product,unitCost:'1.2500',stockCost:'11258999068426241.2500'};
+  const valuationPage={...complete(),baselineAt:request.cutoff};
+  let costs:unknown=[amount];
+  let costStatus=200;
+  rest.mockImplementation(async(path:string)=>path==='rpc/pos_stock_history_opening_costs'
+   ?Response.json(costs,{status:costStatus}):Response.json(path.startsWith('app_users?')?[row]:valuationPage));
+  await expect(call({valuation:true})).rejects.toThrow(/cost and margin permission/i);
+  expect(rest.mock.calls.some(([path])=>path.startsWith('rpc/'))).toBe(false);
+  row={...row,permissions:{can_view_inventory:true,can_view_cost_margin:true}};
+  await expect(call({valuation:true})).resolves.toMatchObject({rows:[{...amount,quantity:'9007199254740993'}]});
+  const [,init]=rest.mock.calls.find(([path])=>path==='rpc/pos_stock_history_opening_costs')!;
+  expect(JSON.parse(init.body)).toEqual({p_actor:'cashier',p_terminal:terminal,p_branch:'a',p_cutoff:request.cutoff,p_products:[product]});
+  costs=[{...amount,productId:terminal}];
+  await expect(call({valuation:true})).rejects.toThrow(/do not match/);
+  costStatus=503;
+  await expect(call({valuation:true})).resolves.toEqual({...valuationPage,valuationReadFailed:true});
+  await expect(call()).resolves.toEqual(valuationPage);
+ });
  it('rejects a bare activation before privileged report reads',async()=>{
   verify.mockResolvedValue({kind:'terminal',storeId:'a',terminalId:terminal,label:'Till'});
   await expect(call()).rejects.toThrow(/permission|staff sign-in/i);expect(rest.mock.calls.some(([p])=>p==='rpc/pos_stock_history_page')).toBe(false);
