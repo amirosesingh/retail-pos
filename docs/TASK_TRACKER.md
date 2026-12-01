@@ -68,6 +68,16 @@ collation suite also passed all 12 tests after its timed-out setup/teardown.
 | Canonical Supabase manual upgrade, CLI migrations, installer and reset | Test reached its 20-second timeout. Passed with four workers on the unchanged source. |
 | Zero-stock product merge retirement and all-held receipt | Disposable PostgreSQL setup exceeded its hook timeout. Passed with four workers on the unchanged source. |
 
+The full Windows run on `3747e669` passed all fifteen original failures and
+returned 9,120 passed, zero failed, and six opt-in cases. Running those cases
+separately found three failures on both `f053b406` and `3747e669` in the
+Windows-to-hosted shift fixture. Its transport only understood the old v1
+feed and failed before reaching the assertions about pending changes. The
+fixture now checks the actual v3 named arguments, page bounds and headers.
+The real pending-CT, cursor, restart, financial and branch assertions remain.
+All three corrected opt-in cases passed against disposable LocalDB and
+PostgreSQL. The other three opt-in cases passed separately.
+
 #### Prepared Beta targets and recovery
 
 Review the exact head and the targets before approving any live step. The
@@ -77,6 +87,13 @@ The existing hosted recorded function body is `806d7fbca81031d27c685380f1d67ca4`
 Its exact observed body was rehearsed in disposable PostgreSQL with the
 candidate wrapper and passed an identical retry. No hosting configuration or
 live records changed during these checks.
+
+The older Beta Demo activity reference resolves to one sale in the same
+branch, at the saved activity time, with the matching product delta. There is
+no FIN62 sale-birth step or same-transaction FIN62 publication, and Beta has
+no grouped-cash witness source for this case. Retain the recovered pair as
+recorded activity evidence. The current admission path still needs an
+independently provable original source before it can certify earlier dates.
 
 | Target | Prepared file in dependency order | SHA-256 |
 | --- | --- | --- |
