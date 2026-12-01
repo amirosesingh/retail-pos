@@ -8,7 +8,7 @@ export const stockHistoryRequestSchema=z.object({
  sourceRevision:z.string().min(1).max(512).nullable().optional(),limit:z.number().int().min(1).max(500).optional(),
  export:z.boolean().optional(),verifiedOnly:z.boolean().optional(),closedShiftId:z.string().uuid().optional(),periodStart:exactInstant.optional(),
  verificationDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-}).strict().refine(request=>!request.verificationDate||(request.verifiedOnly===true&&request.limit===1&&
+}).strict().refine(request=>!request.verificationDate||(request.limit===1&&
  !request.after&&!request.sourceRevision&&!request.export&&!request.closedShiftId&&!request.periodStart),
  'The database cutoff can only start a point-in-time verification.');
 const units=z.string().regex(/^-?(?:0|[1-9]\d{0,37})$/);

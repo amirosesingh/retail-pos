@@ -12,7 +12,7 @@ export type StockHistoryRequest={
  export?:boolean;
  /** Read verified coverage without substituting a provisional recorded timeline. */
  verifiedOnly?:boolean;
- /** A web verification starts with a cutoff sampled inside the database for this business date. */
+ /** A Beta web check can resolve its exact cutoff from the database's clock. */
  verificationDate?:string;
  /** Resolve the exact saved CLOSED instant at the authorized source. */
  closedShiftId?:string;

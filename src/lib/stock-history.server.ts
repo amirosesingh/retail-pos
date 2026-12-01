@@ -117,10 +117,10 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
  const request=stockHistoryRequestSchema.parse(input);
  const {scope,branchId}=await authorizeStockHistoryRead(proof,request);
  const {serviceRest}=await import('@/core/api/pos-relay.server');
- const readRecorded=async():Promise<StockHistoryPage|null>=>{
+ const readRecorded=async(cutoff=request.cutoff):Promise<StockHistoryPage|null>=>{
   const rpc='pos_stock_history_recorded_page';
   const response=await serviceRest('rpc/'+rpc,{method:'POST',body:JSON.stringify({
-   p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_cutoff:request.cutoff,p_zone:request.timeZone,
+   p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_cutoff:cutoff,p_zone:request.timeZone,
    p_after:request.after??null,p_limit:request.limit??100,p_source_revision:request.sourceRevision??null,p_period_start:request.periodStart??null,
   })});
   const result=await response.json().catch(()=>undefined) as unknown;
@@ -134,7 +134,7 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
   }
   if(result===null)return null;
   const page=checkedStockHistoryPage(result,branchId);
-  if(page.cutoff!==request.cutoff||page.period?.start!==request.periodStart||(!page.recordedThrough&&
+  if(page.cutoff!==cutoff||page.period?.start!==request.periodStart||(!page.recordedThrough&&
      (page.coverage?.timeGrade!=='recorded'||page.coverage.balanceGrade!=='recorded_provisional')))
    throw new Error('The recorded stock history returned unexpected evidence.');
   return page;
@@ -177,7 +177,7 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
  if(allowRecorded&&!request.sourceRevision&&!request.after&&page.status==='incomplete'&&
     page.reasons.includes('INCOMPLETE_MOVEMENTS')&&page.reasons.every(reason=>
      ['INCOMPLETE_MOVEMENTS','CLOCK_UNVERIFIED','BASELINE_PREHISTORY_CHANGED'].includes(reason)))
-  return await readRecorded()??page;
+  return await readRecorded(page.cutoff)??page;
  return page;
 }
 
