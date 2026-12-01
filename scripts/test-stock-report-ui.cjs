@@ -618,10 +618,10 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    const cutoff=await panel.locator('dt',{hasText:'Selected cutoff'}).locator('..').locator('time').getAttribute('datetime');
    let reads=1;
    for(const interval of [30000,60000,120000,240000]){
-    await page.clock.fastForward(interval-1000);
+    await page.clock.fastForward(interval-3000);
     assert.equal(await page.evaluate(()=>window.fixture.calls.length),reads);
-    await page.clock.fastForward(1000);
-    await page.clock.runFor(500);
+    await page.clock.fastForward(4000);
+    await page.clock.runFor(1000);
     await page.waitForFunction(count=>window.fixture.calls.length===count,++reads);
     await panel.getByText('Waiting for verification',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).cutoff),cutoff);

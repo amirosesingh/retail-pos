@@ -135,6 +135,13 @@ remain unavailable wherever the original evidence cannot prove the quantities.
 | Stock Movement and Valuation | The signed-in Beta activity sample had four sale deltas without Before/After source values. The browser fixtures exercised verified Before/After where evidence exists. Dated cost evidence is still missing for historical valuation, independently of quantity. Do not substitute today's prices or missing balance values. |
 | Upgrade, permissions and recovery | Keep protected schema candidates and the local upgrade under their existing approval boundaries. The new changes here require no schema change. The disposable SQL reader checks that the observation leaves rows, existing journal, receipts and progress unchanged. Installed Windows offline sale/restart/retry, hosted-to-native no-echo, interrupted upgrade and all supported writer cases still need integrated acceptance. |
 
+Local evidence for this follow-up includes 669 stock-focused tests, 37 mounted
+Chromium report scenarios, 31 disposable SQL Server groups and 65 sync and
+upgrade checks. A broader local Windows run had failures, including a
+byte-sensitive CRLF comparison and Workerd startup, so check the refreshed
+GitHub head separately. No live schema, records or installer were changed by
+this follow-up.
+
 The owner confirmed this must upgrade an operating shop with months of saved
 business data. Use the existing catalogue, product IDs, location assignments,
 stock quantities, and saved sales, payments, shifts and stock records. Require

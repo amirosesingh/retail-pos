@@ -217,9 +217,8 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     return () => window.removeEventListener("online", onOnline);
   }, [restartVerification, web]);
 
-  const waiting = !inspection?.running && inspection?.report?.status === "incomplete";
   useEffect(() => {
-    if (!web || !waiting) return;
+    if (!web || inspection?.running || inspection?.report?.status !== "incomplete") return;
     let timer: number | undefined;
     const schedule = () => {
       window.clearTimeout(timer);
@@ -239,7 +238,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
       document.removeEventListener("visibilitychange", schedule);
       window.removeEventListener("offline", schedule);
     };
-  }, [web, waiting]);
+  }, [inspection, web]);
 
   return <div className="space-y-4">
     <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
