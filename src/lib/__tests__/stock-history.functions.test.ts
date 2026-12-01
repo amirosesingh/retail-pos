@@ -18,6 +18,23 @@ const call=(extra={})=>loadStockHistoryPageDirect({data:{terminalToken:terminal,
 const movementsRequest={...request,productId:product,sourceRevision:'source-1'};
 const callMovements=(extra={})=>loadStockHistoryMovementsDirect({data:{terminalToken:terminal,deviceBindingProof:'a'.repeat(64),cashierToken:'signed',request:{...movementsRequest,...extra}}});
 describe('actual stock-history function with existing current-account scope resolver',()=>{
+ it('uses the database time for today and keeps any recorded fallback at that exact instant',async()=>{
+  const selected='2026-11-05T01:00:00.9876540Z';
+  const recorded={...complete(),cutoff:selected,status:'incomplete',reasons:['WRITER_COVERAGE_UNKNOWN'],
+   sourceRevision:'stock-history-recorded.v1:source',
+   coverage:{acceptedLedger:'complete',writers:'unknown',balanceGrade:'recorded_provisional',timeGrade:'recorded'}};
+  const incomplete={...recorded,reasons:['INCOMPLETE_MOVEMENTS'],rows:[],coverage:undefined};
+  rest.mockImplementation(async(path:string)=>Response.json(path.startsWith('app_users?')?[row]:
+   path==='rpc/pos_stock_history_recorded_page'?recorded:incomplete));
+  const verification={verificationDate:'2026-11-05',limit:1};
+  await expect(call(verification)).resolves.toMatchObject({cutoff:selected,status:'incomplete'});
+  const sent=(rpc:string)=>JSON.parse(rest.mock.calls.find(([path])=>path===`rpc/${rpc}`)![1].body);
+  expect(sent('pos_stock_history_verification_day')).toEqual({p_actor:'cashier',p_terminal:terminal,p_branch:'a',p_day:'2026-11-05',p_zone:'Asia/Brunei'});
+  expect(sent('pos_stock_history_recorded_page').p_cutoff).toBe(selected);
+  await expect(call({...verification,verificationDate:'2026-11-04'})).rejects.toThrow(/unexpected business date/);
+  await expect(call({...verification,branchId:'b'})).rejects.toThrow(/authorized branch/);
+  await expect(call({...verification,after:product})).rejects.toThrow(/point-in-time verification/);
+ });
  it('reads a recorded-only timeline after strict history reports an unproved cutoff',async()=>{
   const recordedRevision='stock-history-recorded.v1:exact-source';
   const unavailable={...complete(),status:'incomplete',reasons:['INCOMPLETE_MOVEMENTS','CLOCK_UNVERIFIED'],rows:[]};

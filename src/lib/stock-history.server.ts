@@ -2,6 +2,7 @@ import type {CallerProof} from './privileged-caller.server';
 import type {StockHistoryPage,StockHistoryRequest,StockRolloutOpening,StockRolloutReadiness} from './stock-history-report';
 import {checkedStockHistoryPage,stockHistoryRequestSchema} from './stock-history-validation';
 import {sameBranchId} from './branch-id';
+import {stockDateTimeInput} from './stock-history-selection';
 import {RELEASE_CHANNEL} from './release-channel';
 import {z} from 'zod';
 import {
@@ -88,10 +89,10 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
  const request=stockHistoryRequestSchema.parse(input);
  const {scope,branchId}=await authorizeStockHistoryRead(proof,request);
  const {serviceRest}=await import('@/core/api/pos-relay.server');
- const readRecorded=async():Promise<StockHistoryPage|null>=>{
+ const readRecorded=async(cutoff=request.cutoff):Promise<StockHistoryPage|null>=>{
   const rpc='pos_stock_history_recorded_page';
   const response=await serviceRest('rpc/'+rpc,{method:'POST',body:JSON.stringify({
-   p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_cutoff:request.cutoff,p_zone:request.timeZone,
+   p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_cutoff:cutoff,p_zone:request.timeZone,
    p_after:request.after??null,p_limit:request.limit??100,p_source_revision:request.sourceRevision??null,p_period_start:request.periodStart??null,
   })});
   const result=await response.json().catch(()=>undefined) as unknown;
@@ -105,7 +106,7 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
   }
   if(result===null)return null;
   const page=checkedStockHistoryPage(result,branchId);
-  if(page.cutoff!==request.cutoff||page.period?.start!==request.periodStart||(!page.recordedThrough&&
+  if(page.cutoff!==cutoff||page.period?.start!==request.periodStart||(!page.recordedThrough&&
      (page.coverage?.timeGrade!=='recorded'||page.coverage.balanceGrade!=='recorded_provisional')))
    throw new Error('The recorded stock history returned unexpected evidence.');
   return page;
@@ -116,12 +117,14 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
   if(page)return page;
   throw Object.assign(new Error('Recorded stock history changed. Refresh the report before continuing.'),{code:'ESTOCK_HISTORY_SOURCE_CHANGED'});
  }
- const rpc=request.periodStart?'pos_stock_history_period_page':'pos_stock_history_page';
- const response=await serviceRest('rpc/'+rpc,{method:'POST',body:JSON.stringify({
-  p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_cutoff:request.cutoff,p_zone:request.timeZone,
+ const rpc=request.verificationDate?'pos_stock_history_verification_day':request.periodStart?'pos_stock_history_period_page':'pos_stock_history_page';
+ const reportScope={p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_zone:request.timeZone};
+ const reportArgs=request.verificationDate?{p_day:request.verificationDate}:{
+  p_cutoff:request.cutoff,
   p_after:request.after??null,p_limit:request.limit??100,p_source_revision:request.sourceRevision??null,p_export:request.export??false,p_closed_shift:request.closedShiftId??null,
   ...(request.periodStart?{p_period_start:request.periodStart}:{}),
- })});
+ };
+ const response=await serviceRest('rpc/'+rpc,{method:'POST',body:JSON.stringify({...reportScope,...reportArgs})});
  if(!response.ok){
   const error=await response.json().catch(()=>null) as {code?:string;message?:string}|null;
   if(response.status===404&&error?.code==='PGRST202'&&error.message?.includes(rpc))return{
@@ -138,12 +141,15 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
   throw new Error(response.status>=500?'The company database did not answer the stock report. Try again shortly.':'The stock-history database structure or report needs review.');
  }
  const page=checkedStockHistoryPage(await response.json(),branchId);
- if(!request.closedShiftId&&page.cutoff!==request.cutoff)throw new Error('The stock report cutoff changed unexpectedly.');
+ if(request.verificationDate){
+  if(page.timeZone!==request.timeZone||stockDateTimeInput(new Date(page.cutoff),request.timeZone).slice(0,10)!==request.verificationDate)
+   throw new Error('The verification returned an unexpected business date.');
+ }else if(!request.closedShiftId&&page.cutoff!==request.cutoff)throw new Error('The stock report cutoff changed unexpectedly.');
  if(request.periodStart?(page.period?.start!==request.periodStart):page.period!==undefined)throw new Error('The stock report period changed unexpectedly.');
  if(allowRecorded&&!request.sourceRevision&&!request.after&&page.status==='incomplete'&&
     page.reasons.includes('INCOMPLETE_MOVEMENTS')&&page.reasons.every(reason=>
      ['INCOMPLETE_MOVEMENTS','CLOCK_UNVERIFIED','BASELINE_PREHISTORY_CHANGED'].includes(reason)))
-  return await readRecorded()??page;
+  return await readRecorded(page.cutoff)??page;
  return page;
 }
 

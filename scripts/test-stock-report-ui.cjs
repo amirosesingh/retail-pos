@@ -111,7 +111,10 @@ function response(r){const cutoff=r.closedShiftId?'2026-11-05T13:00:00.1234567Z'
  if(model.kind==='ungraded')return{...record,status:'incomplete',reasons:['NO_VERIFIED_OPENING']};
  return record;
 }
-export const loadStockHistoryPage=async r=>{calls.push(r);if(model.kind==='error')throw new Error('Synthetic stock reader unavailable');const page=response(r);if(defer){defer=false;return new Promise(resolve=>pending.push(()=>resolve(page)));}return page;};
+export const loadStockHistoryPage=async r=>{calls.push(r);if(model.kind==='error')throw new Error('Synthetic stock reader unavailable');
+ const cutoff=r.verificationDate&&model.databaseClockSkewMs
+  ?new Date(Date.parse(r.cutoff)-model.databaseClockSkewMs).toISOString().replace('Z','0000Z'):r.cutoff;
+ const page=response({...r,cutoff});if(defer){defer=false;return new Promise(resolve=>pending.push(()=>resolve(page)));}return page;};
 export const readStockRolloutReadiness=()=>Promise.reject(new Error('Rollout is outside this fixture.'));
 export const recordStockRolloutOpening=readStockRolloutReadiness;
 export const loadStockHistoryMovements=async r=>{
@@ -204,7 +207,8 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
   const entry={name:'stock-report-preview-entry',configureServer(vite){vite.middlewares.use((req,res,next)=>{
    if(req.url==='/'&&preview){res.writeHead(302,{Location:pagePath});res.end();return;} next();
   });}};
-  server=await createServer({configFile:false,envFile:false,root,cacheDir:path.join(directory,'.vite'),plugins:[entry,react(),tailwind()],resolve:{alias:[
+  server=await createServer({configFile:false,envFile:false,root,cacheDir:path.join(directory,'.vite'),plugins:[entry,react(),tailwind()],
+   define:preview?{}:{'import.meta.env.VITE_POS_RELEASE_CHANNEL':JSON.stringify('beta')},resolve:{alias:[
    ...['pos-auth','pos-store','use-report-shifts','session-epoch','stock-history-client','stock-history-movements-client','stock-activity-client','personal-appearance','management-device','sync-summary','sync-status',...(!preview?['time-zone']:[])].map(name=>({find:new RegExp('^@/lib/'+name+'$'),replacement:fixture})),
    {find:/^(?:@\/platforms\/web\/components\/pos\/|\.\/)AppShell$/,replacement:path.join(directory,'shell.tsx')},
    ...(!preview?[{find:/^xlsx$/,replacement:path.join(directory,'xlsx.ts')},{find:/^@\/lib\/report-export$/,replacement:fixture}]:[]),...popupRuntimeAliases(),{find:'@',replacement:path.join(root,'src')},
@@ -559,6 +563,19 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
     {branchId:'a',timeZone:'Asia/Brunei',cutoff:baseline,limit:1});
    assert.equal(await panel.getByRole('button',{name:'Verify saved opening time',exact:true}).count(),0);
    passed++;console.log('PASS saved opening uses the exact cutoff and shows the verified stocked and zero quantities');await page.close();
+  }
+  {
+   const page=await fresh();
+   await page.clock.install({time:new Date('2026-11-30T23:12:00Z')});
+   await page.evaluate(()=>window.fixture.set({verification:true,databaseClockSkewMs:120000}));
+   const panel=page.getByRole('region',{name:'Stock History Verification'});
+   await panel.getByRole('button',{name:'Run Verification',exact:true}).click();
+   await panel.getByText('Verified',{exact:true}).waitFor();
+   const request=await page.evaluate(()=>window.fixture.calls.at(-1));
+   const cutoff=await panel.locator('dt',{hasText:'Selected cutoff'}).locator('..').locator('time').getAttribute('datetime');
+   assert.equal(request.verificationDate,'2026-12-01');
+   assert.equal(Date.parse(request.cutoff)-Date.parse(cutoff),120000);
+   passed++;console.log('PASS same-day Beta Web Management displays the database cutoff when the browser clock is ahead');await page.close();
   }
   console.log('PASS '+passed+' actual mounted Stock report groups');
  }finally{await browser?.close();await server?.close();}
