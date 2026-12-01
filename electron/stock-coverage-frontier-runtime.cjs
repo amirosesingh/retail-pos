@@ -54,7 +54,8 @@ function createStockCoverageFrontierRuntime({manager,keys,session,terminal,branc
  async function snapshot(capture){
   capture.assertCurrent();
   const result=preopening?await fence.enrollmentSnapshot(capture):
-   await readSnapshot({manager,branchId:capture.branchId,terminalId:capture.binding.terminalId,assertCurrent:capture.assertCurrent,assertLease:capture.assertLease});
+   await readSnapshot({manager,branchId:capture.branchId,terminalId:capture.binding.terminalId,assertCurrent:capture.assertCurrent,
+    assertLease:capture.assertLease,observeUnpublishedCoverage:true});
   capture.assertCurrent();
   if(expectedDatabaseGuid&&result.available&&result.databaseId!==expectedDatabaseGuid)
    return {available:false,reason:'DATABASE_SCOPE_CHANGED'};

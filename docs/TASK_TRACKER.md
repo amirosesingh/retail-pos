@@ -105,12 +105,35 @@ coverage after the opening remain to be established.
 
 The independently tested clock correction merged into Beta via PR #516 at
 `c2692e899d3a2f2011fd8cdcb3b19488e619cc1e` after all four workflows passed.
+On signed-in Beta Web Management the new database clock text was visible.
+Running the 1 December check for Beta Demo returned an exact cutoff of
+08:27:59 Brunei time, with the missing-opening and writer-evidence messages.
+The earlier future-cutoff error was absent.
 Read-only SQL Server verification confirmed the actual Beta Demo profile
 `POS_Local_Beta` on `localhost\LCRPOS` still has schema 24. The physical
 database GUID matches the earlier Beta Demo evidence. The database has its
 native author-key table and lacks the Stock History tables and local stocktake
 fence. Its upgrade, native proof and separately authorized opening remain
 required before a live verified opening can be published.
+
+### Existing-shop ledger acceptance for PR #514
+
+The owner's pasted Stock Ledger brief now defines acceptance for this draft.
+Continue on PR #514. Use the current operational writer, synchronization
+coordinator and history ledger across both database engines. Keep original
+business time distinct from cloud acceptance and the provisional recorded
+timeline. A late upload must preserve the original business date. Older periods
+remain unavailable wherever the original evidence cannot prove the quantities.
+
+| Area | Evidence and remaining work |
+| --- | --- |
+| Existing operating shop | Disposable data preserved existing quantities and isolated a sibling in the same cluster. The fixture opened at seven and zero after presenting the exact writer proof. Live Beta Demo has no accepted first opening and its real SQL profile remains at schema 24. |
+| Older source receipt | The Beta Demo 30-to-28 change has a matching central receipt. The prepared bridge links the effect to the first opening in the same transaction. Independent admission as an immutable pre-opening movement and earlier-history coverage are still pending. |
+| Continuing publication | The native writer observation now retains verified opening evidence when the report head is temporarily incomplete. Pending business work, unsigned movements, broken prefixes and missing opening evidence stay visible to the existing verifier. First-stocktake rules stay in force. Durable, verified continuation after every supported hosted or native write is still pending, including documented gaps in the ordinary existing-shop writer path. |
+| Web Management and scope | The selected cutoff remains fixed for automatic checks. The open page backs off retries at 30, 60, 120 and 240 seconds, then waits for a new selection, an explicit recheck, reconnect or successful rollout action. Location selection and verified results are protected by the existing current-session and scope checks. The elapsed retry window is a browser policy and does not establish back-end maintenance. |
+| Current Stock and Stock As of Date | Live Current Stock displayed zero, 16 and 28. A fixture demonstrated a verified zero at the supported cutoff. Verify the full live scoped roster and no-movement carry-forward after the real opening and subsequent complete coverage. |
+| Stock Movement and Valuation | The signed-in Beta activity sample had four sale deltas without Before/After source values. The browser fixtures exercised verified Before/After where evidence exists. Dated cost evidence is still missing for historical valuation, independently of quantity. Do not substitute today's prices or missing balance values. |
+| Upgrade, permissions and recovery | Keep protected schema candidates and the local upgrade under their existing approval boundaries. The new changes here require no schema change. The disposable SQL reader checks that the observation leaves rows, existing journal, receipts and progress unchanged. Installed Windows offline sale/restart/retry, hosted-to-native no-echo, interrupted upgrade and all supported writer cases still need integrated acceptance. |
 
 The owner confirmed this must upgrade an operating shop with months of saved
 business data. Use the existing catalogue, product IDs, location assignments,

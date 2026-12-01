@@ -610,6 +610,33 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    passed++;console.log('PASS visible Web Management uses the database cutoff despite clock skew, rechecks the exact time and stops after verification');await page.close();
   }
   {
+   const page=await fresh();
+   await page.clock.install({time:new Date('2026-11-30T23:12:00Z')});
+   await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete'}));
+   const panel=page.getByRole('region',{name:'Stock History Verification'});
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   const cutoff=await panel.locator('dt',{hasText:'Selected cutoff'}).locator('..').locator('time').getAttribute('datetime');
+   let reads=1;
+   for(const interval of [30000,60000,120000,240000]){
+    await page.clock.fastForward(interval-1000);
+    assert.equal(await page.evaluate(()=>window.fixture.calls.length),reads);
+    await page.clock.fastForward(1000);
+    await page.clock.runFor(500);
+    await page.waitForFunction(count=>window.fixture.calls.length===count,++reads);
+    await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).cutoff),cutoff);
+   }
+   await page.clock.fastForward(600000);
+   assert.equal(await page.evaluate(()=>window.fixture.calls.length),reads);
+   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+   await page.waitForFunction(count=>window.fixture.calls.length===count,++reads);
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   await page.clock.fastForward(31000);
+   await page.clock.runFor(500);
+   await page.waitForFunction(count=>window.fixture.calls.length===count,++reads);
+   passed++;console.log('PASS Web Management backs off bounded retries at the same cutoff and resumes after reconnect');await page.close();
+  }
+  {
    const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',enrollmentCase:'waiting'}));
    const panel=page.getByRole('region',{name:'Stock History Verification'});
    const enroll=panel.getByRole('button',{name:'Enroll existing till',exact:true});

@@ -106,6 +106,14 @@ async function source({sourceId=id(),operationId=operation,guid=databaseId,store
  assert.equal(initial.sourceGeneration,expectedGeneration);
  assert(!JSON.stringify(initial).includes(proof));assert.match(initial.observedAt,/\.\d{7}Z$/);assert.equal(Object.isFrozen(initial.pending),true);
  pass('actual exact031 snapshot is immutable/private and changes no business,metadata,journal,checkpoint,receipt or CT state');
+ await pool.request().query("UPDATE dbo.stock_history_heads SET coverage_state=N'incomplete' WHERE store_id=N'a';");
+ const beforeIncomplete=await saved();
+ const reportWait=await read(options());assert(reportWait.blockers.includes('LOCAL_COVERAGE_UNPROVEN'));
+ const writerCheck=await read({...options(),observeUnpublishedCoverage:true});
+ assert.deepEqual(writerCheck,{...initial,observedAt:writerCheck.observedAt});
+ assert.equal(await saved(),beforeIncomplete);
+ await pool.request().query("UPDATE dbo.stock_history_heads SET coverage_state=N'complete' WHERE store_id=N'a';");
+ pass('an unpublished report does not block writer observation or change business records');
  for(const [name,value]of [['READ UNCOMMITTED',1],['READ COMMITTED',2],['REPEATABLE READ',3],['SERIALIZABLE',4],['SNAPSHOT',5]]){
   await pool.request().query(`SET TRANSACTION ISOLATION LEVEL ${name};`);const connectionBefore=await session();assert.equal(connectionBefore.transaction_isolation_level,value);
   const result=await read(options());assert.equal(result.available,true,JSON.stringify(result));assert.deepEqual(await session(),connectionBefore);assert.equal(await saved(),before);

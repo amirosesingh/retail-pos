@@ -29,8 +29,11 @@ function fixture(preopening=false,expectedDatabaseGuid=database){
    const proof=JSON.parse(input.proofJson!),f=JSON.parse(input.frontierJson!);return{ok:true,version:1,branchId:'a',terminalId:'t',receipt:{challengeId:f.challengeId,frontierHash:proof.frontierHash,state:f.pending.unknown==='0'?'accepted':'unconfirmed',reasons:f.pending.unknown==='0'?[]:['PENDING_UNKNOWN'],acceptedAt:'2026-11-06T00:01:00.1234567Z',observationGrade:'author_claimed'}};}};
  const runtime=create({manager,keys,session,terminal:()=>terminal,branch:()=>state.branch,project:()=>state.project,context:()=>state.profile,cloud,now:()=>state.now,
   ...(preopening?{preopening:true,expectedDatabaseGuid}:{}),
-  readSnapshot:async({assertCurrent,assertLease,transaction,firstStocktake}:{assertCurrent:()=>void;assertLease:()=>boolean;transaction?:Transaction;firstStocktake?:boolean})=>{
+  readSnapshot:async({assertCurrent,assertLease,transaction,firstStocktake,observeUnpublishedCoverage}:{
+   assertCurrent:()=>void;assertLease:()=>boolean;transaction?:Transaction;firstStocktake?:boolean;observeUnpublishedCoverage?:boolean;
+  })=>{
    expect(Boolean(transaction)).toBe(preopening);expect(firstStocktake===true).toBe(preopening);
+   expect(observeUnpublishedCoverage===true).toBe(!preopening);
    state.sqlActive=true;try{assertCurrent();assertLease();state.snapshotReads++;state.duringSnapshot(state.snapshotReads);
     return state.available?{available:true,databaseId:database,databaseKey:database+':31:fixture',sourceSequence:'0',sourceRoot:null,sourceGeneration:state.generation,gapHash:'c'.repeat(64),pending:{...pending},openingAbsent:state.openingAbsent,observedAt:'2026-11-06T00:00:01.1234567Z',coverageProven:false}:{available:false,reason:'SCHEMA_NOT_INSTALLED'};
    }finally{if(!transaction)state.sqlActive=false;}

@@ -25,7 +25,7 @@ import { RELEASE_CHANNEL } from "@/lib/release-channel";
 import { ThemedSelect } from "./ThemedSelect";
 
 type Inspection = { running: boolean; report?: StockHistoryPage; verifiedCutoff?: string; error?: string };
-const WEB_VERIFICATION_RECHECK_MS = 30_000;
+const WEB_VERIFICATION_RETRY_DELAYS_MS = [30_000, 60_000, 120_000, 240_000];
 
 function verificationCutoff(date: string, timeZone: string, now = new Date()): string {
   const currentDay = stockDateTimeInput(now, timeZone).slice(0, 10);
@@ -90,7 +90,13 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
   const sequence = useRef(0);
   const recordSequence = useRef(0);
   const hostedCutoff = useRef<string | null>(null);
+  const automaticRetries = useRef(0);
   useEffect(() => () => { recordSequence.current++; }, []);
+
+  const restartVerification = useCallback(() => {
+    automaticRetries.current = 0;
+    setRefresh(attempt => attempt + 1);
+  }, []);
 
   async function enrollTill() {
     if (!mayRecordOpening || enrolling || recording) return;
@@ -101,7 +107,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
       const result = await enrollExistingStockShop(branchId);
       if (current()) {
         setEnrollment(result);
-        if (result.status === "enrolled") setRefresh(attempt => attempt + 1);
+        if (result.status === "enrolled") restartVerification();
       }
     } catch (failure) {
       if (current()) setEnrollmentError(failure instanceof Error ? failure.message : "The till could not be enrolled.");
@@ -119,7 +125,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
       const result = await recordStockRolloutOpening(branchId);
       if (current()) {
         setOpening(result);
-        if (result.status !== "waiting") setRefresh(attempt => attempt + 1);
+        if (result.status !== "waiting") restartVerification();
       }
     } catch (failure) {
       if (current()) setOpeningError(failure instanceof Error ? failure.message : "The rollout opening could not be recorded.");
@@ -175,6 +181,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
   function selectDate(date: string) {
     sequence.current++;
     hostedCutoff.current = null;
+    automaticRetries.current = 0;
     setInspection(null); setRolloutReadiness(null); setRolloutReadinessError(""); setDateError("");
     try {
       const selectedAt = new Date();
@@ -204,11 +211,11 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
 
   useEffect(() => {
     const onOnline = () => {
-      if (!web || document.visibilityState === "visible") setRefresh(attempt => attempt + 1);
+      if (!web || document.visibilityState === "visible") restartVerification();
     };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
-  }, [web]);
+  }, [restartVerification, web]);
 
   const waiting = !inspection?.running && inspection?.report?.status === "incomplete";
   useEffect(() => {
@@ -216,8 +223,12 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     let timer: number | undefined;
     const schedule = () => {
       window.clearTimeout(timer);
-      if (document.visibilityState === "visible" && navigator.onLine) {
-        timer = window.setTimeout(() => setRefresh(attempt => attempt + 1), WEB_VERIFICATION_RECHECK_MS);
+      const delay = WEB_VERIFICATION_RETRY_DELAYS_MS[automaticRetries.current];
+      if (delay !== undefined && document.visibilityState === "visible" && navigator.onLine) {
+        timer = window.setTimeout(() => {
+          automaticRetries.current++;
+          setRefresh(attempt => attempt + 1);
+        }, delay);
       }
     };
     schedule();
@@ -235,7 +246,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
       event.preventDefault();
       if (cutoff && !inspection?.running) {
         selectDate(date);
-        setRefresh(attempt => attempt + 1);
+        restartVerification();
       }
     }}>
       <div className="space-y-1.5">

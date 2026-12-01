@@ -112,6 +112,21 @@ describe('private bounded read-only native stock frontier snapshot',()=>{
   const result=await f.run();expect(result.pending).toEqual({business:'0',metadata:'0',unsigned:'0',unknown:'1'});expect(result.coverageProven).toBe(false);
   expect(result.blockers).toEqual(['LOCAL_COVERAGE_UNPROVEN']);
  });
+ it('observes a verified opening while the report is awaiting publication without hiding pending facts',async()=>{
+  const f=fixture(),head=f.heads[0]!;
+  head.coverage_state='incomplete';
+  expect((await f.run()).blockers).toContain('LOCAL_COVERAGE_UNPROVEN');
+  expect(await f.run({observeUnpublishedCoverage:true})).toMatchObject({
+   blockers:[],pending:{business:'1',metadata:'2',unsigned:'0',unknown:'0'},coverageProven:false,
+  });
+  f.state.transaction='1';
+  expect((await f.run({transaction:{},firstStocktake:true,observeUnpublishedCoverage:true})).blockers).toContain('LOCAL_COVERAGE_UNPROVEN');
+  f.state.transaction='0';
+  head.baseline_hash='invalid';
+  expect((await f.run({observeUnpublishedCoverage:true})).blockers).toContain('LOCAL_COVERAGE_UNPROVEN');
+  head.baseline_hash='d'.repeat(64);head.coverage_state='unverified';
+  expect((await f.run({observeUnpublishedCoverage:true})).blockers).toContain('LOCAL_COVERAGE_UNPROVEN');
+ });
  it('permits first-stocktake observation only for an absent opening and retains all actual pending gaps',async()=>{
   const f=fixture(),transaction={};f.sources.splice(0);f.movements.splice(0);f.journal.splice(0);f.heads.splice(0);
   expect((await f.run()).pending.unknown).toBe('1');
