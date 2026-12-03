@@ -55,6 +55,15 @@ describe('private Main-owned current SQL frontier factory',()=>{
   expect(await f.run()).toEqual({state:'unavailable',reason:'DATABASE_SCOPE_CHANGED',coverageProven:false});
   expect(f.challenges).toHaveLength(0);expect(f.proofs).toHaveLength(0);
  });
+ it('renews an accepted first-opening proof before the five-minute hosted challenge expires',async()=>{
+  const f=fixture(true);
+  expect(await f.run()).toMatchObject({state:'accepted'});
+  f.state.now=239999;
+  expect(await f.run()).toMatchObject({state:'deferred'});
+  f.state.now=240000;
+  expect(await f.run()).toMatchObject({state:'accepted'});
+  expect(f.challenges).toHaveLength(2);
+ });
  it('signs only its own committed SQL snapshot and never holds SQL while waiting for a network response',async()=>{
   const f=fixture(),before=readdirSync(f.directory);expect(await f.run()).toEqual({state:'accepted',coverageProven:false});expect(f.state.snapshotReads).toBe(3);expect(f.queries).toHaveLength(1);expect(f.proofs).toHaveLength(1);
   const input=f.proofs[0]!,proof=JSON.parse(input.proofJson!),{signature,...fields}=proof,frontier=JSON.parse(input.frontierJson!);

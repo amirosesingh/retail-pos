@@ -215,13 +215,32 @@ describe("verified Stock Report cutover transport", () => {
     expect(init.redirect).toBe("error");
     expect(JSON.parse(init.body)).toEqual({ p_subject: "verified-admin", p_terminal: terminalId,
       p_project: till.projectOrigin, p_branch: "A", p_database: databaseId, p_since: since, p_until: until });
+    const roster = { branchId: "A", stocktakeId, databaseId, productIds: [terminalId, databaseId] };
+    serviceRest.mockResolvedValueOnce(Response.json(roster));
+    expect(await (await request({ ...scope, action: "rollout-roster", databaseId })).json()).toMatchObject({ ok: true, result: roster });
+    expect(serviceRest.mock.calls[1][0]).toBe("rpc/pos_stock_history_automatic_rollout_roster");
+    expect(JSON.parse(serviceRest.mock.calls[1][1].body)).toEqual({ p_subject: "verified-admin", p_terminal: terminalId,
+      p_project: till.projectOrigin, p_branch: "A", p_id: stocktakeId, p_database: databaseId });
+    serviceRest.mockResolvedValueOnce(Response.json({ ...roster, productIds: [databaseId, terminalId] }));
+    expect((await request({ ...scope, action: "rollout-roster", databaseId })).status).toBe(503);
     const cutoff = "2026-11-21T00:01:00.0000000Z";
-    const proof = { terminalId, databaseId, challengeId: terminalId, fenceGeneration: stocktakeId,
+    const legacyProof = { terminalId, databaseId, challengeId: terminalId, fenceGeneration: stocktakeId,
       localFencedAt: cutoff, localExpiresAt: "2026-11-21T00:05:00.0000000Z" };
+    expect(stocktakeCutoverSchema.safeParse({ ...scope, action: "finish-rollout", proofs: [legacyProof] }).success).toBe(false);
+    const proof = { ...legacyProof, inventoryHash: "f".repeat(64) };
     serviceRest.mockResolvedValueOnce(Response.json({ branchId: "A", baselineId: stocktakeId, cutoff,
       verificationState: "verified", openingKind: "system_snapshot", productCount: 2 }));
     expect((await request({ ...scope, action: "finish-rollout", proofs: [proof] })).status).toBe(200);
-    expect(serviceRest.mock.calls[1][0]).toBe("rpc/pos_stock_history_finish_automatic_rollout");
-    expect(JSON.parse(serviceRest.mock.calls[1][1].body)).toMatchObject({ p_id: stocktakeId, p_since: since, p_until: until, p_proofs: [proof] });
+    expect(serviceRest.mock.calls[3][0]).toBe("rpc/pos_stock_history_finish_automatic_rollout");
+    expect(JSON.parse(serviceRest.mock.calls[3][1].body)).toMatchObject({ p_id: stocktakeId, p_since: since, p_until: until, p_proofs: [proof] });
+    const mismatch = { branchId: "A", state: "waiting", reason: "ROLLOUT_INVENTORY_MISMATCH", stocktakeId, fenceGeneration: proof.fenceGeneration };
+    serviceRest.mockResolvedValueOnce(Response.json(mismatch));
+    expect(await (await request({ ...scope, action: "finish-rollout", proofs: [proof] })).json()).toMatchObject({ ok: true, result: mismatch });
+    serviceRest.mockResolvedValueOnce(Response.json({ ...mismatch, fenceGeneration: databaseId }));
+    expect((await request({ ...scope, action: "finish-rollout", proofs: [proof] })).status).toBe(503);
+    serviceRest.mockResolvedValueOnce(Response.json(mismatch));
+    expect(await (await request()).json()).toMatchObject({ ok: true, result: mismatch });
+    serviceRest.mockResolvedValueOnce(Response.json({ ...mismatch, fenceGeneration: undefined }));
+    expect((await request()).status).toBe(503);
   });
 });

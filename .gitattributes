@@ -74,3 +74,4 @@
 /scripts/preparation/stock-history-rollout-receipt-bridge.sql text eol=lf
 /scripts/preparation/stock-history-existing-shop-enrollment.sql text eol=lf
 /scripts/preparation/stock-history-automatic-rollout.sql text eol=lf
+/scripts/preparation/stock-history-opening-inventory-reconciliation.sql text eol=lf

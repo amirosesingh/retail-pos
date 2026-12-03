@@ -267,8 +267,9 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
         <time dateTime={rolloutOpening.cutoff}>{new Intl.DateTimeFormat(undefined, { timeZone, dateStyle: "medium", timeStyle: "long" })
           .format(new Date(rolloutOpening.cutoff))}</time>.
       </p> : <>
-        {rolloutOpening?.state !== "draining" && rolloutReadiness.writers > 0 && <p>{rolloutReadiness.confirmed} of {rolloutReadiness.writers} enrolled tills have a current accepted upload check.</p>}
+        {!rolloutOpening && rolloutReadiness.writers > 0 && <p>{rolloutReadiness.confirmed} of {rolloutReadiness.writers} enrolled tills have a current accepted upload check.</p>}
         {rolloutOpening?.state === "draining" ? <p>The till is proving its final uploads for the one-time opening.</p>
+          : rolloutOpening?.state === "needs_reconciliation" ? <p>The Windows till and online inventory had different quantities at the opening cutoff. Let the till sync, then review the quantities before scheduling another opening attempt.</p>
           : rolloutReadiness.reasons.length ? rolloutReadiness.reasons.map(reason => <p key={reason}>{stockHistoryExplanation(reason)}</p>)
             : <p>The current writer checks passed. The registered till can publish the opening automatically during an approved rollout window.</p>}
       </>}

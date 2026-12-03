@@ -28,7 +28,8 @@ function fixture(configured: typeof enrollment | null = enrollment, allowPreopen
     profile: { id: "fixture" }, pool, fingerprint: "verified-source" };
   const person = { source: "pos", level: "staff", branchId: enrollment.branchId, authorId: actor, canonicalSubject: "pilot-actor" };
   let epoch = 1;
-  const cloud = { requestContext: vi.fn(() => source), assertRequestContext: vi.fn(), pushStockHistory: vi.fn(), stockPreopeningScope: vi.fn() };
+  const cloud = { requestContext: vi.fn(() => source), assertRequestContext: vi.fn(), pushStockHistory: vi.fn(),
+    stockPreopeningScope: vi.fn(), downloadStockHistory: vi.fn() };
   const query = vi.fn();
   class Request {
     input() { return this; }
@@ -133,6 +134,44 @@ describe("Main stock history pilot scope", () => {
     expect(runInstall).toHaveBeenCalledTimes(1);
     expect(f.query).not.toHaveBeenCalled();
     expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
+  });
+
+  it("collects the first opening proof and retains replica downloads when stock capture is already configured", async () => {
+    const f = fixture(enrollment, true, true);
+    const { branchId, terminalId, projectOrigin, databaseGuid } = enrollment;
+    f.person.level = "admin";
+    f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: databaseGuid, automaticRollout: true });
+    f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId, terminalId, projectOrigin, manifest: null });
+    const runInstall = vi.fn().mockRejectedValue(Object.assign(new Error("Fence is temporarily unavailable"),
+      { code: "ESTOCK_STOCKTAKE_FENCE_UNAVAILABLE" }));
+    await expect(f.runtime.download({ branchId, runInstall })).resolves.toBeNull();
+    expect(f.runtime.capture).not.toBeNull();
+    expect(runInstall).toHaveBeenCalledTimes(1);
+    expect(f.cloud.downloadStockHistory).toHaveBeenCalledExactlyOnceWith({ action: "manifest", version: 1, branchId, terminalId });
+
+    const begin = vi.fn().mockRejectedValue(Object.assign(new Error("First-opening evidence lock"), { code: "ESTOCK_FRONTIER_BUSY" }));
+    vi.spyOn(f.manager, "sql").mockReturnValue({
+      Request: f.manager.sql().Request,
+      Transaction: class { begin = begin; },
+      ISOLATION_LEVEL: { SERIALIZABLE: 4 },
+    } as ReturnType<typeof f.manager.sql>);
+    await expect(f.runtime.observe({ branchId, assertLease: () => true }))
+      .resolves.toMatchObject({ state: "unconfirmed", reason: "ESTOCK_FRONTIER_BUSY" });
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(f.query).not.toHaveBeenCalled();
+  });
+
+  it("rejects an approved opening for a different database without interrupting its configured replica route", async () => {
+    const f = fixture(enrollment, true, true);
+    const { branchId, terminalId, projectOrigin } = enrollment;
+    f.person.level = "admin";
+    f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: actor, automaticRollout: true });
+    f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId, terminalId, projectOrigin, manifest: null });
+    const runInstall = vi.fn();
+    await expect(f.runtime.download({ branchId, runInstall })).resolves.toBeNull();
+    expect(runInstall).not.toHaveBeenCalled();
+    expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
+    expect(f.cloud.downloadStockHistory).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a foreign source before querying SQL or loading authority", async () => {

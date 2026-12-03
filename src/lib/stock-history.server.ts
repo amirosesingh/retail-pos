@@ -71,6 +71,7 @@ export async function readStockRolloutReadiness(proof:CallerProof,branch:string)
   confirmed:z.number().int().min(0).max(16),reasons:z.array(z.string().max(64)).max(10),
   opening:z.discriminatedUnion('state',[
    z.object({state:z.literal('draining')}).strict(),
+   z.object({state:z.literal('needs_reconciliation')}).strict(),
    z.object({state:z.literal('verified'),cutoff:rolloutCutoff,kind:z.enum(['database_reconciled','verified_opening'])}).strict(),
   ]).optional()}).parse(payload);
  if(!sameBranchId(result.branchId,branchId)||result.confirmed>result.writers)throw new Error('The rollout source returned invalid writer evidence.');

@@ -21,6 +21,7 @@ const pilotEnrollmentSql = readFileSync("scripts/preparation/stock-history-stock
 const parallelEnrollmentSql = readFileSync("scripts/preparation/stock-history-parallel-pilot-enrollment.sql", "utf8");
 const existingShopEnrollmentSql = readFileSync("scripts/preparation/stock-history-existing-shop-enrollment.sql", "utf8");
 const automaticRolloutSql = readFileSync("scripts/preparation/stock-history-automatic-rollout.sql", "utf8");
+const openingInventorySql = readFileSync("scripts/preparation/stock-history-opening-inventory-reconciliation.sql", "utf8");
 const zeroProduct = randomUUID();
 let fixture: Awaited<ReturnType<typeof createActualStockWriter>>;
 
@@ -420,6 +421,8 @@ it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled wit
   if (snapshotOnly) {
     await fixture.db.exec(automaticRolloutSql);
     await fixture.db.exec(automaticRolloutSql);
+    await fixture.db.exec(openingInventorySql);
+    await fixture.db.exec(openingInventorySql);
     expect(await scalar("SELECT has_function_privilege('authenticated','public.pos_stock_history_start_automatic_rollout(text,text,text,text,uuid,timestamptz,timestamptz)','EXECUTE')"))
       .toBe(false);
     expect(await resume(randomUUID())).toMatchObject({ state: "waiting", reason: "ROLLOUT_SCOPE_UNCONFIRMED" });
@@ -432,31 +435,64 @@ it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled wit
     scope[4] = state.stocktakeId!;
     expect(await resume()).toEqual(state);
     expect(await progress()).toMatchObject({ opening: { state: "draining" } });
+    const roster = (databaseId = database) => scalar(
+      "SELECT public.pos_stock_history_automatic_rollout_roster($1,$2,$3,$4,$5,$6)", [...scope, databaseId]);
+    expect(await roster()).toEqual({ branchId: "A", stocktakeId: scope[4], databaseId: database,
+      productIds: [fixture.product, zeroProduct].sort() });
+    await denied(() => roster(randomUUID()), "STOCK_CUTOVER_SCOPE_UNCONFIRMED");
     expect(await scalar("SELECT count(*) FROM private.stock_history_cutover_leases")).toBe(1);
   }
   const id = scope[4];
   const lease = await prepare();
-  const claim = { terminalId: fixture.terminal, databaseId: database, challengeId: randomUUID(),
-    fenceGeneration: randomUUID(), localFencedAt: await dbTime(), localExpiresAt: lease.leaseExpiresAt };
-  const challenge = await scalar<{ nonce: string; cohortHash: string }>(
-    "SELECT public.pos_stock_history_frontier_challenge($1,$2,'A',$3,$4,$5)",
-    [claim.challengeId, project, fixture.terminal, fixture.author, key]);
-  const gapHash = hash(["stock401-pause-v1", "arm", project, "A", id, claim.terminalId, claim.challengeId,
-    database, claim.fenceGeneration, claim.localFencedAt, claim.localExpiresAt].join("\x1f"));
-  const frontier = stockCoverageFrontierJson({
-    version: 1, projectOrigin: project, branchId: "A", terminalId: fixture.terminal,
-    authorId: fixture.author, databaseId: database, challengeId: claim.challengeId, nonce: challenge.nonce,
-    cohortHash: challenge.cohortHash, writerRevision: "stock-history-source.v1", sourceSequence: "0", sourceRoot: null,
-    sourceGeneration: "a".repeat(64), gapHash, pending: { business: "0", metadata: "0", unsigned: "0", unknown: "0" },
-    observedAt: await dbTime(),
-  });
-  const fields = { version: 1, algorithm: "Ed25519", keyId: key, projectOrigin: project,
-    terminalId: fixture.terminal, authorId: fixture.author, subject: fixture.author, branchId: "A",
-    challengeId: claim.challengeId, frontierHash: hash(frontier) };
-  const proof = JSON.stringify({ ...fields,
-    signature: sign(null, Buffer.from(stockCoverageFrontierMessage(fields)), pair.privateKey).toString("base64url") });
-  expect(await scalar("SELECT public.pos_stock_history_accept_frontier($1,'A',$2,$3,$4,true)",
-    [project, fixture.terminal, frontier, proof])).toMatchObject({ state: "accepted" });
+  const fenceGeneration = randomUUID(), localFencedAt = await dbTime();
+  const signedClaim = async (inventoryHash?: string) => {
+    const claim = { terminalId: fixture.terminal, databaseId: database, challengeId: randomUUID(),
+      fenceGeneration, localFencedAt, localExpiresAt: lease.leaseExpiresAt, ...(inventoryHash ? { inventoryHash } : {}) };
+    const challenge = await scalar<{ nonce: string; cohortHash: string }>(
+      "SELECT public.pos_stock_history_frontier_challenge($1,$2,'A',$3,$4,$5)",
+      [claim.challengeId, project, fixture.terminal, fixture.author, key]);
+    const gapHash = hash([inventoryHash ? "stock401-pause-v2" : "stock401-pause-v1", "arm", project, "A", id,
+      claim.terminalId, claim.challengeId, database, fenceGeneration, localFencedAt, claim.localExpiresAt,
+      ...(inventoryHash ? [inventoryHash] : [])].join("\x1f"));
+    const frontier = stockCoverageFrontierJson({
+      version: 1, projectOrigin: project, branchId: "A", terminalId: fixture.terminal,
+      authorId: fixture.author, databaseId: database, challengeId: claim.challengeId, nonce: challenge.nonce,
+      cohortHash: challenge.cohortHash, writerRevision: "stock-history-source.v1", sourceSequence: "0", sourceRoot: null,
+      sourceGeneration: "a".repeat(64), gapHash, pending: { business: "0", metadata: "0", unsigned: "0", unknown: "0" },
+      observedAt: await dbTime(),
+    });
+    const fields = { version: 1, algorithm: "Ed25519", keyId: key, projectOrigin: project,
+      terminalId: fixture.terminal, authorId: fixture.author, subject: fixture.author, branchId: "A",
+      challengeId: claim.challengeId, frontierHash: hash(frontier) };
+    const proof = JSON.stringify({ ...fields,
+      signature: sign(null, Buffer.from(stockCoverageFrontierMessage(fields)), pair.privateKey).toString("base64url") });
+    expect(await scalar("SELECT public.pos_stock_history_accept_frontier($1,'A',$2,$3,$4,true)",
+      [project, fixture.terminal, frontier, proof])).toMatchObject({ state: "accepted" });
+    return claim;
+  };
+  const inventory = (quantity: string) => hash([fixture.product + ":" + quantity, zeroProduct + ":0"].sort().join("\n"));
+  if (snapshotOnly) {
+    const stale = await signedClaim(inventory("8"));
+    await denied(() => activate([stale]), "STOCK_CUTOVER_INVENTORY_MISMATCH");
+    await denied(() => publish([{ ...stale, inventoryHash: inventory("7") }]), "STOCK_CUTOVER_PROOFS_UNCONFIRMED");
+    await denied(() => publish([{ ...stale, inventoryHash: undefined }]), "STOCK_CUTOVER_PROOFS_INVALID");
+    await fixture.db.exec("SAVEPOINT rejected_opening");
+    try {
+      const mismatch = { branchId: "A", state: "waiting", reason: "ROLLOUT_INVENTORY_MISMATCH", stocktakeId: id, fenceGeneration };
+      expect(await publish([stale])).toEqual(mismatch);
+      expect(await resume()).toEqual(mismatch);
+      expect(await progress()).toMatchObject({ opening: { state: "needs_reconciliation" } });
+      expect(await scalar("SELECT public.pos_stock_history_load_stocktake_release($1,$2,$3,$4,$5,$6)",
+        [...scope, database])).toMatchObject({ stocktakeId: id, state: "released" });
+      expect(await counts()).toEqual([0, 0, 0]);
+      expect(await fixture.stock()).toBe("7");
+    } finally {
+      await fixture.db.exec("ROLLBACK TO SAVEPOINT rejected_opening; RELEASE SAVEPOINT rejected_opening");
+    }
+    expect(await counts()).toEqual([0, 0, 0]);
+    expect(await fixture.stock()).toBe("7");
+  }
+  const claim = await signedClaim(snapshotOnly ? inventory("7") : undefined);
   await denied(() => activate([]), "STOCK_CUTOVER_PROOFS_INVALID");
   await denied(() => activate([{ ...claim, databaseId: randomUUID() }]), "STOCK_CUTOVER_PROOFS_UNCONFIRMED");
   await denied(() => activate([claim], [fixture.admin, fixture.terminal, "https://other.fixture", "A", id]), "STOCK_CUTOVER_SCOPE_UNCONFIRMED");

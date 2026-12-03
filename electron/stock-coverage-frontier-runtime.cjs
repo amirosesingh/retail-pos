@@ -167,18 +167,19 @@ function createStockCoverageFrontierRuntime({manager,keys,session,terminal,branc
    const{captured,lease}=await resolveStocktake(assertLease,stocktakeId,'arm');
    return fence.arm(captured,lease);
   },
-  async prove({assertLease,stocktakeId,phase}){
-   if(phase!=='arm'&&phase!=='confirm')fail('ESTOCK_STOCKTAKE_SCOPE');
+  async prove({assertLease,stocktakeId,phase,productIds}){
+   if((phase!=='arm'&&phase!=='confirm')||(productIds!==undefined&&phase!=='arm'))fail('ESTOCK_STOCKTAKE_SCOPE');
    const{captured,lease}=await resolveStocktake(assertLease,stocktakeId,phase);
    const generation=await fence.drainBeforeProof(captured,lease);
    const keyId=await originalKey(captured),challenge=await requestChallenge(captured,keyId);
    if(contract.instant(challenge.issuedAt)<contract.instant(lease.issuedAt)||
     contract.instant(challenge.issuedAt)>=contract.instant(lease.expiresAt))fail('ESTOCK_STOCKTAKE_FENCE_CLOSED');
-   const{claim,signed}=await fence.observe(captured,lease,generation,(actual,local)=>{
+   const{claim,signed}=await fence.observe(captured,lease,generation,(actual,local,inventoryHash)=>{
     const claim=Object.freeze({terminalId:captured.binding.terminalId,challengeId:challenge.challengeId,databaseId:captured.databaseId,
-     fenceGeneration:local.generation,localFencedAt:local.fencedAt,localExpiresAt:local.expiresAt});
+     fenceGeneration:local.generation,localFencedAt:local.fencedAt,localExpiresAt:local.expiresAt,
+     ...(inventoryHash===undefined?{}:{inventoryHash})});
     return {claim,signed:signSnapshot(captured,keyId,challenge,actual,stocktakeGapHash(captured,lease,phase,claim))};
-   });
+   },productIds);
    const receipt=await acceptProof(captured,signed),acceptedAt=contract.instant(receipt.acceptedAt);
    if(receipt.state!=='accepted'||acceptedAt<contract.instant(claim.localFencedAt)||acceptedAt>=contract.instant(lease.expiresAt))
     fail('ESTOCK_FRONTIER_ACK_UNCONFIRMED');
@@ -199,19 +200,21 @@ function createStockCoverageFrontierRuntime({manager,keys,session,terminal,branc
    const request={branchId:captured.branchId,terminalId:captured.binding.terminalId,databaseId:captured.databaseId};
    const state=await stocktakeBackend.resumeRollout(request);
    captured.assertCurrent();
-   if(state.state==='waiting')return state;
-   if(state.state==='verified'){
+   if(state.state==='waiting'||state.state==='verified'){
     if(state.stocktakeId)await stocktake.release({assertLease,stocktakeId:state.stocktakeId,fenceGeneration:state.fenceGeneration});
     return state;
    }
    const stocktakeId=state.stocktakeId;
+   const roster=await stocktakeBackend.rolloutRoster({...request,stocktakeId});
+   captured.assertCurrent();
    await stocktake.arm({assertLease,stocktakeId});
    captured.assertCurrent();
-   const proof=await stocktake.prove({assertLease,stocktakeId,phase:'arm'});
+   const proof=await stocktake.prove({assertLease,stocktakeId,phase:'arm',productIds:roster.productIds});
    captured.assertCurrent();
    const opening=await stocktakeBackend.finishRollout({...request,stocktakeId,proof});
    captured.assertCurrent();
    await stocktake.release({assertLease,stocktakeId,fenceGeneration:proof.fenceGeneration});
+   if(opening.state==='waiting')return opening;
    return {state:'verified',cutoff:opening.cutoff};
   },
  });
@@ -221,7 +224,11 @@ function createStockCoverageFrontierRuntime({manager,keys,session,terminal,branc
   if(lastKey===captured.key&&lastPool===captured.pool&&now()<nextAt)return Promise.resolve(observed('deferred',last.reason));
   active=perform(captured).then(result=>{
    if(result.reason==='STOCKTAKE_FENCE_ACTIVE')return result;
-   lastKey=captured.key;lastPool=captured.pool;last=result;nextAt=now()+(result.reason==='LOCAL_SOURCE_CHANGED'?5000:300000);return result;
+   lastKey=captured.key;lastPool=captured.pool;last=result;
+   // Enrollment requires a live five-minute challenge. Refresh the successful
+   // first-opening proof before expiry so the next sync can renew it in time.
+   const refreshDelay=result.reason==='LOCAL_SOURCE_CHANGED'?5000:preopening&&result.state==='accepted'?240000:300000;
+   nextAt=now()+refreshDelay;return result;
   },error=>{
    lastKey=captured.key;lastPool=captured.pool;
    if(['STOCK_FRONTIER_CHALLENGE_STALE','STOCK_FRONTIER_CHALLENGE_INVALID'].includes(error.code))pending=null;

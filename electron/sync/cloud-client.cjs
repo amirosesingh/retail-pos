@@ -582,20 +582,32 @@ class CloudClient {
     const terminal = require("../verified-activation.cjs").binding(source.terminal);
     if (terminal?.mode !== "operations" || terminal.platform !== "pc" ||
         terminal.branchId !== branchId || terminal.id !== terminalId ||
-        !["resume-rollout", "finish-rollout"].includes(action)) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
+        !["resume-rollout", "rollout-roster", "finish-rollout"].includes(action)) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
     const database = identifier(databaseId, true);
     if (action === "finish-rollout" && (proof?.terminalId !== terminalId || proof.databaseId !== database))
       fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
     const response = await this.request({ sqlServerStocktakeCutover: {
       version: 1, action, branchId, terminalId,
-      ...(action === "resume-rollout" ? { databaseId: database } : { stocktakeId: identifier(stocktakeId, true), proofs: [proof] }),
+      ...(action === "resume-rollout" ? { databaseId: database } : action === "rollout-roster"
+        ? { stocktakeId: identifier(stocktakeId, true), databaseId: database }
+        : { stocktakeId: identifier(stocktakeId, true), proofs: [proof] }),
     } });
     this.assertRequestContext(source, true);
     const result = response?.result;
     if (response?.ok !== true || response.version !== 1 || response.branchId !== branchId || response.terminalId !== terminalId ||
         response.projectOrigin !== source.project.projectOrigin || result?.branchId !== branchId)
       fail("ESTOCK_STOCKTAKE_SCOPE");
-    if (action === "finish-rollout") {
+    if (action === "rollout-roster") {
+      if (result.stocktakeId !== stocktakeId || result.databaseId !== database || !Array.isArray(result.productIds) ||
+          result.productIds.length > 10_000 || result.productIds.some((id, index, ids) =>
+            typeof id !== "string" || identifier(id, true) !== id || (index > 0 && id <= ids[index - 1])))
+        fail("ESTOCK_STOCKTAKE_SCOPE");
+    } else if (result.state === "waiting" && result.reason === "ROLLOUT_INVENTORY_MISMATCH") {
+      if (identifier(result.stocktakeId, true) !== result.stocktakeId ||
+          identifier(result.fenceGeneration, true) !== result.fenceGeneration ||
+          (action === "finish-rollout" && (result.stocktakeId !== stocktakeId || result.fenceGeneration !== proof.fenceGeneration)))
+        fail("ESTOCK_STOCKTAKE_SCOPE");
+    } else if (action === "finish-rollout") {
       if (result.baselineId !== stocktakeId || result.verificationState !== "verified" || result.openingKind !== "system_snapshot")
         fail("ESTOCK_STOCKTAKE_SCOPE");
       instant(result.cutoff);
@@ -606,7 +618,8 @@ class CloudClient {
         identifier(result.fenceGeneration, true);
       } else if (result.fenceGeneration !== undefined) fail("ESTOCK_STOCKTAKE_SCOPE");
     } else if (result.state === "draining") identifier(result.stocktakeId, true);
-    else if (result.state !== "waiting" || typeof result.reason !== "string") fail("ESTOCK_STOCKTAKE_SCOPE");
+    else if (result.state !== "waiting" || typeof result.reason !== "string" ||
+        result.stocktakeId !== undefined || result.fenceGeneration !== undefined) fail("ESTOCK_STOCKTAKE_SCOPE");
     return result;
   }
   async loadStocktakeCutover(action, batch) {

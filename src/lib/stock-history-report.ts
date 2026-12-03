@@ -56,7 +56,7 @@ export type StockRolloutOpening =
  | {status:'recorded';branchId:string;cutoff:string;productCount:number}
  | {status:'waiting';branchId:string;reasons:string[]};
 export type StockRolloutReadiness={branchId:string;writers:number;confirmed:number;reasons:string[];
- opening?:{state:'draining'}|{state:'verified';cutoff:string;kind:'database_reconciled'|'verified_opening'}};
+ opening?:{state:'draining'}|{state:'needs_reconciliation'}|{state:'verified';cutoff:string;kind:'database_reconciled'|'verified_opening'}};
 export type StockRolloutEnrollment={branchId:string;status:'enrolled'}|
  {branchId:string;status:'waiting';reasons:string[]};
 

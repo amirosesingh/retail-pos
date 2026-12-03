@@ -53,9 +53,41 @@ function checkedLease(capture,stocktakeId,purpose,value){
 
 function stocktakeGapHash(capture,lease,phase,claim){
  if(phase!=='arm'&&phase!=='confirm')fail('ESTOCK_STOCKTAKE_SCOPE');
- return hash(['stock401-pause-v1',phase,capture.binding.projectOrigin,capture.branchId,lease.id,
-  claim.terminalId,claim.challengeId,claim.databaseId,claim.fenceGeneration,claim.localFencedAt,claim.localExpiresAt].join('\x1f'));
+ const inventoryHash=claim.inventoryHash;
+ if(inventoryHash!==undefined&&(phase!=='arm'||typeof inventoryHash!=='string'||!(/^[a-f0-9]{64}$/).test(inventoryHash)))
+  fail('ESTOCK_STOCKTAKE_SCOPE');
+ return hash([inventoryHash===undefined?'stock401-pause-v1':'stock401-pause-v2',phase,capture.binding.projectOrigin,capture.branchId,lease.id,
+  claim.terminalId,claim.challengeId,claim.databaseId,claim.fenceGeneration,claim.localFencedAt,claim.localExpiresAt,
+  ...(inventoryHash===undefined?[]:[inventoryHash])].join('\x1f'));
 }
+
+const openingInventorySql=`/*stocktake:opening-inventory*/
+ DECLARE @expected table(id uniqueidentifier PRIMARY KEY);
+ DECLARE @uuid_branch bit=CASE WHEN DATALENGTH(@branch)=72 AND LOWER(@branch) COLLATE Latin1_General_100_BIN2=
+  LOWER(CONVERT(nvarchar(36),TRY_CONVERT(uniqueidentifier,@branch))) COLLATE Latin1_General_100_BIN2 THEN 1 ELSE 0 END;
+ INSERT @expected SELECT CONVERT(uniqueidentifier,[value]) FROM OPENJSON(@product_ids);
+ SELECT LOWER(CONVERT(varchar(36),e.id)) id,CONVERT(bit,COALESCE(shape.valid,0)) valid,
+  slot.quantity,slot.kind,slot.slot_count,slot.exact_count
+ FROM @expected e LEFT JOIN dbo.products p WITH(HOLDLOCK,NOWAIT) ON p.id=e.id
+ CROSS APPLY(SELECT CASE WHEN ISJSON(p.stock_by_store)=1 AND LEFT(LTRIM(p.stock_by_store),1)=N'{' THEN 1 ELSE 0 END valid) shape
+ CROSS APPLY(SELECT COUNT(*) slot_count,COUNT(CASE WHEN j.[key] COLLATE Latin1_General_100_BIN2=
+   @branch COLLATE Latin1_General_100_BIN2 THEN 1 END) exact_count,MAX(j.[value]) quantity,MAX(j.[type]) kind
+  FROM OPENJSON(CASE WHEN shape.valid=1 THEN p.stock_by_store ELSE N'{}' END) j
+  WHERE DATALENGTH(j.[key])=DATALENGTH(@branch) AND
+   (j.[key] COLLATE Latin1_General_100_BIN2=@branch COLLATE Latin1_General_100_BIN2 OR
+    (@uuid_branch=1 AND LOWER(j.[key]) COLLATE Latin1_General_100_BIN2=LOWER(@branch) COLLATE Latin1_General_100_BIN2))) slot;
+ SELECT CONVERT(bit,CASE WHEN EXISTS(
+  SELECT 1 FROM dbo.products p WITH(HOLDLOCK,NOWAIT)
+  WHERE NOT EXISTS(SELECT 1 FROM @expected e WHERE e.id=p.id)
+   AND ((DATALENGTH(p.owner_store_id)=DATALENGTH(@branch) AND
+     (p.owner_store_id COLLATE Latin1_General_100_BIN2=@branch COLLATE Latin1_General_100_BIN2 OR
+      (@uuid_branch=1 AND LOWER(p.owner_store_id) COLLATE Latin1_General_100_BIN2=LOWER(@branch) COLLATE Latin1_General_100_BIN2)))
+    OR EXISTS(SELECT 1 FROM OPENJSON(CASE WHEN ISJSON(p.stock_by_store)=1 AND LEFT(LTRIM(p.stock_by_store),1)=N'{'
+      THEN p.stock_by_store ELSE N'{}' END) j
+     WHERE DATALENGTH(j.[key])=DATALENGTH(@branch) AND
+      (j.[key] COLLATE Latin1_General_100_BIN2=@branch COLLATE Latin1_General_100_BIN2 OR
+       (@uuid_branch=1 AND LOWER(j.[key]) COLLATE Latin1_General_100_BIN2=LOWER(@branch) COLLATE Latin1_General_100_BIN2)))))
+ THEN 1 ELSE 0 END) extra;`;
 
 function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFrontierSnapshot}){
  async function inTransaction(capture,work){
@@ -144,7 +176,31 @@ function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFronti
   return fence.generation;
  }
 
- async function observe(capture,lease,generation,sign){
+ async function openingInventoryHash(capture,lease,tx,sql,productIds){
+  if(!Array.isArray(productIds)||productIds.length>10000||
+    productIds.some((id,i)=>typeof id!=='string'||identifier(id,true)!==id||(i>0&&id<=productIds[i-1])))
+   fail('ESTOCK_STOCKTAKE_INVENTORY_UNCONFIRMED');
+  const result=await scopedRequest(sql,tx,capture,lease).input('product_ids',sql.NVarChar(sql.MAX),JSON.stringify(productIds))
+   .query(openingInventorySql);
+  const [rows,remainder]=result.recordsets??[];
+  if(!rows||rows.length!==productIds.length||remainder?.[0]?.extra!==false)
+   fail('ESTOCK_STOCKTAKE_INVENTORY_UNCONFIRMED');
+  const quantities=new Map();
+  for(const row of rows){
+   // OPENJSON preserves the exact decimal text without losing integer digits
+   // to a JavaScript number conversion.
+   const value=row.slot_count===0?'0':row.quantity;
+   if(row.valid!==true||quantities.has(row.id)||![0,1].includes(row.slot_count)||row.exact_count!==row.slot_count||
+      (row.slot_count===1&&(![1,2].includes(row.kind)||typeof value!=='string'))||
+      !(/^(?:0|-?[1-9][0-9]{0,37})$/).test(value))
+    fail('ESTOCK_STOCKTAKE_INVENTORY_UNCONFIRMED');
+   quantities.set(row.id,value);
+  }
+  if(productIds.some(id=>!quantities.has(id)))fail('ESTOCK_STOCKTAKE_INVENTORY_UNCONFIRMED');
+  return hash(productIds.map(id=>id+':'+quantities.get(id)).join('\n'));
+ }
+
+ async function observe(capture,lease,generation,sign,productIds){
   function verifyClean(snapshot,fence){
    if(snapshot?.available!==true||snapshot.databaseId!==capture.databaseId||snapshot.branchId!==capture.branchId||
     snapshot.terminalId!==capture.binding.terminalId||snapshot.gapHash!==cleanGapHash||
@@ -166,7 +222,9 @@ function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFronti
    const before=requireActive(await readFence(capture,lease,tx,sql));
    if(before.generation!==generation)fail('ESTOCK_STOCKTAKE_FENCE_CHANGED');
    const actual=verifyClean(await snapshot(capture,tx),before);
-   const signed=sign(actual,before);
+   const inventoryHash=productIds===undefined?undefined:await openingInventoryHash(capture,lease,tx,sql,productIds);
+   if(inventoryHash!==undefined)capture.assertCurrent();
+   const signed=sign(actual,before,inventoryHash);
    if(!signed||typeof signed.then==='function')fail('ESTOCK_STOCKTAKE_SCOPE');
    capture.assertCurrent();
    const current=verifyClean(await snapshot(capture,tx),before);
