@@ -74,22 +74,22 @@ it("adopts zero-stock products at the accepted receipt location without rewritin
       "SELECT public.product_available_in_catalogue($1,$2) allowed", [productId(id),scope])).rows[0].allowed;
     expect(await available(1,"C")).toBe(false);
     const sql = readFileSync(migration,"utf8");
+    const canonical = readFileSync("supabase/schema.sql","utf8").replaceAll("\r\n","\n");
+    expect(canonical.split("-- VERIFIED_PURCHASE_CATALOGUE_BEGIN\n")[1]?.split("\n-- VERIFIED_PURCHASE_CATALOGUE_END")[0])
+      .toBe(sql.replaceAll("\r\n","\n").trimEnd());
     await db.exec(sql);
     await db.exec(sql);
     expect((await snapshot()).rows).toEqual(before.rows);
 
-    expect(await available(1,"C")).toBe(true);
-    expect(await available(1,"A")).toBe(false); // original billing branch
-    expect(await available(1,"D")).toBe(false);
-    expect(await available(2,"C")).toBe(false); // receipt belongs to a different location
-    expect(await available(3,"C")).toBe(false); // reused reference, wrong operation
-    expect(await available(4,"C")).toBe(false); // draft even though journal has proof
+    expect(await available(1,"C")).toBe(false); // existing historic/native admission stays intact
     expect(await available(5,"B")).toBe(true); // owned sibling catalogue
     expect(await available(7,"B")).toBe(true); // posted transfer remains applicable
 
     await db.exec("SET ROLE authenticated; SET test.branches='C';");
     const visible = () => db.query<{id:string; branches:string[]}>(
       "SELECT p.id,public.verified_receiving_catalogue_store_ids(p) branches FROM public.products p WHERE p.deleted_at IS NULL ORDER BY p.id");
+    // Stock acceptance at the wrong location, reused reference with a different
+    // operation, and non-posted drafts remain outside the hosted catalogue.
     expect((await visible()).rows).toEqual([{id:productId(1),branches:["C"]},{id:productId(7),branches:[]}]);
     await expect(db.query("SELECT * FROM public.verified_purchase_catalogue_receipts")).rejects.toThrow(/permission denied/);
     await expect(db.query("SELECT public.product_available_in_catalogue($1,'C')",[productId(1)])).rejects.toThrow(/permission denied/);
@@ -100,6 +100,8 @@ it("adopts zero-stock products at the accepted receipt location without rewritin
     await db.exec("SET test.branches='A,B';");
     expect((await visible()).rows.map(row => row.id)).toEqual([productId(5),productId(7)]);
     expect(await projected(1)).toEqual([]); // direct function call cannot expose foreign receipt scope
+    await db.exec("SET test.branches='D';");
+    expect((await visible()).rows).toEqual([]); // mismatched stock receipt did not adopt into D
     await db.exec("SET test.branches='C'; SET test.staff='no';");
     expect((await visible()).rows).toEqual([]);
     expect(await projected(1)).toEqual([]);
@@ -116,8 +118,8 @@ it("adopts zero-stock products at the accepted receipt location without rewritin
       {id:productId(4),branches:["E"]},
       {id:productId(7),branches:[]},
     ]);
-    await db.exec("RESET ROLE; UPDATE public.purchase_orders SET status='cancelled' WHERE reference='GRN-2';");
-    expect(await available(4,"E")).toBe(false);
+    await db.exec("RESET ROLE; UPDATE public.purchase_orders SET status='cancelled' WHERE reference='GRN-2'; SET ROLE authenticated;");
+    expect((await visible()).rows.map(row => row.id)).toEqual([productId(1),productId(7)]);
   } finally {
     await db.close();
   }

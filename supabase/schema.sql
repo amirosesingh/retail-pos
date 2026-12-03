@@ -26334,6 +26334,7 @@ GRANT EXECUTE ON FUNCTION public.pos_report_store_hours(date,date,text[]) TO ser
 COMMENT ON FUNCTION public.pos_report_store_hours(date,date,text[]) IS
   'Service-only bounded report read. The application verifies current staff, cost permission and fixed-terminal/management branch scope before and after this read. One scalar JSON envelope avoids PostgREST row caps; maximum 100 branches x 24 hours. No writes.';
 
+-- VERIFIED_PURCHASE_CATALOGUE_BEGIN
 -- Restore catalogue membership from an accepted posted purchase receipt.
 -- This derives visibility from existing evidence. It changes no business rows.
 
@@ -26355,50 +26356,8 @@ CREATE OR REPLACE VIEW public.verified_purchase_catalogue_receipts AS
   AND movement.quantity_delta>0;
 REVOKE ALL ON public.verified_purchase_catalogue_receipts FROM PUBLIC,anon,authenticated,service_role;
 
--- Preserve the existing ownership, transfer and legacy-stock rules.
-CREATE OR REPLACE FUNCTION public.product_available_in_catalogue(p_product uuid, p_branch text)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $fn$
- SELECT EXISTS (
-  SELECT 1 FROM public.products p JOIN public.stores target ON target.id=p_branch
-  LEFT JOIN public.stores owner ON owner.id=p.owner_store_id
-  WHERE p.id=p_product AND (
-   p.owner_store_id=target.id
-   OR (NULLIF(btrim(owner.group_id),'') IS NOT NULL AND btrim(owner.group_id)=btrim(target.group_id))
-   OR (owner.id IS NOT NULL AND NULLIF(btrim(owner.group_id),'') IS NULL AND NULLIF(btrim(target.group_id),'') IS NULL
-       AND NOT public.branch_catalogue_is_private(owner.id) AND NOT public.branch_catalogue_is_private(target.id))
-   OR EXISTS (
-    SELECT 1 FROM public.stock_transfer_items i
-    JOIN public.stock_transfers t ON t.id=i.transfer_id
-    JOIN public.stores destination ON destination.id=t.to_store_id
-    WHERE i.product_id=p.id AND t.posted_at IS NOT NULL
-      AND t.status IN ('completed','completed_with_discrepancy')
-      AND COALESCE(i.quantity_verified,i.quantity_received,0)>0
-      AND (destination.id=target.id OR (NULLIF(btrim(target.group_id),'') IS NOT NULL AND btrim(destination.group_id)=btrim(target.group_id)))
-   )
-   OR EXISTS (
-    SELECT 1 FROM public.verified_purchase_catalogue_receipts receipt
-    JOIN public.stores destination ON destination.id=receipt.store_id
-    WHERE receipt.product_id=p.id
-     AND (destination.id=target.id OR (NULLIF(btrim(target.group_id),'') IS NOT NULL
-          AND btrim(destination.group_id)=btrim(target.group_id)))
-   )
-   OR (NULLIF(btrim(p.owner_store_id),'') IS NULL AND (
-    EXISTS (
-     SELECT 1 FROM jsonb_each_text(COALESCE(p.stock_by_store,'{}'::jsonb)) stock
-     JOIN public.stores evidence ON lower(evidence.id)=lower(stock.key)
-     WHERE (evidence.id=target.id OR (NULLIF(btrim(target.group_id),'') IS NOT NULL AND btrim(evidence.group_id)=btrim(target.group_id)))
-       AND CASE WHEN stock.value ~ '^-?[0-9]+([.][0-9]+)?$' THEN stock.value::numeric<>0 ELSE false END
-    )
-    OR (NOT public.branch_catalogue_is_private(target.id) AND (SELECT count(DISTINCT NULLIF(btrim(s.group_id),'')) FROM public.stores s)<=1)
-   ))
-  )
- )
-$fn$;
-
+-- Extend the hosted read set while preserving the per-product authority used by
+-- checkout-adjacent workflows, native replication and historical verification.
 CREATE OR REPLACE FUNCTION public.readable_catalogue_product_ids()
  RETURNS SETOF uuid
  LANGUAGE sql
@@ -26474,7 +26433,9 @@ RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
   ORDER BY target.id
  )
 $fn$;
+-- Final public-schema privilege hardening for the new product projection.
 REVOKE ALL ON FUNCTION public.verified_receiving_catalogue_store_ids(public.products) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.verified_receiving_catalogue_store_ids(public.products) TO authenticated,service_role;
 
 NOTIFY pgrst,'reload schema';
+-- VERIFIED_PURCHASE_CATALOGUE_END

@@ -10681,10 +10681,10 @@ an operation-matched stock movement and central acceptance at the receiving
 location. The other 24 have posted lines and recorded sales but lack an accepted
 receiving movement. They need evidence-backed catalogue assignment review.
 
-The hosted migration derives catalogue membership from the posted line and its
+The migration derives hosted read eligibility from the posted line and its
 accepted movement at the actual receiving location. It leaves stock, prices,
-archive flags and ownership intact. Web catalogue reads include the verified
-branch memberships. Inventory name, SKU and barcode searches include Active
+archive flags, ownership, native replication and historical admission intact.
+Web catalogue reads include the verified memberships. Inventory name, SKU and barcode searches include Active
 and Archive at the selected branch. Default browsing and sale policy continue
 to use their existing rules.
 
