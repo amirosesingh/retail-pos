@@ -1,5 +1,45 @@
 ## 30 November — Automatic Stock History on Web Management
 
+### 3 December — Approved Beta rollout and registered till preflight
+
+The owner approved the three previously listed Windows SQL files, hosted
+reconciliation SQL, updated Beta Web deployment, and the compatible dependency
+fixes for PR #514. The owner approved the short Demo Shop stock-write pause
+after the registered till has synced and the quantities agree. Merge into
+Beta only after both live clients pass acceptance and the reviewed head is
+green. Production and public Windows and Android installer release are out of
+scope.
+
+Retail POS Beta hosted migration `20261203084750` committed with the approved
+SHA-256 `36dafcd0e8e6739c8f3608b8b8fe5a50f20a147de33ee7db0a5a7c1fae7775e4`.
+The hosted stock fingerprint and counts matched before and after (29 products,
+21 sales, two openings and eight movements). The roster RPC is service-only.
+
+SQL Server verified a checksum-protected copy-only backup of the registered
+`localhost\LCRPOS` / `POS_Local_Beta` before the upgrade. The original
+schema 24 to 30 file rejected additional columns and rolled back. The database
+remained at schema 24. The difference matches the reviewed native refund
+receipt extension: three evidence columns, one filtered index with two keys,
+and one trusted CHECK. A read-only catalogue comparison found no other
+differences in the guarded schema. Keep the original standalone file and its
+hash for the standard schema 24 variant.
+
+Run `node scripts/package-existing-local-upgrade.cjs --write-retained-refund-evidence`
+to generate the exact compatible file for a schema 24 database with the
+retained refund extension. It installs modules 025–030 while the migration
+ledger still reads 24. Module 031 then records schema version 31. The hash is
+`3d705af9b58d643f317f0bb68b463ec27df82a74c76f3de02ff1177a1f3c6a1f`.
+Use fresh read-only preflight and the verified backup before applying after
+exact-file approval. The approved schema 31 and cutoff safeguard payloads
+remain the same. Neither the migration nor the schema-variant recognition
+enrolls a till, changes stock, or creates a Demo opening.
+
+The dependency fixes pin cross-spawn 7.1.0, node-forge 1.4.4, tar 8.0.2 and
+ws 8.23.0. Fresh install and audit reported zero vulnerabilities. The installed
+package regression run passed 1,353 stock and desktop tests. Keep the final
+hosted build, installed registered Windows acceptance and PR checks attached
+to the exact reviewed head.
+
 ### 3 December — Complete rollout and combined acceptance before merge
 
 The owner asked to finish the remaining work on the existing PR #514,
