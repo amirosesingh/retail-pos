@@ -77,6 +77,8 @@ import {
 import {
   checkCodeAvailable,
   findDuplicateProductCodes,
+  normaliseProductSearchText,
+  productCodes,
   productCodeProblems,
   type DuplicateProductCode,
 } from "@/lib/product-lookup";
@@ -275,23 +277,26 @@ function Inventory() {
   // the search text settles first, then one pass produces the visible rows.
   const settledQuery = useDebounced(query, 200);
   const currentStockColumnQuantity = currentBranchStockColumnQuantity(columnFilters, currentStore.code);
+  const skuNeedle = skuFilter.trim().toLowerCase();
+  const searchingProducts = Boolean(settledQuery.trim() || skuNeedle || columnFilters.Product?.trim());
+  const searchingBothViews = currentStockColumnQuantity !== null || searchingProducts;
   const rows = useMemo(() => {
-    const needle = settledQuery.trim().toLowerCase();
+    const needle = normaliseProductSearchText(settledQuery);
     return state.products.filter((p) => {
       if (!catalogueVisible(p, state.currentStoreId)) return false;
-      if (currentStockColumnQuantity === null && branchInventoryArchived(p, state.currentStoreId) !== showArchived) return false;
+      if (!searchingBothViews && branchInventoryArchived(p, state.currentStoreId) !== showArchived) return false;
       if (catFilter !== "all" && p.category !== catFilter) return false;
       if (groupFilter !== "all" && (p.group ?? "") !== groupFilter) return false;
       if (subFilter !== "all" && (p.subCategory ?? "") !== subFilter) return false;
-      const skuNeedle = skuFilter.trim().toLowerCase();
-      if (skuNeedle && !`${p.sku} ${p.barcode}`.toLowerCase().includes(skuNeedle)) return false;
+      const codes = productCodes(p);
+      if (skuNeedle && !codes.some(code => code.includes(skuNeedle))) return false;
       const branchStock = stockAt(p, state.currentStoreId);
       if (Object.values(columnFilters).some(value => value.trim())) {
       const sources = companyStoreScope(stockStores, currentStore.id).filter(store =>
         !sameBranchId(store.id, currentStore.id) && store.active !== false && catalogueVisible(p, store.id) && stockAt(p, store.id) > 0);
       const unitCost = totalUnitCost(p.cost, p.id, state.settings.integrations.totalUnitCost);
       const columnValues: Record<string, string> = {
-        Product: `${p.name} ${p.sku} ${p.barcode}`,
+        Product: `${p.name} ${codes.join(" ")}`,
         Category: p.category,
         "Sub-category": p.subCategory || "—",
         "Purchase Cost": `${Number.isFinite(p.cost) ? `${p.cost} ${money(p.cost)}` : "—"} ${needsCostReview(p.cost) ? "Review" : ""}`,
@@ -317,11 +322,9 @@ function Inventory() {
       if (minMargin !== "" && (margin === null || margin < Number(minMargin))) return false;
       if (!needle) return true;
       // Cheapest fields first — most searches stop on the name.
-      return `${p.name} ${p.sku} ${p.barcode} ${(p.barcodes ?? []).join(" ")} ${(p.variants ?? [])
-        .map((v) => `${v.code} ${v.label ?? ""}`)
-        .join(" ")} ${p.category} ${p.group ?? ""} ${p.subCategory ?? ""}`
-        .toLowerCase()
-        .includes(needle);
+      return normaliseProductSearchText(`${p.name} ${codes.join(" ")} ${(p.variants ?? [])
+        .map((v) => v.label ?? "")
+        .join(" ")} ${p.category} ${p.group ?? ""} ${p.subCategory ?? ""}`).includes(needle);
     });
   }, [
     state.products,
@@ -329,7 +332,7 @@ function Inventory() {
     catalogueVisible,
     state.currentStoreId,
     showArchived,
-    currentStockColumnQuantity,
+    searchingBothViews,
     columnFilters,
     currentStore.code,
     currentStore.id,
@@ -338,7 +341,7 @@ function Inventory() {
     groupFilter,
     subFilter,
     settledQuery,
-    skuFilter,
+    skuNeedle,
     stockFilter,
     costReviewOnly,
     showMoney,
@@ -388,7 +391,9 @@ function Inventory() {
   const lowStockCount = useMemo(() => catalogProducts.filter(product => isLowStock(stockAt(product, currentStore.id), product.reorderLevel)).length, [catalogProducts, currentStore.id]);
   const negativeProducts = useMemo(() => negativeStockProducts(catalogProducts, currentStore.id, catalogueVisible), [catalogProducts, currentStore.id, catalogueVisible]);
   const negativePager = usePagination(negativeProducts, 10);
-  const negativeWarningCount = currentStockColumnQuantity !== null ? (currentStockColumnQuantity < 0 ? rows.length : 0) : (showArchived ? branchCounts.negative : 0);
+  const negativeWarningCount = searchingBothViews
+    ? rows.filter(product => stockAt(product, currentStore.id) < 0).length
+    : (showArchived ? branchCounts.negative : 0);
   const metrics = useMemo(
     () => inventoryMetrics(catalogProducts, currentStore.id),
     [catalogProducts, currentStore.id],
@@ -444,8 +449,8 @@ function Inventory() {
                 <Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" aria-label="Advanced product filters" title="Advanced filters" onClick={() => setAdvanced(true)}><SlidersHorizontal className="size-4" /></Button>
               </div>
             </div>
-            <Button variant="outline" size="sm" disabled={currentStockColumnQuantity !== null} title={currentStockColumnQuantity !== null ? "Clear the current branch Stock column filter to switch Active or Archive view" : undefined} onClick={() => { setShowArchived(value => !value); setSelected([]); }}>
-              <Archive className="size-4" /> {currentStockColumnQuantity !== null ? "Active + Archive" : showArchived ? "Show active" : "Show archived"}
+            <Button variant="outline" size="sm" disabled={searchingBothViews} title={searchingBothViews ? "Clear the search and exact stock filter to switch views" : undefined} onClick={() => { setShowArchived(value => !value); setSelected([]); }}>
+              <Archive className="size-4" /> {searchingBothViews ? "Active + Archive" : showArchived ? "Show active" : "Show archived"}
             </Button>
             <div ref={setColumnControlsTarget} className="flex items-center [&>button]:w-full sm:[&>button]:w-auto" />
             {can("can_view_inventory") && <Button variant="outline" size="sm" asChild><Link to="/reports/inventory"><History className="size-4" />Stock report</Link></Button>}
@@ -992,8 +997,10 @@ function Inventory() {
         </header>
         {showMoney && costReviewOnly && <p role="status" className="rounded-xl border px-4 py-3 text-sm text-muted-foreground">Showing items with missing, zero or invalid cost. Open an item to review it using your existing edit permissions. Zero may be intentional for a free item; no costs are changed automatically.</p>}
 
-        <p className="text-xs text-muted-foreground">{currentStockColumnQuantity !== null ? `Exact stock ${currentStockColumnQuantity}: searching Active and Archive at ${currentStore.name}. Clear the Stock column filter to return to the ${showArchived ? "Archive" : "Active"} view. Other filters still apply.` : `${showArchived ? "Archive: zero or negative stock" : "Active: positive stock"} at ${currentStore.name}.`} This view does not change the shared product status.</p>
-        {negativeWarningCount > 0 && <p role="status" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">Warning: {negativeWarningCount} products have negative stock {currentStockColumnQuantity !== null ? "in these results" : "at this branch"}. Review purchases, transfers or authorized stock corrections.</p>}
+        <p className="text-xs text-muted-foreground">{searchingBothViews
+          ? `Searching Active and Archive at ${currentStore.name}${currentStockColumnQuantity === null ? "" : ` for stock of ${currentStockColumnQuantity}`}. Other filters still apply.`
+          : `${showArchived ? "Archive: zero or negative stock" : "Active: positive stock"} at ${currentStore.name}.`} This view does not change the shared product status.</p>
+        {negativeWarningCount > 0 && <p role="status" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">Warning: {negativeWarningCount} products have negative stock {searchingBothViews ? "in these results" : "at this branch"}. Review purchases, transfers or authorized stock corrections.</p>}
         <InventorySummaryCards metrics={{ ...metrics, products: branchCounts.active, lowStock: lowStockCount, negativeStock: branchCounts.negative }} ready={inventoryReady} loadPhase={loadPhase} showStockValue={showStockValue} totalUnitCostValue={totalUnitCostValue} productLabel="Active products at this branch" onReviewNegativeStock={() => setNegativeReviewOpen(true)} onReviewLowStock={() => {
           setShowArchived(false); setStockFilter("low"); setSelected([]);
           setQuery(""); setSkuFilter(""); setCatFilter("all"); setGroupFilter("all"); setSubFilter("all");
