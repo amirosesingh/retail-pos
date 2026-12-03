@@ -28,6 +28,19 @@ const respond=(index:number,value:unknown={})=>{
  resolve(Response.json(value,{headers}));
 };
 describe('original frontier metadata on the existing serialized data lane',()=>{
+ it('accepts preopening scope only from the currently configured hosted project and device',async()=>{
+  const {client}=fixture();
+  const input={branchId:'a',terminalId};
+  const scoped=(projectOrigin:string)=>({ok:true,version:1,...input,preopening:{projectOrigin,databaseId:challenge}});
+  const first=client.stockPreopeningScope(input);
+  expect(pending[0]?.body).toMatchObject({sqlServerStockFrontier:{action:'preopening-scope',...input},deviceBindingProof:'a'.repeat(64)});
+  respond(0,scoped('https://project.test'));
+  await expect(first).resolves.toEqual({databaseId:challenge});
+  const second=client.stockPreopeningScope(input);
+  await tick();
+  respond(1,scoped('https://other.test'));
+  await expect(second).rejects.toMatchObject({code:'ESTOCK_HISTORY_CONTEXT_CHANGED'});
+ });
  it('gives bounded frontier metadata an upload turn between existing downloads without overlap',async()=>{
   const{client}=fixture(),first=client.counts({branchId:'a'}),download=client.pullBatch({branchId:'a',cursor:0,limit:10}),frontier=client.requestStockFrontierChallenge(challengeInput());
   expect(pending).toHaveLength(1);

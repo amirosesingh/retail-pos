@@ -10,7 +10,8 @@ import {
 } from "./stock-activity-query";
 
 const commonColumns = "id,product_id,product_name,store_id,created_at";
-const units = z.number().int().min(-2_147_483_648).max(2_147_483_647).nullish();
+const stockUnits = z.number().int().min(-2_147_483_648).max(2_147_483_647);
+const units = stockUnits.nullish();
 const uuid = z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
 const rowShape = {
   id: uuid, product_id: uuid, product_name: z.string().nullable(), store_id: z.string(), created_at: z.string(),
@@ -19,6 +20,13 @@ const standardRow = z.object({ ...rowShape, activity_type: z.string().min(1).max
   quantity_delta: units, stock_before: units, stock_after: units,
 }).strict();
 const adjustmentRow = z.object({ ...rowShape, delta: units, previous_stock: units, updated_stock: units }).strict();
+const receiptedActivity = "pos_stock_history_receipted_activity";
+// A 50-product balance page can have ten candidate activity/adjustment rows per product.
+const receiptBatchMax = 500;
+const recordedBalance = z.object({
+  id: uuid, productId: uuid, branchId: z.string(), recordedActivityAt: z.string(),
+  delta: stockUnits, before: stockUnits, after: stockUnits,
+}).strict();
 
 export async function readBoundedActivity(response: Response, maxBytes = 512 * 1024): Promise<unknown> {
   const reader = response.body?.getReader();
@@ -130,6 +138,50 @@ export function readStockActivityRecords(
   return records.filter(row => row.occurredAt > boundary);
 }
 
+/** Restore recorded balances only for exact rows already in the authorized report. */
+export async function readReceiptedActivityBalances(rows: readonly StockActivityRecord[], branchId: string,
+  scope: { staffUserId?: string | null; terminalId?: string | null },
+): Promise<ReadonlyMap<string, StockActivityRecord>> {
+  const missing = new Map<string, StockActivityRecord>();
+  const seen = new Set<string>();
+  for (const row of rows) {
+    // Activity and adjustments have separate ID namespaces. Leave an
+    // ambiguous ID alone when batching across products and sources.
+    if (seen.has(row.id)) {
+      missing.delete(row.id);
+      continue;
+    }
+    seen.add(row.id);
+    if (row.delta !== null && row.delta !== 0 && (row.before === null || row.after === null)) missing.set(row.id, row);
+  }
+  const byId = new Map<string, StockActivityRecord>();
+  if (!missing.size) return byId;
+  if (!scope.staffUserId) throw new Error("A current staff sign-in is required for historical stock.");
+  if (missing.size > receiptBatchMax) throw new Error("The stock balance evidence exceeds the supported page size.");
+  const { serviceRest } = await import("@/core/api/pos-relay.server");
+  const receipts = await serviceRest(`rpc/${receiptedActivity}`, {
+    method: "POST", redirect: "error", body: JSON.stringify({
+      p_actor: scope.staffUserId, p_terminal: scope.terminalId ?? null, p_branch: branchId, p_ids: [...missing.keys()],
+    }),
+  });
+  if (receipts.status === 404) {
+    const unavailable = await readBoundedActivity(receipts).catch(() => null) as { code?: string; message?: string } | null;
+    if (unavailable?.code === "PGRST202" && unavailable.message?.includes(receiptedActivity)) return byId;
+    throw new Error("The company database could not confirm the recorded stock balances.");
+  }
+  if (!receipts.ok) throw new Error("The company database could not confirm the recorded stock balances.");
+  const recovered = z.array(recordedBalance).max(missing.size).parse(await readBoundedActivity(receipts));
+  for (const receipt of recovered) {
+    const row = missing.get(receipt.id);
+    if (!row || byId.has(row.id) || receipt.productId !== row.productId || receipt.branchId !== row.branchId ||
+        canonicalStockInstant(receipt.recordedActivityAt) !== row.occurredAt || receipt.delta !== row.delta ||
+        receipt.after - receipt.before !== receipt.delta || (row.before !== null && row.before !== receipt.before) ||
+        (row.after !== null && row.after !== receipt.after)) throw new Error("The recorded stock balance evidence does not match the report.");
+    byId.set(row.id, { ...row, before: receipt.before, after: receipt.after });
+  }
+  return byId;
+}
+
 /** Read-only inventory evidence. The report's verified balances remain independent. */
 export async function readStockActivityPage(proof: CallerProof, value: StockActivityRequest): Promise<StockActivityPage> {
   const request = stockActivityRequestSchema.parse(value);
@@ -146,5 +198,7 @@ export async function readStockActivityPage(proof: CallerProof, value: StockActi
   if (!activity.ok || !adjustments.ok) throw new Error("The company database could not read item activity. Try again shortly.");
   const pageMax = (request.limit ?? STOCK_ACTIVITY_PAGE_SIZE) + 1;
   const [rawActivity, rawAdjustments] = await Promise.all([readBoundedActivity(activity), readBoundedActivity(adjustments)]);
-  return makeStockActivityPage(request, readStockActivityRecords(rawActivity, rawAdjustments, pageMax, request));
+  const page = makeStockActivityPage(request, readStockActivityRecords(rawActivity, rawAdjustments, pageMax, request));
+  const balances = await readReceiptedActivityBalances(page.rows, branchId, scope);
+  return balances.size ? { ...page, rows: page.rows.map(row => balances.get(row.id) ?? row) } : page;
 }

@@ -9,28 +9,61 @@ const{createShiftAuthorKeys}=require('../../../electron/security/shift-author-ke
 const author='11111111-1111-4111-8111-111111111111',database='22222222-2222-4222-8222-222222222222',binding={projectOrigin:'https://stock.fixture',terminalId:'t',authorId:author};
 const directories:string[]=[];
 afterEach(()=>{for(const directory of directories.splice(0)){const target=resolve(directory),root=resolve(tmpdir());expect(target.startsWith(root+sep)&&target.includes('stock-frontier-runtime-')).toBe(true);rmSync(target,{recursive:true,force:true});}});
-function fixture(){
+function fixture(preopening=false,expectedDatabaseGuid=database){
  const directory=mkdtempSync(join(tmpdir(),'stock-frontier-runtime-'));directories.push(directory);
  const keys=createShiftAuthorKeys({directory:()=>directory,safeStorage:{isEncryptionAvailable:()=>true,encryptString:(s:string)=>Buffer.from(s),decryptString:(b:Buffer)=>b.toString()}});
  const info=keys.prepare(binding);keys.markEnrolled(binding,{keyId:info.keyId,publicKey:info.publicKey});
  const state={epoch:1,pos:true,lease:true,branch:'a',project:binding.projectOrigin,profile:'profile-a',now:0,sqlActive:false,available:true,rows:true,
-  generation:'a'.repeat(64),afterChallenge:()=>{},duringSnapshot:(_index:number)=>{},acceptFail:'',snapshotReads:0};
+  generation:'a'.repeat(64),afterChallenge:()=>{},duringSnapshot:(_index:number)=>{},acceptFail:'',snapshotReads:0,openingAbsent:true};
  const person={source:'pos',level:'staff',authorId:author,canonicalSubject:'cashier',branchId:'a'},terminal={tokenId:'t',locationId:'a',deviceUse:'operations',deviceType:'pc'};
  const queries:string[]=[],proofs:Record<string,string>[]=[],challenges:string[]=[],pending={business:'0',metadata:'0',unsigned:'0',unknown:'0'};
- class Request{input(){return this;}async query(sql:string){queries.push(sql);return{recordset:state.rows?[{project_origin:state.project,terminal_id:'t',author_id:author,key_id:info.keyId,public_key:info.publicKey}]:[]};}}
- const manager={pool:{},sql:()=>({Request})},session={identity:()=>person,epoch:()=>state.epoch,hasPosAuthority:()=>state.pos};
+ class Request{input(){return this;}async query(sql:string){queries.push(sql);if(sql.includes('stocktake:optional'))return{recordset:[{installed:false}]};return{recordset:state.rows?[{project_origin:state.project,terminal_id:'t',author_id:author,key_id:info.keyId,public_key:info.publicKey}]:[]};}}
+ class Transaction{
+  async begin(level:number){expect(level).toBe(4);expect(state.sqlActive).toBe(false);state.sqlActive=true;}
+  async commit(){expect(state.sqlActive).toBe(true);state.sqlActive=false;}
+  async rollback(){state.sqlActive=false;}
+ }
+ const manager={pool:{},sql:()=>({Request,Transaction,ISOLATION_LEVEL:{SERIALIZABLE:4}})},session={identity:()=>person,epoch:()=>state.epoch,hasPosAuthority:()=>state.pos};
  const cloud={async requestStockFrontierChallenge(input:Record<string,string>){expect(state.sqlActive).toBe(false);challenges.push(input.challengeId!);state.afterChallenge();return{ok:true,version:1,branchId:'a',terminalId:'t',challenge:{challengeId:input.challengeId,nonce:'A'.repeat(43),cohortHash:'b'.repeat(64),issuedAt:'2026-11-06T00:00:00.0000000Z',expiresAt:'2026-11-06T00:05:00.0000000Z'}};},
   async acceptStockFrontier(input:Record<string,string>){expect(state.sqlActive).toBe(false);proofs.push(structuredClone(input));if(state.acceptFail){const code=state.acceptFail;state.acceptFail='';throw Object.assign(Error('Synthetic unavailable ACK'),{code});}
    const proof=JSON.parse(input.proofJson!),f=JSON.parse(input.frontierJson!);return{ok:true,version:1,branchId:'a',terminalId:'t',receipt:{challengeId:f.challengeId,frontierHash:proof.frontierHash,state:f.pending.unknown==='0'?'accepted':'unconfirmed',reasons:f.pending.unknown==='0'?[]:['PENDING_UNKNOWN'],acceptedAt:'2026-11-06T00:01:00.1234567Z',observationGrade:'author_claimed'}};}};
  const runtime=create({manager,keys,session,terminal:()=>terminal,branch:()=>state.branch,project:()=>state.project,context:()=>state.profile,cloud,now:()=>state.now,
-  readSnapshot:async({assertCurrent,assertLease}:{assertCurrent:()=>void;assertLease:()=>boolean})=>{
+  ...(preopening?{preopening:true,expectedDatabaseGuid}:{}),
+  readSnapshot:async({assertCurrent,assertLease,transaction,firstStocktake,observeUnpublishedCoverage}:{
+   assertCurrent:()=>void;assertLease:()=>boolean;transaction?:Transaction;firstStocktake?:boolean;observeUnpublishedCoverage?:boolean;
+  })=>{
+   expect(Boolean(transaction)).toBe(preopening);expect(firstStocktake===true).toBe(preopening);
+   expect(observeUnpublishedCoverage===true).toBe(!preopening);
    state.sqlActive=true;try{assertCurrent();assertLease();state.snapshotReads++;state.duringSnapshot(state.snapshotReads);
-    return state.available?{available:true,databaseId:database,databaseKey:database+':31:fixture',sourceSequence:'0',sourceRoot:null,sourceGeneration:state.generation,gapHash:'c'.repeat(64),pending:{...pending},observedAt:'2026-11-06T00:00:01.1234567Z',coverageProven:false}:{available:false,reason:'SCHEMA_NOT_INSTALLED'};
-   }finally{state.sqlActive=false;}
+    return state.available?{available:true,databaseId:database,databaseKey:database+':31:fixture',sourceSequence:'0',sourceRoot:null,sourceGeneration:state.generation,gapHash:'c'.repeat(64),pending:{...pending},openingAbsent:state.openingAbsent,observedAt:'2026-11-06T00:00:01.1234567Z',coverageProven:false}:{available:false,reason:'SCHEMA_NOT_INSTALLED'};
+   }finally{if(!transaction)state.sqlActive=false;}
   }});
  return{directory,info,keys,state,person,terminal,manager,cloud,queries,proofs,challenges,pending,runtime,run:()=>runtime.run({assertLease:()=>state.lease})};
 }
 describe('private Main-owned current SQL frontier factory',()=>{
+ it('collects and signs the preopening state without granting any coverage or stocktake controls',async()=>{
+  const f=fixture(true);
+  expect(await f.run()).toEqual({state:'accepted',coverageProven:false});
+  expect(f.state.snapshotReads).toBe(3);expect(f.proofs).toHaveLength(1);
+  expect(f.runtime).not.toHaveProperty('stocktake');
+  f.state.openingAbsent=false;f.state.now=300001;
+  expect(await f.run()).toEqual({state:'unavailable',reason:'OPENING_ALREADY_PRESENT',coverageProven:false});
+  expect(f.proofs).toHaveLength(1);
+ });
+ it('does not sign preopening evidence for a replacement physical SQL database',async()=>{
+  const f=fixture(true,author);
+  expect(await f.run()).toEqual({state:'unavailable',reason:'DATABASE_SCOPE_CHANGED',coverageProven:false});
+  expect(f.challenges).toHaveLength(0);expect(f.proofs).toHaveLength(0);
+ });
+ it('renews an accepted first-opening proof before the five-minute hosted challenge expires',async()=>{
+  const f=fixture(true);
+  expect(await f.run()).toMatchObject({state:'accepted'});
+  f.state.now=239999;
+  expect(await f.run()).toMatchObject({state:'deferred'});
+  f.state.now=240000;
+  expect(await f.run()).toMatchObject({state:'accepted'});
+  expect(f.challenges).toHaveLength(2);
+ });
  it('signs only its own committed SQL snapshot and never holds SQL while waiting for a network response',async()=>{
   const f=fixture(),before=readdirSync(f.directory);expect(await f.run()).toEqual({state:'accepted',coverageProven:false});expect(f.state.snapshotReads).toBe(3);expect(f.queries).toHaveLength(1);expect(f.proofs).toHaveLength(1);
   const input=f.proofs[0]!,proof=JSON.parse(input.proofJson!),{signature,...fields}=proof,frontier=JSON.parse(input.frontierJson!);

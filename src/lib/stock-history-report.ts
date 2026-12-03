@@ -1,4 +1,6 @@
-/** Transport contract only. Rows must come from the authorized SQL adapter;
+import {stockInstant,stockInstantFromTicks} from './stock-as-of';
+
+/** Rows must come from the authorized SQL adapter.
  * current product stock and activity rows are never historical substitutes. */
 export type StockHistoryRequest={
  cutoff:string;
@@ -8,8 +10,12 @@ export type StockHistoryRequest={
  sourceRevision?:string|null;
  limit?:number;
  export?:boolean;
+ /** Read verified coverage without substituting a provisional recorded timeline. */
+ verifiedOnly?:boolean;
  /** A Beta web check can resolve its exact cutoff from the database's clock. */
  verificationDate?:string;
+ /** Include authorized dated cost for products at a supported cutoff. */
+ valuation?:boolean;
  /** Resolve the exact saved CLOSED instant at the authorized source. */
  closedShiftId?:string;
  /** Optional opening business-day boundary for a movement period with an inclusive cutoff. */
@@ -19,6 +25,7 @@ export type StockHistoryRow={
  productId:string;locationId:string;name:string;sku:string|null;barcode:string|null;
  quantity:string|null;negative:boolean|null;
  openingQuantity?:string|null;inQuantity?:string|null;outQuantity?:string|null;
+ unitCost?:string;stockCost?:string;
 };
 export type StockHistoryPage={
  status:'unavailable'|'unsupported'|'incomplete'|'complete';
@@ -34,6 +41,7 @@ export type StockHistoryPage={
  sourceRevision?:string|null;
  pendingCount?:string;
  restatable?:true;
+ valuationReadFailed?:true;
  /** Accepted ledger and all-writer knowledge are separate. No clock proof. */
  coverage?:{acceptedLedger:'complete'|'incomplete';writers:'confirmed'|'pending'|'unknown';
   balanceGrade:'verified'|'recorded_provisional';timeGrade:'recorded'|'author_entered'|'mixed'};
@@ -47,7 +55,10 @@ export type StockRolloutOpening =
  | {status:'already_verified';branchId:string;cutoff:string}
  | {status:'recorded';branchId:string;cutoff:string;productCount:number}
  | {status:'waiting';branchId:string;reasons:string[]};
-export type StockRolloutReadiness={branchId:string;writers:number;confirmed:number;reasons:string[]};
+export type StockRolloutReadiness={branchId:string;writers:number;confirmed:number;reasons:string[];
+ opening?:{state:'draining'}|{state:'needs_reconciliation'}|{state:'verified';cutoff:string;kind:'database_reconciled'|'verified_opening'}};
+export type StockRolloutEnrollment={branchId:string;status:'enrolled'}|
+ {branchId:string;status:'waiting';reasons:string[]};
 
 export function stockHistoryOpeningCutoff(page: StockHistoryPage | null | undefined): string | null {
  if (page?.status !== 'incomplete' || !page.baselineAt || page.baselineAt === page.cutoff ||
@@ -55,12 +66,25 @@ export function stockHistoryOpeningCutoff(page: StockHistoryPage | null | undefi
  return page.baselineAt;
 }
 
+/** Each candidate must be read again from the authorized source before display. */
+export function stockHistoryVerificationCandidates(page: StockHistoryPage): string[] {
+ if (page.status !== 'incomplete' || !page.baselineAt) return [];
+ const opening = stockInstant(page.baselineAt), requested = stockInstant(page.cutoff);
+ if (opening >= requested) return [];
+ const candidates = [page.baselineAt];
+ if (!page.recordedThrough && !page.coverage && page.coverageThroughTicks) {
+  const through = BigInt(page.coverageThroughTicks);
+  if (through > opening && through < requested) candidates.unshift(stockInstantFromTicks(through));
+ }
+ return candidates;
+}
+
 export function stockHistoryExplanation(reason:string):string{
  switch(reason){
   case 'SCHEMA_NOT_INSTALLED':return 'This database needs the reviewed stock-history upgrade.';
   case 'MULTI_DAY_SCHEMA_NOT_INSTALLED':return 'This database needs the reviewed multi-day stock-history upgrade to verify this date range.';
   case 'PARTIAL_SCHEMA':case 'UNKNOWN_SCHEMA':return 'The stock-history database structure needs review; existing stock has not been changed.';
-  case 'NO_VERIFIED_OPENING':return 'This location needs a verified opening stocktake. Historical quantities can be shown from that opening when movement coverage is verified.';
+  case 'NO_VERIFIED_OPENING':return 'This location needs a verified opening. An enrolled shop can establish it from reconciled database stock after its till uploads are confirmed.';
   case 'UNVERIFIED_OPENING':return 'The opening balance is not fully verified.';
   case 'MISSING_OPENING':return 'An item has no verified opening or creation evidence in this historical scope.';
   case 'BEFORE_BASELINE':return 'This date is earlier than the verified opening balance.';
@@ -77,6 +101,8 @@ export function stockHistoryExplanation(reason:string):string{
   case 'CAPTURE_CONTRACT_UNVERIFIED':return 'The stock history capture schema could not be verified.';
   case 'UNSCOPED_STOCK_PAIRS':return 'Some stocked products could not be matched to this location’s catalogue.';
   case 'ROLLOUT_SCOPE_UNCONFIRMED':return 'This location has no approved writer scope for ledger activation.';
+  case 'ROLLOUT_EXISTING_SHOP_NOT_CONFIGURED':return 'The Beta server still needs the approved till and local SQL Server database for this location.';
+  case 'ROLLOUT_EXISTING_SHOP_SLOT_IN_USE':return 'An existing location is already enrolled in this rollout.';
   case 'ROLLOUT_WRITER_ROSTER_UNCONFIRMED':return 'The registered stock writers need to be reconciled with this location’s approved scope.';
   case 'ROLLOUT_WRITERS_PENDING':return 'Some tills still need to confirm their latest stock uploads.';
   case 'MANAGEMENT_LOCAL_HISTORY_UNAVAILABLE':return 'Historical stock on a management terminal uses its authorized online report.';

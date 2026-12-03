@@ -1,6 +1,6 @@
 import type {CallerProof} from './privileged-caller.server';
-import type {StockHistoryPage,StockHistoryRequest,StockRolloutOpening,StockRolloutReadiness} from './stock-history-report';
-import {checkedStockHistoryPage,stockHistoryRequestSchema} from './stock-history-validation';
+import type {StockHistoryPage,StockHistoryRequest,StockRolloutEnrollment,StockRolloutOpening,StockRolloutReadiness} from './stock-history-report';
+import {checkedStockHistoryPage,stockHistoryCostSchema,stockHistoryRequestSchema} from './stock-history-validation';
 import {sameBranchId} from './branch-id';
 import {stockDateTimeInput} from './stock-history-selection';
 import {RELEASE_CHANNEL} from './release-channel';
@@ -53,18 +53,57 @@ export async function readStockRolloutReadiness(proof:CallerProof,branch:string)
  const [{serviceRest},{supabaseConfig}]=await Promise.all([
   import('@/core/api/pos-relay.server'),import('./external-supabase-config'),
  ]);
- const response=await serviceRest('rpc/pos_stock_history_rollout_readiness',{method:'POST',body:JSON.stringify({
+ const request={method:'POST',body:JSON.stringify({
   p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_project:new URL(supabaseConfig().url).origin,
- })});
- const payload=await response.json().catch(()=>null);
+ })};
+ const read=async(name:string)=>{
+  const response=await serviceRest('rpc/'+name,request);
+  return {response,payload:await response.json().catch(()=>null)};
+ };
+ let {response,payload}=await read('pos_stock_history_rollout_progress');
+ if(response.status===404&&payload?.code==='PGRST202'&&String(payload.message).includes('pos_stock_history_rollout_progress'))
+  ({response,payload}=await read('pos_stock_history_rollout_readiness'));
  if(!response.ok){
   if(response.status===404&&payload?.code==='PGRST202')throw new Error('This database needs the reviewed Stock Report rollout upgrade.');
   throw new Error('The rollout writer evidence could not be checked.');
  }
  const result=z.object({branchId:rolloutBranch,writers:z.number().int().min(0).max(16),
-  confirmed:z.number().int().min(0).max(16),reasons:z.array(z.string().max(64)).max(10)}).parse(payload);
+  confirmed:z.number().int().min(0).max(16),reasons:z.array(z.string().max(64)).max(10),
+  opening:z.discriminatedUnion('state',[
+   z.object({state:z.literal('draining')}).strict(),
+   z.object({state:z.literal('needs_reconciliation')}).strict(),
+   z.object({state:z.literal('verified'),cutoff:rolloutCutoff,kind:z.enum(['database_reconciled','verified_opening'])}).strict(),
+  ]).optional()}).parse(payload);
  if(!sameBranchId(result.branchId,branchId)||result.confirmed>result.writers)throw new Error('The rollout source returned invalid writer evidence.');
  return result;
+}
+
+export async function enrollExistingStockShop(proof:CallerProof,branch:string,requestUrl:string):Promise<StockRolloutEnrollment>{
+ const {scope,branchId}=await authorizeStockRollout(proof,branch);
+ if(scope.kind!=='staff'||scope.terminalId)throw new Error('Existing-shop enrollment requires a Web Management administrator.');
+ const [{serviceRest},{supabaseConfig},{configuredStockPreopeningTill}]=await Promise.all([
+  import('@/core/api/pos-relay.server'),import('./external-supabase-config'),import('./stock-coverage-frontier.server'),
+ ]);
+ const project=new URL(supabaseConfig().url).origin;
+ const device=configuredStockPreopeningTill(branchId,project,requestUrl);
+ if(!device)return{branchId,status:'waiting',reasons:['ROLLOUT_EXISTING_SHOP_NOT_CONFIGURED']};
+ const response=await serviceRest('rpc/pos_stock_history_enroll_existing_shop',{method:'POST',redirect:'error',body:JSON.stringify({
+  p_actor:scope.staffUserId,p_terminal:null,p_project:project,p_branch:branchId,p_writer:device.terminalId,p_database:device.databaseId,
+ })});
+ const payload=await response.json().catch(()=>null);
+ if(!response.ok){
+  if(response.status===404&&payload?.code==='PGRST202'&&String(payload.message).includes('pos_stock_history_enroll_existing_shop'))
+   return{branchId,status:'waiting',reasons:['SCHEMA_NOT_INSTALLED']};
+  if(payload?.code==='55P03'||payload?.message==='STOCK_CUTOVER_ENROLLMENT_BUSY')
+   throw new Error('A stock operation is in progress. Try enrollment again when it finishes.');
+  if(payload?.message==='STOCK_CUTOVER_ROSTER_UNCONFIRMED')
+   return{branchId,status:'waiting',reasons:['ROLLOUT_WRITER_ROSTER_UNCONFIRMED']};
+  throw new Error('The shop could not be enrolled for Stock History.');
+ }
+ return z.discriminatedUnion('status',[
+  z.object({branchId:z.literal(branchId),status:z.literal('enrolled')}).strict(),
+  z.object({branchId:z.literal(branchId),status:z.literal('waiting'),reasons:z.array(z.string().max(64)).min(1).max(10)}).strict(),
+ ]).parse(payload);
 }
 
 export async function recordStockRolloutOpening(proof:CallerProof,branch:string):Promise<StockRolloutOpening>{
@@ -88,6 +127,8 @@ export async function recordStockRolloutOpening(proof:CallerProof,branch:string)
 export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryRequest):Promise<StockHistoryPage>{
  const request=stockHistoryRequestSchema.parse(input);
  const {scope,branchId}=await authorizeStockHistoryRead(proof,request);
+ if(request.valuation&&scope.role!=='admin'&&scope.roleSlug!=='admin'&&scope.permissions.can_view_cost_margin!==true)
+  throw new Error('Cost and margin permission is required for historical stock valuation.');
  const {serviceRest}=await import('@/core/api/pos-relay.server');
  const readRecorded=async(cutoff=request.cutoff):Promise<StockHistoryPage|null>=>{
   const rpc='pos_stock_history_recorded_page';
@@ -111,7 +152,7 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
    throw new Error('The recorded stock history returned unexpected evidence.');
   return page;
  };
- const allowRecorded=!request.export&&!request.closedShiftId;
+ const allowRecorded=!request.verifiedOnly&&!request.export&&!request.closedShiftId;
  if(allowRecorded&&request.sourceRevision?.startsWith('stock-history-recorded.v1:')){
   const page=await readRecorded();
   if(page)return page;
@@ -150,7 +191,25 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
     page.reasons.includes('INCOMPLETE_MOVEMENTS')&&page.reasons.every(reason=>
      ['INCOMPLETE_MOVEMENTS','CLOCK_UNVERIFIED','BASELINE_PREHISTORY_CHANGED'].includes(reason)))
   return await readRecorded(page.cutoff)??page;
- return page;
+ if(!request.valuation||page.status!=='complete'||page.baselineAt!==page.cutoff||!page.rows.length)return page;
+ const rpcCosts='pos_stock_history_opening_costs';
+ const productIds=new Set(page.rows.map(row=>row.productId));
+ const costResponse=await serviceRest('rpc/'+rpcCosts,{method:'POST',redirect:'error',body:JSON.stringify({
+  p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_cutoff:page.cutoff,p_products:[...productIds],
+ })}).catch(()=>null);
+ if(!costResponse||costResponse.status>=500)return {...page,valuationReadFailed:true};
+ const costs=await costResponse.json().catch(()=>null) as unknown;
+ if(!costResponse.ok){
+  const error=costs as {code?:string;message?:string}|null;
+  if(costResponse.status===404&&error?.code==='PGRST202'&&error.message?.includes(rpcCosts))return page;
+  throw new Error('Dated stock costs could not be read for this location.');
+ }
+ const byProduct=new Map<string,{unitCost:string;stockCost:string}>();
+ for(const {productId,unitCost,stockCost} of z.array(stockHistoryCostSchema).max(productIds.size).parse(costs)){
+  if(!productIds.has(productId)||byProduct.has(productId))throw new Error('Dated costs do not match the selected stock report.');
+  byProduct.set(productId,{unitCost,stockCost});
+ }
+ return checkedStockHistoryPage({...page,rows:page.rows.map(row=>({...row,...byProduct.get(row.productId)}))},branchId);
 }
 
 export async function readStockHistoryMovements(proof:CallerProof,input:StockHistoryMovementRequest):Promise<StockHistoryMovementPage>{

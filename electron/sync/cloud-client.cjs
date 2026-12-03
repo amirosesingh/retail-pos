@@ -526,6 +526,19 @@ class CloudClient {
   registerFinancialBoundary(batch) { return this.pushAggregate({...batch,registerFinancialBoundary:true}); }
   requestStockFrontierChallenge(batch){return this.stockFrontierRequest('challenge',batch);}
   acceptStockFrontier(batch){return this.stockFrontierRequest('accept',batch);}
+  async stockPreopeningScope({branchId,terminalId}) {
+    const source=this.requestContext(false),{identifier,fail}=require('../db/stock-history-contract.cjs');
+    if(groupedSettings.operationsScope(source)!==branchId||recordId(source.terminal.tokenId)!==terminalId)
+      fail('ESTOCK_HISTORY_CONTEXT_CHANGED');
+    const result=await this.request({sqlServerStockFrontier:{version:1,action:'preopening-scope',branchId,terminalId:identifier(terminalId,true)}});
+    this.assertRequestContext(source,false);
+    if(result?.ok!==true||result.version!==1||result.branchId!==branchId||result.terminalId!==terminalId)
+      fail('ESTOCK_FRONTIER_ACK_UNCONFIRMED');
+    if(result.preopening===null)return null;
+    if(result.preopening?.projectOrigin!==source.project.projectOrigin)
+      fail('ESTOCK_HISTORY_CONTEXT_CHANGED');
+    return {databaseId:identifier(result.preopening.databaseId,true),...(result.preopening.automaticRollout===true?{automaticRollout:true}:{})};
+  }
   stockFrontierRequest(action,batch){
     const{identifier,fail}=require('../db/stock-history-contract.cjs'),terminal=this.terminalStore.read()??{},branch=terminal.locationId??terminal.storeId??terminal.branchId;
     const fields=action==='challenge'?['branchId','terminalId','challengeId','authorId','keyId']:['branchId','terminalId','frontierJson','proofJson'];
@@ -562,6 +575,53 @@ class CloudClient {
   loadStocktakeRelease(batch) { return this.loadStocktakeCutover("release-status", batch); }
   enrollStocktake(batch) { return this.loadStocktakeCutover("enroll", batch); }
   approveStocktakeFinancial(batch) { return this.loadStocktakeCutover("approve-financial", batch); }
+  async automaticStockRollout(action, batch) {
+    const { identifier, fail, instant } = require("../db/stock-history-contract.cjs");
+    const { branchId, terminalId, databaseId, stocktakeId, proof } = batch;
+    const source = this.requestContext(true);
+    const terminal = require("../verified-activation.cjs").binding(source.terminal);
+    if (terminal?.mode !== "operations" || terminal.platform !== "pc" ||
+        terminal.branchId !== branchId || terminal.id !== terminalId ||
+        !["resume-rollout", "rollout-roster", "finish-rollout"].includes(action)) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
+    const database = identifier(databaseId, true);
+    if (action === "finish-rollout" && (proof?.terminalId !== terminalId || proof.databaseId !== database))
+      fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
+    const response = await this.request({ sqlServerStocktakeCutover: {
+      version: 1, action, branchId, terminalId,
+      ...(action === "resume-rollout" ? { databaseId: database } : action === "rollout-roster"
+        ? { stocktakeId: identifier(stocktakeId, true), databaseId: database }
+        : { stocktakeId: identifier(stocktakeId, true), proofs: [proof] }),
+    } });
+    this.assertRequestContext(source, true);
+    const result = response?.result;
+    if (response?.ok !== true || response.version !== 1 || response.branchId !== branchId || response.terminalId !== terminalId ||
+        response.projectOrigin !== source.project.projectOrigin || result?.branchId !== branchId)
+      fail("ESTOCK_STOCKTAKE_SCOPE");
+    if (action === "rollout-roster") {
+      if (result.stocktakeId !== stocktakeId || result.databaseId !== database || !Array.isArray(result.productIds) ||
+          result.productIds.length > 10_000 || result.productIds.some((id, index, ids) =>
+            typeof id !== "string" || identifier(id, true) !== id || (index > 0 && id <= ids[index - 1])))
+        fail("ESTOCK_STOCKTAKE_SCOPE");
+    } else if (result.state === "waiting" && result.reason === "ROLLOUT_INVENTORY_MISMATCH") {
+      if (identifier(result.stocktakeId, true) !== result.stocktakeId ||
+          identifier(result.fenceGeneration, true) !== result.fenceGeneration ||
+          (action === "finish-rollout" && (result.stocktakeId !== stocktakeId || result.fenceGeneration !== proof.fenceGeneration)))
+        fail("ESTOCK_STOCKTAKE_SCOPE");
+    } else if (action === "finish-rollout") {
+      if (result.baselineId !== stocktakeId || result.verificationState !== "verified" || result.openingKind !== "system_snapshot")
+        fail("ESTOCK_STOCKTAKE_SCOPE");
+      instant(result.cutoff);
+    } else if (result.state === "verified") {
+      instant(result.cutoff);
+      if (result.stocktakeId !== undefined) {
+        identifier(result.stocktakeId, true);
+        identifier(result.fenceGeneration, true);
+      } else if (result.fenceGeneration !== undefined) fail("ESTOCK_STOCKTAKE_SCOPE");
+    } else if (result.state === "draining") identifier(result.stocktakeId, true);
+    else if (result.state !== "waiting" || typeof result.reason !== "string" ||
+        result.stocktakeId !== undefined || result.fenceGeneration !== undefined) fail("ESTOCK_STOCKTAKE_SCOPE");
+    return result;
+  }
   async loadStocktakeCutover(action, batch) {
     const { identifier, fail } = require("../db/stock-history-contract.cjs");
     const { branchId, terminalId, databaseId, stocktakeId, purpose, challengeId } = batch ?? {};

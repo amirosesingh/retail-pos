@@ -1,3 +1,642 @@
+## 30 November — Automatic Stock History on Web Management
+
+### 3 December — Approved Beta rollout and registered till preflight
+
+The owner approved the three previously listed Windows SQL files, hosted
+reconciliation SQL, updated Beta Web deployment, and the compatible dependency
+fixes for PR #514. The owner approved the short Demo Shop stock-write pause
+after the registered till has synced and the quantities agree. Merge into
+Beta only after both live clients pass acceptance and the reviewed head is
+green. Production and public Windows and Android installer release are out of
+scope.
+
+Retail POS Beta hosted migration `20261203084750` committed with the approved
+SHA-256 `36dafcd0e8e6739c8f3608b8b8fe5a50f20a147de33ee7db0a5a7c1fae7775e4`.
+The hosted stock fingerprint and counts matched before and after (29 products,
+21 sales, two openings and eight movements). The roster RPC is service-only.
+
+SQL Server verified a checksum-protected copy-only backup of the registered
+`localhost\LCRPOS` / `POS_Local_Beta` before the upgrade. The original
+schema 24 to 30 file rejected additional columns and rolled back. The database
+remained at schema 24. The difference matches the reviewed native refund
+receipt extension: three evidence columns, one filtered index with two keys,
+and one trusted CHECK. A read-only catalogue comparison found no other
+differences in the guarded schema. Keep the original standalone file and its
+hash for the standard schema 24 variant.
+
+Run `node scripts/package-existing-local-upgrade.cjs --write-retained-refund-evidence`
+to generate the exact compatible file for a schema 24 database with the
+retained refund extension. It installs modules 025–030 while the migration
+ledger still reads 24. Module 031 then records schema version 31. The hash is
+`3d705af9b58d643f317f0bb68b463ec27df82a74c76f3de02ff1177a1f3c6a1f`.
+Use fresh read-only preflight and the verified backup before applying after
+exact-file approval. The approved schema 31 and cutoff safeguard payloads
+remain the same. Neither the migration nor the schema-variant recognition
+enrolls a till, changes stock, or creates a Demo opening.
+
+The dependency fixes pin cross-spawn 7.1.0, node-forge 1.4.4, tar 8.0.2 and
+ws 8.23.0. Fresh install and audit reported zero vulnerabilities. The installed
+package regression run passed 1,353 stock and desktop tests. Keep the final
+hosted build, installed registered Windows acceptance and PR checks attached
+to the exact reviewed head.
+
+### 3 December — Complete rollout and combined acceptance before merge
+
+The owner asked to finish the remaining work on the existing PR #514,
+including Beta Demo Shop's real first opening. Review the exact Windows
+SQL before applying it. Exercise Beta Web and Windows together, and merge
+into Beta only after the agreed ledger lifecycle and applicable checks pass.
+Production remains outside this work. The Windows payloads and scoped live
+opening are separately subject to their existing approval rules.
+
+Read-only checks found Demo Shop's one registered Windows till has no
+unacknowledged local journal work. Its saved quantities were 16 Demo Mugs
+and 28 Demo Teas. Beta held 15 and 27. An accepted Beta sale at 12:38:21 PM
+Brunei time accounted for both one-unit differences, with receipt pairs
+16 → 15 and 28 → 27. The zero item matched on both sides. Check that the
+normal hosted-to-till sync has converged before opening. Preserve both data
+sets and use the ordinary sync or authorized review path to resolve differences.
+
+The draft cutoff now compares a signed digest of the frozen Windows stock
+roster with the locked hosted stock snapshot. An accepted proof with different
+quantities releases the pause through its existing receipt flow, records why
+the opening is waiting, and creates no baseline or stock movement. The next
+attempt uses a newly approved window. A matching claim creates one reporting
+opening, including explicit zero quantities. The hosted fixture covers a
+rejected mismatch, lost-response replay, unchanged stock and a successful
+matching cutoff. Native first-opening proof renews before its hosted challenge
+expires and ordinary stock capture and downloads can coexist with the rollout.
+
+The three Windows SQL payloads below keep their original hashes. The local
+target is `localhost\LCRPOS` / `POS_Local_Beta`, currently schema 24. Recheck
+the physical database and verified backup before applying the chain 24 → 30 →
+31 and its separate temporary-pause safeguards. The hosted follow-up is a
+separate exact approval on Beta `irjkmhgrjgcaoixcixut` only.
+
+| Pending hosted SQL | SHA-256 |
+| --- | --- |
+| `scripts/preparation/stock-history-opening-inventory-reconciliation.sql` | `36dafcd0e8e6739c8f3608b8b8fe5a50f20a147de33ee7db0a5a7c1fae7775e4` |
+
+Live Web still serves `4852f879`. The follow-up SQL, updated Web build,
+registered Windows candidate and approved Demo opening window remain pending.
+Keep PR #514 in draft through combined installed acceptance and all required
+checks on its exact head. Fleet enrollment, verified legacy source admission,
+complete writer coverage, incremental reconciliation and post-opening dated
+cost evidence remain tracked below.
+
+### 3 December — Combined Web and Windows merge-readiness review
+
+The owner approved merging PR #514 into Beta only if the agreed work is
+complete and requested checking Web and Windows together. The exact head
+`4852f879` and Beta base `c2692e899` still match the reviewed comparison.
+GitHub checks passed. Beta Web remains on the verified deployment below.
+The parallel isolated rerun passed 38 browser scenarios, 93 SQL Server
+stock-history groups and five local stocktake-fence scenarios.
+
+The existing registered Demo till still has schema 24. The read-only query
+found neither the local movement ledger nor the stocktake-fence table.
+Hosted Beta has all six approved migrations and still has no approved Demo
+writer scope or verified Demo opening. The original all-writer, historical
+recovery, reconciliation and costing requirements remain open. The
+completion condition was unmet, and PR #514 remains in draft.
+
+### 3 December — Approved Beta Web deployment of draft PR #514
+
+The owner approved deploying the exact reviewed PR #514 build to the dedicated
+Beta Web Worker and checking live Before/After, recorded zero quantities, and
+the verified opening at a supported cutoff. Preserve the current Beta Worker
+version for rollback. Keep the PR unmerged and leave Windows and Production
+for later. Earlier Beta SQL approval is unchanged and needs no replay.
+
+Cloudflare deployed Worker version `c3e10a69-8d1a-47bd-a7ac-89f3c28b5769`
+from PR head `4852f879` at 100% on `retail-pos-beta-domains`. Deployment
+`ce15ec38-60b6-4d84-949e-d6ed9f492814` began at 12:22 PM Brunei time.
+The immediate rollback version is `1db5ff77-74c8-481d-9f30-729571c2fc0c`.
+The current and new versions point to the same Beta POS project and have
+matching binding names and types. Beta POS, membership and redemption HTTP
+smoke checks returned 200.
+
+The signed-in Web smoke test confirmed these results.
+
+- The 27 November Demo Tea sale now has recorded Before **30**, change **−2**
+  and After **28**. Three nearby sales with missing evidence retained blank
+  Before/After values.
+- Demo Current Stock shows **0**, **16**, and **28**. On 2 December the
+  historical report recovers **28** recorded for Demo Tea and **16** for
+  Demo Mug. The zero-on-hand product remains unavailable historically because
+  its balance at that cutoff has no supported evidence.
+- The pilot Stock History Beta cb30a401b4 has verified quantities **0** and
+  **7** at its saved opening, `2026-11-28T03:35:00.3858070Z`. The
+  historical zero-stock filter returned only the zero item.
+- Automatic Web verification still waits for Demo Shop's approved writer
+  scope and verified opening. No new opening or cutover lease was created,
+  and the post-deployment inventory fingerprint remained unchanged.
+
+PR #514 stayed unmerged on the same source head. No Windows installer,
+local SQL update, new hosted migration or Production deployment ran.
+
+### 3 December — Approved Beta-only hosted SQL and live Web verification
+
+The owner approved the six exact hosted SQL files and hashes in the prepared
+target table below for Retail POS Beta `irjkmhgrjgcaoixcixut` only. Confirm
+the reviewed draft checks, apply in dependency order, and verify the migration
+ledger, access grants, inventory preservation and signed-in live Web reports.
+Windows, a live till cutover, Production and the PR #514 merge remain outside
+this approval. Record which Web results are possible without till proof.
+
+All six approved files were applied to Retail POS Beta in dependency order.
+The hosted migration ledger stores the exact SHA-256 of each approved file.
+Read-back confirmed the new objects and service-only API functions. Inventory
+fingerprint and counts were unchanged before and after, including 29 products,
+20 sales, 29 source receipts, nine accepted effects, two existing openings
+and eight ledger movements. No new opening, active lease or writer scope
+was created by these migrations.
+
+| Approved hosted payload | Committed Beta migration version |
+| --- | --- |
+| `stock-history-existing-shop-enrollment.sql` | `20261203033230` |
+| `stock-history-rollout-receipt-bridge.sql` | `20261203033349` |
+| `stock-history-receipted-activity.sql` | `20261203033352` |
+| `stock-history-reconciled-continuation.sql` | `20261203033355` |
+| `stock-history-opening-costs.sql` | `20261203033358` |
+| `stock-history-automatic-rollout.sql` | `20261203033402` |
+
+Signed-in Beta Web read back Current Stock of zero, 16 and 28 at Demo Shop.
+Its historical quantity reader returned one recorded balance of 16 and
+left unsupported quantities unavailable. Recorded Stock Movement showed
+existing saved Before/After pairs. The 27 November Demo Tea sale still had
+blank Before/After on the deployed site, although the matching receipt and
+accepted effect prove 30 to 28. Historical valuation reported unavailable
+dated prices. Verification showed no approved writer scope or verified
+opening at Demo Shop. Its one registered till remains required. A separate
+test location, Stock History Beta cb30a401b4, returned Verified at its saved
+opening of 28 November, 11:35:00 AM Brunei time, and incomplete coverage
+at the later current cutoff. The existing opening has two items, one zero.
+
+The completed GitHub checks apply to `4852f879`. Cloudflare built version
+`c3e10a69-8d1a-47bd-a7ac-89f3c28b5769`, but the dedicated Beta Worker
+has version URLs disabled and the candidate URL returns HTTP 404. The live
+site still serves the older report and verification UI. The signed-in smoke
+check verifies that deployment against the upgraded database. A separate
+approved Beta-only Web deployment or accessible dedicated preview is needed
+to test the draft Web runtime. PR #514 remains open in draft.
+
+### 1 December — Resume the one-time opening through normal sync
+
+The owner asked to retry the iPhone check and finish this work in draft PR
+#514. Verify hosted reports first, identify the exact SQL for separate live
+approval and hold the merge. Automate the existing fenced opening for an
+enrolled shop only within an explicitly approved shop and time window. The
+current registered till must prove its accepted upload prefix at the cutoff.
+
+The draft now runs the approved opening through the ordinary post-sync
+path. It checks the physical SQL Server identity and the installed fence
+definitions before asking the hosted service to begin. The service reuses an
+existing verified opening, or gives the same enrolled administrator the same
+durable five-minute lease on retry. The till fences its stock writer, drains
+and signs the accepted upload cutoff. The hosted opening and release commit
+together. After a lost reply the original release and fence generation can
+be read again. Web Management displays the pending drain and the published
+database-reconciled opening separately from coverage after the cutoff.
+
+This route is limited to the current approved one-till existing-shop
+enrollment. No fleet-wide enrollment, multi-till rollout, or independent
+effective-time publisher is supplied by this change. Continued recorded
+coverage still requires exact accepted movements and a matching scoped
+stock balance. Live Beta has no verified Demo opening or any of the six
+prepared hosted changes.
+
+### 1 December — Start the verified ledger from existing stock on upgrade
+
+The owner confirmed the first-opening rule. When the upgraded application
+finds an existing verified opening for the location, reuse it. For a shop
+without one, use its existing authoritative stock at the first supported
+cutoff on or after the upgrade. Account for all pending writers and keep
+the recorded cutoff tied to the actual capture time. Months of incomplete
+older movement history must not force a zero opening or make a safe current
+opening depend on reconstructing those earlier dates. Prove earlier dates
+separately when the original evidence supports them. Keep this in draft
+PR #514 with hosted acceptance first and the existing live approval boundaries.
+
+The fenced hosted opening now accepts an enrolled existing shop when older
+unreceipted central effects reconcile exactly to the authoritative snapshot.
+An immutable association links those effects to the current opening. The
+opening records a count and digest, while earlier ledger dates still need
+their own evidence. A broken chain, quantity mismatch, incomplete capture
+contract, or pending writer still holds publication. The isolated test opens
+at seven after captured changes of 10 → 9 → 7 without older receipts, records
+the separate zero quantity, and reuses the same opening and time on retry.
+The scoped automatic trigger is described above. Live approval and
+acceptance are still open.
+
+### 1 December — Hosted database and Web Management first
+
+The owner deferred installed Windows acceptance. Continue hosted SQL,
+authorized web writers and reporting on draft PR #514. Accept the online
+workflow before returning to installed Windows testing. Beta Demo still has
+one registered PC and no verified opening. Deferring its test does not prove
+that writer has no pending stock changes. Keep it in the completeness checks.
+The approved live schema and stocktake boundaries still apply.
+
+Live Beta has the database-clock and per-product balance readers. The new
+receipt and dated-cost readers and existing-shop enrollment are still
+prepared. The Draft now reuses exact receipt evidence in Web Management's
+per-product Stock As of Date lookup. A scoped batch includes at most 500
+requested activity IDs and preserves the recorded, provisional grade. The
+draft read rejects cross-product ambiguity and withholds a balance if the
+nearest later movement proves a different starting quantity. The hosted
+fixture establishes a supported recorded balance of 28 from the older pair.
+
+### 1 December — Finish the existing draft through installed acceptance
+
+The owner directs that PR #514 remain the sole draft for this feature and
+requires explicit approval before merging it. Starting evidence is PR head
+`f053b406ed580d0e885e3b3a7318a8edc74b8a8e` on Beta `c2692e899`.
+The earlier permission to merge after passing checks is superseded for #514.
+
+Complete automatic existing-shop enrollment and database-reconciled opening,
+recover eligible dated legacy movements, publish verified coverage through
+every supported stock writer, resolve historical quantity gaps with supported
+evidence, implement dated costs under existing costing rules, and reconcile
+without changing operational stock. Trace and rerun the fifteen Windows test
+failures, compare with the unchanged baseline, and retain the individual
+results. Rehearse upgrade, overlapping commits, retries, restart and offline
+synchronization using disposable existing databases. Keep live Beta acceptance
+and exact schema/installer approval separate. Continue independent source and
+test work if a protected live step is pending. Production remains separate.
+
+#### Draft implementation and remaining acceptance
+
+| Requirement | Current result |
+| --- | --- |
+| Existing-shop opening | The isolated one-till rollout resumes the same durable lease, publishes the database-reconciled balance and releases the hosted fence in one transaction. Web can distinguish that opening from later movement coverage. The enrolled approved roster, installed till prerequisites and live rollout window remain required. Fleet-wide enrollment and multi-till automatic cutover remain open. Live Beta Demo has zero writer scopes and verified openings. |
+| Older stock movements | Live read-only source joins matched the same sale activity ID, receipt and accepted transaction effect for 30 → 28. The activity has empty Before/After and no saved sale ID. Its activity time differs from the receipt time. The draft fills the two values from the immutable effect and retains the activity's saved date. This supplies recorded movement detail. It does not certify earlier balances, write a legacy movement into the ledger, or recover other unsupported source kinds. |
+| Continuous writers and verification | A released, fenced database opening can now derive recorded coverage from a complete, reconciled, centrally admitted movement prefix, including an adjustment in the disposable fixture. The recorded reader keeps its provisional grade. The effective-time publisher, independently scheduled work, no-movement progress, ordinary Windows writer activation and complete hosted/native writer matrix remain unfinished. |
+| Quantity availability | A fixture demonstrates a zero opening and exact anchored quantities. Missing or conflicting receipt/effect evidence still stays unknown. Current quantity remains independent. Earlier unsupported ranges, newly scoped/archived/deleted pairs and all missing-source kinds still need integrated acceptance. |
+| Historical valuation | A new fenced opening records the configured catalogue unit cost at its exact locked cutoff. The authorized Web report displays the frozen unit cost and quantity × cost. Changing today's cost leaves the opening value unchanged. No evidence means a separate unavailable cost; verified zero keeps value zero. Dated cost changes beyond that opening, older cost recovery, retail values and native SQL valuation remain unfinished. |
+| Automatic reconciliation | The recorded reader checks the immutable payload, exact receipt effect IDs, per-product Before/After chain and current scoped balance. Mismatches suppress continuation; the reader changes no quantity, cursor or approval. Durable discrepancy review and incremental processing across long histories remain open. |
+| Migration and installed acceptance | All six approved hosted migrations are installed on Beta and selected live Web reports passed. The real `POS_Local_Beta` is still schema 24 and lacks the ledger and fence. Installed Windows and its real Demo opening remain unverified. |
+
+The writers still need integrated proof by source. The native runtime has
+specific paths for checkout sales, refunds, receiving, adjustments and new
+catalogue items under its approved configuration. Transfers use the existing
+central dispatch and receipt stages. Separate prepared lanes cover product
+merges, stocktake adjustments, sponsorship and missed bills. An exchange must
+prove both sides; cancellation and reversal must prove their original operation.
+Write-offs, catalogue lifecycle, direct hosted inventory and native-to-hosted
+timing need independent verification. A central stock-effect capture proves a
+committed delta where its contract applies. It cannot supply a missing source
+document, original business time, or an authorized writer in another location.
+
+#### Windows baseline comparison
+
+The first run used Windows Node 24 with Git CRLF checkout conversion, the
+sandboxed Workerd launch, and a heavily concurrent run. The unchanged
+`f053b406` checkout was rerun with the repository's Node 22.22.2, LF sources,
+local loopback and four workers. Fourteen original failures passed on that
+baseline. The credential check again timed out. The separate financial
+collation suite also passed all 12 tests after its timed-out setup/teardown.
+
+| Original failing test | Original failure and correction |
+| --- | --- |
+| Native history-resume transaction and crash boundaries | Node 24 emitted the spec reporter while the wrapper asserted TAP counters. Requested TAP explicitly. |
+| Native administrator epochs, sealed keys and legacy-only signatures | Spec output lacked the expected TAP count. Requested TAP explicitly. |
+| Exact retained-graph classifier | Spec output lacked the expected TAP count. Requested TAP explicitly. |
+| Recovery-evidence safety tests | The child printed zero failures in spec format; the TAP assertion could not see it. Requested TAP explicitly. |
+| Protected PostgreSQL projection, admission, byte bound and cursor | Exact canonical SQL parity differed between CRLF migration and LF canonical schema. Declared LF for the migration. |
+| Protected history projection upgrade preserves privacy and migration guards | Exact definition/parity compared CRLF migration bytes with the LF schema. Declared LF for the two reviewed inputs. |
+| Exact shift graph Workerd wire/privacy and authorization | Local isolated Worker startup assertion failed. Passed with the unchanged source and usable loopback. |
+| Malformed protected Workerd responses | Isolated Worker did not start. Passed with the unchanged source and usable loopback. |
+| No legacy generated database client imports | File-inventory test timed out under contention. Passed with four workers on the unchanged source. |
+| Windows native SQL driver loadable | The check reached its timeout in the original run. Passed with four workers on the unchanged source. |
+| SQL Server checkpoint resumes branch bootstrap | Test reached its 20-second timeout. Passed with four workers on the unchanged source. |
+| No committed credentials | Timed out again on the clean baseline. Directory entries now include types, so normal files need no per-entry filesystem stat. The scanned roots, extensions and credential rules stay the same. |
+| Offline sale then refund before first upload | Test reached its 20-second timeout before finishing. Passed with four workers on the unchanged source. |
+| Canonical Supabase manual upgrade, CLI migrations, installer and reset | Test reached its 20-second timeout. Passed with four workers on the unchanged source. |
+| Zero-stock product merge retirement and all-held receipt | Disposable PostgreSQL setup exceeded its hook timeout. Passed with four workers on the unchanged source. |
+
+The full Windows run on `3747e669` passed all fifteen original failures and
+returned 9,120 passed, zero failed, and six opt-in cases. Running those cases
+separately found three failures on both `f053b406` and `3747e669` in the
+Windows-to-hosted shift fixture. Its transport only understood the old v1
+feed and failed before reaching the assertions about pending changes. The
+fixture now checks the actual v3 named arguments, page bounds and headers.
+The real pending-CT, cursor, restart, financial and branch assertions remain.
+All three corrected opt-in cases passed against disposable LocalDB and
+PostgreSQL. The other three opt-in cases passed separately.
+
+#### Prepared Beta targets and recovery
+
+Review the exact head and the targets before approving any live step. The
+read-only checks confirmed PostgreSQL 17.11 on Retail POS Beta project
+`irjkmhgrjgcaoixcixut` and schema 24 on `localhost\LCRPOS` / `POS_Local_Beta`.
+The existing hosted recorded function body is `806d7fbca81031d27c685380f1d67ca4`.
+Its exact observed body was rehearsed in disposable PostgreSQL with the
+candidate wrapper and passed an identical retry. No hosting configuration or
+live records changed during these checks.
+
+The older Beta Demo activity reference resolves to one sale in the same
+branch, at the saved activity time, with the matching product delta. There is
+no FIN62 sale-birth step or same-transaction FIN62 publication, and Beta has
+no grouped-cash witness source for this case. Retain the recovered pair as
+recorded activity evidence. The current admission path still needs an
+independently provable original source before it can certify earlier dates.
+
+| Target | Prepared file in dependency order | SHA-256 |
+| --- | --- | --- |
+| Retail POS Beta hosted | `stock-history-existing-shop-enrollment.sql` | `123288d7039aa7c8e681300320fb8b8bfc6845fedb25698fe52aa15f5580bea7` |
+| Retail POS Beta hosted | `stock-history-rollout-receipt-bridge.sql` | `122a1c40da225e038cbe3535bd2cf8f25845d4e2984e726729391b7048b442ef` |
+| Retail POS Beta hosted | `stock-history-receipted-activity.sql` | `3b7e0b950fa594014eaa8ab51f24fc28279f696f495e9da3824ee101ab22d25d` |
+| Retail POS Beta hosted | `stock-history-reconciled-continuation.sql` | `b0722c90c7512e789b1b59a250e447c78428ff91dcb74862d25d19f858ebf269` |
+| Retail POS Beta hosted | `stock-history-opening-costs.sql` | `37ccc47cd909157264efa5b441f1e592c352de87ce5cadc575478f76b56bb922` |
+| Retail POS Beta hosted | `stock-history-automatic-rollout.sql` | `c0f4b6bb2f19f24adf8455ece2431242d7d54163a3be50a97f8ffbb233714e68` |
+| Beta Demo physical SQL Server | `retail-pos-existing-upgrade-1.4.82.sql` (25–30) | `090f24031a07660c2d36512d2b38197a06491bb28408ccaafdbb66fc400a4730` |
+| Beta Demo physical SQL Server | `031_stock_history_effective_ledger.sql` | `f371e4a6f3e31b64d7827b597635198edf522f7b1b83b0d135715a832f01ff65` |
+| Beta Demo physical SQL Server | `stock-history-stocktake-fence.sql` | `bfd3ea9bf934fff6db3340e2f1fb6fe9c05587be7556e47faf8927eacb29872a` |
+
+Revalidate schema, fingerprints, grants, history and physical database identity
+with a backup before use. Apply each reviewed payload with exactly one
+transaction owner. Enrollment, cutoff and synthetic activity are application
+operations. The short live writer pause, Windows installation and hosted
+schema approval are separate. The read/report changes can roll back to the
+previous application version. Retain accepted evidence and pending uploads.
+Any schema rollback needs its own reviewed definitions and must preserve rows.
+
+For live Beta Web Management acceptance, approve the six hosted files above
+in that order for project `irjkmhgrjgcaoixcixut`. Confirm the committed
+migration ledger and installed routine signatures, service-only execute
+grants and exact target before proceeding. Stage the candidate on an
+authorized Beta endpoint before signing in. For Beta Demo's actual first
+opening, separately confirm the enrolled physical till, its required local
+schema and installer, and the authorized rollout interval. The trusted
+`POS_STOCK_HISTORY_AUTOMATIC_ROLLOUT_WINDOW` setting binds the same HTTPS
+backend, project, branch, terminal and database as
+`POS_STOCK_HISTORY_PREOPENING_TILL`, with exact UTC `since` and `until`
+values. With the setting absent no automatic lease can start. On failure
+or interruption, inspect the existing lease through the app and allow the
+guard to expire if needed. Establish a fresh approved window only after
+reviewing the blocker. Verify the same opening cutoff, product quantities,
+one later authorized movement and existing stock before production review.
+
+The owner wants existing locations to enable automatic stock verification
+from Web Management, starting with Beta Demo Shop and its one registered
+Windows till. Enabling a shop is a one-time authorized action. Updates must
+resume the saved opening and verification progress. Routine checks require
+no operator click, and incomplete evidence must never be presented as fully
+verified. Keep rollout and data changes in the existing approval boundaries.
+
+The owner prioritized completing and accepting the Web Management workflow
+first on 1 December. Verify the requested cutoff, the last independently
+verified evidence, branch isolation, verified zero quantities and Before/After
+movements in the browser. Defer installed Windows and installer verification
+until after the web workflow is accepted.
+
+The owner authorized finishing PR #514 and merging into `beta` once the web
+workflow passes. The same-day check must obtain an authoritative hosted cutoff
+and retain it across automatic rechecks. Beta Demo must account for its
+registered writers and existing stock evidence before publishing its first
+verified opening. Record the exact verified cutoff and the report results before
+merging. Live schema application and a stocktake pause retain their separate
+approval boundaries.
+
+On 1 December the owner asked to finish the remaining work. Integrate the
+independent same-day fix on current Beta and verify it through signed-in Web
+Management. Keep PR #514 open for ordinary-shop enrollment, first-opening
+coverage and automatic verification until its own acceptance is complete.
+
+The Web Management draft now rechecks the same selected cutoff every 30
+seconds while the visible browser is online and the result is waiting for
+verification. It stops after verification. The disposable browser checks cover
+this retry behavior, branch isolation, verified zero and movement Before/After.
+The four focused suites passed 83 tests. The 1 December live Beta read found
+zero verified openings, zero approved writer scopes, zero accepted till
+checks and one unresolved stock effect at Beta Demo Shop. Signed-in live web
+acceptance remains pending. No hosted records or schema changed.
+
+On 1 December, signed-in Web Management on the live Beta origin ran Stock
+History Verification for Beta Demo Shop. Today’s check twice returned the
+future-cutoff reason alongside the missing opening. The completed 30 November
+cutoff returned the missing-opening reason without the future-cutoff reason.
+Both showed the missing approved writer scope and unresolved stock coverage.
+The shop’s live Current Stock report displayed quantities of 0, 16 and 28.
+Stock As of Date displayed 16 as recorded for one product and offered a
+recorded-balance check for two others. The 17–30 November movement report
+displayed four recorded sales with quantity changes and blank Before and After
+values. The application reported no verified history for this shop. The
+read-only Beta database check confirmed the outstanding stock effect has a
+matching source receipt. Web acceptance still needs authoritative first-opening
+publication, movement coverage and a reliable same-day cutoff. The tested
+origin was live Beta. Remote `beta` was `7964f07b799fcdafc088ad871ca21aebe6c59d89`.
+The deployed bundle revision was not independently identified. The automatic
+browser recheck is in draft PR #514 at `e76853d2f7936080ff90827a325e03885c78cd0a`.
+
+The same-day fix now samples PostgreSQL time inside the existing authorized
+point read and keeps its exact cutoff on every browser retry. The prepared
+schema adds only a service-only read function. Its Beta preflight found all
+dependencies installed and the new function absent. SHA-256 of
+`scripts/preparation/stock-history-verification-day.sql` is
+`1B910FAA1051C5D8104A6E7D7AD0ECBD27D6FFF4FD8B05055785D67DBDFDDC24`.
+Rollback after reverting the matching app code drops only the new function.
+Review and approve the exact file before applying it to Retail POS Beta
+`irjkmhgrjgcaoixcixut`.
+
+The owner approved the exact same-day file on 1 December. After all four
+GitHub workflows passed on `758bd578b58f1fcdf7c21e1dcd0c5b5dfdb13ea5`, the
+Supabase migration tool applied it once to Retail POS Beta. The ledger
+entry is `20261130235708 stock_history_verification_day`. Read-back matched
+function body MD5 `1c7676bf06a69b16263e96064e923f25`, the reviewed function
+settings and service-role-only execution. Beta Demo still had zero verified
+openings, writer scopes and accepted till proofs. The dedicated live Beta
+Worker disables version preview URLs, so signed-in acceptance of the draft
+build remains pending. The separate receipt-bridge file is still prepared.
+
+The live read-only check matched the Beta Demo change from 30 to 28 to a
+single receipt in its original transaction. The prepared receipt bridge
+associates fully matched effects with a first opening inside the existing
+authorized, fenced publication transaction. An unresolved effect still
+blocks publication when its receipt is missing or ambiguous. The bridge
+does not create a movement or certify earlier cutoffs. The ordinary shared
+cluster enrollment and writer proof for Beta Demo still need acceptance.
+The source checks passed 110 focused tests, 35 mounted Chromium groups,
+TypeScript and the Beta Cloudflare build. The browser used a two-minute
+clock skew to check that retries keep the exact database cutoff. Live schema
+application, publication of Beta Demo's opening and signed-in testing of
+this version are pending.
+
+The existing-shop workflow now uses the approved device configuration already
+used for pre-opening observation. A Web Management Administrator can enroll
+the branch only after a fresh accepted proof matches the configured physical
+till, current author and registered writer roster. The schema provides one
+independently guarded slot for this first existing-shop rollout and retains
+both existing pilot guards. Enrollment creates no opening or stocktake lease.
+The native authority path requires a separately authorized hosted lease and
+the existing local writer fence before an opening can be published.
+
+The isolated tests enrolled a private shop next to an active location in the
+same cluster, rejected a wrong SQL database and an unconfirmed latest proof,
+and activated the first exact opening with quantities seven and zero. The
+matching legacy receipt was linked within opening publication. The sibling's
+stock could change independently. No earlier cutoff was certified. The change
+passed 116 focused tests, 36 mounted Chromium groups, TypeScript, scoped lint
+and the Beta Cloudflare build. Real device evidence and continuous verified
+coverage after the opening remain to be established.
+
+The independently tested clock correction merged into Beta via PR #516 at
+`c2692e899d3a2f2011fd8cdcb3b19488e619cc1e` after all four workflows passed.
+On signed-in Beta Web Management the new database clock text was visible.
+Running the 1 December check for Beta Demo returned an exact cutoff of
+08:27:59 Brunei time, with the missing-opening and writer-evidence messages.
+The earlier future-cutoff error was absent.
+Read-only SQL Server verification confirmed the actual Beta Demo profile
+`POS_Local_Beta` on `localhost\LCRPOS` still has schema 24. The physical
+database GUID matches the earlier Beta Demo evidence. The database has its
+native author-key table and lacks the Stock History tables and local stocktake
+fence. Its upgrade, native proof and separately authorized opening remain
+required before a live verified opening can be published.
+
+### Existing-shop ledger acceptance for PR #514
+
+The owner's pasted Stock Ledger brief now defines acceptance for this draft.
+Continue on PR #514. Use the current operational writer, synchronization
+coordinator and history ledger across both database engines. Keep original
+business time distinct from cloud acceptance and the provisional recorded
+timeline. A late upload must preserve the original business date. Older periods
+remain unavailable wherever the original evidence cannot prove the quantities.
+
+| Area | Evidence and remaining work |
+| --- | --- |
+| Existing operating shop | Disposable data preserved existing quantities and isolated a sibling in the same cluster. The fixture opened at seven and zero after presenting the exact writer proof. Live Beta Demo has no accepted first opening and its real SQL profile remains at schema 24. |
+| Older source receipt | The Beta Demo 30-to-28 change has a matching central receipt. The prepared bridge links the effect to the first opening in the same transaction. Independent admission as an immutable pre-opening movement and earlier-history coverage are still pending. |
+| Continuing publication | The native writer observation now retains verified opening evidence when the report head is temporarily incomplete. Pending business work, unsigned movements, broken prefixes and missing opening evidence stay visible to the existing verifier. First-stocktake rules stay in force. Durable, verified continuation after every supported hosted or native write is still pending, including documented gaps in the ordinary existing-shop writer path. |
+| Web Management and scope | The selected cutoff remains fixed for automatic checks. The open page backs off retries at 30, 60, 120 and 240 seconds, then waits for a new selection, an explicit recheck, reconnect or successful rollout action. Location selection and verified results are protected by the existing current-session and scope checks. The elapsed retry window is a browser policy and does not establish back-end maintenance. |
+| Current Stock and Stock As of Date | Live Current Stock displayed zero, 16 and 28. A fixture demonstrated a verified zero at the supported cutoff. Verify the full live scoped roster and no-movement carry-forward after the real opening and subsequent complete coverage. |
+| Stock Movement and Valuation | The signed-in Beta activity sample had four sale deltas without Before/After source values. The browser fixtures exercised verified Before/After where evidence exists. Dated cost evidence is still missing for historical valuation, independently of quantity. Do not substitute today's prices or missing balance values. |
+| Upgrade, permissions and recovery | Keep protected schema candidates and the local upgrade under their existing approval boundaries. The new changes here require no schema change. The disposable SQL reader checks that the observation leaves rows, existing journal, receipts and progress unchanged. Installed Windows offline sale/restart/retry, hosted-to-native no-echo, interrupted upgrade and all supported writer cases still need integrated acceptance. |
+
+Local evidence for this follow-up includes 669 stock-focused tests, 37 mounted
+Chromium report scenarios, 31 disposable SQL Server groups and 65 sync and
+upgrade checks. A broader local Windows run had failures, including a
+byte-sensitive CRLF comparison and Workerd startup, so check the refreshed
+GitHub head separately. No live schema, records or installer were changed by
+this follow-up.
+
+The owner confirmed this must upgrade an operating shop with months of saved
+business data. Use the existing catalogue, product IDs, location assignments,
+stock quantities, and saved sales, payments, shifts and stock records. Require
+no product re-entry, zero initialization, reimport, or branch replacement.
+Establish the opening as a reporting snapshot of existing scoped quantities at
+the supported cutoff. Retain and continue processing all pending work. Earlier
+dates are verified only when the existing evidence supports those dates.
+
+Online, verification can advance when authoritative receipts support the
+cutoff. Offline, a till retains and displays its last valid downloaded
+coverage and queues new work. An unresolved movement at or before the
+requested time, or a movement without trusted timing, still blocks that
+local report. A later movement with verified timing does not invalidate a
+previously complete report at an earlier supported cutoff.
+
+- Replace the test-only two-till enrollment dependency with an authorized
+  existing-location workflow. Verify the actual terminal and physical SQL
+  identity and account for every enabled stock writer, including hosted
+  routes. Preserve existing registrations and any saved stock history.
+- Establish a single, consistent opening through the application after the
+  writers' accepted work covers the cutoff. Preserve exact product/location
+  identities and explicit zero quantities. Identify a database opening as
+  recorded stock, with physical count and any stocktake pause separately
+  approved. Preserve earlier verified openings on upgrades and retries.
+- Use the existing sync coordinator, pending journal, operation identities,
+  accepted movement receipts and exact source binding. Keep central database
+  acceptance time for offline sales and retain the original sale time
+  separately. Beta already has the rehearsed sale acceptance-time readers
+  from closed PR #499. Review and reuse the relevant parts against current
+  Beta without replacing its newer code. Extend writer acceptance to the
+  other supported stock changes and product births, including explicit zero.
+- Add a hosted, repeatable verification workflow that runs after relevant
+  acceptance and reconnect and catches up automatically after a missed wake.
+  Bind publication to the same opening, approved writer set and exact
+  accepted movements. Advance only to a fully supported cutoff. Show the
+  last verified time and an actionable waiting reason in Web Management and
+  Stock Report. Downloads must install the same verified revision in local SQL
+  before advancing its saved progress.
+- Before activation or release, verify Beta Demo from Web Management with
+  its actual enrolled Windows build and isolated test stock. Rehearse the
+  upgrade on an existing populated database, with nonzero and verified-zero
+  stock and retained sales, payments, shifts, and pending offline work. Compare
+  record IDs, quantities, and saved transaction evidence before and after
+  enabling the feature. Record a sale
+  offline, restart and reconnect, and read back the same operation, lines,
+  payment and single stock change centrally. Verify both the web and local
+  report, exact Before and After including zero, safe duplicate retry, and
+  a cloud-origin stock change returning to the till without an upload echo.
+  Exercise the delayed or absent writer case and resume automatically.
+
+Scope review started from Beta `cfa49d4a8300231445faf3b403a148e8577760d5`.
+On 30 November a fresh read-only check in the isolated Retail POS Beta project
+confirmed Beta Demo Shop has one registered Windows till, zero approved
+writer scopes, zero enrolled tills, zero accepted till coverage checks and
+zero verified openings. The existing native capture depends on pilot
+configuration. The hosted acceptance readers do not publish ongoing
+full-location coverage.
+
+The first source changes automatically read verification after branch/date
+selection, reconnect and native sync updates. The report uses the existing
+authorized reader, keeps the selected cutoff separate from an independently
+verified earlier cutoff, and never counts provisional records as verified.
+The native background read does not extend the operator's idle session. A
+pending movement with proven timing after the cutoff no longer excludes
+earlier verified local coverage. Pending movements with unknown timing or
+at/before the cutoff still block. The local reader changes no business rows,
+pending receipts, sync cursors or existing SQL schema.
+
+Local verification passed 34 mounted Chromium scenarios and 91 disposable
+SQL Server LocalDB groups. The broad stock suite passed 618 tests, and the
+three focused verification and authorization suites passed 57 tests after
+the idle-session check was added. These fixtures cover zero quantities,
+movement Before and After, reconnect refresh, and a stale location response.
+They do not establish installed Beta Demo acceptance.
+
+The remaining implementation is the authorized ordinary-shop writer
+enrollment and automatic server publication of fully proven coverage across
+supported stock writers, with the same evidence reaching the installed till.
+The two-slot synthetic pilot cannot enroll Beta Demo Shop. Preserve the
+reviewed stocktake pause boundary and check the exact migration and target
+before any future live application. Installed Beta Demo acceptance, the
+required GitHub checks and Production promotion are separate pending gates.
+
+Owner clarified that the upgrade must start on the existing Beta Demo Windows
+till even if there has never been a verified opening. The first observation
+must accept an explicitly absent opening while keeping ordinary pending work,
+unknown source evidence and a changed physical database as blockers. Use the
+registered Operations terminal and its existing SQL profile and sign-in.
+Keep pre-opening evidence separate from activation and retain the approved
+synthetic pilot and ordinary checkout paths.
+
+The draft now lets the Beta Windows sync coordinator collect a signed
+first-opening observation on an ordinary till without the synthetic pilot
+flag. Discovery runs outside the trading lease and checks the Beta Worker
+origin, Supabase origin, selected location, existing registration and expected
+physical SQL GUID via the scoped Worker setting
+`POS_STOCK_HISTORY_PREOPENING_TILL`. Main checks the actual SQL GUID and
+keeps the normal authority, pending journal, and unknown evidence guards.
+This setting enables observation only. An existing opening is never replaced.
+
+Live read-only investigation found that Beta Demo shares a cluster with one
+other active location. It has one nonzero legacy stock effect on a current
+product with its matching central receipt, but no admitted history movement
+for that effect. The isolated pilot guard cannot certify this shared
+location. Keep that receipt and stock intact. A verified opening still needs
+the existing-shop workflow to account for the legacy effect and all eligible
+writers without touching the neighboring location.
+
+Local checks for this change passed 706 stock and sync regression tests,
+30 real disposable SQL Server pre-opening/frontier groups, 14 existing
+database-upgrade tests, 40 sync-pipeline tests and the 70-table SQL Server
+registry check. TypeScript and the Windows renderer build passed. The
+disposable SQL test recorded a nonzero product and an
+existing checkpoint, then proved that a missing opening is distinct from
+pending work. The test left the profile contents unchanged. Keep PR #514
+draft until hosted setup, opening publication and installed Beta Demo
+acceptance are complete.
 ## 1 December — Database clock for same-day Stock History Verification
 
 The owner asked to finish the Stock History work. Integrate the independently

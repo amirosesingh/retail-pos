@@ -16,8 +16,9 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   const selectedBaseline = [randomUUID(), at, at, "7", "physical_count", 1, "reviewer", "a".repeat(64), "{}"];
   const envelope = { ...scope, ok: true, version: 1 };
   const hash = value => createHash("sha256").update(value).digest("hex");
-  const movement = (terminalId = randomUUID()) => contract.changes(contract.normalizeContext({ operationId: randomUUID(),
-    branchId: scope.branchId, terminalId, actorId: randomUUID(), kind: "stock", clockState: "verified", effectiveAt: through }, through),
+  const movement = (terminalId = randomUUID(), effectiveAt = through, clockState = "verified") => contract.changes(
+    contract.normalizeContext({ operationId: randomUUID(), branchId: scope.branchId, terminalId, actorId: randomUUID(),
+      kind: "stock", clockState, effectiveAt }, effectiveAt),
     [product], [{ ...product, stock_by_store: { [scope.branchId]: "9007199254740994" } }])[0];
   const remote = movement();
   const databaseGuid = (await pool.request().query("SELECT LOWER(CONVERT(nvarchar(36),database_guid)) guid FROM sys.database_recovery_status WHERE database_id=DB_ID();")).recordset[0].guid;
@@ -115,6 +116,20 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   assert.equal(observation.pending.unsigned, "0");
   assert.equal(observation.pending.metadata, "0");
   pass("downloaded accepted rows do not manufacture unsigned local frontier debt or outbound claims");
+
+  const afterCutoff = "2026-11-10T00:00:00.7654322Z";
+  const laterPending = movement(scope.terminalId, afterCutoff);
+  await inTx(async tx => store.insertMovements(tx, scope.branchId, [laterPending]));
+  const offlinePrior = await store.readPage({ cutoff: through, timeZone: "Asia/Brunei" });
+  assert.equal(offlinePrior.status, "complete");
+  assert.equal(offlinePrior.rows[0].quantity, loaded.rows[0].quantity);
+  assert.equal(offlinePrior.pendingCount, "0");
+  assert(JSON.parse((await state()).movements).some(row => row.id.toLowerCase() === laterPending.id && row.ingested_cursor == null));
+  await inTx(async tx => store.insertMovements(tx, scope.branchId, [movement(scope.terminalId, afterCutoff, "unverified")]));
+  const uncertainPrior = await store.readPage({ cutoff: through, timeZone: "Asia/Brunei" });
+  assert.equal(uncertainPrior.status, "incomplete");
+  assert(uncertainPrior.reasons.includes("PENDING_UPLOADS"));
+  pass("only a pending movement with proven timing after the cutoff leaves earlier verified history readable");
 
   const pending = movement(scope.terminalId);
   await inTx(async tx => store.insertMovements(tx, scope.branchId, [{ ...pending, author_proof_json: '{"fixture":"original"}' }]));

@@ -169,6 +169,41 @@ async function main(){
    assert.equal((await late.pool.request().query("SELECT COL_LENGTH(N'dbo.pos_store_settings',N'allow_branch_shift_sharing') value;")).recordset[0].value,null);assert.deepEqual(await snapshot(late,shape),before);
   });
  }finally{await late.close();}
+ const refund=await createOwnedUpgradeFixture();
+ try{
+  const compatible=packageUpgrade(manifest,{retainedRefundEvidence:true}).sql;
+  const read=name=>fs.readFileSync(require('node:path').join(__dirname,'..',name),'utf8');
+  await refund.installCore();await seed(refund);
+  await test('retained-refund upgrade recognizes only the exact populated schema and reaches stock-history schema31',async()=>{
+   await assert.rejects(refund.pool.request().batch(compatible),/Unrecognized Retail schema24 with retained refund evidence columns/);
+   await refund.pool.request().batch(read('scripts/preparation/pos-sync-refund-native-receipt-v1.sql'));
+   await refund.pool.request().input('operation',refund.sql.UniqueIdentifier,randomUUID()).query(`
+    INSERT dbo.local_operation_receipts(operation_id,operation_type,entity_id,refund_branch_id,refund_evidence_json,refund_acceptance_json)
+    VALUES(@operation,N'refund',N'fixture-sale',N'SQL72-FIXTURE',N'{"savedEvidence":true}',N'{"accepted":true}');`);
+   const shape=await shapeRows(refund),preserved=await snapshot(refund,shape);
+   await assert.rejects(refund.pool.request().batch(artifact),/Unrecognized Retail schema24 columns/);
+   await refund.pool.request().batch('ALTER INDEX IX_local_receipt_refund_scope_v1 ON dbo.local_operation_receipts DISABLE;');
+   await assert.rejects(refund.pool.request().batch(compatible),/Unrecognized Retail schema24 with retained refund evidence indexes/);
+   await refund.pool.request().batch('ALTER INDEX IX_local_receipt_refund_scope_v1 ON dbo.local_operation_receipts REBUILD;');
+   assert.deepEqual(await snapshot(refund,shape),preserved);
+   await refund.pool.request().batch(compatible);
+   const coreVersion=async()=>Number((await refund.pool.request().query('SELECT MAX(version) version FROM dbo.pos_schema_migrations;')).recordset[0].version);
+   assert.equal(await coreVersion(),24);
+   for(const module of modules)await runtimeParity(refund,module.id);
+   const installed=await snapshot(refund,shape);
+   for(const key of Object.keys(preserved))if(key!=='pos_schema_migrations')assert.equal(installed[key],preserved[key],key);
+   await refund.pool.request().batch(compatible);
+   assert.deepEqual(await snapshot(refund,shape),installed);
+   await refund.pool.request().batch(read('database/sqlserver/prepared/031_stock_history_effective_ledger.sql'));
+   await refund.pool.request().batch(read('database/sqlserver/prepared/stock-history-stocktake-fence.sql'));
+   assert.equal(await coreVersion(),31);
+   const after=await snapshot(refund,shape);
+   for(const key of Object.keys(preserved))if(key!=='pos_schema_migrations')assert.equal(after[key],preserved[key],key);
+   assert.deepEqual((await refund.pool.request().query(`SELECT
+    (SELECT COUNT(*) FROM dbo.stock_history_baselines) openings,
+    (SELECT COUNT(*) FROM dbo.stock_history_stocktake_fences) pauses;`)).recordset,[{openings:0,pauses:0}]);
+  });
+ }finally{await refund.close();}
  console.log(`PASS ${passed} full-Retail SQL72 groups; no operator database was accessed.`);
 }
 main().catch(error=>{console.error(error);for(const item of error.precedingErrors??[])console.error(item.message);process.exitCode=1;});

@@ -17,9 +17,9 @@ export{formatDateTime,posDayKey,inPosDayRange}from'../../src/lib/time-zone';
 ${preview?"import{stockDateTimeInput,stockEndOfDay}from'@/lib/stock-history-selection';":""}
 const preview=${preview};
 export let model={branch:'a',name:preview?'Bandar flagship':'Fixture A',open:true,mount:true,inventory:true,export:true,shifts:true,zone:'Asia/Brunei',epoch:1,kind:'complete',liveQuantity:7,inventoryReady:true,inventoryPhase:'ready',movementKind:'complete',activity:preview,pagedActivity:false,failActivityContinuation:false};
-const listeners=new Set();export const calls=[],movementCalls=[],activityCalls=[],balanceCalls=[],exports=[],pending=[],commits=[];let defer=false,deferMovement=false,deferActivity=false,deferWorksheet=false;
+const listeners=new Set();export const calls=[],movementCalls=[],activityCalls=[],balanceCalls=[],enrollmentCalls=[],exports=[],pending=[],commits=[];let defer=false,deferMovement=false,deferActivity=false,deferWorksheet=false;
 export const set=next=>{model={...model,...next};listeners.forEach(fn=>fn());};export const watch=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn);},()=>model);
-export const useAuth=()=>{const m=watch(),canSwitchStores=preview||m.verification;return{ready:true,isAdmin:preview,canSwitchStores,terminalStoreId:canSwitchStores?null:m.branch,authUserId:'synthetic-report-user',user:{staffId:'fixture-'+m.epoch,name:'Demo manager'},permissions:{},can:key=>key==='can_view_inventory'?m.inventory:key==='can_export_reports'?m.export:key==='can_shift_closing_history_view'?m.shifts:key==='can_manage_sync_backup'?m.verification:preview&&key==='can_view_cost_margin'};};
+export const useAuth=()=>{const m=watch(),canSwitchStores=preview||m.verification;return{ready:true,isAdmin:preview||Boolean(m.enrollmentCase),canSwitchStores,terminalStoreId:canSwitchStores?null:m.branch,authUserId:'synthetic-report-user',user:{staffId:'fixture-'+m.epoch,name:'Demo manager'},permissions:{},can:key=>key==='can_view_inventory'?m.inventory:key==='can_export_reports'?m.export:key==='can_shift_closing_history_view'?m.shifts:key==='can_manage_sync_backup'?m.verification:(preview||m.costMargin)&&key==='can_view_cost_margin'};};
 const stores=[{id:'a',name:preview?'Bandar flagship':'Fixture A',groupId:'cluster-a',locationType:'store',active:true},
  {id:'b',name:preview?'Central warehouse':'Fixture B',groupId:preview?'cluster-a':'cluster-b',locationType:'central_warehouse',active:true}];
 const settings={integrations:{timeZone:'Asia/Brunei'},inventory:{costColumns:true},receipt:{companyName:'Retail POS Demo'}},transfers=[];
@@ -107,6 +107,13 @@ function response(r){const cutoff=r.closedShiftId?'2026-11-05T13:00:00.1234567Z'
   {...row(r.after?second:first,false),name:r.after?'Historical zero stock':'Historical earlier balance',quantity:r.after?'0':'7'},
  ],next:r.after?null:first};
  const record={...base,rows:r.after?[row(second,true)]:[row(first,false)],next:r.after?null:first};
+ if(model.historicalValuation){
+  const opening='2026-11-05T15:59:59.9999999Z',priced=r.valuation&&r.cutoff===opening;
+  return {...record,baselineAt:opening,next:null,rows:[
+   {...row(first,false),name:'Opening stock item',quantity:'8',...(priced?{unitCost:'1.2345',stockCost:'9.8760'}:{})},
+   {...row(second,false),name:'Opening zero item',quantity:'0'},
+  ]};
+ }
  if(model.kind==='provisional')return{...record,status:'incomplete',reasons:['WRITER_COVERAGE_PENDING'],coverage:{acceptedLedger:'complete',writers:'pending',balanceGrade:'recorded_provisional',timeGrade:'author_entered'}};
  if(model.kind==='ungraded')return{...record,status:'incomplete',reasons:['NO_VERIFIED_OPENING']};
  return record;
@@ -115,8 +122,19 @@ export const loadStockHistoryPage=async r=>{calls.push(r);if(model.kind==='error
  const cutoff=r.verificationDate&&model.databaseClockSkewMs
   ?new Date(Date.parse(r.cutoff)-model.databaseClockSkewMs).toISOString().replace('Z','0000Z'):r.cutoff;
  const page=response({...r,cutoff});if(defer){defer=false;return new Promise(resolve=>pending.push(()=>resolve(page)));}return page;};
-export const readStockRolloutReadiness=()=>Promise.reject(new Error('Rollout is outside this fixture.'));
-export const recordStockRolloutOpening=readStockRolloutReadiness;
+export const readStockRolloutReadiness=async branchId=>['enrolled','draining','mismatch','verified'].includes(model.enrollmentCase)
+ ?{branchId,writers:1,confirmed:1,reasons:[],
+  ...(model.enrollmentCase==='draining'?{opening:{state:'draining'}}:{}),
+  ...(model.enrollmentCase==='mismatch'?{opening:{state:'needs_reconciliation'}}:{}),
+  ...(model.enrollmentCase==='verified'?{opening:{state:'verified',kind:'database_reconciled',cutoff:'2026-11-30T23:10:00.0000000Z'}}:{})}
+ :{branchId,writers:0,confirmed:0,reasons:['ROLLOUT_SCOPE_UNCONFIRMED']};
+export const recordStockRolloutOpening=()=>Promise.reject(new Error('Opening is outside this fixture.'));
+export const enrollExistingStockShop=async branchId=>{
+ enrollmentCalls.push(branchId);
+ if(model.enrollmentCase!=='ready')return{branchId,status:'waiting',reasons:['ROLLOUT_WRITERS_PENDING']};
+ set({enrollmentCase:'enrolled'});
+ return{branchId,status:'enrolled'};
+};
 export const loadStockHistoryMovements=async r=>{
  movementCalls.push(r);
  const {after,limit,...scope}=r;
@@ -197,7 +215,7 @@ export const xlsx={utils:{book_new:()=>({sheets:[]}),aoa_to_sheet:rows=>rows,jso
 ${preview?"import{StockAtTimeReport}from'@/routes/reports.inventory';import{setPosTimeZone}from'@/lib/time-zone';":"import{createMemoryHistory,createRootRoute,createRouter,RouterProvider}from'@tanstack/react-router';import{StockReport}from'@/platforms/web/components/pos/StockReport';import{CurrentInventoryReport}from'@/platforms/web/components/pos/CurrentInventoryReport';import{StockMovementReport}from'@/platforms/web/components/pos/StockMovementReport';import{StockHistoryVerification}from'@/platforms/web/components/pos/StockHistoryVerification';"}import*as f from'./fixture';import'@/styles.css';
 ${preview?"setPosTimeZone('Asia/Brunei');":""}
 ${preview?"":"const verificationRouter=createRouter({routeTree:createRootRoute({component:StockHistoryVerification}),history:createMemoryHistory({initialEntries:['/']})});"}
-window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits.push({branch:m.branch,epoch:m.epoch,inventory:m.inventory,export:m.export,text:document.getElementById('root')?.textContent});},[m]);return !m.mount?null:${preview?"<><div className='border-b border-border bg-muted px-6 py-2 text-xs font-medium text-muted-foreground'>Local Beta preview · Sample inventory</div><StockAtTimeReport/></>":"<main className='pos-page-container'>{m.inventory?(m.verification?<RouterProvider router={verificationRouter}/>:m.movementReport?<StockMovementReport branchId={m.branch} branchName={m.name}/>:m.currentInventory?<CurrentInventoryReport branchId={m.branch} branchName={m.name}/>:<StockReport branchId={m.branch} branchName={m.name} initialView={m.balanceBatch?'history':'current'}/>):<p role='status'>Inventory permission is required to view this report.</p>}</main>"};}createRoot(document.getElementById('root')).render(<App/>);`);
+window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits.push({branch:m.branch,epoch:m.epoch,inventory:m.inventory,export:m.export,text:document.getElementById('root')?.textContent});},[m]);return !m.mount?null:${preview?"<><div className='border-b border-border bg-muted px-6 py-2 text-xs font-medium text-muted-foreground'>Local Beta preview · Sample inventory</div><StockAtTimeReport/></>":"<main className='pos-page-container'>{m.inventory?(m.verification?<RouterProvider router={verificationRouter}/>:m.movementReport?<StockMovementReport branchId={m.branch} branchName={m.name}/>:m.currentInventory?<CurrentInventoryReport branchId={m.branch} branchName={m.name}/>:<StockReport key={String(m.historicalValuation)} branchId={m.branch} branchName={m.name} initialView={m.balanceBatch||m.historicalValuation?'history':'current'} historicalValuation={m.historicalValuation}/>):<p role='status'>Inventory permission is required to view this report.</p>}</main>"};}createRoot(document.getElementById('root')).render(<App/>);`);
  if(refreshPreviewFixture){console.log('Refreshed the synthetic preview fixture.');return;}
  const{createServer}=await import('vite'),react=(await import('@vitejs/plugin-react')).default,tailwind=(await import('@tailwindcss/vite')).default;
  const{popupRuntimeAliases}=await import(pathToFileURL(path.join(root,'scripts/popup-runtime-aliases.mjs')).href);
@@ -249,7 +267,7 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
     await balances.getByRole('row',{name:/Current branch A stock/}).getByText('No recorded balance',{exact:true}).waitFor();
     assert.equal(await balances.getByText('Added after the cutoff',{exact:true}).count(),0);
     assert.equal(await balances.getByText('9007199254740993',{exact:true}).count(),0);
-    const opening=page.getByText(/This location needs a verified opening stocktake/);assert.equal(await opening.isVisible(),false);
+    const opening=page.getByText(/This location needs a verified opening\./);assert.equal(await opening.isVisible(),false);
     assert.equal(await page.getByRole('alert').count(),0);
     await coverageDetails(page).click();await opening.waitFor();
    }
@@ -525,21 +543,25 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
   {
    const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true}));
    const panel=page.getByRole('region',{name:'Stock History Verification'});
-   await panel.getByText('Not checked',{exact:true}).waitFor();
+   await panel.getByText('Verified',{exact:true}).waitFor();
    await panel.getByLabel(/Verification date/).fill('2026-11-05');
-   await panel.getByRole('button',{name:'Run Verification',exact:true}).click();
+   await page.waitForFunction(()=>window.fixture.calls.at(-1)?.cutoff==='2026-11-05T15:59:59.9999999Z');
    await panel.getByText('Verified',{exact:true}).waitFor();
    assert.deepEqual(await page.evaluate(()=>window.fixture.calls.at(-1)),
-    {branchId:'a',timeZone:'Asia/Brunei',cutoff:'2026-11-05T15:59:59.9999999Z',limit:1});
+    {branchId:'a',timeZone:'Asia/Brunei',cutoff:'2026-11-05T15:59:59.9999999Z',limit:1,verifiedOnly:true});
+   await page.evaluate(()=>{window.fixture.deferNext();window.dispatchEvent(new Event('online'));});
+   await page.waitForFunction(()=>window.fixture.pending.length===1);
    await page.evaluate(()=>window.fixture.set({kind:'incomplete'}));
    await panel.getByRole('combobox',{name:'Verification location'}).click();
    await page.getByRole('option',{name:'Fixture B',exact:true}).click();
-   await panel.getByText('Not checked',{exact:true}).waitFor();
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   await page.evaluate(()=>window.fixture.resolve());
    assert.equal(await panel.getByText('Verified',{exact:true}).count(),0);
-   await panel.getByRole('button',{name:'Run Verification',exact:true}).click();
-   await panel.getByText('Unavailable',{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).branchId),'b');
-   passed++;console.log('PASS verification runs for an exact date and clears the result when the location changes');await page.close();
+   await page.evaluate(()=>{window.fixture.set({kind:'complete'});window.dispatchEvent(new Event('online'));});
+   await panel.getByText('Verified',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).branchId),'b');
+   passed++;console.log('PASS selected branch and date are automatically checked, prior scope is cleared, and reconnect retries');await page.close();
   }
   {
    const page=await fresh();await page.evaluate(()=>window.fixture.set({balanceBatch:true,savedOpening:true}));
@@ -555,27 +577,120 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    await page.evaluate(()=>window.fixture.set({verification:true}));
    const panel=page.getByRole('region',{name:'Stock History Verification'});
    await panel.getByLabel(/Verification date/).fill('2026-11-05');
-   await panel.getByRole('button',{name:'Run Verification',exact:true}).click();
-   await panel.getByText('Partially Verified',{exact:true}).waitFor();
-   await panel.getByRole('button',{name:'Verify saved opening time',exact:true}).click();
-   await panel.getByText('Verified',{exact:true}).waitFor();
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   await panel.locator('dt', {hasText:'Earlier verified cutoff'}).locator('..').locator('time[datetime="'+baseline+'"]').waitFor();
+   await panel.locator('dt', {hasText:'Selected cutoff'}).locator('..').locator('time[datetime="2026-11-05T15:59:59.9999999Z"]').waitFor();
    assert.deepEqual(await page.evaluate(()=>window.fixture.calls.at(-1)),
-    {branchId:'a',timeZone:'Asia/Brunei',cutoff:baseline,limit:1});
-   assert.equal(await panel.getByRole('button',{name:'Verify saved opening time',exact:true}).count(),0);
-   passed++;console.log('PASS saved opening uses the exact cutoff and shows the verified stocked and zero quantities');await page.close();
+    {branchId:'a',timeZone:'Asia/Brunei',cutoff:baseline,limit:1,verifiedOnly:true});
+   assert.equal(await panel.getByText('Verified',{exact:true}).count(),0);
+   passed++;console.log('PASS exact saved opening is independently rechecked beside a waiting later cutoff, with verified stocked and zero quantities');await page.close();
   }
   {
    const page=await fresh();
    await page.clock.install({time:new Date('2026-11-30T23:12:00Z')});
-   await page.evaluate(()=>window.fixture.set({verification:true,databaseClockSkewMs:120000}));
+   await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',databaseClockSkewMs:120000}));
    const panel=page.getByRole('region',{name:'Stock History Verification'});
-   await panel.getByRole('button',{name:'Run Verification',exact:true}).click();
-   await panel.getByText('Verified',{exact:true}).waitFor();
-   const request=await page.evaluate(()=>window.fixture.calls.at(-1));
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   const original=await page.evaluate(()=>window.fixture.calls[0]);
+   assert.equal(original.verificationDate,'2026-12-01');
    const cutoff=await panel.locator('dt',{hasText:'Selected cutoff'}).locator('..').locator('time').getAttribute('datetime');
-   assert.equal(request.verificationDate,'2026-12-01');
-   assert.equal(Date.parse(request.cutoff)-Date.parse(cutoff),120000);
-   passed++;console.log('PASS same-day Beta Web Management displays the database cutoff when the browser clock is ahead');await page.close();
+   assert.equal(Date.parse(original.cutoff)-Date.parse(cutoff),120000);
+   await page.evaluate(()=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.fixture.set({kind:'complete'});
+   });
+   await page.clock.fastForward(31000);
+   assert.equal(await page.evaluate(()=>window.fixture.calls.length),1);
+   await page.evaluate(()=>{
+    Reflect.deleteProperty(document,'visibilityState');
+    document.dispatchEvent(new Event('visibilitychange'));
+   });
+   await page.clock.fastForward(31000);
+   await page.clock.runFor(500);
+   await panel.getByText('Verified',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.fixture.calls[1]),
+    {branchId:'a',timeZone:'Asia/Brunei',cutoff,limit:1,verifiedOnly:true});
+   await page.clock.fastForward(61000);
+   assert.equal(await page.evaluate(()=>window.fixture.calls.length),2);
+   await panel.getByRole('button',{name:'Check again',exact:true}).click();
+   await page.waitForFunction(()=>window.fixture.calls.length===3);
+   assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).verificationDate),'2026-12-01');
+   assert((await page.evaluate(()=>window.fixture.calls.at(-1).cutoff))>original.cutoff);
+   passed++;console.log('PASS visible Web Management uses the database cutoff despite clock skew, rechecks the exact time and stops after verification');await page.close();
+  }
+  {
+   const page=await fresh();
+   await page.clock.install({time:new Date('2026-11-30T23:12:00Z')});
+   await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete'}));
+   const panel=page.getByRole('region',{name:'Stock History Verification'});
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   const cutoff=await panel.locator('dt',{hasText:'Selected cutoff'}).locator('..').locator('time').getAttribute('datetime');
+   let reads=1;
+   for(const interval of [30000,60000,120000,240000]){
+    await page.clock.fastForward(interval-3000);
+    assert.equal(await page.evaluate(()=>window.fixture.calls.length),reads);
+    await page.clock.fastForward(4000);
+    await page.clock.runFor(1000);
+    await page.waitForFunction(count=>window.fixture.calls.length===count,++reads);
+    await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).cutoff),cutoff);
+   }
+   await page.clock.fastForward(600000);
+   assert.equal(await page.evaluate(()=>window.fixture.calls.length),reads);
+   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+   await page.waitForFunction(count=>window.fixture.calls.length===count,++reads);
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   await page.clock.fastForward(31000);
+   await page.clock.runFor(500);
+   await page.waitForFunction(count=>window.fixture.calls.length===count,++reads);
+   passed++;console.log('PASS Web Management backs off bounded retries at the same cutoff and resumes after reconnect');await page.close();
+  }
+  {
+   const page=await fresh();await page.evaluate(()=>window.fixture.set({historicalValuation:true,costMargin:true}));
+   const submit=page.getByRole('button',{name:'Generate Report',exact:true});
+   await page.getByLabel('Stock report date',{exact:true}).fill('2026-11-05');await submit.click();
+   const table=page.getByRole('table',{name:'Stock at selected time'});
+   const stocked=table.getByRole('row',{name:/Opening stock item/});
+   await stocked.getByText('1.2345',{exact:true}).waitFor();await stocked.getByText('9.8760',{exact:true}).waitFor();
+   const zero=table.getByRole('row',{name:/Opening zero item/});
+   await zero.getByText('Unavailable',{exact:true}).waitFor();
+   assert.equal(await zero.getByText('0',{exact:true}).count(),2);
+   await page.getByLabel('Stock report date',{exact:true}).fill('2026-11-06');await submit.click();
+   await stocked.getByText('8',{exact:true}).waitFor();
+   assert.equal(await stocked.getByText('Unavailable',{exact:true}).count(),2);
+   await page.evaluate(()=>window.fixture.set({costMargin:false}));
+   assert.equal(await table.getByRole('columnheader',{name:'Dated unit cost'}).count(),0);
+   passed++;console.log('PASS historical valuation uses saved cutoff costs, preserves quantity and zero value, and hides costs after revocation');await page.close();
+  }
+  {
+   const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',enrollmentCase:'waiting'}));
+   const panel=page.getByRole('region',{name:'Stock History Verification'});
+   const enroll=panel.getByRole('button',{name:'Enroll existing till',exact:true});
+   await enroll.waitFor();
+   assert.equal(await page.evaluate(()=>window.fixture.enrollmentCalls.length),0);
+   await enroll.click();
+   await panel.getByText('Some tills still need to confirm their latest stock uploads.',{exact:true}).waitFor();
+   await page.evaluate(()=>window.fixture.set({enrollmentCase:'ready'}));
+   await enroll.click();
+   await panel.getByText('Till enrolled. Verification can finish during the approved rollout window after the till confirms its uploads.',{exact:true}).waitFor();
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.fixture.enrollmentCalls),['a','a']);
+   assert.equal(await panel.getByText('Verified',{exact:true}).count(),0);
+   await page.evaluate(()=>{window.fixture.set({enrollmentCase:'draining'});window.dispatchEvent(new Event('online'));});
+   await panel.getByText('The till is proving its final uploads for the one-time opening.',{exact:true}).waitFor();
+   assert.equal(await panel.getByRole('button',{name:'Record rollout opening',exact:true}).count(),0);
+   await page.evaluate(()=>{window.fixture.set({enrollmentCase:'mismatch'});window.dispatchEvent(new Event('online'));});
+   await panel.getByText(/The Windows till and online inventory had different quantities/).waitFor();
+   assert.equal(await panel.getByText(/Verified database-reconciled opening at/).count(),0);
+   assert.equal(await panel.getByRole('button',{name:'Record rollout opening',exact:true}).count(),0);
+   await page.evaluate(()=>{window.fixture.set({enrollmentCase:'verified'});window.dispatchEvent(new Event('online'));});
+   const opening=panel.getByText(/Verified database-reconciled opening at/);
+   await opening.waitFor();
+   assert.equal(await opening.locator('time').getAttribute('datetime'),'2026-11-30T23:10:00.0000000Z');
+   await panel.getByText('Waiting for verification',{exact:true}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.fixture.enrollmentCalls),['a','a']);
+   passed++;console.log('PASS Web Management shows automatic drain, inventory mismatch and the verified opening independently of later coverage');await page.close();
   }
   console.log('PASS '+passed+' actual mounted Stock report groups');
  }finally{await browser?.close();await server?.close();}

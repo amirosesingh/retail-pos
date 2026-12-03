@@ -9,6 +9,28 @@ Changing the active report never changes the registered branch or sync scope.
 
 ## 30 November — Automatic Beta merge after verification
 
+For the current PR #514, the owner asks to finish Demo's opening and merge
+into Beta only after combined live Web and Windows acceptance and all checks
+on the reviewed head pass. Keep the exact Windows and hosted SQL approvals
+and the scoped live opening window separate.
+
+The owner also approved a Beta Web-only deployment of the exact reviewed
+PR #514 build on 3 December. The PR remains unmerged. Windows, till cutover
+and Production remain deferred.
+
+On 3 December the owner approved only the six exact Stock History SQL
+payloads listed in the tracker for Retail POS Beta. Verify live Web first,
+defer Windows, and retain the specific owner approval requirement to merge
+PR #514. The approval does not cover a live till cutover or Production.
+
+The 1 December instruction for Stock Ledger PR #514 specifically requires
+explicit owner approval to merge. Continue implementation on that draft.
+The owner prioritized hosted database and Web Management acceptance before
+installed Windows acceptance for this feature.
+An existing verified opening is reused. When one is absent on upgrade, the
+first opening uses the shop's existing authoritative stock at the first
+safe cutoff. Earlier dates require their own complete evidence.
+
 The owner requires agents to merge completed, verified Beta features
 automatically after every applicable check is green on the exact reviewed PR
 head. Unfinished work and unresolved checks hold the PR open. Production
