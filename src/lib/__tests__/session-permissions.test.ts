@@ -3,6 +3,7 @@ const { rest, verify } = vi.hoisted(() => ({ rest: vi.fn(), verify: vi.fn() }));
 vi.mock("@/core/api/pos-relay.server", () => ({ serviceRest: rest, verifyRelayCaller: verify }));
 import { readSessionPermissionsServer } from "../session-permissions.server";
 import { resolveRelayScope } from "@/core/api/relay-policy.server";
+import { withRelayRequest } from "@/core/api/relay-request-context.server";
 import { createPermissionRefresh } from "../permission-refresh";
 
 const row = { user_id: "cashier-a", full_name: "Cashier", email: "cashier@example.invalid", role: "staff", role_slug: "cashier", store_id: "branch-a", is_active: true, permissions: { can_process_sale: true, "page:inventory": false } };
@@ -46,7 +47,7 @@ describe("live permission authority", () => {
     rest.mockResolvedValueOnce({ ok: true, json: async () => [{ ...row, permissions: { can_process_sale: false } }] });
     expect((await resolveRelayScope(caller)).permissions.can_process_sale).toBe(false);
   });
-  it("still shares simultaneous authority lookups for the same user", async () => {
+  it("shares simultaneous authority lookups for the same user in one request", withRelayRequest(async () => {
     let complete!: (response: unknown) => void;
     rest.mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
     const caller = { kind: "cashier" as const, label: "cashier-a", staffUserId: row.user_id, storeId: "branch-a" };
@@ -56,7 +57,7 @@ describe("live permission authority", () => {
     complete({ ok: true, json: async () => [row] });
     expect((await first).permissions.can_process_sale).toBe(true);
     expect((await second).permissions.can_process_sale).toBe(true);
-  });
+  }));
 });
 
 describe("permission refresh scheduling", () => {
