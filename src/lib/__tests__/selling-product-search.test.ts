@@ -22,6 +22,12 @@ describe("selling product lookup", () => {
     expect(searchSellingProducts([target], barcode, "barcode")).toEqual([target]);
     expect(searchSellingProducts([target], "rackets", "name")).toEqual([]);
   });
+  it("finds an imported product name containing a line break without changing exact scans", () => {
+    const target = product("line-break", {name: "Women's\n Slipper", barcode: "AB  12"});
+    expect(searchSellingProducts([target], "Women's Slipper")).toEqual([target]);
+    expect(sellingCodeMatches([target], "AB 12")).toEqual([]);
+    expect(sellingCodeMatches([target], "AB  12")).toEqual([target]);
+  });
   it("returns every duplicate owner for explicit selection and excludes archived products", () => {
     const a = product("a", {barcode}); const b = product("b", {sku: barcode});
     const archived = product("old", {barcode, archived: true});

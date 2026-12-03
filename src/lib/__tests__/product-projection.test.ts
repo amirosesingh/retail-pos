@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createProductProjectionReader } from "../product-projection";
+import { createProductProjectionReader, VERIFIED_RECEIVING_CATALOGUE } from "../product-projection";
 type Result = { data: { id: string }[] | null; error: { code: string; message: string } | null };
 it.each([
   { code: "42703", message: "column products.catalogue_store_ids does not exist" },
@@ -27,4 +27,18 @@ it("does not swallow an authorization refusal on the compatibility retry", async
   const read = vi.fn<() => Promise<Result>>().mockResolvedValueOnce({ data: null, error: { code: "42703", message: "column products.catalogue_store_ids does not exist" } }).mockResolvedValueOnce({ data: null, error: denied });
   expect((await createProductProjectionReader("id,catalogue_store_ids")(read)).error).toBe(denied);
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("keeps both versions of the hosted catalogue readable during a staggered rollout", async () => {
+  const read = vi.fn(async (columns: string): Promise<Result> => {
+    const missing = columns.split(",").find(column => column !== "id");
+    return missing
+      ? { data: null, error: { code: "42703", message: `column products.${missing} does not exist` } }
+      : { data: [{ id: "p" }], error: null };
+  });
+  const project = createProductProjectionReader(`id,catalogue_store_ids,${VERIFIED_RECEIVING_CATALOGUE}`);
+  expect(await project(read)).toEqual({ data: [{ id: "p" }], error: null });
+  expect(read.mock.calls.map(([columns]) => columns)).toEqual([
+    `id,catalogue_store_ids,${VERIFIED_RECEIVING_CATALOGUE}`, `id,${VERIFIED_RECEIVING_CATALOGUE}`, "id",
+  ]);
 });
