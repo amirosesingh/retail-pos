@@ -10,6 +10,7 @@ import type { BarcodeVariant, Product } from "@/core/types/pos-types";
 import { dbProxy } from "@/core/api/db-router";
 
 export const normaliseCode = (code: string) => code.trim().toLowerCase();
+export const normaliseProductSearchText = (text: string) => normaliseCode(text).replace(/\s+/g, " ");
 
 /** Every code that resolves to this product. */
 export const productCodes = (p: Product) =>

@@ -10671,3 +10671,24 @@ Production logged three rejected sales PATCH requests filtered by the purchase
 and stock-count approval marker. Keep hold reads, writes and cleanup scoped to
 the two tables that own those columns. Preserve the existing sale correction
 approval and append-only audit path. This fix needs no schema change.
+
+## 3 December — Missing products in Production search
+
+The Production register returned no result for a known barcode. At 361 Degree
+Sports, 85 non-deleted products lacked catalogue visibility. All 85 have a
+posted receipt line. For 61, including the reported barcode, the line also has
+an operation-matched stock movement and central acceptance at the receiving
+location. The other 24 have posted lines and recorded sales but lack an accepted
+receiving movement. They need evidence-backed catalogue assignment review.
+
+The migration derives hosted read eligibility from the posted line and its
+accepted movement at the actual receiving location. It leaves stock, prices,
+archive flags, ownership, native replication and historical admission intact.
+Web catalogue reads include the verified memberships. Inventory name, SKU and barcode searches include Active
+and Archive at the selected branch. Default browsing and sale policy continue
+to use their existing rules.
+
+Run required checks and verify on Beta Web before staging the scoped Production
+promotion. Beta had no posted receipts during diagnosis. Use a controlled
+fixture for the legacy receipt case as well as hosted zero-stock search.
+PR #514 remains a separate work item.

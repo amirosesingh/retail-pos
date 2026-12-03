@@ -1,6 +1,6 @@
 import { productReadColumns, canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { readShiftSharing } from '@/lib/shift-sharing-policy';
-import { createProductProjectionReader } from "@/lib/product-projection";
+import { createProductProjectionReader, VERIFIED_RECEIVING_CATALOGUE } from "@/lib/product-projection";
 import { productClassification } from "@/lib/product-classification";
 import { productMergeRevision } from "@/lib/stock-history-product-merge";
 import { withoutWorkspacePurpose } from "@/lib/retired-workspace-settings";
@@ -177,7 +177,10 @@ export const rowToProduct = (r: Row): Product => normalizeUuidFields({
   taxRate: num(r.tax_rate),
   customPoints: r.custom_points == null ? undefined : num(r.custom_points),
   ownerStoreId: (r.owner_store_id as string | null | undefined) ?? null,
-  catalogueStoreIds: jsonValue<unknown[]>(r._catalogue_store_ids ?? r.catalogue_store_ids, []).filter((id): id is string => typeof id === "string"),
+  catalogueStoreIds: [...new Set([
+    ...jsonValue<unknown[]>(r._catalogue_store_ids ?? r.catalogue_store_ids, []),
+    ...jsonValue<unknown[]>(r[VERIFIED_RECEIVING_CATALOGUE], []),
+  ].filter((id): id is string => typeof id === "string"))],
 });
 
 /**
@@ -1342,7 +1345,7 @@ async function loadCompleteProductCatalogue(client: typeof supabase, showProgres
   try { return await readProductCatalogue(client, task.report); } finally { task.finish(); }
 }
 async function readProductCatalogue(client: typeof supabase, report: (completed: number, total: number | null) => void): Promise<PagedRead<Row>> {
-  const readProjection = createProductProjectionReader(productReadColumns());
+  const readProjection = createProductProjectionReader(`${productReadColumns()},${VERIFIED_RECEIVING_CATALOGUE}`);
   return readCataloguePages<Row>(async (afterId, limit) => {
     if (!hasStaffSession()) {
       return { data: null, error: { message: "The verified staff session ended while loading the catalogue." } };
