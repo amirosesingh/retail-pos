@@ -1,21 +1,30 @@
 type ProjectionError = { message: string; code?: string } | null;
+export const VERIFIED_RECEIVING_CATALOGUE = "verified_receiving_catalogue_store_ids";
+const OPTIONAL_COLUMNS = ["catalogue_store_ids", VERIFIED_RECEIVING_CATALOGUE];
 
-/** One additive read column may lag the app rollout; authority errors never downgrade. */
-export function isMissingCatalogueProjection(error: ProjectionError): boolean {
-  if (!error) return false;
-  return (error.code === "42703" && /^column\s+(?:(?:public\.)?products\.)?["']?catalogue_store_ids["']?\s+does not exist\b/i.test(error.message)) ||
-    (error.code === "PGRST204" && /^Could not find the 'catalogue_store_ids' column of 'products' in the schema cache/i.test(error.message));
+function missingProjection(error: ProjectionError): string | undefined {
+  if (!error) return;
+  const match = error.code === "42703"
+    ? /^column\s+(?:(?:public\.)?products\.)?["']?(\w+)["']?\s+does not exist\b/i.exec(error.message)
+    : error.code === "PGRST204"
+      ? /^Could not find the '(\w+)' column of 'products' in the schema cache/i.exec(error.message)
+      : null;
+  const name = match?.[1]?.toLowerCase();
+  return name && OPTIONAL_COLUMNS.includes(name) ? name : undefined;
 }
 
 /** Capability is local to this read, so switching databases or applying a migration cannot leave a stale global override. */
 export function createProductProjectionReader(initialColumns: string) {
   let columns = initialColumns;
   return async <T extends { error: ProjectionError }>(read: (columns: string) => PromiseLike<T>): Promise<T> => {
-    const result = await read(columns);
-    if (columns.split(",").some(column => column.trim() === "catalogue_store_ids") && isMissingCatalogueProjection(result.error)) {
-      columns = columns.split(",").filter(column => column.trim() !== "catalogue_store_ids").join(",");
-      return await read(columns);
+    for (;;) {
+      const requested = columns;
+      const result = await read(requested);
+      const missing = missingProjection(result.error);
+      if (!missing || !requested.split(",").some(column => column.trim() === missing)) return result;
+      // A concurrent reader can also discover a missing column. Only remove
+      // fields from the current projection so its discovery survives our retry.
+      columns = columns.split(",").filter(column => column.trim() !== missing).join(",");
     }
-    return result;
   };
 }
