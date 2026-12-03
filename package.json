@@ -205,6 +205,10 @@
     }
   },
   "overrides": {
+    "cross-spawn": "7.1.0",
+    "node-forge": "1.4.4",
+    "tar": "8.0.2",
+    "ws": "8.23.0",
     "@xmldom/xmldom": "0.8.15",
     "fast-uri": "3.1.9",
     "js-yaml": "4.3.2",
