@@ -6,6 +6,7 @@ import { setRuntimeEnv, supabaseConfig } from "./lib/external-supabase-config";
 import { withWebSecurityHeaders } from "./lib/web-security-headers";
 import { appleAppAssociation } from "./lib/apple-app-association";
 import { corsPreflight, withCors } from "./lib/public-cors";
+import { withRelayRequest } from "./core/api/relay-request-context.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -66,7 +67,7 @@ function isH3SwallowedErrorBody(body: string): boolean {
 }
 
 export default {
-  async fetch(request: Request, env: unknown, ctx: unknown) {
+  fetch: withRelayRequest(async (request: Request, env: unknown, ctx: unknown) => {
     try {
       // Nitro's Cloudflare adapter saves the Worker bindings before delegating
       // the Request to the SSR entry without its second argument.
@@ -125,5 +126,5 @@ export default {
         }),
       );
     }
-  },
+  }),
 };
