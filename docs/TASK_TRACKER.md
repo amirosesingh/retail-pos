@@ -1,5 +1,27 @@
 ## 30 November — Automatic Stock History on Web Management
 
+### 6 December — Audited physical opening and replica recovery
+
+The owner approved implementing the audited physical-count fallback in
+PR #514 for the isolated Beta Demo Shop when old final uploads cannot be
+proved. Before publication, account for and drain every active writer, seal
+explicit quantities for the whole eligible roster including zero, and require
+a different authorized Administrator to review the exact count and cutoff.
+Retain revoked registrations and their historical evidence gap. Any recovered
+retired work goes through authorized review without automatically changing
+current quantities or the accepted opening.
+
+Each branch has one authoritative accepted opening. Web and Windows must reuse
+its identity and original cutoff. When a Windows replica is missing or stale
+after reconnect, restart, or backup restoration, download and verify the same
+opening and stable movement identities through the existing scoped replica
+workflow. Preserve any accepted local opening while hosted evidence is
+unavailable or temporarily absent and keep pending operations intact. A
+disagreement holds reconciliation and cannot authorize another opening.
+Disposable tests and a reviewed schema do not establish installed acceptance.
+The scoped live pause, count, schema and release approval boundaries still
+apply. Production remains outside this work.
+
 ### 3 December — Approved Beta rollout and registered till preflight
 
 The owner approved the three previously listed Windows SQL files, hosted
