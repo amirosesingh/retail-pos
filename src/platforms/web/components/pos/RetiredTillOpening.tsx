@@ -96,7 +96,7 @@ export function RetiredTillOpening({ branchId, timeZone, windowsTill, showMissin
   const operation = useRef(false);
   const generation = useRef(0);
   const view = useRef<AbortController | null>(null);
-  const pendingId = useRef<string | null>(null);
+  const pendingAttempt = useRef<{ previousId: string | null; id: string } | null>(null);
   const acceptedId = useRef<string | null>(null);
   const read = useCallback(async (signal = view.current?.signal) => {
     const version = ++generation.current, epoch = sessionEpoch();
@@ -169,10 +169,13 @@ export function RetiredTillOpening({ branchId, timeZone, windowsTill, showMissin
     </>}
     {scope && ["needs_review", "draining", "counting", "awaiting_review"].includes(scope.state) && !windowsTill &&
       <p>On the approved Windows till, an Administrator counts all products including zeros. A different Administrator signs in on that till to review the same sealed count.</p>}
-    {scope?.state === "needs_review" && windowsTill && <form className="space-y-2" onSubmit={event => {
+    {(scope?.state === "needs_review" || (scope?.state === "lease_ended" && scope.canRestart)) && windowsTill && <form className="space-y-2" onSubmit={event => {
       event.preventDefault();
       if (!canAct || !localOpeningAbsent || !retiredOpeningReasonSchema.safeParse(reason).success) return;
-      const attempt = pendingId.current ??= crypto.randomUUID();
+      const previousId = scope.state === "lease_ended" ? scope.stocktakeId : null;
+      if (!pendingAttempt.current || pendingAttempt.current.previousId !== previousId)
+        pendingAttempt.current = { previousId, id: crypto.randomUUID() };
+      const attempt = pendingAttempt.current.id;
       perform(async () => {
         const result = await authorizeRetiredOpening(branchId, attempt, scope.retiredTerminalIds, reason);
         if ("state" in result) onAccepted();
@@ -182,7 +185,9 @@ export function RetiredTillOpening({ branchId, timeZone, windowsTill, showMissin
       {!localOpeningAbsent && <p role="status">Check coverage for today to confirm this till has no recorded opening before starting.</p>}
       <Label htmlFor={reasonId}>Retired till evidence review</Label>
       <Input id={reasonId} value={reason} maxLength={500} onChange={event => setReason(event.target.value)} disabled={!canAct} />
-      <Button type="submit" size="sm" disabled={!canAct || !localOpeningAbsent || !retiredOpeningReasonSchema.safeParse(reason).success}>Start physical stocktake</Button>
+      <Button type="submit" size="sm" disabled={!canAct || !localOpeningAbsent || !retiredOpeningReasonSchema.safeParse(reason).success}>
+        {scope.state === "lease_ended" ? "Start a new approved stocktake" : "Start physical stocktake"}
+      </Button>
     </form>}
     {scope && "leaseExpiresAt" in scope && <p>Approved pause ends at <StocktakeTime instant={scope.leaseExpiresAt} timeZone={timeZone} />.</p>}
     {scope && "retiredReason" in scope && <p>Retired till review reason · {scope.retiredReason}</p>}
@@ -198,7 +203,8 @@ export function RetiredTillOpening({ branchId, timeZone, windowsTill, showMissin
       ? <IndependentReview key={scope.stocktakeId} scope={scope} timeZone={timeZone} disabled={!canAct} perform={perform} onAccepted={onAccepted} onRelease={() => setClearedFence(true)} />
       : <p role="status">The count is sealed. A different authorized Administrator must sign in on the approved Windows till and review it before the pause ends.</p>)}
     {scope?.state === "window_closed" && <p role="status">A new physical opening requires an active approved pause. The retired uploads remain held.</p>}
-    {scope?.state === "lease_ended" && <p role="status">The pause ended before publication. The saved count and retired upload hold remain available for an Administrator to assess.</p>}
+    {scope?.state === "lease_ended" && <p role="status">The pause ended before publication. Any saved count and held uploads remain available for review.
+      {scope.canRestart ? " A new approved pause is available." : " A new approved pause is required before recounting."}</p>}
     {scope?.state === "already_verified" && windowsTill && scope.stocktakeId && scope.fenceGeneration &&
       !clearedFence && <Button type="button" size="sm" variant="outline" disabled={!canAct} onClick={() => {
         const { stocktakeId, fenceGeneration } = scope;

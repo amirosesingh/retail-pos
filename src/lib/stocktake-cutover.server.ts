@@ -232,6 +232,12 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
       : input.action === "publish-retired"
       ? retiredOpeningPublicationSchema.refine(opening => opening.branchId === input.branchId &&
         opening.baselineId === input.stocktakeId).parse(result)
+      : input.action === "lease"
+      ? z.object({ stocktakeId: z.literal(input.stocktakeId), branchId: z.literal(input.branchId),
+        projectOrigin: z.literal(projectOrigin), terminalId: z.literal(terminal.id), databaseId: z.literal(input.databaseId),
+        leaseIssuedAt: instant, leaseExpiresAt: instant, state: z.enum(["draining", "armed", "released", "expired"]),
+        auditedOpening: z.literal(true).optional(),
+      }).strict().parse(result)
       : input.action === "rollout-roster"
       ? z.object({ branchId: z.literal(input.branchId), stocktakeId: z.literal(input.stocktakeId),
         databaseId: z.literal(input.databaseId), productIds: z.array(uuid).max(10000).refine(ids =>

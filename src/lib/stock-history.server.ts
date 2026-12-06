@@ -67,8 +67,12 @@ export async function readRetiredOpeningScope(proof: CallerProof, branch: string
   throw new Error('The approved stocktake status could not be verified.');
  const status=retiredOpeningScopeSchema.refine(result=>result.branchId===branchId).parse(JSON.parse(raw));
  const now=Date.now();
- if(status.state==='needs_review' && (now<Date.parse(window.since) || now+300_000>Date.parse(window.until)))
-  return {...status,state:'window_closed' as const};
+ const open=now>=Date.parse(window.since) && now+300_000<=Date.parse(window.until);
+ if(status.state==='needs_review' && !open) return {...status,state:'window_closed' as const};
+ if(status.state==='lease_ended') {
+  const activeRenewal=open && Date.parse(window.since)>Date.parse(status.previousApprovalSince);
+  return {...status,canRestart:Boolean(scope.terminalId && activeRenewal)};
+ }
  return status;
 }
 

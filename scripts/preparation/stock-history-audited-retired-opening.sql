@@ -107,6 +107,9 @@ BEGIN
     audit.retired_terminal_ids,audit.reason,audit.writers,audit.approved_since,audit.approved_until)
    IS DISTINCT FROM ROW(p_branch,p_project,actor,p_subject,p_terminal,retired,reason_text,writers,p_since,p_until)
   THEN RAISE EXCEPTION 'STOCK_CUTOVER_REPLAY_CONFLICT'; END IF;
+  IF gate.active_id IS DISTINCT FROM p_id OR NOT EXISTS(SELECT 1 FROM private.stock_history_cutover_leases
+    WHERE id=p_id AND store_id=p_branch AND released_at IS NULL AND expired_write_at IS NULL AND clock_timestamp()<expires_at)
+  THEN RAISE EXCEPTION 'STOCK_CUTOVER_LEASE_CLOSED'; END IF;
   RETURN public.pos_stock_history_prepare_stocktake_pause(p_subject,p_terminal,p_project,p_branch,p_id);
  END IF;
  -- Same verified writer-table fence and trigger ownership as existing-shop
@@ -142,6 +145,9 @@ BEGIN
   IF EXISTS(SELECT 1 FROM private.stock_history_cutover_leases WHERE id=gate.active_id
     AND released_at IS NULL AND expired_write_at IS NULL AND clock_timestamp()<expires_at)
   THEN RAISE EXCEPTION 'STOCK_CUTOVER_BUSY'; END IF;
+  IF EXISTS(SELECT 1 FROM private.stock_history_retired_opening_audits previous
+   WHERE previous.store_id=p_branch AND previous.project_origin=p_project AND previous.approved_since>=p_since)
+  THEN RAISE EXCEPTION 'STOCK_CUTOVER_WINDOW_REAPPROVAL_REQUIRED'; END IF;
  ELSE
   IF EXISTS(SELECT 1 FROM private.stock_history_cutover_scope WHERE retired_at IS NULL AND existing_shop_proof IS NOT NULL)
   THEN RAISE EXCEPTION 'STOCK_CUTOVER_ENROLLMENT_CONFLICT'; END IF;
@@ -207,7 +213,8 @@ BEGIN
   'leaseExpiresAt',private.stock_history_cutover_utc(lease.expires_at));
  IF lease.id IS NULL OR lease.released_at IS NOT NULL OR lease.expired_write_at IS NOT NULL OR clock_timestamp()>=lease.expires_at THEN
   RETURN jsonb_build_object('branchId',p_branch,'retiredTerminalIds',audit.retired_terminal_ids,
-   'state','lease_ended','stocktakeId',audit.stocktake_id);
+   'state','lease_ended','stocktakeId',audit.stocktake_id,
+   'previousApprovalSince',private.stock_history_cutover_utc(audit.approved_since));
  END IF;
  PERFORM private.stock_history_retired_opening_participants(p_branch,audit.stocktake_id,private.stock_history_opening_claimed_roster(p_branch));
  IF lease.armed_at IS NULL THEN
@@ -277,6 +284,17 @@ BEGIN
   ' PERFORM private.stock_history_cutover_roster(p_branch);',
   E' IF gate.existing_shop_proof->\'auditedRetiredOpening\'=\'true\'::jsonb AND gate.active_id IS DISTINCT FROM p_id\n THEN RAISE EXCEPTION \'STOCK_CUTOVER_AUDIT_REQUIRED\'; END IF;\n PERFORM private.stock_history_cutover_roster(p_branch);',
   NULL,NULL),
+ ('private.stock_history_cutover_proofs(text,text,private.stock_history_cutover_leases,text,timestamptz,jsonb)','f7cbfaa5a421373c28fea422647a5ad1',
+  $domain$ARRAY[CASE WHEN x?'inventoryHash' THEN 'stock401-pause-v2' ELSE 'stock401-pause-v1' END,p_phase$domain$,
+  $audited$ARRAY[CASE WHEN EXISTS(SELECT 1 FROM private.stock_history_retired_opening_audits a
+    WHERE (a.stocktake_id,a.store_id,a.project_origin)=(p_lease.id,p_branch,p_project))
+   THEN 'stock401-audited-pause-v1' WHEN x?'inventoryHash' THEN 'stock401-pause-v2' ELSE 'stock401-pause-v1' END,p_phase$audited$,NULL,NULL),
+ ('public.pos_stock_history_load_stocktake_lease(text,text,text,text,uuid,uuid,text)','dbdd081a3de51c5326f78c73e804affe',
+  '''leaseExpiresAt'',private.stock_history_cutover_utc(lease.expires_at),''state'',state);',
+  $marked$'leaseExpiresAt',private.stock_history_cutover_utc(lease.expires_at),'state',state)||
+   CASE WHEN EXISTS(SELECT 1 FROM private.stock_history_retired_opening_audits a
+      WHERE (a.stocktake_id,a.store_id,a.project_origin)=(lease.id,p_branch,p_project))
+     THEN '{"auditedOpening":true}'::jsonb ELSE '{}'::jsonb END;$marked$,NULL,NULL),
  ('public.pos_stock_history_start_stocktake(text,text,text,text,uuid)','1749dc9de733fae90780d273d3e42476',
   'candidate:=private.stock_history_opening_candidate(p_branch);',
   'candidate:=private.stock_history_retired_opening_candidate(p_branch,p_id);',NULL,NULL),

@@ -278,6 +278,7 @@ describe("Main stock history pilot scope", () => {
     const begin = vi.fn().mockRejectedValue(Object.assign(new Error("First-opening evidence lock"), { code: "ESTOCK_FRONTIER_BUSY" }));
     vi.spyOn(f.manager, "sql").mockReturnValue({
       Request: f.manager.sql().Request,
+      NVarChar: f.manager.sql().NVarChar,
       Transaction: class { begin = begin; },
       ISOLATION_LEVEL: { SERIALIZABLE: 4 },
     } as ReturnType<typeof f.manager.sql>);

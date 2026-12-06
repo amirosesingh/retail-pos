@@ -51,7 +51,7 @@ export const retiredOpeningScopeSchema = z.union([
   z.object({ ...retiring, state: z.literal("window_closed") }).strict(),
   verifiedOpeningSchema.extend({ retiredTerminalIds: z.tuple([]) }).refine(opening =>
     !opening.fenceGeneration || opening.stocktakeId === opening.baselineId),
-  z.object({ ...retiring, state: z.literal("lease_ended"), stocktakeId }).strict(),
+  z.object({ ...retiring, state: z.literal("lease_ended"), stocktakeId, previousApprovalSince: instant, canRestart: z.boolean().optional() }).strict(),
   z.object({ ...active, state: z.literal("draining") }).strict().refine(state => !state.canReview),
   z.object({ ...active, state: z.literal("counting"), rosterHash: digest.optional(), cutoff: instant.optional(), roster: roster.optional() })
     .strict().refine(state => !state.canReview && (!state.canCount || Boolean(state.rosterHash && state.cutoff && state.roster))),

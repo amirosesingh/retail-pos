@@ -33,6 +33,17 @@ describe("verified Stock Report cutover transport", () => {
       p_branch: "A", p_id: stocktakeId, p_database: databaseId, p_purpose: "confirm" });
   });
 
+  it.each(["arm", "confirm"] as const)("passes only the trusted audited lease marker during %s", async purpose => {
+    const input = { ...scope, action: "lease" as const, databaseId, purpose };
+    expect(stocktakeCutoverSchema.safeParse({ ...input, auditedOpening: true }).success).toBe(false);
+    const result = { stocktakeId, branchId: "A", projectOrigin: "https://beta.fixture", terminalId, databaseId, state: "armed",
+      leaseIssuedAt: "2026-11-21T00:00:00.0000000Z", leaseExpiresAt: "2026-11-21T00:05:00.0000000Z", auditedOpening: true };
+    serviceRest.mockResolvedValueOnce(Response.json(result)).mockResolvedValueOnce(Response.json({ ...result, auditedOpening: false }));
+    expect(await (await stocktakeCutover(input, terminal, "admin", signal)).json()).toMatchObject({ result });
+    expect(JSON.parse(serviceRest.mock.calls[0][1].body)).not.toHaveProperty("auditedOpening");
+    expect((await stocktakeCutover(input, terminal, "admin", signal)).status).toBe(503);
+  });
+
   it("rejects foreign operations terminals and untrusted actor, project or count fields", async () => {
     expect(stocktakeCutoverSchema.safeParse({ ...scope, action: "prepare", subject: "forged", project: "https://other.fixture" }).success).toBe(false);
     expect(stocktakeCutoverSchema.safeParse({ ...scope, action: "arm", proofs: [], pending: 0 }).success).toBe(false);

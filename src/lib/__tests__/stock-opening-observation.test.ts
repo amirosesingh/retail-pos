@@ -754,9 +754,9 @@ it("opens audited retired stock once with exact active fences and independent re
   const status = (actor = admin, device: string | null = terminal) => scalar<{
     state: string; retiredApprovalHash: string; cutoff?: string;
   }>("SELECT public.pos_stock_history_retired_opening_scope($1,$2,$3,'A')", [actor, device, beta]);
-  const authorize = (retired = old, scope = args, notes = reason, roster = writers) => scalar<{ leaseExpiresAt: string }>(
+  const authorize = (retired = old, scope = args, notes = reason, roster = writers, approved = window) => scalar<{ leaseExpiresAt: string }>(
     "SELECT public.pos_stock_history_authorize_retired_opening($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-    [...scope, retired, notes, JSON.stringify(roster), window.since, window.until]);
+    [...scope, retired, notes, JSON.stringify(roster), approved.since, approved.until]);
   expect(await status(admin, null)).toMatchObject({ state: "needs_review", retiredTerminalIds: old });
   await denied(() => authorize([old[0]]), "STOCK_CUTOVER_ROSTER_UNCONFIRMED");
   await denied(() => authorize(old, [admin, terminal, "https://production.invalid", "A", id]), "STOCK_CUTOVER_SCOPE_UNCONFIRMED");
@@ -765,6 +765,22 @@ it("opens audited retired stock once with exact active fences and independent re
   expect(await scalar("SELECT count(*) FROM private.stock_history_retired_opening_audits")).toBe(0);
   const lease = await authorize();
   expect(await authorize([...old].reverse())).toEqual(lease);
+  await fixture.db.exec("SAVEPOINT reviewed_renewed_window");
+  await fixture.db.query("UPDATE private.stock_history_cutover_leases SET issued_at=clock_timestamp()-interval '10 minutes',expires_at=clock_timestamp()-interval '5 minutes' WHERE id=$1", [id]);
+  expect(await status()).toMatchObject({ state: "lease_ended", stocktakeId: id, previousApprovalSince: expect.any(String) });
+  await denied(() => authorize(), "STOCK_CUTOVER_LEASE_CLOSED");
+  const newId = randomUUID(), newArgs = [...args.slice(0, 4), newId];
+  await denied(() => authorize(old, newArgs), "STOCK_CUTOVER_WINDOW_REAPPROVAL_REQUIRED");
+  const renewed = await scalar<{ since: string; until: string }>(
+    "SELECT jsonb_build_object('since',clock_timestamp()-interval '1 second','until',clock_timestamp()+interval '10 minutes')");
+  expect(await authorize(old, newArgs, reason, writers, renewed)).toMatchObject({ stocktakeId: newId });
+  expect(await status()).toMatchObject({ state: "draining", stocktakeId: newId });
+  expect(await authorize(old, newArgs, reason, writers, renewed)).toMatchObject({ stocktakeId: newId });
+  expect(await scalar("SELECT count(*) FROM private.stock_history_retired_opening_audits")).toBe(2);
+  expect(await counts()).toEqual([0, 0, 0]);
+  await fixture.db.exec("ROLLBACK TO SAVEPOINT reviewed_renewed_window; RELEASE SAVEPOINT reviewed_renewed_window");
+  expect(await scalar("SELECT public.pos_stock_history_load_stocktake_lease($1,$2,$3,$4,$5,$6,'arm')", [...args, database]))
+    .toMatchObject({ stocktakeId: id, auditedOpening: true });
   await denied(() => fixture.db.query("UPDATE private.stock_history_retired_opening_audits SET reason='Alter a sealed authorization' WHERE stocktake_id=$1", [id]),
     "STOCK_HISTORY_IMMUTABLE");
   await denied(() => authorize(old, args, "A changed reason blocks replay."), "STOCK_CUTOVER_REPLAY_CONFLICT");
@@ -777,13 +793,13 @@ it("opens audited retired stock once with exact active fences and independent re
   const hash = (value: string) => createHash("sha256").update(value).digest("hex");
   const dbTime = () => scalar<string>("SELECT private.stock_history_cutover_utc(clock_timestamp())");
   const localFencedAt = await dbTime(), fenceGeneration = randomUUID();
-  async function prove(phase: "arm" | "confirm", actor: string) {
+  async function prove(phase: "arm" | "confirm", actor: string, domain = "stock401-audited-pause-v1") {
     const {key,pair} = signing.get(actor)!;
     const challengeId = randomUUID();
     const challenge = await scalar<{ nonce: string; cohortHash: string }>(
       "SELECT public.pos_stock_history_frontier_challenge($1,$2,'A',$3,$4,$5)", [challengeId, beta, terminal, actor, key]);
     const claim = { terminalId: terminal, databaseId: database, challengeId, fenceGeneration, localFencedAt, localExpiresAt: lease.leaseExpiresAt };
-    const gapHash = hash(["stock401-pause-v1", phase, beta, "A", id, terminal, challengeId, database, fenceGeneration,
+    const gapHash = hash([domain, phase, beta, "A", id, terminal, challengeId, database, fenceGeneration,
       localFencedAt, lease.leaseExpiresAt].join("\x1f"));
     const frontier = stockCoverageFrontierJson({ version: 1, projectOrigin: beta, branchId: "A", terminalId: terminal,
       authorId: actor, databaseId: database, challengeId, nonce: challenge.nonce, cohortHash: challenge.cohortHash,
@@ -796,12 +812,14 @@ it("opens audited retired stock once with exact active fences and independent re
       .toMatchObject({ state: "accepted" });
     return claim;
   }
-  const first = await prove("arm", admin);
-  const arm = (proofs = [first]) => scalar<{ rosterHash: string; cutoff: string }>(
+  const arm = (proofs: unknown[]) => scalar<{ rosterHash: string; cutoff: string }>(
     "SELECT public.pos_stock_history_arm_stocktake_pause($1,$2,$3,$4,$5,$6)", [...args, JSON.stringify(proofs)]);
+  const oldArm = await prove("arm", admin, "stock401-pause-v1");
+  await denied(() => arm([oldArm]), "STOCK_CUTOVER_PROOFS_UNCONFIRMED");
+  const first = await prove("arm", admin);
   await denied(() => arm([{ ...first, databaseId: randomUUID() }]), "STOCK_CUTOVER_PROOFS_UNCONFIRMED");
-  const opened = await arm();
-  expect(await arm()).toEqual(opened);
+  const opened = await arm([first]);
+  expect(await arm([first])).toEqual(opened);
   await denied(() => fixture.db.query("UPDATE public.products SET stock_quantity=999 WHERE id=$1", [fixture.product]),
     /STOCK_CUTOVER_(?:WRITE_PAUSED|PAUSED|WRITES_PAUSED)/);
   expect(await status()).toMatchObject({ state: "counting", rosterHash: opened.rosterHash, cutoff: opened.cutoff });
@@ -817,20 +835,24 @@ it("opens audited retired stock once with exact active fences and independent re
   expect(await seal([[zeroProduct, "0"], [fixture.product, "7"]])).toEqual(sealed);
   expect(await status(reviewer)).toMatchObject({ state: "awaiting_review", canReview: true, canCount: false,
     retiredApprovalHash: approval.retiredApprovalHash });
-  const last = await prove("confirm", reviewer);
-  const publish = (actor = reviewer, review = approval.retiredApprovalHash, proof = last) => scalar(
+  expect(await scalar("SELECT public.pos_stock_history_load_stocktake_lease($1,$2,$3,$4,$5,$6,'confirm')",
+    [reviewer, ...args.slice(1), database])).toMatchObject({ stocktakeId: id, auditedOpening: true });
+  const publish = (proof: Awaited<ReturnType<typeof prove>>, actor = reviewer, review = approval.retiredApprovalHash) => scalar(
     "SELECT public.pos_stock_history_publish_retired_opening($1,$2,$3,$4,$5,$6,$7,$8)",
     [actor, ...args.slice(1), sealed.evidenceHash, JSON.stringify([proof]), review]);
-  await denied(() => publish(admin), "STOCKTAKE_INDEPENDENT_REVIEW_REQUIRED");
-  await denied(() => publish(reviewer, "b".repeat(64)), "STOCK_CUTOVER_AUDIT_REQUIRED");
+  const oldConfirm = await prove("confirm", reviewer, "stock401-pause-v1");
+  await denied(() => publish(oldConfirm), "STOCK_CUTOVER_PROOFS_UNCONFIRMED");
+  const last = await prove("confirm", reviewer);
+  await denied(() => publish(last, admin), "STOCKTAKE_INDEPENDENT_REVIEW_REQUIRED");
+  await denied(() => publish(last, reviewer, "b".repeat(64)), "STOCK_CUTOVER_AUDIT_REQUIRED");
   await denied(() => scalar("SELECT public.pos_stock_history_publish_stocktake($1,$2,$3,$4,$5,$6,$7)",
     [reviewer, ...args.slice(1), sealed.evidenceHash, JSON.stringify([last])]), "STOCK_CUTOVER_AUDIT_REQUIRED");
   await denied(() => scalar("SELECT public.pos_stock_history_activate_rollout($1,$2,$3,$4,$5,$6)",
     [...args, JSON.stringify([first])]), "STOCK_CUTOVER_LEASE_CLOSED");
   expect(await counts()).toEqual([0, 0, 0]);
-  const published = await publish();
+  const published = await publish(last);
   expect(published).toMatchObject({ baselineId: id, cutoff: opened.cutoff, coverageFrom: opened.cutoff, verificationState: "verified" });
-  expect(await publish()).toEqual(published);
+  expect(await publish(last)).toEqual(published);
   expect(await authorize(old, [...args.slice(0, 4), randomUUID()]))
     .toMatchObject({ state: "already_verified", baselineId: id, cutoff: opened.cutoff });
   expect(await status(reviewer)).toMatchObject({ state: "already_verified", baselineId: id, cutoff: opened.cutoff, fenceGeneration });

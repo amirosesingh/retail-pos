@@ -139,6 +139,8 @@ export const readRetiredOpeningScope=async branchId=>{
  if(state==='not_available')return{branchId,state,retiredTerminalIds:[]};
  if(state==='already_verified')return{branchId,state,retiredTerminalIds:[],baselineId:model.stocktakeId,cutoff:auditedCutoff};
  if(state==='needs_review'||state==='window_closed')return {branchId,state,retiredTerminalIds};
+ if(state==='lease_ended')return {branchId,state,retiredTerminalIds,stocktakeId:model.stocktakeId,
+  previousApprovalSince:'2026-11-30T23:00:00.0000000Z',canRestart:model.renewedWindow===true};
  const initial={branchId,state,retiredTerminalIds,stocktakeId:model.stocktakeId,retiredApprovalHash:'c'.repeat(64),
   retiredReason:auditedReason,leaseExpiresAt:'2026-11-30T23:15:00.0000000Z',canCount:model.epoch===1&&state!=='awaiting_review',
   canReview:model.epoch===2&&state==='awaiting_review'};
@@ -751,6 +753,22 @@ window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEff
    assert.equal(calls[4].retiredApprovalHash,'c'.repeat(64));
    assert.equal(await start.count(),0);
    passed++;console.log('PASS Windows stocktake view requires explicit zero, survives disconnect, and binds independent review to the original sealed count');await page.close();
+  }
+  {
+   const expired='90000000-0000-4000-8000-000000000008';
+   const page=await fresh();await page.evaluate(stocktakeId=>window.fixture.set({stocktakeOnly:true,auditedCase:'lease_ended',stocktakeId}),expired);
+   const panel=page.getByRole('region',{name:'Opening stocktake'});
+   const restart=panel.getByRole('button',{name:'Start a new approved stocktake'});
+   await panel.getByText(/A new approved pause is required/).waitFor();
+   assert.equal(await restart.count(),0);
+   await page.evaluate(()=>{window.fixture.set({renewedWindow:true});window.dispatchEvent(new Event('online'));});
+   await restart.waitFor();
+   await panel.getByLabel('Retired till evidence review').fill('The retired profiles have no final upload receipt.');
+   await restart.click();
+   await panel.getByRole('button',{name:'Confirm uploads and open the count'}).waitFor();
+   const calls=await page.evaluate(()=>window.fixture.auditCalls);
+   assert.equal(calls.length,1);assert.equal(calls[0].action,'authorize');assert.notEqual(calls[0].stocktakeId,expired);
+   passed++;console.log('PASS expired count requires a fresh approved window and uses a new attempt identity');await page.close();
   }
   {
    const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',enrollmentCase:'retired'}));
