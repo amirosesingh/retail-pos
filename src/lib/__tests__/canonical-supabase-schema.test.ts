@@ -291,6 +291,7 @@ describe("canonical Supabase SQL", () => {
       "supabase/migrations/20261120082442_batched_scoped_feed.sql",
       "supabase/migrations/20261128142527_restrict_internal_pin_service_rpcs.sql",
       "supabase/migrations/20261130014115_staff_auth_identity_status.sql",
+      "supabase/migrations/20261203105500_restore_verified_purchase_catalogue_visibility.sql",
       "supabase/reset.sql",
       "supabase/schema.sql",
       "supabase/sql/payment_commit_upgrade.sql",
