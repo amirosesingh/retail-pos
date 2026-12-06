@@ -727,7 +727,8 @@ it("opens audited retired stock once with exact active fences and independent re
   await fixture.db.exec(`ALTER TABLE public.stores ADD COLUMN IF NOT EXISTS parent_id text,
     ADD COLUMN IF NOT EXISTS archived_at timestamptz, ADD COLUMN IF NOT EXISTS code text;
     UPDATE public.stores SET code=id,group_id='audited-retired-fixture' WHERE id IN('A','B');`);
-  const beta = "https://irjkmhgrjgcaoixcixut.supabase.co";
+  const beta = /IF p_project IS DISTINCT FROM '([^']+)'/.exec(companionSql)?.[1];
+  if (!beta) throw new Error("The reviewed companion has no Beta project pin.");
   const { terminal, admin } = fixture;
   const old = [randomUUID(), randomUUID()].sort(), id = randomUUID(), database = randomUUID(), reviewer = randomUUID();
   const reason = "Both original final uploads could not be recovered.";

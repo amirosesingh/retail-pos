@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { sessionEpoch } from "@/lib/session-epoch";
 import {
   armRetiredOpening, authorizeRetiredOpening, publishRetiredOpening, readRetiredOpeningScope, releaseRetiredOpening,
@@ -55,6 +56,7 @@ function IndependentReview({ scope, timeZone, disabled, perform, onAccepted, onR
 }) {
   const [review, setReview] = useState<StocktakeReview | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const confirmationId = useId();
   if (!review) return <Button type="button" size="sm" disabled={disabled} onClick={() => perform(async () => {
     setReview(await reviewRetiredOpening(scope.branchId, scope.stocktakeId));
   })}>Read sealed count</Button>;
@@ -69,8 +71,8 @@ function IndependentReview({ scope, timeZone, disabled, perform, onAccepted, onR
         </tr>)}</tbody>
       </table>
     </div>
-    <Label className="flex items-start gap-2">
-      <input type="checkbox" checked={confirmed} disabled={disabled} onChange={event => setConfirmed(event.target.checked)} />
+    <Label htmlFor={confirmationId} className="flex items-start gap-2">
+      <Switch id={confirmationId} checked={confirmed} disabled={disabled} onCheckedChange={setConfirmed} />
       I independently reviewed this count and the hold for the retired registrations.
     </Label>
     <Button type="button" size="sm" disabled={!confirmed || disabled} onClick={() => perform(async () => {

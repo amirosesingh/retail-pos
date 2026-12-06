@@ -744,7 +744,9 @@ window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEff
    await reviewedZero.waitFor();
    const publish=panel.getByRole('button',{name:'Publish verified opening'});
    assert(await publish.isDisabled());
-   await panel.getByRole('checkbox',{name:/independently reviewed/}).check();
+   const reviewConfirmation=panel.getByRole('switch',{name:/independently reviewed/});
+   await reviewConfirmation.click();
+   assert.equal(await reviewConfirmation.getAttribute('aria-checked'),'true');
    await publish.click();
    await panel.getByText(/Verified opening at/).waitFor();
    const calls=await page.evaluate(()=>window.fixture.auditCalls);
