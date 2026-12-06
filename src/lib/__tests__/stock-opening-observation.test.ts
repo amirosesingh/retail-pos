@@ -766,7 +766,7 @@ it("opens audited retired stock once with exact active fences and independent re
   const lease = await authorize();
   expect(await authorize([...old].reverse())).toEqual(lease);
   await fixture.db.exec("SAVEPOINT reviewed_renewed_window");
-  await fixture.db.query("UPDATE private.stock_history_cutover_leases SET issued_at=clock_timestamp()-interval '10 minutes',expires_at=clock_timestamp()-interval '5 minutes' WHERE id=$1", [id]);
+  await fixture.db.query("UPDATE private.stock_history_cutover_leases SET issued_at=statement_timestamp()-interval '10 minutes',expires_at=statement_timestamp()-interval '5 minutes' WHERE id=$1", [id]);
   expect(await status()).toMatchObject({ state: "lease_ended", stocktakeId: id, previousApprovalSince: expect.any(String) });
   await denied(() => authorize(), "STOCK_CUTOVER_LEASE_CLOSED");
   const newId = randomUUID(), newArgs = [...args.slice(0, 4), newId];
