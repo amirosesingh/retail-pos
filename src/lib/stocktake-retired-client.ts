@@ -8,7 +8,7 @@ import {
   retiredOpeningAuthorizationSchema, retiredOpeningPublicationSchema, retiredOpeningScopeSchema, stocktakeFenceProofSchema,
   stocktakeReviewSchema,
 } from "./stocktake-retired-contract";
-import type { z } from "zod";
+import { z } from "zod";
 import type { stocktakeCutoverSchema } from "./stocktake-cutover.server";
 
 type Operation = Extract<z.infer<typeof stocktakeCutoverSchema>, {
@@ -51,6 +51,7 @@ export async function readRetiredOpeningScope(branchId: string, signal?: AbortSi
 
 const messages: Record<string, string> = {
   ESTOCK_STOCKTAKE_PENDING: "The till still has pending uploads. Keep it online and retry the same stocktake after synchronization.",
+  ESTOCK_STOCKTAKE_OPENING_EXISTS: "This till already has a saved opening. Reconnect to recover and verify that same opening before publishing anything.",
   ESTOCK_STOCKTAKE_FENCE_CLOSED: "The approved pause ended. Check the stocktake status before taking any further action.",
   STOCKTAKE_QUANTITIES_UNRECONCILED: "The count differs from recorded stock. Check the physical count. For a real discrepancy, wait for the pause to end and use the authorized stock adjustment workflow before requesting a new count.",
   STOCK_CUTOVER_SCOPE_DENIED: "This action requires an authorized Administrator on the approved Windows till.",
@@ -95,7 +96,10 @@ function createStocktakeControls(branchId: string) {
 }
 
 export async function authorizeRetiredOpening(branchId: string, stocktakeId: string, retiredTerminalIds: string[], reason: string) {
-  const { command } = createStocktakeControls(branchId);
+  const { command, local } = createStocktakeControls(branchId);
+  const opening = z.object({ branchId: z.literal(branchId), openingAbsent: z.boolean() }).strict()
+    .parse(await local({ action: "opening-absence" }));
+  if (!opening.openingAbsent) throw stocktakeFailure("ESTOCK_STOCKTAKE_OPENING_EXISTS");
   return retiredOpeningAuthorizationSchema.refine(result => result.branchId === branchId &&
     ("state" in result || result.stocktakeId === stocktakeId)).parse(await command({
     action: "authorize-retired", stocktakeId, retiredTerminalIds, reason,

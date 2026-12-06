@@ -147,6 +147,8 @@ export const readRetiredOpeningScope=async branchId=>{
  return state==='counting'&&initial.canCount?{...initial,cutoff:auditedCutoff,rosterHash:'a'.repeat(64),roster:auditedRoster}:initial;
 };
 export const authorizeRetiredOpening=async (branchId,stocktakeId,ids,reason)=>{
+ if(model.localAbsence==='retained')throw new Error('This till already has a saved opening. Reconnect to recover and verify that same opening before publishing anything.');
+ if(model.localAbsence==='unreadable')throw new Error('The action could not be confirmed. Check the same stocktake status before continuing.');
  auditCalls.push({action:'authorize',branchId,stocktakeId,ids,reason});set({auditedCase:'draining',stocktakeId});return {branchId,stocktakeId};
 };
 export const armRetiredOpening=async (branchId,stocktakeId)=>{auditCalls.push({action:'arm',branchId,stocktakeId});set({auditedCase:'counting'});};
@@ -769,6 +771,16 @@ window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEff
    const calls=await page.evaluate(()=>window.fixture.auditCalls);
    assert.equal(calls.length,1);assert.equal(calls[0].action,'authorize');assert.notEqual(calls[0].stocktakeId,expired);
    passed++;console.log('PASS expired count requires a fresh approved window and uses a new attempt identity');await page.close();
+  }
+  for(const localAbsence of ['retained','unreadable']){
+   const page=await fresh();await page.evaluate(result=>window.fixture.set({stocktakeOnly:true,auditedCase:'needs_review',localAbsence:result}),localAbsence);
+   const panel=page.getByRole('region',{name:'Opening stocktake'});
+   await panel.getByLabel('Retired till evidence review').fill('The retired profiles have no final upload receipt.');
+   await panel.getByRole('button',{name:'Start physical stocktake'}).click();
+   await panel.getByRole('alert').filter({hasText:localAbsence==='retained'?/already has a saved opening/:/action could not be confirmed/}).waitFor();
+   assert.equal(await page.evaluate(()=>window.fixture.auditCalls.length),0);
+   assert.equal(await panel.getByRole('button',{name:'Confirm uploads and open the count'}).count(),0);
+   passed++;console.log('PASS local opening preflight remains on the review screen without a pause for '+localAbsence);await page.close();
   }
   {
    const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',enrollmentCase:'retired'}));
