@@ -11,7 +11,7 @@ const { StockEventAuthority } = require("./stock-event-authority.cjs");
 const { createStockCoverageFrontierRuntime } = require("./stock-coverage-frontier-runtime.cjs");
 const { operationsScope, pilotEnrollment } = require("./sync/grouped-store-settings.cjs");
 const { recordId } = require("./sync/uuid-fields.cjs");
-const { fail } = require("./db/stock-history-contract.cjs");
+const { fail, identifier } = require("./db/stock-history-contract.cjs");
 
 const table = "stock_history_movements";
 const unsignedErrors = new Set([
@@ -243,25 +243,65 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
     return result;
   }
 
-  async function resumeConfiguredOpening(branchId, runInstall) {
+  async function resumeConfiguredOpening(branchId, runInstall, assertCurrent) {
     const state = await refreshPreopeningScope(branchId);
-    if (!state?.automaticRollout || !state.observer?.stocktake || state.openingComplete || openingAttempt ||
+    const databaseId = state?.databaseId ?? active?.databaseGuid;
+    if (!databaseId) return;
+    const { hasVerifiedOpening } = createStockHistoryInstaller(manager, databaseId);
+    const retained = () => {
+      if (state) state.localOpeningPresent = true;
+      return { state: "retained", reason: "HOSTED_OPENING_NOT_EXPORTED" };
+    };
+    if (await hasVerifiedOpening(branchId, assertCurrent)) return retained();
+    if (!state?.automaticRollout || !state.observer?.stocktake || state.openingComplete || state.localOpeningPresent || openingAttempt ||
         !session.hasLevel("admin") || performance.now() < (state.nextOpeningAttempt ?? 0)) return;
     const epoch = session.epoch();
     state.nextOpeningAttempt = performance.now() + 30_000;
-    openingAttempt = runInstall(assertLease => {
+    openingAttempt = runInstall(async assertLease => {
       const current = () => assertLease() === true && session.epoch() === epoch && session.hasLevel("admin") &&
         preopeningScope === state && performance.now() < state.approvedUntil && sameSource(state.source, operationsSource());
       if (!current()) return;
+      const guard = () => {
+        assertCurrent();
+        if (!current()) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
+      };
+      if (await hasVerifiedOpening(branchId, guard)) return retained();
+      // A missing export is not proof of absence. The existing hosted
+      // rollout transaction still decides eligibility and recovers its receipt.
+      guard();
       return state.observer.stocktake.finishOpening({ assertLease: current,
         coordinated: state.coordinatedRollout, coordinator: state.rolloutCoordinator });
     });
     try {
       const result = await openingAttempt;
+      if (result?.state === "retained") return result;
       if (result?.state === "verified") state.openingComplete = true;
       else if (result?.reason === "ROLLOUT_WINDOW_CLOSED" || result?.reason === "ROLLOUT_LEASE_ENDED")
         state.nextOpeningAttempt = performance.now() + 300_000;
     } finally { openingAttempt = null; }
+  }
+
+  async function releasePublishedOpening(manifest, scope, runInstall, assertCurrent) {
+    const [openingId, , , , , , , , rawWatermarks] = manifest.baseline;
+    const evidence = JSON.parse(rawWatermarks);
+    if (evidence.kind !== "fenced_rollout_snapshot" || evidence.projectOrigin !== scope.projectOrigin ||
+        !Array.isArray(evidence.proofs)) return;
+    const proof = evidence.proofs.find(item => item?.terminalId === scope.terminalId);
+    if (!proof || identifier(proof.fenceGeneration, true) !== proof.fenceGeneration) return;
+    const state = await refreshPreopeningScope(scope.branchId);
+    if (!state?.observer?.stocktake || state.databaseId !== proof.databaseId || state.openingComplete) return;
+    await runInstall(async assertLease => {
+      function current() {
+        assertCurrent();
+        return assertLease() === true && session.hasLevel("admin") && preopeningScope === state &&
+          performance.now() < state.approvedUntil && sameSource(state.source, operationsSource());
+      }
+      if (!current()) return;
+      // The exact existing release receipt can remove a retained fence.
+      // This path never calls the endpoint that can start a new rollout.
+      await state.observer.stocktake.release({ assertLease: current, stocktakeId: openingId, fenceGeneration: proof.fenceGeneration });
+      if (current()) state.openingComplete = true;
+    });
   }
 
   return Object.freeze({
@@ -328,13 +368,26 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
           if (session.epoch() !== epoch || !session.hasPosAuthority()) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
         };
         const scope = { branchId, terminalId: recordId(source.terminal.tokenId), projectOrigin: source.project.projectOrigin };
-        try { await resumeConfiguredOpening(branchId, runInstall); }
-        catch { /* A temporary opening refusal must leave normal report download available. */ }
-        guard();
         return reader(scope, guard, work => runInstall(assertLease => work(() => {
           guard();
           if (assertLease() !== true) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
-        })));
+        })), {
+          onMissing: async () => {
+            if (!session.hasLevel("admin")) return;
+            try { return await resumeConfiguredOpening(branchId, runInstall, guard); }
+            catch (error) {
+              if (error?.code !== "ESTOCK_STOCKTAKE_FENCE_UNAVAILABLE") throw error;
+            }
+          },
+          onPublished: async manifest => {
+            if (!session.hasLevel("admin")) return;
+            try { await releasePublishedOpening(manifest, scope, runInstall, guard); }
+            catch (error) {
+              if (!["ESTOCK_STOCKTAKE_FENCE_UNAVAILABLE", "ESTOCK_STOCKTAKE_FENCE_CLOSED",
+                "STOCK_CUTOVER_LEASE_CLOSED"].includes(error?.code)) throw error;
+            }
+          },
+        });
       })().finally(() => { downloading = null; });
       return downloading;
     },

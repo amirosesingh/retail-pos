@@ -1,6 +1,7 @@
 SET NOCOUNT ON;
 DECLARE @local_cursor bigint,@committed bigint,@installed_generation bigint,@installed_revision nvarchar(64),
- @installed_project nvarchar(400),@installed_terminal nvarchar(128),@watermarks nvarchar(max),@existing_branch nvarchar(128);
+ @installed_project nvarchar(400),@installed_terminal nvarchar(128),@watermarks nvarchar(max),@existing_branch nvarchar(128),
+ @installed_baseline uniqueidentifier,@installed_state nvarchar(16),@installed_through decimal(20,0);
 DECLARE @baseline_id uniqueidentifier=CONVERT(uniqueidentifier,@baseline),@first_cursor bigint=CONVERT(bigint,@source_cursor);
 
 -- Parse and check the already verified package before locking the report head.
@@ -33,6 +34,7 @@ IF (SELECT COUNT_BIG(*) FROM #StockDownloadOpenings)<>@expected_pairs
 END;
 
 SELECT @local_cursor=local_committed_cursor,@committed=committed_cursor,@watermarks=terminal_watermarks,@existing_branch=store_id,
+ @installed_baseline=baseline_id,@installed_state=coverage_state,@installed_through=coverage_through_ticks,
  @installed_generation=TRY_CONVERT(bigint,JSON_VALUE(terminal_watermarks,'$.stockHistoryDownload.coverageGeneration')),
  @installed_revision=JSON_VALUE(terminal_watermarks,'$.stockHistoryDownload.revision'),
  @installed_project=JSON_VALUE(terminal_watermarks,'$.stockHistoryDownload.projectOrigin'),
@@ -45,7 +47,11 @@ IF (@existing_branch IS NOT NULL AND CONVERT(varbinary(max),@existing_branch)<>C
 IF @installed_generation>CONVERT(bigint,@generation)
  OR (@installed_generation=CONVERT(bigint,@generation) AND @revision IS NOT NULL AND COALESCE(@installed_revision,'')<>@revision)
  THROW 51031,'STOCK_HISTORY_DOWNLOAD_STALE',1;
-IF @installed_generation=CONVERT(bigint,@generation) AND (@revision IS NULL OR @installed_revision=@revision)
+IF @installed_generation=CONVERT(bigint,@generation) AND (@revision IS NULL OR
+ (@installed_revision=@revision AND @installed_baseline=@baseline_id AND EXISTS(
+  SELECT 1 FROM dbo.stock_history_baselines WITH(HOLDLOCK) WHERE id=@baseline_id
+   AND CONVERT(varbinary(max),store_id)=CONVERT(varbinary(max),@branch)
+   AND verification_state=N'verified' AND evidence_hash=@evidence_hash)))
  BEGIN SELECT N'unchanged' status; RETURN; END;
 
 IF @revision IS NULL
@@ -57,7 +63,26 @@ BEGIN
  SELECT N'withdrawn' status; RETURN;
 END;
 
-IF @committed>CONVERT(bigint,@head_cursor) THROW 51031,'STOCK_HISTORY_DOWNLOAD_STALE',1;
+-- An audited opening-only manifest certifies its cutoff. It can repair a
+-- withdrawn head but cannot erase a locally retained certified period.
+IF @opening_only=1 AND @installed_state=N'complete' AND @installed_through>=CONVERT(decimal(20,0),@coverage_through)
+ AND EXISTS(SELECT 1 FROM dbo.stock_history_baselines WITH(HOLDLOCK) WHERE id=@baseline_id
+  AND CONVERT(varbinary(max),store_id)=CONVERT(varbinary(max),@branch) AND verification_state=N'verified' AND evidence_hash=@evidence_hash)
+ BEGIN SELECT N'unchanged' status; RETURN; END;
+IF @committed>CONVERT(bigint,@head_cursor) AND (@opening_only=0 OR NOT EXISTS(
+ SELECT 1 FROM dbo.stock_history_baselines WITH(HOLDLOCK) WHERE id=@baseline_id
+  AND CONVERT(varbinary(max),store_id)=CONVERT(varbinary(max),@branch) AND verification_state=N'verified' AND evidence_hash=@evidence_hash))
+ THROW 51031,'STOCK_HISTORY_DOWNLOAD_STALE',1;
+-- Keep the first accepted opening even if restored report-head metadata is
+-- missing. Later certified coverage in older formats can still select its
+-- own cutoff when it does not supersede an accepted rollout opening.
+IF EXISTS(SELECT 1 FROM dbo.stock_history_baselines WITH(UPDLOCK,HOLDLOCK)
+ WHERE store_id=@branch AND CONVERT(varbinary(max),store_id)=CONVERT(varbinary(max),@branch)
+  AND verification_state=N'verified' AND id<>@baseline_id
+  AND (cutoff_ticks=CONVERT(decimal(20,0),@cutoff_ticks)
+   OR (JSON_VALUE(@baseline_watermarks,'$.kind') IN (N'fenced_rollout_snapshot',N'paused_physical_stocktake')
+    AND JSON_VALUE(terminal_watermarks,'$.kind') IN (N'fenced_rollout_snapshot',N'paused_physical_stocktake'))))
+ THROW 51031,'STOCK_HISTORY_DOWNLOAD_OPENING_ID_CONFLICT',1;
 IF EXISTS(SELECT 1 FROM dbo.stock_history_baselines WHERE id=@baseline_id)
 BEGIN
  IF EXISTS(SELECT CONVERT(varbinary(max),store_id),cutoff_at_raw,cutoff_ticks,captured_at_raw,captured_ticks,source_cursor,
@@ -97,8 +122,8 @@ IF EXISTS(SELECT 1 FROM #StockDownloadMovements incoming JOIN dbo.stock_history_
    incoming.effective_at_raw,incoming.effective_ticks,incoming.recorded_at_raw,incoming.recorded_ticks,
    CONVERT(varbinary(max),incoming.product_name),CONVERT(varbinary(max),incoming.sku),CONVERT(varbinary(max),incoming.barcode),
    incoming.clock_state,CONVERT(varbinary(64),incoming.payload_hash),CONVERT(varbinary(max),incoming.payload_json),incoming.ingested_cursor,incoming.ingested_at))
- OR EXISTS(SELECT 1 FROM dbo.stock_history_movements saved WHERE saved.store_id=@branch AND saved.ingested_cursor>@first_cursor
-  AND NOT EXISTS(SELECT 1 FROM #StockDownloadMovements incoming WHERE incoming.id=saved.id AND incoming.ingested_cursor=saved.ingested_cursor))
+ OR (@opening_only=0 AND EXISTS(SELECT 1 FROM dbo.stock_history_movements saved WHERE saved.store_id=@branch AND saved.ingested_cursor>@first_cursor
+  AND NOT EXISTS(SELECT 1 FROM #StockDownloadMovements incoming WHERE incoming.id=saved.id AND incoming.ingested_cursor=saved.ingested_cursor)))
  THROW 51031,'STOCK_HISTORY_DOWNLOAD_MOVEMENT_CONFLICT',1;
 
 DECLARE @inserted bigint=0;
@@ -111,7 +136,9 @@ INSERT dbo.stock_history_movements(id,operation_id,product_id,store_id,terminal_
  FROM #StockDownloadMovements incoming WHERE NOT EXISTS(SELECT 1 FROM dbo.stock_history_movements saved WHERE saved.id=incoming.id);
 SET @inserted=@@ROWCOUNT;
 IF @existing_branch IS NULL INSERT dbo.stock_history_heads(store_id) VALUES(@branch);
-UPDATE dbo.stock_history_heads SET baseline_id=@baseline_id,committed_cursor=@head_cursor,coverage_state=@coverage_state,
+UPDATE dbo.stock_history_heads SET baseline_id=@baseline_id,
+ committed_cursor=CASE WHEN @opening_only=1 AND committed_cursor>CONVERT(bigint,@head_cursor) THEN committed_cursor ELSE @head_cursor END,
+ coverage_state=@coverage_state,
  coverage_from_ticks=@coverage_from,coverage_through_ticks=@coverage_through,local_committed_cursor=local_committed_cursor+@inserted,
  coverage_generation=coverage_generation+1,terminal_watermarks=JSON_MODIFY(terminal_watermarks,'$.stockHistoryDownload',JSON_QUERY(@provenance)),
  updated_at=SYSDATETIMEOFFSET() WHERE store_id=@branch;

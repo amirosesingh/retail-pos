@@ -4,17 +4,51 @@ const contract = require("./stock-history-contract.cjs");
 const { StockHistoryStore } = require("./stock-history.cjs");
 const installSql = readFileSync(join(__dirname, "stock-history-download-install.sql"), "utf8");
 
+function isAuditedOpeningOnly(manifest, scope) {
+  if (!manifest || manifest.coverageState !== "complete" || manifest.coverageFrom !== manifest.coverageThrough ||
+      manifest.headCursor !== manifest.baseline[3] || manifest.baseline[4] !== "physical_count") return false;
+  const evidence = JSON.parse(manifest.baseline[8]);
+  return evidence.kind === "paused_physical_stocktake" &&
+    evidence.retiredOpeningResolution === "forward_only_unverified_prior_history" &&
+    typeof evidence.retiredApprovalHash === "string" && /^[a-f0-9]{64}$/.test(evidence.retiredApprovalHash) &&
+    evidence.stocktakeId === manifest.baseline[0] && evidence.custodyHash === manifest.baseline[7] &&
+    evidence.projectOrigin === scope.projectOrigin;
+}
+
 function createStockHistoryInstaller(manager, databaseGuid) {
+  async function hasVerifiedOpening(branchId, assertCurrent) {
+    const store = new StockHistoryStore(manager, { assertCurrent, expectedDatabaseGuid: databaseGuid });
+    const pool = manager.pool;
+    if (!(await store.capability(pool)).available) contract.fail("ESTOCK_HISTORY_SCHEMA_UNAVAILABLE");
+    const { recordset } = await store.request(pool).input("branch", manager.sql().NVarChar(128), branchId).query(
+      "SELECT CONVERT(bit, CASE WHEN EXISTS(SELECT 1 FROM dbo.stock_history_baselines " +
+      "WHERE store_id=@branch AND CONVERT(varbinary(max),store_id)=CONVERT(varbinary(max),@branch) " +
+      "AND verification_state=N'verified') THEN 1 ELSE 0 END) present;");
+    assertCurrent();
+    if (manager.pool !== pool || typeof recordset?.[0]?.present !== "boolean")
+      contract.fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
+    return recordset[0].present;
+  }
+
   async function current(manifest, scope, assertCurrent) {
     const store = new StockHistoryStore(manager, { assertCurrent, expectedDatabaseGuid: databaseGuid });
     const pool = manager.pool;
     if (!(await store.capability(pool)).available) contract.fail("ESTOCK_HISTORY_SCHEMA_UNAVAILABLE");
-    const { recordset } = await store.request(pool).input("branch", manager.sql().NVarChar(128), scope.branchId).query(`
-      SELECT store_id, JSON_VALUE(terminal_watermarks,'$.stockHistoryDownload.projectOrigin') project_origin,
-       JSON_VALUE(terminal_watermarks,'$.stockHistoryDownload.terminalId') terminal_id,
-       JSON_VALUE(terminal_watermarks,'$.stockHistoryDownload.revision') revision,
-       JSON_VALUE(terminal_watermarks,'$.stockHistoryDownload.coverageGeneration') generation
-      FROM dbo.stock_history_heads WHERE store_id=@branch;`);
+    const openingOnly = isAuditedOpeningOnly(manifest, scope);
+    const { recordset } = await store.request(pool)
+      .input("branch", manager.sql().NVarChar(128), scope.branchId)
+      .input("retained_baseline", manager.sql().NVarChar(36), openingOnly ? manifest.baseline[0] : null).query(`
+      SELECT h.store_id, JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.projectOrigin') project_origin,
+       JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.terminalId') terminal_id,
+       JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.revision') revision,
+       JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.coverageGeneration') generation,
+       LOWER(CONVERT(nvarchar(36),b.id)) baseline_id,b.evidence_hash,h.coverage_state,
+       CONVERT(nvarchar(21),h.coverage_through_ticks) coverage_through,retained.evidence_hash retained_evidence
+      FROM dbo.stock_history_heads h LEFT JOIN dbo.stock_history_baselines b ON b.id=h.baseline_id
+       AND CONVERT(varbinary(max),b.store_id)=CONVERT(varbinary(max),h.store_id) AND b.verification_state=N'verified'
+      LEFT JOIN dbo.stock_history_baselines retained ON retained.id=CONVERT(uniqueidentifier,@retained_baseline)
+       AND CONVERT(varbinary(max),retained.store_id)=CONVERT(varbinary(max),h.store_id) AND retained.verification_state=N'verified'
+      WHERE h.store_id=@branch;`);
     assertCurrent();
     const row = recordset?.[0];
     if (!row) return false;
@@ -23,7 +57,10 @@ function createStockHistoryInstaller(manager, databaseGuid) {
     if (row.generation !== null && (BigInt(row.generation) > BigInt(manifest.coverageGeneration) ||
         (row.generation === manifest.coverageGeneration && row.revision !== manifest.revision)))
       contract.fail("ESTOCK_HISTORY_DOWNLOAD_STALE");
-    return row.revision === manifest.revision && row.generation === manifest.coverageGeneration;
+    if (openingOnly && row.retained_evidence === manifest.baseline[7] && row.coverage_state === "complete" &&
+        row.coverage_through !== null && BigInt(row.coverage_through) >= BigInt(manifest.coverageThrough)) return true;
+    return row.baseline_id === manifest.baseline[0] && row.evidence_hash === manifest.baseline[7] &&
+      row.revision === manifest.revision && row.generation === manifest.coverageGeneration;
   }
 
   async function apply(staged, scope, generation, assertCurrent) {
@@ -47,6 +84,7 @@ function createStockHistoryInstaller(manager, databaseGuid) {
       text("project", scope.projectOrigin, 400);
       text("generation", generation, 19);
       text("revision", revision, 64);
+      request.input("opening_only", sql.Bit, isAuditedOpeningOnly(manifest, scope));
       text("provenance", JSON.stringify({ projectOrigin: scope.projectOrigin, terminalId: scope.terminalId,
         coverageGeneration: generation, revision, snapshotId: manifest?.snapshotId ?? null,
         ...(manifest?.coverageState === "recorded" ? { recorded: true, headCursor: manifest.headCursor } : {}) }), sql.MAX);
@@ -91,7 +129,7 @@ function createStockHistoryInstaller(manager, databaseGuid) {
   }
 
   return {
-    current,
+    current, hasVerifiedOpening,
     install: (staged, scope, assertCurrent) => apply(staged, scope, staged.manifest.coverageGeneration, assertCurrent),
     withdraw: (generation, scope, assertCurrent) => apply(null, scope, generation, assertCurrent),
   };

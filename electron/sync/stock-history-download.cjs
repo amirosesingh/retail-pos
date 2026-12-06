@@ -155,7 +155,7 @@ function appendPage(staged, response, scope) {
 
 function createStockHistoryDownloader({ request, current, install, withdraw, now = Date.now }) {
   let staged = null, nextAt = 0;
-  const download = async (scope, assertCurrent, runInstall = work => work(assertCurrent)) => {
+  const download = async (scope, assertCurrent, runInstall = work => work(assertCurrent), { onMissing, onPublished } = {}) => {
     if (now() < nextAt) return null;
     try {
       const manifestRead = () => request(stockHistoryDownloadRequest(scope));
@@ -165,7 +165,13 @@ function createStockHistoryDownloader({ request, current, install, withdraw, now
       if (!manifest || manifest.withdrawal !== undefined) {
         staged = null;
         nextAt = now() + RETRY_AFTER;
-        if (!manifest) return null;
+        if (!manifest) {
+          // An unavailable connection, coverage withdrawal, or a published
+          // manifest is never permission to attempt a first opening.
+          const retained = await onMissing?.();
+          assertCurrent();
+          return retained ?? null;
+        }
         const checked = performance.now();
         return await runInstall(guard => {
           guard();
@@ -178,6 +184,8 @@ function createStockHistoryDownloader({ request, current, install, withdraw, now
         nextAt = now() + RETRY_AFTER;
         return null;
       }
+      await onPublished?.(manifest);
+      assertCurrent();
       const sourceKey = JSON.stringify(scopeFields.map(key => scope[key]));
       if (!staged || staged.manifest.revision !== manifest.revision || staged.sourceKey !== sourceKey)
         staged = { ...beginDownload(manifest), sourceKey };

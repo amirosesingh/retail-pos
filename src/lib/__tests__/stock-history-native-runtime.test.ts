@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 const require = createRequire(import.meta.url);
 const { createStockHistoryRuntime, installedStockHistoryEnrollment } = require("../../../electron/stock-history-runtime.cjs");
 const { SyncCoordinator } = require("../../../electron/sync/coordinator.cjs");
+const { StockHistoryStore } = require("../../../electron/db/stock-history.cjs");
+const { instant } = require("../../../electron/db/stock-history-contract.cjs");
 
 const enrollment = {
   branchId: "pilot-a",
@@ -35,10 +37,10 @@ function fixture(configured: typeof enrollment | null = enrollment, allowPreopen
     input() { return this; }
     query = query;
   }
-  const manager = { pool, sql: () => ({ Request }) };
+  const manager = { pool, sql: () => ({ Request, NVarChar: () => undefined }) };
   const prepareKey = vi.fn();
   const signStockEvent = vi.fn(() => ({ signature: "fixture-stock-proof" }));
-  const stocktakeBackend = withCutover ? { loadLease: vi.fn(), drain: vi.fn() } : undefined;
+  const stocktakeBackend = withCutover ? { loadLease: vi.fn(), drain: vi.fn(), resumeRollout: vi.fn() } : undefined;
   const runtime = createStockHistoryRuntime({
     enrollment: configured, allowPreopening, manager, cloud, stocktakeBackend, keys: { prepare: prepareKey, signStockEvent },
     session: { hasPosAuthority: () => true, identity: () => person, epoch: () => epoch, hasPermission: vi.fn(() => true),
@@ -111,7 +113,15 @@ describe("Main stock history pilot scope", () => {
     f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: enrollment.databaseGuid });
     f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId: enrollment.branchId,
       terminalId: enrollment.terminalId, projectOrigin: enrollment.projectOrigin, manifest: null });
-    await f.runtime.download({ branchId: enrollment.branchId, runInstall: vi.fn() });
+    const capability = vi.spyOn(StockHistoryStore.prototype, "capability").mockResolvedValueOnce({ available: true });
+    f.query.mockResolvedValueOnce({ recordset: [{ present: false }] });
+    try {
+      await f.runtime.download({ branchId: enrollment.branchId, runInstall: vi.fn() });
+    } finally {
+      capability.mockRestore();
+    }
+    // The arm request below must prove the hosted lease before querying SQL.
+    f.query.mockClear();
     await expect(f.runtime.stocktake("approve-financial", request)).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_INVALID" });
     await expect(f.runtime.stocktake("arm", request)).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_SCOPE" });
     expect(f.stocktakeBackend?.loadLease).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -123,22 +133,114 @@ describe("Main stock history pilot scope", () => {
   });
 
   it("runs the approved one-time opening only for the current administrator when the exclusive lane is acquired", async () => {
-    const f = fixture(null, true, true);
-    f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: enrollment.databaseGuid, automaticRollout: true });
-    f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId: enrollment.branchId,
-      terminalId: enrollment.terminalId, projectOrigin: enrollment.projectOrigin, manifest: null });
+    const staff = fixture(null, true, true), f = fixture(null, true, true);
+    for (const source of [staff, f]) {
+      source.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: enrollment.databaseGuid, automaticRollout: true });
+      source.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId: enrollment.branchId,
+        terminalId: enrollment.terminalId, projectOrigin: enrollment.projectOrigin, manifest: null });
+    }
     const runInstall = vi.fn(async (work: (ownsLease: () => boolean) => unknown) => {
       f.switchActor();
       return work(() => true);
     });
-    await f.runtime.download({ branchId: enrollment.branchId, runInstall });
+    await staff.runtime.download({ branchId: enrollment.branchId, runInstall });
     expect(runInstall).not.toHaveBeenCalled();
     f.person.level = "admin";
-    await expect(f.runtime.download({ branchId: enrollment.branchId, runInstall }))
-      .rejects.toMatchObject({ code: "ESTOCK_HISTORY_CONTEXT_CHANGED" });
-    expect(runInstall).toHaveBeenCalledTimes(1);
+    const capability = vi.spyOn(StockHistoryStore.prototype, "capability").mockResolvedValueOnce({ available: true });
+    f.query.mockResolvedValueOnce({ recordset: [{ present: false }] });
+    try {
+      await expect(f.runtime.download({ branchId: enrollment.branchId, runInstall }))
+        .rejects.toMatchObject({ code: "ESTOCK_HISTORY_CONTEXT_CHANGED" });
+      expect(runInstall).toHaveBeenCalledTimes(1);
+      expect(f.query).toHaveBeenCalledTimes(1);
+      expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
+    } finally {
+      capability.mockRestore();
+    }
+  });
+
+  it("does not attempt an opening or change saved evidence while the cloud is unreachable", async () => {
+    const f = fixture(null, true, true);
+    const { branchId, databaseGuid } = enrollment;
+    f.person.level = "admin";
+    f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: databaseGuid, automaticRollout: true });
+    f.cloud.downloadStockHistory.mockRejectedValue(new Error("Cloud disconnected"));
+    const runInstall = vi.fn();
+    await expect(f.runtime.download({ branchId, runInstall })).rejects.toThrow("Cloud disconnected");
+    expect(runInstall).not.toHaveBeenCalled();
     expect(f.query).not.toHaveBeenCalled();
     expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
+  });
+
+  it("preserves the scoped SQL failure when checking whether a local opening exists", async () => {
+    const f = fixture(null, true, true);
+    const { branchId, terminalId, projectOrigin, databaseGuid } = enrollment;
+    f.person.level = "admin";
+    f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: databaseGuid, automaticRollout: true });
+    f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId, terminalId, projectOrigin, manifest: null });
+    const capability = vi.spyOn(StockHistoryStore.prototype, "capability").mockResolvedValueOnce({ available: true });
+    f.query.mockRejectedValueOnce(Object.assign(new Error("SQL access denied"), { code: "ELOGIN" }));
+    const runInstall = vi.fn();
+    try {
+      await expect(f.runtime.download({ branchId, runInstall })).rejects.toMatchObject({ code: "ELOGIN" });
+      expect(runInstall).not.toHaveBeenCalled();
+      expect(f.stocktakeBackend?.resumeRollout).not.toHaveBeenCalled();
+    } finally {
+      capability.mockRestore();
+    }
+  });
+
+  it.each([true, false])("retains the verified SQL opening without a hosted export and rollout approval %s", async automaticRollout => {
+    const f = fixture(null, true, true);
+    const { branchId, terminalId, projectOrigin, databaseGuid } = enrollment;
+    f.person.level = "admin";
+    f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: databaseGuid, automaticRollout });
+    f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId, terminalId, projectOrigin, manifest: null });
+    const capability = vi.spyOn(StockHistoryStore.prototype, "capability").mockResolvedValueOnce({ available: true });
+    f.query.mockResolvedValueOnce({ recordset: [{ present: true }] });
+    const runInstall = vi.fn(async (work: (ownsLease: () => boolean) => unknown) => work(() => true));
+    try {
+      await expect(f.runtime.download({ branchId, runInstall }))
+        .resolves.toEqual({ state: "retained", reason: "HOSTED_OPENING_NOT_EXPORTED" });
+      expect(runInstall).not.toHaveBeenCalled();
+      expect(f.query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("verification_state=N'verified'"));
+      expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
+      expect(f.stocktakeBackend?.resumeRollout).not.toHaveBeenCalled();
+    } finally {
+      capability.mockRestore();
+    }
+  });
+
+  it("looks up the exact published release when rebuilding a replica, without starting a new rollout", async () => {
+    const f = fixture(null, true, true);
+    const { branchId, terminalId, projectOrigin, databaseGuid } = enrollment;
+    f.person.level = "admin";
+    f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: databaseGuid, automaticRollout: true });
+    const at = "2026-11-20T00:00:00.0000000Z", ticks = String(instant(at));
+    const baseline = [operation, at, at, "0", "system_snapshot", 0, "reviewer", "a".repeat(64),
+      JSON.stringify({ kind: "fenced_rollout_snapshot", projectOrigin,
+        proofs: [{ terminalId, databaseId: databaseGuid, fenceGeneration: product }] })];
+    const manifest = { snapshotId: actor, headCursor: "0", coverageGeneration: "12", coverageState: "complete",
+      coverageFrom: ticks, coverageThrough: ticks, baseline, pages: [],
+      revision: createHash("sha256").update(JSON.stringify([actor, projectOrigin, branchId, terminalId,
+        "0", "12", "complete", ticks, ticks, baseline, []])).digest("hex") };
+    f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId, terminalId, projectOrigin, manifest });
+    const capability = vi.spyOn(StockHistoryStore.prototype, "capability").mockResolvedValueOnce({ available: true });
+    f.query.mockResolvedValueOnce({ recordset: [] });
+    f.stocktakeBackend?.loadLease.mockRejectedValueOnce(Object.assign(new Error("Local fence expired"),
+      { code: "STOCK_CUTOVER_LEASE_CLOSED" }));
+    const runInstall = vi.fn()
+      .mockImplementationOnce(async (work: (ownsLease: () => boolean) => unknown) => work(() => true))
+      .mockResolvedValueOnce("installed");
+    try {
+      await expect(f.runtime.download({ branchId, runInstall })).resolves.toBe("installed");
+      expect(f.stocktakeBackend?.loadLease).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        stocktakeId: operation, terminalId, databaseId: databaseGuid, branchId, projectOrigin,
+      }), "release");
+      expect(f.stocktakeBackend?.resumeRollout).not.toHaveBeenCalled();
+    } finally {
+      capability.mockRestore();
+    }
   });
 
   it("downloads the opening through the existing replica path for the approved ordinary till", async () => {
@@ -161,10 +263,17 @@ describe("Main stock history pilot scope", () => {
     f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId, terminalId, projectOrigin, manifest: null });
     const runInstall = vi.fn().mockRejectedValue(Object.assign(new Error("Fence is temporarily unavailable"),
       { code: "ESTOCK_STOCKTAKE_FENCE_UNAVAILABLE" }));
-    await expect(f.runtime.download({ branchId, runInstall })).resolves.toBeNull();
-    expect(f.runtime.capture).not.toBeNull();
-    expect(runInstall).toHaveBeenCalledTimes(1);
-    expect(f.cloud.downloadStockHistory).toHaveBeenCalledExactlyOnceWith({ action: "manifest", version: 1, branchId, terminalId });
+    const capability = vi.spyOn(StockHistoryStore.prototype, "capability").mockResolvedValueOnce({ available: true });
+    f.query.mockResolvedValueOnce({ recordset: [{ present: false }] });
+    try {
+      await expect(f.runtime.download({ branchId, runInstall })).resolves.toBeNull();
+      expect(f.runtime.capture).not.toBeNull();
+      expect(runInstall).toHaveBeenCalledTimes(1);
+      expect(f.cloud.downloadStockHistory).toHaveBeenCalledExactlyOnceWith({ action: "manifest", version: 1, branchId, terminalId });
+    } finally {
+      capability.mockRestore();
+    }
+    f.query.mockClear();
 
     const begin = vi.fn().mockRejectedValue(Object.assign(new Error("First-opening evidence lock"), { code: "ESTOCK_FRONTIER_BUSY" }));
     vi.spyOn(f.manager, "sql").mockReturnValue({
@@ -185,10 +294,16 @@ describe("Main stock history pilot scope", () => {
     f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: actor, automaticRollout: true });
     f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId, terminalId, projectOrigin, manifest: null });
     const runInstall = vi.fn();
-    await expect(f.runtime.download({ branchId, runInstall })).resolves.toBeNull();
-    expect(runInstall).not.toHaveBeenCalled();
-    expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
-    expect(f.cloud.downloadStockHistory).toHaveBeenCalledTimes(1);
+    const capability = vi.spyOn(StockHistoryStore.prototype, "capability").mockResolvedValueOnce({ available: true });
+    f.query.mockResolvedValueOnce({ recordset: [{ present: false }] });
+    try {
+      await expect(f.runtime.download({ branchId, runInstall })).resolves.toBeNull();
+      expect(runInstall).not.toHaveBeenCalled();
+      expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
+      expect(f.cloud.downloadStockHistory).toHaveBeenCalledTimes(1);
+    } finally {
+      capability.mockRestore();
+    }
   });
 
   it("rejects a foreign source before querying SQL or loading authority", async () => {
