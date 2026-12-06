@@ -82,9 +82,10 @@ describe("Inventory column filtering", () => {
     expect(source.indexOf("inventoryColumnsMatch(columnValues, columnFilters,")).toBeLessThan(source.indexOf("usePagination(rows, 25)"));
     expect(table).toContain("clientDataControls && !onColumnFiltersChange");
     expect(source).toContain('aria-label="Search products"');
-    expect(source).toContain("currentStockColumnQuantity === null && branchInventoryArchived(p, state.currentStoreId) !== showArchived");
-    expect(source).toContain("disabled={currentStockColumnQuantity !== null}");
-    expect(source).toContain("searching Active and Archive");
+    expect(source).toContain("!searchingBothViews && branchInventoryArchived(p, state.currentStoreId) !== showArchived");
+    expect(source).toContain("currentStockColumnQuantity !== null || searchingProducts");
+    expect(source).toContain("disabled={searchingBothViews}");
+    expect(source).toContain("Searching Active and Archive");
     expect(source).toContain("Other filters still apply.");
   });
 });

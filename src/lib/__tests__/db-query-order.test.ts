@@ -94,6 +94,15 @@ describe("routed query ordering", () => {
     expect(page).toHaveBeenCalledOnce();
   });
 
+  it("reads verified receipt membership with full hosted product reloads", async () => {
+    page.mockResolvedValue({ data: [{ id: "p", verified_receiving_catalogue_store_ids: ["branch-a"] }], error: null });
+    expect(await routedQuery("products", { in: { column: "id", values: ["p"] }, limit: 1 }))
+      .toEqual([{ id: "p", verified_receiving_catalogue_store_ids: ["branch-a"] }]);
+    expect(projections[0]).toContain("verified_receiving_catalogue_store_ids");
+    await routedQuery("products", { columns: "id", limit: 1 });
+    expect(projections.at(-1)).toBe("id");
+  });
+
   it("does not count bounded reads and counts an uncapped table only once", async () => {
     await routedQuery("stock_transfers", { limit: 500 });
     expect(counts).toEqual([undefined]);
