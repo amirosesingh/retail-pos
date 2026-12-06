@@ -141,12 +141,13 @@ function registerStocktakeControl({ ipcMain, session, isPosSender, coordinator, 
       trace?.("stage", "admission");
       if (!isPosSender(event) || !session.hasPosAuthority() || !session.hasLevel("admin")) fail("PERMISSION_DENIED");
       const { action, stocktakeId, phase, fenceGeneration } = input ?? {};
-      const expected = tillProof ? ["action"] : ["action", "stocktakeId"];
+      const noStocktakeId = tillProof || action === "opening-absence";
+      const expected = noStocktakeId ? ["action"] : ["action", "stocktakeId"];
       if (action === "prove") expected.push("phase");
       if (action === "release") expected.push("fenceGeneration");
-      if (!input || !(tillProof || ["arm", "prove", "release"].includes(action)) || Object.keys(input).length !== expected.length ||
+      if (!input || !(noStocktakeId || ["arm", "prove", "release"].includes(action)) || Object.keys(input).length !== expected.length ||
           expected.some(key => !Object.hasOwn(input, key)) ||
-          (!tillProof && (typeof stocktakeId !== "string" || !UUID.test(stocktakeId))) ||
+          (!noStocktakeId && (typeof stocktakeId !== "string" || !UUID.test(stocktakeId))) ||
           (action === "prove" && phase !== "arm" && phase !== "confirm") ||
           (action === "release" && (typeof fenceGeneration !== "string" || !UUID.test(fenceGeneration)))) fail("ESTOCK_STOCKTAKE_INVALID");
       const epoch = session.epoch();
@@ -161,7 +162,7 @@ function registerStocktakeControl({ ipcMain, session, isPosSender, coordinator, 
       const result = await coordinator.withExclusive(() => {
         if (!assertLease()) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
         return run(action, {
-          assertLease, ...(tillProof ? { trace } : { stocktakeId: identifier(stocktakeId, true) }),
+          assertLease, ...(trace ? { trace } : {}), ...(!noStocktakeId ? { stocktakeId: identifier(stocktakeId, true) } : {}),
           ...(phase ? { phase } : {}),
           ...(fenceGeneration ? { fenceGeneration: identifier(fenceGeneration, true) } : {}),
         });

@@ -309,6 +309,7 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
     async stocktake(action, request) {
       if (!session.hasLevel("admin")) fail("ESTOCK_STOCKTAKE_UNAVAILABLE");
       if (frontier?.stocktake && sourceContext()) {
+        if (action === "opening-absence") return frontier.stocktake.openingAbsence(request);
         if (action === "enroll") return frontier.stocktake.enroll(request);
         if (action === "approve-financial") return frontier.stocktake.approveFinancial(request);
         if (action === "arm") return frontier.stocktake.arm(request);
@@ -320,6 +321,7 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
       const existing = state?.observer?.stocktake;
       if (!existing || performance.now() >= state.approvedUntil || !sameSource(state.source, operationsSource()))
         fail("ESTOCK_STOCKTAKE_UNAVAILABLE");
+      if (action === "opening-absence") return existing.openingAbsence(request);
       if (action === "arm") return existing.arm(request);
       if (action === "prove") return existing.prove(request);
       if (action === "release") return existing.release(request);

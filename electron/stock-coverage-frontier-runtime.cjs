@@ -161,6 +161,7 @@ function createStockCoverageFrontierRuntime({manager,keys,session,terminal,branc
    return result;
  }
  const stocktake=stocktakeBackend&&Object.freeze({
+  openingAbsence:({assertLease})=>fence.openingAbsence(capture(assertLease,true)),
   enroll:input=>submitTillProof('enroll',input),
   approveFinancial:input=>submitTillProof('approveFinancial',input),
   async arm({assertLease,stocktakeId}){

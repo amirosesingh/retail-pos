@@ -21,6 +21,16 @@ const localDefinitionSql=`
  ) pins(name,digest) WHERE COALESCE(LOWER(CONVERT(char(64),HASHBYTES('SHA2_256',
   CONVERT(varbinary(max),REPLACE(OBJECT_DEFINITION(OBJECT_ID(name)),NCHAR(13)+NCHAR(10),NCHAR(10)))),2)),'')<>digest)
   THROW 51031,'STOCK_HISTORY_STOCKTAKE_SCHEMA_REQUIRED',1;`;
+const openingExistsSql=`/*stocktake:opening-exists*/
+ ${localDefinitionSql}
+ DECLARE @canonical_uuid bit=CASE WHEN DATALENGTH(@branch)=72
+  AND CONVERT(varbinary(max),LOWER(CONVERT(nvarchar(36),TRY_CONVERT(uniqueidentifier,@branch))))=CONVERT(varbinary(max),@branch)
+  THEN 1 ELSE 0 END;
+ SELECT CONVERT(bit,CASE WHEN EXISTS(
+  SELECT 1 FROM dbo.stock_history_baselines WITH(HOLDLOCK,NOWAIT)
+  WHERE (store_id=@branch OR (@canonical_uuid=1 AND LOWER(store_id)=@branch)) AND verification_state=N'verified'
+   AND CONVERT(varbinary(max),CASE WHEN @canonical_uuid=1 THEN LOWER(store_id) ELSE store_id END)=CONVERT(varbinary(max),@branch)
+ ) THEN 1 ELSE 0 END) opening_exists;`;
 const readFenceSql=`/*stocktake:fence*/
  DECLARE @latch int;
  EXEC @latch=sys.sp_getapplock @Resource=N'retail:stock-history:stocktake',@LockMode=N'Shared',@LockOwner=N'Transaction',@LockTimeout=2000;
@@ -44,19 +54,21 @@ function checkedLease(capture,stocktakeId,purpose,value){
  const id=identifier(stocktakeId,true);
  const allowed=purpose==='arm'?['draining','armed']:purpose==='confirm'?['armed']:['draining','armed','released','expired'];
  if(value?.stocktakeId!==id||value.projectOrigin!==capture.binding.projectOrigin||value.branchId!==capture.branchId||
-  value.terminalId!==capture.binding.terminalId||value.databaseId!==capture.databaseId||!allowed.includes(value.state))
+  value.terminalId!==capture.binding.terminalId||value.databaseId!==capture.databaseId||!allowed.includes(value.state)||
+  (Object.hasOwn(value,'auditedOpening')&&value.auditedOpening!==true))
   fail('ESTOCK_STOCKTAKE_SCOPE');
  const issuedAt=stocktakeInstant(value.leaseIssuedAt),expiresAt=stocktakeInstant(value.leaseExpiresAt);
  if(instant(expiresAt)-instant(issuedAt)!==3000000000n)fail('ESTOCK_STOCKTAKE_SCOPE');
- return Object.freeze({id,issuedAt,expiresAt});
+ return Object.freeze({id,issuedAt,expiresAt,auditedOpening:value.auditedOpening===true});
 }
 
 function stocktakeGapHash(capture,lease,phase,claim){
  if(phase!=='arm'&&phase!=='confirm')fail('ESTOCK_STOCKTAKE_SCOPE');
  const inventoryHash=claim.inventoryHash;
- if(inventoryHash!==undefined&&(phase!=='arm'||typeof inventoryHash!=='string'||!(/^[a-f0-9]{64}$/).test(inventoryHash)))
+ if(inventoryHash!==undefined&&(lease.auditedOpening||phase!=='arm'||typeof inventoryHash!=='string'||!(/^[a-f0-9]{64}$/).test(inventoryHash)))
   fail('ESTOCK_STOCKTAKE_SCOPE');
- return hash([inventoryHash===undefined?'stock401-pause-v1':'stock401-pause-v2',phase,capture.binding.projectOrigin,capture.branchId,lease.id,
+ const purpose=lease.auditedOpening?'stock401-audited-pause-v1':inventoryHash===undefined?'stock401-pause-v1':'stock401-pause-v2';
+ return hash([purpose,phase,capture.binding.projectOrigin,capture.branchId,lease.id,
   claim.terminalId,claim.challengeId,claim.databaseId,claim.fenceGeneration,claim.localFencedAt,claim.localExpiresAt,
   ...(inventoryHash===undefined?[]:[inventoryHash])].join('\x1f'));
 }
@@ -154,8 +166,16 @@ function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFronti
   });
  }
 
+ async function verifiedOpeningExists(capture,tx,sql){
+  const {recordset}=await scopedRequest(sql,tx,capture,{id:null}).query(openingExistsSql);
+  capture.assertCurrent();
+  if(recordset?.length!==1||typeof recordset[0].opening_exists!=='boolean')fail('ESTOCK_STOCKTAKE_SCOPE');
+  return recordset[0].opening_exists;
+ }
+
  async function arm(capture,lease){
   return inTransaction(capture,async(tx,sql)=>{
+   if(lease.auditedOpening&&await verifiedOpeningExists(capture,tx,sql))fail('ESTOCK_STOCKTAKE_OPENING_EXISTS');
    await scopedRequest(sql,tx,capture,lease).input('expires',sql.NVarChar(28),lease.expiresAt).query(`/*stocktake:arm*/
     ${localDefinitionSql}
     DECLARE @d uniqueidentifier=CONVERT(uniqueidentifier,@database),@t uniqueidentifier=CONVERT(uniqueidentifier,@terminal),
@@ -202,7 +222,9 @@ function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFronti
 
  async function observe(capture,lease,generation,sign,productIds){
   function verifyClean(snapshot,fence){
-   if(snapshot?.available!==true||snapshot.databaseId!==capture.databaseId||snapshot.branchId!==capture.branchId||
+   if(lease.auditedOpening&&snapshot?.openingAbsent===false)fail('ESTOCK_STOCKTAKE_OPENING_EXISTS');
+   if((lease.auditedOpening&&snapshot?.openingAbsent!==true)||snapshot?.available!==true||
+    snapshot.databaseId!==capture.databaseId||snapshot.branchId!==capture.branchId||
     snapshot.terminalId!==capture.binding.terminalId||snapshot.gapHash!==cleanGapHash||
     !Array.isArray(snapshot.blockers)||snapshot.blockers.length||!snapshot.pending||
     Object.keys(snapshot.pending).length!==emptyCounts.length||emptyCounts.some(key=>snapshot.pending[key]!=='0')||
@@ -261,7 +283,10 @@ function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFronti
  function checkLocalCapability(capture) {
   return inTransaction(capture,(transaction,sql)=>scopedRequest(sql,transaction,capture,{id:null}).query(localDefinitionSql));
  }
- return Object.freeze({arm,drainBeforeProof,observe,release,suppressNormalObservation,enrollmentSnapshot,checkLocalCapability});
+ const openingAbsence=capture=>inTransaction(capture,async(tx,sql)=>({
+  branchId:capture.branchId,openingAbsent:!(await verifiedOpeningExists(capture,tx,sql)),
+ }));
+ return Object.freeze({arm,drainBeforeProof,observe,release,suppressNormalObservation,enrollmentSnapshot,checkLocalCapability,openingAbsence});
 }
 
 module.exports={checkedLease,createStocktakeFence,stocktakeGapHash};
