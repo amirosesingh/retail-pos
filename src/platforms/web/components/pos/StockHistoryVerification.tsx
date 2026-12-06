@@ -23,6 +23,7 @@ import { posTimeZone } from "@/lib/time-zone";
 import { currentPlatform, isWindowsShell } from "@/platform-config/features";
 import { RELEASE_CHANNEL } from "@/lib/release-channel";
 import { ThemedSelect } from "./ThemedSelect";
+import { RetiredTillOpening } from "./RetiredTillOpening";
 
 type Inspection = { running: boolean; report?: StockHistoryPage; verifiedCutoff?: string; error?: string };
 const WEB_VERIFICATION_RETRY_DELAYS_MS = [30_000, 60_000, 120_000, 240_000];
@@ -67,8 +68,8 @@ function CoverageReadout({ report, verifiedCutoff }: { report: StockHistoryPage;
   </div>;
 }
 
-function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: {
-  branchId: string; branchName: string; timeZone: string; mayRecordOpening: boolean;
+function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening, mayReadStocktake, windowsTill }: {
+  branchId: string; branchName: string; timeZone: string; mayRecordOpening: boolean; mayReadStocktake: boolean; windowsTill: boolean;
 }) {
   const inputId = useId();
   const now = new Date();
@@ -84,6 +85,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
   const [enrollmentError, setEnrollmentError] = useState("");
   const [rolloutReadiness, setRolloutReadiness] = useState<StockRolloutReadiness | null>(null);
   const [rolloutReadinessError, setRolloutReadinessError] = useState("");
+  const [auditedStocktake, setAuditedStocktake] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const web = currentPlatform() === "web";
   const lastSyncAt = useSyncExternalStore(subscribeSyncState, () => syncState().lastSyncAt, () => null);
@@ -198,6 +200,8 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
   const retiredHandoverPending = rolloutReadiness?.reasons.includes("ROLLOUT_RETIRED_WRITERS_UNCONFIRMED") ||
     (enrollment?.status === "waiting" && enrollment.reasons.includes("ROLLOUT_RETIRED_WRITERS_UNCONFIRMED"));
   const checksCurrentTime = !web && date === today;
+  const localOpeningAbsent = checksCurrentTime && !inspection?.running && !inspection?.report?.baselineAt &&
+    inspection?.report?.reasons.includes("NO_VERIFIED_OPENING") === true;
   const useDatabaseClock = RELEASE_CHANNEL === "beta" && web;
   const samplesHostedTime = useDatabaseClock && sampleCurrent;
   useEffect(() => {
@@ -262,8 +266,8 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
     {(!inspection && date && !dateError || inspection?.running) && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Checking coverage…</p>}
     {inspection?.error && <p role="alert" className="text-sm text-destructive">{inspection.error}</p>}
     {inspection?.report && <CoverageReadout report={inspection.report} verifiedCutoff={inspection.verifiedCutoff} />}
-    {mayRecordOpening && rolloutReadinessError && <p role="status" className="text-sm text-muted-foreground">{rolloutReadinessError}</p>}
-    {mayRecordOpening && rolloutReadiness && <div className="space-y-1 text-sm text-muted-foreground" role="status">
+    {mayRecordOpening && !auditedStocktake && rolloutReadinessError && <p role="status" className="text-sm text-muted-foreground">{rolloutReadinessError}</p>}
+    {mayRecordOpening && !auditedStocktake && rolloutReadiness && <div className="space-y-1 text-sm text-muted-foreground" role="status">
       {rolloutOpening?.state === "verified" ? <p>
         {rolloutOpening.kind === "database_reconciled" ? "Verified database-reconciled opening" : "Verified opening"} at{" "}
         <time dateTime={rolloutOpening.cutoff}>{new Intl.DateTimeFormat(undefined, { timeZone, dateStyle: "medium", timeStyle: "long" })
@@ -276,8 +280,11 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
             : <p>The current writer checks passed. The registered till can publish the opening automatically during an approved rollout window.</p>}
       </>}
     </div>}
-    {mayRecordOpening && !rolloutOpening && <div className="space-y-2 border-t pt-4">
-      {!retiredHandoverPending && (enrolling || rolloutReadiness?.reasons.includes("ROLLOUT_SCOPE_UNCONFIRMED")) && enrollment?.status !== "enrolled" &&
+    {mayReadStocktake && <RetiredTillOpening branchId={branchId} timeZone={timeZone} windowsTill={windowsTill}
+      showMissingEvidence={Boolean(retiredHandoverPending)} localOpeningAbsent={localOpeningAbsent}
+      onAccepted={restartVerification} onAuditedStatus={setAuditedStocktake} />}
+    {mayRecordOpening && !auditedStocktake && !rolloutOpening && !retiredHandoverPending && <div className="space-y-2 border-t pt-4">
+      {(enrolling || rolloutReadiness?.reasons.includes("ROLLOUT_SCOPE_UNCONFIRMED")) && enrollment?.status !== "enrolled" &&
         <Button type="button" variant="outline" disabled={enrolling || recording} onClick={() => void enrollTill()}>
           {enrolling ? "Enrolling till…" : "Enroll existing till"}
         </Button>}
@@ -287,8 +294,8 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
           : enrollment.reasons.map(stockHistoryExplanation).join(" ")}
       </p>}
       <p className="text-sm text-muted-foreground">The approved rollout saves the location’s existing quantities once at the verified cutoff. Later stock movements build on that opening.</p>
-      {!retiredHandoverPending && <Button type="button" variant="outline" disabled={enrolling || recording || opening?.status === "recorded" || opening?.status === "already_verified"}
-        onClick={() => void recordOpening()}>{recording ? "Recording opening…" : "Record rollout opening"}</Button>}
+      <Button type="button" variant="outline" disabled={!rolloutReadiness || enrolling || recording || opening?.status === "recorded" || opening?.status === "already_verified"}
+        onClick={() => void recordOpening()}>{recording ? "Recording opening…" : "Record rollout opening"}</Button>
       {openingError && <p role="alert" className="text-sm text-destructive">{openingError}</p>}
       {opening && <p role="status" className="text-sm text-muted-foreground">
         {opening.status === "waiting" ? opening.reasons.map(stockHistoryExplanation).join(" ")
@@ -327,6 +334,8 @@ export function StockHistoryVerification() {
     locations.find(store => sameBranchId(store.id, currentStore.id)) || locations[0];
   const branchId = canonicalBranchId(location?.id);
   const mayRecordOpening = RELEASE_CHANNEL === "beta" && currentPlatform() === "web" && isAdmin && Boolean(authUserId);
+  const windowsTill = RELEASE_CHANNEL === "beta" && isAdmin && isWindowsShell() && !management && readerReady && Boolean(bound) &&
+    sameBranchId(bound, branchId) && Boolean(authUserId || terminalUser?.cashierId || user?.staffId);
   const scopeKey = JSON.stringify([identity, branchId]);
   return <section id="stock-history-verification" className="mt-4 space-y-4 rounded-2xl border border-border/70 bg-card p-4 sm:p-5" aria-labelledby={heading}>
     <header className="flex flex-wrap items-start justify-between gap-3">
@@ -344,7 +353,8 @@ export function StockHistoryVerification() {
               options={locations.map(store => ({ value: store.id, label: store.name }))}
               onChange={id => setSelection({ scope: identity, branchId: id })} />
           </Label>}
-          <VerificationForm key={scopeKey} branchId={branchId} branchName={location.name} timeZone={timeZone} mayRecordOpening={mayRecordOpening} />
+          <VerificationForm key={scopeKey} branchId={branchId} branchName={location.name} timeZone={timeZone} mayRecordOpening={mayRecordOpening}
+            mayReadStocktake={mayRecordOpening || windowsTill} windowsTill={windowsTill} />
         </> : <p role="status" className="text-sm text-muted-foreground">No authorized location is available to verify.</p>}
   </section>;
 }

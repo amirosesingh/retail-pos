@@ -1,11 +1,14 @@
 import { describe, beforeEach, expect, it, vi } from "vitest";
+import { readRetiredOpeningScope } from "../stock-history.server";
 import { stocktakeCutover, stocktakeCutoverSchema } from "../stocktake-cutover.server";
 
-const { serviceRest, runtimeEnvValue, release } = vi.hoisted(() => ({
-  serviceRest: vi.fn(), runtimeEnvValue: vi.fn(), release: { value: "beta" },
+const { serviceRest, runtimeEnvValue, release, requireCallerScope } = vi.hoisted(() => ({
+  serviceRest: vi.fn(), runtimeEnvValue: vi.fn(), requireCallerScope: vi.fn(), release: { value: "beta" },
 }));
 vi.mock("@/core/api/pos-relay.server", () => ({ serviceRest }));
 vi.mock("../external-supabase-config", () => ({ supabaseConfig: () => ({ url: "https://beta.fixture" }), runtimeEnvValue }));
+vi.mock("../privileged-caller.server", () => ({ requireCallerScope }));
+vi.mock("@/core/api/relay-policy.server", () => ({ canCrossBranches: () => false }));
 vi.mock("../release-channel", () => ({ get RELEASE_CHANNEL() { return release.value; } }));
 
 const terminalId = "11111111-1111-4111-8111-111111111111";
@@ -14,7 +17,7 @@ const stocktakeId = "33333333-3333-4333-8333-333333333333";
 const scope = { version: 1 as const, branchId: "A", terminalId, stocktakeId };
 const terminal = { id: terminalId, branchId: "A", platform: "pc", mode: "operations" } as Parameters<typeof stocktakeCutover>[1];
 const signal = new AbortController().signal;
-beforeEach(() => { serviceRest.mockReset(); runtimeEnvValue.mockReset(); release.value = "beta"; });
+beforeEach(() => { serviceRest.mockReset(); runtimeEnvValue.mockReset(); requireCallerScope.mockReset(); release.value = "beta"; });
 
 describe("verified Stock Report cutover transport", () => {
   it("uses the server-bound project, Administrator, terminal and exact database for a lease lookup", async () => {
@@ -311,5 +314,96 @@ describe("verified Stock Report cutover transport", () => {
     expect(rpc).toBe("rpc/pos_stock_history_join_automatic_rollout");
     expect(JSON.parse(init.body)).toEqual({ p_subject: "verified-admin", p_terminal: other.terminalId,
       p_project: config.projectOrigin, p_branch: "A", p_database: stocktakeId, p_since: since, p_until: until, p_claim: proof });
+  });
+});
+
+describe("audited Beta retired till opening", () => {
+  const origin = "https://relay.fixture";
+  const requestUrl = origin + "/api/v1/pos/sync";
+  const since = "2026-11-21T00:00:00.0000000Z";
+  const until = "2026-11-21T00:15:00.0000000Z";
+  const cutoff = "2026-11-21T00:01:00.0000000Z";
+  const retiredId = "44444444-4444-4444-8444-444444444444";
+  const reviewer = "verified-second-admin";
+  const proof = { terminalId, databaseId, challengeId: retiredId, fenceGeneration: stocktakeId,
+    localFencedAt: cutoff, localExpiresAt: until };
+  const bind = {
+    backendOrigin: origin, projectOrigin: "https://beta.fixture", branchId: "A", writers: [{ terminalId, databaseId }],
+  };
+  const authorize = { ...scope, action: "authorize-retired" as const, retiredTerminalIds: [retiredId],
+    reason: "Reviewed old backup. Final receipt unavailable." };
+  function configure(name = "POS_STOCK_HISTORY_RETIRED_OPENING_WINDOW", config = bind) {
+    runtimeEnvValue.mockImplementation(key => key === "POS_STOCK_HISTORY_PREOPENING_TILL" ? JSON.stringify(config)
+      : key === name ? JSON.stringify({ ...config, since, until }) : undefined);
+  }
+
+  it("requires a separate Beta approval and binds the reviewed list to the server's exact window and approved database", async () => {
+    const request = (url = requestUrl) => stocktakeCutover(authorize, terminal, "counter", signal, url);
+    expect(stocktakeCutoverSchema.safeParse({ ...authorize, p_subject: reviewer }).success).toBe(false);
+    expect(stocktakeCutoverSchema.safeParse({ ...authorize, retiredTerminalIds: [retiredId, retiredId] }).success).toBe(false);
+    configure("POS_STOCK_HISTORY_AUTOMATIC_ROLLOUT_WINDOW");
+    expect((await request()).status).toBe(403);
+    configure();
+    expect((await request("https://other.fixture/api/v1/pos/sync")).status).toBe(403);
+    release.value = "stable";
+    expect((await request()).status).toBe(403);
+    release.value = "beta";
+    configure(undefined, { ...bind, writers: [...bind.writers, { terminalId: retiredId, databaseId: stocktakeId }] });
+    expect((await request()).status).toBe(403);
+    expect(serviceRest).not.toHaveBeenCalled();
+    configure();
+    const receipt = { branchId: "A", stocktakeId, projectOrigin: bind.projectOrigin, leaseIssuedAt: since, leaseExpiresAt: until };
+    serviceRest.mockResolvedValueOnce(Response.json(receipt));
+    expect(await (await request()).json()).toMatchObject({ ok: true, result: receipt });
+    const [path, init] = serviceRest.mock.calls[0];
+    expect(path).toBe("rpc/pos_stock_history_authorize_retired_opening");
+    expect(init.redirect).toBe("error");
+    expect(JSON.parse(init.body)).toEqual({ p_subject: "counter", p_terminal: terminalId, p_project: bind.projectOrigin,
+      p_branch: "A", p_id: stocktakeId, p_retired: [retiredId], p_reason: authorize.reason, p_writers: bind.writers, p_since: since, p_until: until });
+  });
+
+  it("prefers an existing verified opening over the attempted identity and rejects an unknown or false receipt", async () => {
+    configure();
+    const savedOpening = { branchId: "A", state: "already_verified", baselineId: retiredId, cutoff };
+    serviceRest.mockResolvedValueOnce(Response.json(savedOpening)).mockResolvedValueOnce(Response.json({ branchId: "A" }));
+    const request = () => stocktakeCutover(authorize, terminal, "counter", signal, requestUrl);
+    expect(await (await request()).json()).toMatchObject({ ok: true, result: savedOpening });
+    expect((await request()).status).toBe(503);
+  });
+
+  it("reads an accepted opening after the approval window ends without enabling a fresh stocktake", async () => {
+    configure();
+    requireCallerScope.mockResolvedValue({ kind: "staff", role: "admin", staffUserId: "verified-web-admin", storeId: "A", permissions: {} });
+    const accepted = { branchId: "A", state: "already_verified", retiredTerminalIds: [], baselineId: stocktakeId, cutoff };
+    const pending = { branchId: "A", state: "needs_review", retiredTerminalIds: [retiredId] };
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(until) + 1);
+    try {
+      serviceRest.mockResolvedValueOnce(Response.json(accepted)).mockResolvedValueOnce(Response.json(pending));
+      await expect(readRetiredOpeningScope({}, "A", requestUrl)).resolves.toEqual(accepted);
+      await expect(readRetiredOpeningScope({}, "A", requestUrl)).resolves.toEqual({ ...pending, state: "window_closed" });
+      const [path, init] = serviceRest.mock.calls[0];
+      expect(path).toBe("rpc/pos_stock_history_retired_opening_scope");
+      expect(JSON.parse(init.body)).toEqual({ p_subject: "verified-web-admin", p_terminal: null, p_project: bind.projectOrigin, p_branch: "A" });
+      await expect(readRetiredOpeningScope({}, "B", requestUrl)).rejects.toThrow("authorized branch");
+      expect(serviceRest).toHaveBeenCalledTimes(2);
+    } finally { now.mockRestore(); }
+  });
+  it("publishes only through the independent audited route with the exact sealed count and matching local fence", async () => {
+    configure();
+    const request = { ...scope, action: "publish-retired" as const, retiredApprovalHash: "a".repeat(64),
+      evidenceHash: "b".repeat(64), proofs: [proof] };
+    expect((await stocktakeCutover({ ...request, proofs: [{ ...proof, databaseId: retiredId }] }, terminal, reviewer, signal, requestUrl)).status).toBe(403);
+    expect(serviceRest).not.toHaveBeenCalled();
+    const receipt = { branchId: "A", baselineId: stocktakeId, cutoff, publishedAt: cutoff, verificationState: "verified",
+      custodyHash: "c".repeat(64), coverageFrom: cutoff, coverageThrough: cutoff };
+    serviceRest.mockResolvedValueOnce(Response.json(receipt)).mockResolvedValueOnce(Response.json({ ...receipt, coverageFrom: since }));
+    const publish = () => stocktakeCutover(request, terminal, reviewer, signal, requestUrl);
+    expect(await (await publish()).json()).toMatchObject({ ok: true, result: receipt });
+    const [path, init] = serviceRest.mock.calls[0];
+    expect(path).toBe("rpc/pos_stock_history_publish_retired_opening");
+    expect(JSON.parse(init.body)).toEqual({ p_subject: reviewer, p_terminal: terminalId, p_project: bind.projectOrigin,
+      p_branch: "A", p_id: stocktakeId, p_evidence_hash: request.evidenceHash, p_proofs: [proof],
+      p_retired_approval_hash: request.retiredApprovalHash });
+    expect((await publish()).status).toBe(503);
   });
 });

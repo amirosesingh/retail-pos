@@ -49,3 +49,10 @@ export const enrollExistingStockShopDirect=createServerFn({method:'POST'}).valid
   const {getRequest}=await import('@tanstack/react-start/server');
   return(await import('./stock-history.server')).enrollExistingStockShop(proof,branchId,getRequest().url);
  });
+
+export const readRetiredOpeningScopeDirect=createServerFn({method:'POST'}).validator((input:unknown)=>openingInputSchema.parse(input))
+ .handler(async({data})=>{
+  const {branchId,...proof}=data;
+  const {getRequest}=await import('@tanstack/react-start/server');
+  return(await import('./stock-history.server')).readRetiredOpeningScope(proof,branchId,getRequest().url);
+ });

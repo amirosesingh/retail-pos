@@ -48,6 +48,30 @@ async function authorizeStockRollout(proof:CallerProof,branch:string){
  return {scope,branchId};
 }
 
+export async function readRetiredOpeningScope(proof: CallerProof, branch: string, requestUrl: string) {
+ const {scope,branchId}=await authorizeStockRollout(proof,branch);
+ const [{serviceRest},{supabaseConfig},{configuredRetiredOpeningWindow},{retiredOpeningScopeSchema}]=await Promise.all([
+  import('@/core/api/pos-relay.server'),import('./external-supabase-config'),import('./stock-coverage-frontier.server'),
+  import('./stocktake-retired-contract'),
+ ]);
+ const project=new URL(supabaseConfig().url).origin;
+ const window=configuredRetiredOpeningWindow(branchId,project,requestUrl);
+ if (!window || (scope.terminalId ? scope.terminalId!==window.terminalId ||
+   proof.terminalToken!==scope.terminalId || !proof.deviceBindingProof : scope.kind!=='staff'))
+  return retiredOpeningScopeSchema.parse({branchId,state:'not_available',retiredTerminalIds:[]});
+ const response=await serviceRest('rpc/pos_stock_history_retired_opening_scope',{method:'POST',redirect:'error',body:JSON.stringify({
+  p_subject:scope.staffUserId,p_terminal:scope.terminalId??null,p_project:project,p_branch:branchId,
+ })});
+ const raw=await response.text();
+ if(!response.ok || new TextEncoder().encode(raw).length>8*1024*1024)
+  throw new Error('The approved stocktake status could not be verified.');
+ const status=retiredOpeningScopeSchema.refine(result=>result.branchId===branchId).parse(JSON.parse(raw));
+ const now=Date.now();
+ if(status.state==='needs_review' && (now<Date.parse(window.since) || now+300_000>Date.parse(window.until)))
+  return {...status,state:'window_closed' as const};
+ return status;
+}
+
 export async function readStockRolloutReadiness(proof:CallerProof,branch:string):Promise<StockRolloutReadiness>{
  const {scope,branchId}=await authorizeStockRollout(proof,branch);
  const [{serviceRest},{supabaseConfig}]=await Promise.all([

@@ -129,6 +129,37 @@ export const readStockRolloutReadiness=async branchId=>['enrolled','draining','m
   ...(model.enrollmentCase==='verified'?{opening:{state:'verified',kind:'database_reconciled',cutoff:'2026-11-30T23:10:00.0000000Z'}}:{})}
  :{branchId,writers:0,confirmed:0,reasons:model.enrollmentCase==='retired'
   ?['ROLLOUT_SCOPE_UNCONFIRMED','ROLLOUT_RETIRED_WRITERS_UNCONFIRMED']:['ROLLOUT_SCOPE_UNCONFIRMED']};
+const auditedCutoff='2026-11-30T23:10:00.0000000Z';
+const retiredTerminalIds=['90000000-0000-4000-8000-000000000001','90000000-0000-4000-8000-000000000002'];
+const auditedReason='The retired profiles have no final upload receipt.';
+const auditedRoster=samples.slice(0,2).map(row=>({id:row.id,name:row.name,sku:row.sku,barcode:row.barcode,owner_store_id:row.ownerStoreId}));
+export const auditCalls=[];
+export const readRetiredOpeningScope=async branchId=>{
+ const state=model.auditedCase||'not_available';
+ if(state==='not_available')return{branchId,state,retiredTerminalIds:[]};
+ if(state==='already_verified')return{branchId,state,retiredTerminalIds:[],baselineId:model.stocktakeId,cutoff:auditedCutoff};
+ if(state==='needs_review'||state==='window_closed')return {branchId,state,retiredTerminalIds};
+ const initial={branchId,state,retiredTerminalIds,stocktakeId:model.stocktakeId,retiredApprovalHash:'c'.repeat(64),
+  retiredReason:auditedReason,leaseExpiresAt:'2026-11-30T23:15:00.0000000Z',canCount:model.epoch===1&&state!=='awaiting_review',
+  canReview:model.epoch===2&&state==='awaiting_review'};
+ return state==='counting'&&initial.canCount?{...initial,cutoff:auditedCutoff,rosterHash:'a'.repeat(64),roster:auditedRoster}:initial;
+};
+export const authorizeRetiredOpening=async (branchId,stocktakeId,ids,reason)=>{
+ auditCalls.push({action:'authorize',branchId,stocktakeId,ids,reason});set({auditedCase:'draining',stocktakeId});return {branchId,stocktakeId};
+};
+export const armRetiredOpening=async (branchId,stocktakeId)=>{auditCalls.push({action:'arm',branchId,stocktakeId});set({auditedCase:'counting'});};
+export const sealRetiredOpening=async (branchId,stocktakeId,cutoff,rosterHash,counts)=>{
+ auditCalls.push({action:'seal',branchId,stocktakeId,cutoff,rosterHash,counts});set({auditedCase:'awaiting_review',sealedCounts:counts});
+};
+export const reviewRetiredOpening=async (branchId,stocktakeId)=>{
+ if(model.epoch!==2)throw new Error('Same Administrator');
+ auditCalls.push({action:'review',branchId,stocktakeId});
+ return{branchId,stocktakeId,cutoff:auditedCutoff,evidenceHash:'b'.repeat(64),roster:auditedRoster,physicalCounts:model.sealedCounts};
+};
+export const publishRetiredOpening=async (branchId,stocktakeId,cutoff,evidenceHash,retiredApprovalHash)=>{
+ auditCalls.push({action:'publish',branchId,stocktakeId,cutoff,evidenceHash,retiredApprovalHash});set({auditedCase:'already_verified'});return{released:true};
+};
+export const releaseRetiredOpening=async()=>{throw new Error('Unexpected test release');};
 export const recordStockRolloutOpening=()=>Promise.reject(new Error('Opening is outside this fixture.'));
 export const enrollExistingStockShop=async branchId=>{
  enrollmentCalls.push(branchId);
@@ -213,10 +244,10 @@ export const xlsx={utils:{book_new:()=>({sheets:[]}),aoa_to_sheet:rows=>rows,jso
  fs.writeFileSync(path.join(directory,'xlsx.ts'),`export{utils,writeFile};import{xlsx}from'./fixture';const{utils,writeFile}=xlsx;`);
  fs.writeFileSync(path.join(directory,'shell.tsx'),`export const AppShell=({children})=><main>{children}</main>;`);
  fs.writeFileSync(path.join(directory,'main.tsx'),`import React,{useLayoutEffect}from'react';import{createRoot}from'react-dom/client';
-${preview?"import{StockAtTimeReport}from'@/routes/reports.inventory';import{setPosTimeZone}from'@/lib/time-zone';":"import{createMemoryHistory,createRootRoute,createRouter,RouterProvider}from'@tanstack/react-router';import{StockReport}from'@/platforms/web/components/pos/StockReport';import{CurrentInventoryReport}from'@/platforms/web/components/pos/CurrentInventoryReport';import{StockMovementReport}from'@/platforms/web/components/pos/StockMovementReport';import{StockHistoryVerification}from'@/platforms/web/components/pos/StockHistoryVerification';"}import*as f from'./fixture';import'@/styles.css';
+${preview?"import{StockAtTimeReport}from'@/routes/reports.inventory';import{setPosTimeZone}from'@/lib/time-zone';":"import{createMemoryHistory,createRootRoute,createRouter,RouterProvider}from'@tanstack/react-router';import{StockReport}from'@/platforms/web/components/pos/StockReport';import{CurrentInventoryReport}from'@/platforms/web/components/pos/CurrentInventoryReport';import{StockMovementReport}from'@/platforms/web/components/pos/StockMovementReport';import{StockHistoryVerification}from'@/platforms/web/components/pos/StockHistoryVerification';import{RetiredTillOpening}from'@/platforms/web/components/pos/RetiredTillOpening';"}import*as f from'./fixture';import'@/styles.css';
 ${preview?"setPosTimeZone('Asia/Brunei');":""}
 ${preview?"":"const verificationRouter=createRouter({routeTree:createRootRoute({component:StockHistoryVerification}),history:createMemoryHistory({initialEntries:['/']})});"}
-window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits.push({branch:m.branch,epoch:m.epoch,inventory:m.inventory,export:m.export,text:document.getElementById('root')?.textContent});},[m]);return !m.mount?null:${preview?"<><div className='border-b border-border bg-muted px-6 py-2 text-xs font-medium text-muted-foreground'>Local Beta preview · Sample inventory</div><StockAtTimeReport/></>":"<main className='pos-page-container'>{m.inventory?(m.verification?<RouterProvider router={verificationRouter}/>:m.movementReport?<StockMovementReport branchId={m.branch} branchName={m.name}/>:m.currentInventory?<CurrentInventoryReport branchId={m.branch} branchName={m.name}/>:<StockReport key={String(m.historicalValuation)} branchId={m.branch} branchName={m.name} initialView={m.balanceBatch||m.historicalValuation?'history':'current'} historicalValuation={m.historicalValuation}/>):<p role='status'>Inventory permission is required to view this report.</p>}</main>"};}createRoot(document.getElementById('root')).render(<App/>);`);
+window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEffect(()=>{f.commits.push({branch:m.branch,epoch:m.epoch,inventory:m.inventory,export:m.export,text:document.getElementById('root')?.textContent});},[m]);return !m.mount?null:${preview?"<><div className='border-b border-border bg-muted px-6 py-2 text-xs font-medium text-muted-foreground'>Local Beta preview · Sample inventory</div><StockAtTimeReport/></>":"<main className='pos-page-container'>{m.inventory?(m.stocktakeOnly?<RetiredTillOpening key={m.epoch} branchId={m.branch} timeZone={m.zone} windowsTill localOpeningAbsent showMissingEvidence onAccepted={noop} onAuditedStatus={noop}/>:m.verification?<RouterProvider router={verificationRouter}/>:m.movementReport?<StockMovementReport branchId={m.branch} branchName={m.name}/>:m.currentInventory?<CurrentInventoryReport branchId={m.branch} branchName={m.name}/>:<StockReport key={String(m.historicalValuation)} branchId={m.branch} branchName={m.name} initialView={m.balanceBatch||m.historicalValuation?'history':'current'} historicalValuation={m.historicalValuation}/>):<p role='status'>Inventory permission is required to view this report.</p>}</main>"};}createRoot(document.getElementById('root')).render(<App/>);`);
  if(refreshPreviewFixture){console.log('Refreshed the synthetic preview fixture.');return;}
  const{createServer}=await import('vite'),react=(await import('@vitejs/plugin-react')).default,tailwind=(await import('@tailwindcss/vite')).default;
  const{popupRuntimeAliases}=await import(pathToFileURL(path.join(root,'scripts/popup-runtime-aliases.mjs')).href);
@@ -228,7 +259,7 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
   });}};
   server=await createServer({configFile:false,envFile:false,root,cacheDir:path.join(directory,'.vite'),plugins:[entry,react(),tailwind()],
    define:preview?{}:{'import.meta.env.VITE_POS_RELEASE_CHANNEL':JSON.stringify('beta')},resolve:{alias:[
-   ...['pos-auth','pos-store','use-report-shifts','session-epoch','stock-history-client','stock-history-movements-client','stock-activity-client','personal-appearance','management-device','sync-summary','sync-status',...(!preview?['time-zone']:[])].map(name=>({find:new RegExp('^@/lib/'+name+'$'),replacement:fixture})),
+   ...['pos-auth','pos-store','use-report-shifts','session-epoch','stock-history-client','stocktake-retired-client','stock-history-movements-client','stock-activity-client','personal-appearance','management-device','sync-summary','sync-status',...(!preview?['time-zone']:[])].map(name=>({find:new RegExp('^@/lib/'+name+'$'),replacement:fixture})),
    {find:/^(?:@\/platforms\/web\/components\/pos\/|\.\/)AppShell$/,replacement:path.join(directory,'shell.tsx')},
    ...(!preview?[{find:/^xlsx$/,replacement:path.join(directory,'xlsx.ts')},{find:/^@\/lib\/report-export$/,replacement:fixture}]:[]),...popupRuntimeAliases(),{find:'@',replacement:path.join(root,'src')},
   ]},server:{host:'127.0.0.1',port,strictPort:preview,
@@ -663,6 +694,63 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    await page.evaluate(()=>window.fixture.set({costMargin:false}));
    assert.equal(await table.getByRole('columnheader',{name:'Dated unit cost'}).count(),0);
    passed++;console.log('PASS historical valuation uses saved cutoff costs, preserves quantity and zero value, and hides costs after revocation');await page.close();
+  }
+  {
+   const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',enrollmentCase:'retired',auditedCase:'needs_review'}));
+   const opening=page.getByRole('region',{name:'Opening stocktake'});
+   await opening.getByText(/Final upload proof is missing/).waitFor();
+   await opening.getByText('90000000-0000-4000-8000-000000000002',{exact:true}).waitFor();
+   assert.equal(await opening.getByRole('button',{name:'Start physical stocktake'}).count(),0);
+   assert.equal(await page.getByRole('button',{name:'Record rollout opening',exact:true}).count(),0);
+   await page.evaluate(()=>{window.fixture.set({auditedCase:'already_verified',stocktakeId:'90000000-0000-4000-8000-000000000003'});
+     window.dispatchEvent(new Event('online'));});
+   await opening.getByText(/Verified opening at/).waitFor();
+   assert.equal(await opening.locator('time').getAttribute('datetime'),'2026-11-30T23:10:00.0000000Z');
+   assert.equal(await opening.getByText(/Final upload proof is missing/).count(),0);
+   assert.equal(await page.evaluate(()=>window.fixture.auditCalls.length),0);
+   passed++;console.log('PASS Web shows scoped retired evidence and the single verified cutoff without stocktake write authority');await page.close();
+  }
+  {
+   const page=await fresh();await page.evaluate(()=>window.fixture.set({stocktakeOnly:true,auditedCase:'needs_review'}));
+   const panel=page.getByRole('region',{name:'Opening stocktake'});
+   const start=panel.getByRole('button',{name:'Start physical stocktake'});
+   await start.waitFor();assert(await start.isDisabled());
+   await panel.getByLabel('Retired till evidence review').fill('The retired profiles have no final upload receipt.');
+   await start.click();
+   await panel.getByRole('button',{name:'Confirm uploads and open the count'}).click();
+   const seal=panel.getByRole('button',{name:'Seal count for review'});
+   await seal.waitFor();
+   assert(await seal.isDisabled());
+   await panel.getByLabel(/Canvas Court Sneaker/).fill('7');
+   assert(await seal.isDisabled());
+   await panel.getByLabel(/Ribbed Crew Socks/).fill('0');
+   await page.evaluate(()=>{Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false});
+     window.dispatchEvent(new Event('offline'));});
+   await panel.getByText(/Reconnect to check the opening stocktake/).waitFor();
+   assert(await seal.isDisabled());
+   assert.equal(await panel.getByLabel(/Ribbed Crew Socks/).inputValue(),'0');
+   await page.evaluate(()=>{Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true});
+     window.dispatchEvent(new Event('online'));});
+   await seal.click();
+   await panel.getByText(/different authorized Administrator must sign in/).waitFor();
+   assert.equal(await panel.getByRole('button',{name:'Read sealed count'}).count(),0);
+   await page.evaluate(()=>window.fixture.set({epoch:2}));
+   await panel.getByRole('button',{name:'Read sealed count'}).click();
+   const reviewedZero=panel.getByRole('row',{name:/Ribbed Crew Socks/}).getByRole('cell',{name:'0',exact:true});
+   await reviewedZero.waitFor();
+   const publish=panel.getByRole('button',{name:'Publish verified opening'});
+   assert(await publish.isDisabled());
+   await panel.getByRole('checkbox',{name:/independently reviewed/}).check();
+   await publish.click();
+   await panel.getByText(/Verified opening at/).waitFor();
+   const calls=await page.evaluate(()=>window.fixture.auditCalls);
+   assert.deepEqual(calls.map(call=>call.action),['authorize','arm','seal','review','publish']);
+   assert(calls.every(call=>call.branchId==='a'&&call.stocktakeId===calls[0].stocktakeId));
+   assert.deepEqual(calls[2].counts.map(count=>count[1]),['7','0']);
+   assert.equal(calls[2].cutoff,calls[4].cutoff);
+   assert.equal(calls[4].retiredApprovalHash,'c'.repeat(64));
+   assert.equal(await start.count(),0);
+   passed++;console.log('PASS Windows stocktake view requires explicit zero, survives disconnect, and binds independent review to the original sealed count');await page.close();
   }
   {
    const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',enrollmentCase:'retired'}));

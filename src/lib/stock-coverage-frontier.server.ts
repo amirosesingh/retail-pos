@@ -13,15 +13,15 @@ const encoder=new TextEncoder(),fail=(code='ESTOCK_FRONTIER_UNCONFIRMED',status=
 const writerId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 type RolloutWriter={terminalId:string;databaseId:string};
 
-function configuredRollout(branchId:string,projectOrigin:string,requestUrl:string|undefined,window:boolean){
+function configuredRollout(branchId:string,projectOrigin:string,requestUrl:string|undefined,windowVariable?:string){
  if(RELEASE_CHANNEL!=='beta'||!requestUrl)return null;
- const raw=runtimeEnvValue(window?'POS_STOCK_HISTORY_AUTOMATIC_ROLLOUT_WINDOW':'POS_STOCK_HISTORY_PREOPENING_TILL');
+ const raw=runtimeEnvValue(windowVariable??'POS_STOCK_HISTORY_PREOPENING_TILL');
  if(!raw||encoder.encode(raw).length>4096)return null;
  try{
   const origin=new URL(requestUrl).origin,configured=JSON.parse(raw);
   if(!origin.startsWith('https://')||!configured||configured.backendOrigin!==origin||
      configured.projectOrigin!==projectOrigin||configured.branchId!==branchId)return null;
-  const windowFields=window?2:0;
+  const windowFields=windowVariable?2:0;
   const legacy=!Object.hasOwn(configured,'writers');
   if(Object.keys(configured).length!==(legacy?5:4)+windowFields)return null;
   const writers:RolloutWriter[]=legacy?[{terminalId:configured.terminalId,databaseId:configured.databaseId}]:configured.writers;
@@ -31,7 +31,7 @@ function configuredRollout(branchId:string,projectOrigin:string,requestUrl:strin
      new Set(writers.map(writer=>writer.terminalId)).size!==writers.length||
      new Set(writers.map(writer=>writer.databaseId)).size!==writers.length)return null;
   const sorted=[...writers].sort((a,b)=>a.terminalId<b.terminalId?-1:1);
-  if(window){
+  if(windowVariable){
    if(typeof configured.since!=='string'||typeof configured.until!=='string')return null;
    const duration=stockInstant(configured.until)-stockInstant(configured.since);
    if(duration<3_000_000_000n||duration>864_000_000_000n)return null;
@@ -41,7 +41,7 @@ function configuredRollout(branchId:string,projectOrigin:string,requestUrl:strin
 }
 
 export function configuredStockPreopeningWriters(branchId:string,projectOrigin:string,requestUrl?:string){
- return configuredRollout(branchId,projectOrigin,requestUrl,false)?.writers??null;
+ return configuredRollout(branchId,projectOrigin,requestUrl)?.writers??null;
 }
 
 export function configuredStockPreopeningTill(branchId:string,projectOrigin:string,requestUrl?:string){
@@ -49,12 +49,21 @@ export function configuredStockPreopeningTill(branchId:string,projectOrigin:stri
  return writers?.length===1?writers[0]:null;
 }
 
-export function configuredStockRolloutWindow(branchId:string, projectOrigin:string, requestUrl?:string) {
+function configuredWriterWindow(branchId:string, projectOrigin:string, requestUrl:string|undefined, variable:string) {
  const writers=configuredStockPreopeningWriters(branchId,projectOrigin,requestUrl);
- const window=configuredRollout(branchId,projectOrigin,requestUrl,true);
+ const window=configuredRollout(branchId,projectOrigin,requestUrl,variable);
  if(!writers||!window?.since||!window.until||writers.length!==window.writers.length||writers.some((writer,i)=>
     writer.terminalId!==window.writers[i].terminalId||writer.databaseId!==window.writers[i].databaseId))return null;
  return {...writers[0],writers,since:window.since,until:window.until};
+}
+
+export function configuredStockRolloutWindow(branchId:string, projectOrigin:string, requestUrl?:string) {
+ return configuredWriterWindow(branchId,projectOrigin,requestUrl,'POS_STOCK_HISTORY_AUTOMATIC_ROLLOUT_WINDOW');
+}
+
+export function configuredRetiredOpeningWindow(branchId:string, projectOrigin:string, requestUrl?:string) {
+ const window=configuredWriterWindow(branchId,projectOrigin,requestUrl,'POS_STOCK_HISTORY_RETIRED_OPENING_WINDOW');
+ return window?.writers.length===1?window:null;
 }
 
 /** Verified native sync lane only. No opening/stock/financial acknowledgement. */

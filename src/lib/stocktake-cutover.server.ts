@@ -2,7 +2,9 @@ import { z } from "zod";
 import { serviceRest } from "@/core/api/pos-relay.server";
 import { runtimeEnvValue, supabaseConfig } from "./external-supabase-config";
 import { RELEASE_CHANNEL } from "./release-channel";
-import { configuredStockPreopeningTill, configuredStockRolloutWindow } from "./stock-coverage-frontier.server";
+import { configuredRetiredOpeningWindow, configuredStockPreopeningTill, configuredStockRolloutWindow } from "./stock-coverage-frontier.server";
+import { retiredOpeningAuthorizationSchema, retiredOpeningPublicationSchema, retiredOpeningReasonSchema,
+  retiredTerminalIdsSchema } from "./stocktake-retired-contract";
 import type { VerifiedTerminalDescriptor } from "./terminal-binding.server";
 
 const uuid = z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
@@ -20,6 +22,10 @@ export const stocktakeCutoverSchema = z.discriminatedUnion("action", [
   z.object({ ...tillProofIdentity, action: z.literal("enroll") }).strict(),
   z.object({ ...tillProofIdentity, action: z.literal("approve-financial") }).strict(),
   z.object({ ...identity, action: z.literal("prepare") }).strict(),
+  z.object({ ...identity, action: z.literal("authorize-retired"), retiredTerminalIds: retiredTerminalIdsSchema,
+    reason: retiredOpeningReasonSchema }).strict(),
+  z.object({ ...identity, action: z.literal("publish-retired"), evidenceHash: digest,
+    retiredApprovalHash: digest, proofs: proofs.length(1) }).strict(),
   z.object({ ...identity, action: z.literal("lease"), databaseId: uuid, purpose: z.enum(["arm", "confirm", "release"]) }).strict(),
   z.object({ ...identity, action: z.literal("arm"), proofs }).strict(),
   z.object({ ...identity, action: z.literal("activate-rollout"), proofs }).strict(),
@@ -74,6 +80,8 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
     enroll: "enroll_stocktake_till",
     "approve-financial": "approve_financial_till",
     prepare: "prepare_stocktake_pause",
+    "authorize-retired": "authorize_retired_opening",
+    "publish-retired": "publish_retired_opening",
     lease: "load_stocktake_lease",
     arm: "arm_stocktake_pause",
     "activate-rollout": "activate_rollout",
@@ -91,9 +99,21 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
   const rollout = input.action === "activate-rollout" || input.action === "finish-rollout";
   const automatic = input.action === "resume-rollout" || input.action === "join-rollout" ||
     input.action === "rollout-roster" || input.action === "finish-rollout";
-  const window = automatic ? configuredStockRolloutWindow(input.branchId, projectOrigin, requestUrl) : null;
+  const audited = input.action === "authorize-retired" || input.action === "publish-retired";
+  const window = audited ? configuredRetiredOpeningWindow(input.branchId, projectOrigin, requestUrl)
+    : automatic ? configuredStockRolloutWindow(input.branchId, projectOrigin, requestUrl) : null;
   let parameters: Record<string, unknown> = "stocktakeId" in input ? { ...scope, p_id: input.stocktakeId } : scope;
-  if (automatic) {
+  if (input.action === "authorize-retired" || input.action === "publish-retired") {
+    if (!window || window.writers.length !== 1 || window.terminalId !== terminal.id ||
+        (input.action === "publish-retired" &&
+          (input.proofs[0]?.terminalId !== terminal.id || input.proofs[0]?.databaseId !== window.databaseId)))
+      return Response.json({ ok: false, code: "STOCK_CUTOVER_SCOPE_DENIED" }, { status: 403 });
+    parameters = input.action === "authorize-retired"
+      ? { ...parameters, p_retired: input.retiredTerminalIds, p_reason: input.reason, p_writers: window.writers,
+        p_since: window.since, p_until: window.until }
+      : { ...parameters, p_evidence_hash: input.evidenceHash, p_proofs: input.proofs,
+        p_retired_approval_hash: input.retiredApprovalHash };
+  } else if (automatic) {
     const submitted = input.action === "finish-rollout" ? input.proofs[0] : input;
     const writer = window?.writers.find(candidate => candidate.terminalId === terminal.id);
     if (!window || !writer || submitted.terminalId !== terminal.id || submitted.databaseId !== writer.databaseId ||
@@ -151,7 +171,7 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
       : input.action === "rollout-roster" ? 400000 : 262144;
     async function call(name: string, body: string, limit = responseLimit) {
       const response = await serviceRest("rpc/pos_stock_history_" + name,
-        { method: "POST", body, signal, ...(tillProof || rollout || automatic ? { redirect: "error" as const } : {}) });
+        { method: "POST", body, signal, ...(tillProof || rollout || automatic || audited ? { redirect: "error" as const } : {}) });
       const raw = await response.text();
       if (Buffer.byteLength(raw, "utf8") > limit) throw new Error("Unexpected stocktake response size");
       return { response, result: JSON.parse(raw) as unknown };
@@ -206,7 +226,13 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
     const opened = z.object({ branchId: z.literal(input.branchId), baselineId: uuid, cutoff: instant,
       verificationState: z.literal("verified"), openingKind: z.literal("system_snapshot"), productCount: z.number().int().min(0).max(10000),
     }).strict();
-    const verified = input.action === "rollout-roster"
+    const verified = input.action === "authorize-retired"
+      ? retiredOpeningAuthorizationSchema.refine(opening => opening.branchId === input.branchId &&
+        ("state" in opening || (opening.stocktakeId === input.stocktakeId && opening.projectOrigin === projectOrigin))).parse(result)
+      : input.action === "publish-retired"
+      ? retiredOpeningPublicationSchema.refine(opening => opening.branchId === input.branchId &&
+        opening.baselineId === input.stocktakeId).parse(result)
+      : input.action === "rollout-roster"
       ? z.object({ branchId: z.literal(input.branchId), stocktakeId: z.literal(input.stocktakeId),
         databaseId: z.literal(input.databaseId), productIds: z.array(uuid).max(10000).refine(ids =>
           ids.every((id, index) => index === 0 || id > ids[index - 1])) }).strict().parse(result)
