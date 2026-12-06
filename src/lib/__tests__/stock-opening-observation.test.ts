@@ -385,9 +385,32 @@ it("waits for every configured till, retains a retired-writer hold and opens cur
     expect(receipt).toMatchObject({ state: pending === "0" ? "accepted" : "unconfirmed" });
     return claim;
   }
-  for (const { terminalId, key, pair } of writers) await fixture.db.query(`INSERT INTO pos_sync_private.shift_author_keys
-    (key_id,author_id,terminal_id,project_origin,subject,public_key) VALUES($1,$2::uuid,$3,$4,$2::uuid::text,$5)`,
-    [key, fixture.admin, terminalId, project, pair.publicKey.export({ type: "spki", format: "der" }).toString("base64url")]);
+  async function registerWriter({ terminalId, key, pair }: typeof writers[number]) {
+    await fixture.db.query(`INSERT INTO pos_sync_private.shift_author_keys
+      (key_id,author_id,terminal_id,project_origin,subject,public_key) VALUES($1,$2::uuid,$3,$4,$2::uuid::text,$5)`,
+      [key, fixture.admin, terminalId, project, pair.publicKey.export({ type: "spki", format: "der" }).toString("base64url")]);
+  }
+  for (const writer of writers) await registerWriter(writer);
+
+  await fixture.db.exec("SAVEPOINT retired_writer_observation");
+  await fixture.db.exec("ALTER TABLE public.terminal_tokens ADD COLUMN IF NOT EXISTS replaced_by uuid");
+  const oldWriter = { ...writers[0], terminalId: retired, key: randomUUID(), pair: generateKeyPairSync("ed25519") };
+  await fixture.db.query("INSERT INTO public.terminal_tokens(id,location_id,status) VALUES($1,'A','active')", [retired]);
+  await registerWriter(oldWriter);
+  await observeWriter(oldWriter, "0");
+  await fixture.db.query(`UPDATE public.terminal_tokens SET status='revoked',revoked_at=clock_timestamp(),replaced_by=$2
+    WHERE id=$1`, [retired, writers[0].terminalId]);
+  for (const writer of writers) await observeWriter(writer, "0");
+
+  // Pre-retirement evidence leaves a write window. Even the same SQL target
+  // and current clean frontiers cannot prove the original writer’s final queue.
+  expect(await enroll()).toMatchObject({ status: "waiting", reasons: ["ROLLOUT_RETIRED_WRITERS_UNCONFIRMED"] });
+  expect(await status()).toMatchObject({ reasons: expect.arrayContaining(["ROLLOUT_RETIRED_WRITERS_UNCONFIRMED"]) });
+  expect(await counts()).toEqual([0, 0, 0]);
+  expect(await scalar("SELECT count(*) FROM private.stock_history_cutover_leases")).toBe(0);
+  expect(await fixture.stock()).toBe("10");
+  await fixture.db.exec("ROLLBACK TO SAVEPOINT retired_writer_observation; RELEASE SAVEPOINT retired_writer_observation");
+
   await observeWriter(writers[0], "0");
   expect(await enroll()).toMatchObject({ status: "waiting", reasons: ["ROLLOUT_WRITERS_PENDING"] });
   await observeWriter(writers[1], "1");
@@ -694,3 +717,154 @@ it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled wit
   expect(await inspect()).toBeNull();
   expect(await fixture.stock()).toBe("6");
 });
+
+it("opens audited retired stock once with exact active fences and independent review", async () => {
+  const companionSql = readFileSync("scripts/preparation/stock-history-audited-retired-opening.sql", "utf8");
+  const replicaSql = readFileSync("scripts/preparation/stock-history-replica-export.sql", "utf8");
+  for (const sql of [pilotEnrollmentSql, parallelEnrollmentSql, existingShopEnrollmentSql, automaticRolloutSql,
+    openingInventorySql, coordinatedOpeningSql, replicaSql, recordedContinuationSql, reconciledContinuationSql,
+    companionSql, companionSql]) await fixture.db.exec(sql.replace(/^BEGIN;|^COMMIT;/gm, ""));
+  await fixture.db.exec(`ALTER TABLE public.stores ADD COLUMN IF NOT EXISTS parent_id text,
+    ADD COLUMN IF NOT EXISTS archived_at timestamptz, ADD COLUMN IF NOT EXISTS code text;
+    UPDATE public.stores SET code=id,group_id='audited-retired-fixture' WHERE id IN('A','B');`);
+  const beta = "https://irjkmhgrjgcaoixcixut.supabase.co";
+  const { terminal, admin } = fixture;
+  const old = [randomUUID(), randomUUID()].sort(), id = randomUUID(), database = randomUUID(), reviewer = randomUUID();
+  const reason = "Both original final uploads could not be recovered.";
+  await fixture.db.query(`INSERT INTO public.terminal_tokens(id,location_id,status,revoked_at)
+    SELECT id,'A','revoked',clock_timestamp() FROM unnest($1::uuid[]) id`, [old]);
+  await fixture.db.query(`INSERT INTO app_users(id,user_id,role,role_slug,store_id,is_active,permissions)
+    SELECT $1,$1::uuid::text,role,role_slug,store_id,is_active,permissions FROM app_users WHERE id=$2`, [reviewer, admin]);
+  const signing = new Map([admin, reviewer].map(actor => [actor, { key: randomUUID(), pair: generateKeyPairSync("ed25519") }]));
+  for (const [actor, { key, pair }] of signing) await fixture.db.query(`INSERT INTO pos_sync_private.shift_author_keys
+    (key_id,author_id,terminal_id,project_origin,subject,public_key) VALUES($1,$2::uuid,$3,$4,$2::uuid::text,$5)`,
+    [key, actor, terminal, beta, pair.publicKey.export({ type: "spki", format: "der" }).toString("base64url")]);
+  await fixture.db.exec("ALTER TABLE public.products ADD COLUMN IF NOT EXISTS is_archived boolean DEFAULT false");
+  await fixture.db.query("UPDATE public.products SET is_archived=true WHERE id=$1", [zeroProduct]);
+  const oldEffect = await fixture.sourceOperation({ includeAdjustmentReceipt: true });
+  await oldEffect.upload();
+  await fixture.db.exec("SET CONSTRAINTS private.stock_history_effect_source_link, private.stock_history_receipt_effect_link IMMEDIATE");
+  expect(await preview()).toMatchObject({ reasons: ["UNVALIDATED_STOCK_EFFECTS"] });
+  const window = await scalar<{ since: string; until: string }>(`SELECT jsonb_build_object(
+    'since',clock_timestamp()-interval '1 minute','until',clock_timestamp()+interval '10 minutes')`);
+  const args = [admin, terminal, beta, "A", id];
+  const writers = [{ terminalId: terminal, databaseId: database }];
+  const receipts = () => scalar("SELECT count(*) FROM public.stock_delta_applied");
+  const originalReceiptCount = await receipts();
+  const status = (actor = admin, device: string | null = terminal) => scalar<{
+    state: string; retiredApprovalHash: string; cutoff?: string;
+  }>("SELECT public.pos_stock_history_retired_opening_scope($1,$2,$3,'A')", [actor, device, beta]);
+  const authorize = (retired = old, scope = args, notes = reason, roster = writers) => scalar<{ leaseExpiresAt: string }>(
+    "SELECT public.pos_stock_history_authorize_retired_opening($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+    [...scope, retired, notes, JSON.stringify(roster), window.since, window.until]);
+  expect(await status(admin, null)).toMatchObject({ state: "needs_review", retiredTerminalIds: old });
+  await denied(() => authorize([old[0]]), "STOCK_CUTOVER_ROSTER_UNCONFIRMED");
+  await denied(() => authorize(old, [admin, terminal, "https://production.invalid", "A", id]), "STOCK_CUTOVER_SCOPE_UNCONFIRMED");
+  await denied(() => authorize(old, [admin, old[0], beta, "A", id]), /STOCK(?:_TAKE|TAKE|_HISTORY)_TERMINAL_DENIED/);
+  expect(await counts()).toEqual([0, 0, 0]);
+  expect(await scalar("SELECT count(*) FROM private.stock_history_retired_opening_audits")).toBe(0);
+  const lease = await authorize();
+  expect(await authorize([...old].reverse())).toEqual(lease);
+  await denied(() => fixture.db.query("UPDATE private.stock_history_retired_opening_audits SET reason='Alter a sealed authorization' WHERE stocktake_id=$1", [id]),
+    "STOCK_HISTORY_IMMUTABLE");
+  await denied(() => authorize(old, args, "A changed reason blocks replay."), "STOCK_CUTOVER_REPLAY_CONFLICT");
+  await denied(() => scalar("SELECT public.pos_stock_history_prepare_stocktake_pause($1,$2,$3,$4,$5)", [...args.slice(0, 4), randomUUID()]),
+    "STOCK_CUTOVER_AUDIT_REQUIRED");
+  const approval = await status();
+  expect(approval).toMatchObject({ state: "draining", canCount: true, canReview: false, retiredReason: reason,
+    retiredApprovalHash: expect.stringMatching(/^[a-f0-9]{64}$/) });
+
+  const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+  const dbTime = () => scalar<string>("SELECT private.stock_history_cutover_utc(clock_timestamp())");
+  const localFencedAt = await dbTime(), fenceGeneration = randomUUID();
+  async function prove(phase: "arm" | "confirm", actor: string) {
+    const {key,pair} = signing.get(actor)!;
+    const challengeId = randomUUID();
+    const challenge = await scalar<{ nonce: string; cohortHash: string }>(
+      "SELECT public.pos_stock_history_frontier_challenge($1,$2,'A',$3,$4,$5)", [challengeId, beta, terminal, actor, key]);
+    const claim = { terminalId: terminal, databaseId: database, challengeId, fenceGeneration, localFencedAt, localExpiresAt: lease.leaseExpiresAt };
+    const gapHash = hash(["stock401-pause-v1", phase, beta, "A", id, terminal, challengeId, database, fenceGeneration,
+      localFencedAt, lease.leaseExpiresAt].join("\x1f"));
+    const frontier = stockCoverageFrontierJson({ version: 1, projectOrigin: beta, branchId: "A", terminalId: terminal,
+      authorId: actor, databaseId: database, challengeId, nonce: challenge.nonce, cohortHash: challenge.cohortHash,
+      writerRevision: "stock-history-source.v1", sourceSequence: "0", sourceRoot: null, sourceGeneration: "a".repeat(64),
+      gapHash, pending: { business: "0", metadata: "0", unsigned: "0", unknown: "0" }, observedAt: await dbTime() });
+    const fields = { version: 1, algorithm: "Ed25519", keyId: key, projectOrigin: beta, terminalId: terminal,
+      authorId: actor, subject: actor, branchId: "A", challengeId, frontierHash: hash(frontier) };
+    const proof = JSON.stringify({ ...fields, signature: sign(null, Buffer.from(stockCoverageFrontierMessage(fields)), pair.privateKey).toString("base64url") });
+    expect(await scalar("SELECT public.pos_stock_history_accept_frontier($1,'A',$2,$3,$4,true)", [beta, terminal, frontier, proof]))
+      .toMatchObject({ state: "accepted" });
+    return claim;
+  }
+  const first = await prove("arm", admin);
+  const arm = (proofs = [first]) => scalar<{ rosterHash: string; cutoff: string }>(
+    "SELECT public.pos_stock_history_arm_stocktake_pause($1,$2,$3,$4,$5,$6)", [...args, JSON.stringify(proofs)]);
+  await denied(() => arm([{ ...first, databaseId: randomUUID() }]), "STOCK_CUTOVER_PROOFS_UNCONFIRMED");
+  const opened = await arm();
+  expect(await arm()).toEqual(opened);
+  await denied(() => fixture.db.query("UPDATE public.products SET stock_quantity=999 WHERE id=$1", [fixture.product]),
+    /STOCK_CUTOVER_(?:WRITE_PAUSED|PAUSED|WRITES_PAUSED)/);
+  expect(await status()).toMatchObject({ state: "counting", rosterHash: opened.rosterHash, cutoff: opened.cutoff });
+  const seal = (lines: string[][]) => scalar<{ evidenceHash: string }>(
+    "SELECT public.pos_stock_history_seal_stocktake($1,$2,'A',$3,$4,$5,$6,'{}')",
+    [admin, terminal, id, opened.rosterHash, opened.cutoff, JSON.stringify(lines)]);
+  await denied(() => seal([[fixture.product, "7"]]), "STOCKTAKE_ROSTER_INCOMPLETE");
+  await denied(() => seal([[fixture.product, "7"], [zeroProduct, "1"]]), "STOCKTAKE_QUANTITIES_UNRECONCILED");
+  expect(await fixture.stock()).toBe("7");
+  expect(await receipts()).toBe(originalReceiptCount);
+  expect(await counts()).toEqual([0, 0, 0]);
+  const sealed = await seal([[fixture.product, "7"], [zeroProduct, "0"]]);
+  expect(await seal([[zeroProduct, "0"], [fixture.product, "7"]])).toEqual(sealed);
+  expect(await status(reviewer)).toMatchObject({ state: "awaiting_review", canReview: true, canCount: false,
+    retiredApprovalHash: approval.retiredApprovalHash });
+  const last = await prove("confirm", reviewer);
+  const publish = (actor = reviewer, review = approval.retiredApprovalHash, proof = last) => scalar(
+    "SELECT public.pos_stock_history_publish_retired_opening($1,$2,$3,$4,$5,$6,$7,$8)",
+    [actor, ...args.slice(1), sealed.evidenceHash, JSON.stringify([proof]), review]);
+  await denied(() => publish(admin), "STOCKTAKE_INDEPENDENT_REVIEW_REQUIRED");
+  await denied(() => publish(reviewer, "b".repeat(64)), "STOCK_CUTOVER_AUDIT_REQUIRED");
+  await denied(() => scalar("SELECT public.pos_stock_history_publish_stocktake($1,$2,$3,$4,$5,$6,$7)",
+    [reviewer, ...args.slice(1), sealed.evidenceHash, JSON.stringify([last])]), "STOCK_CUTOVER_AUDIT_REQUIRED");
+  await denied(() => scalar("SELECT public.pos_stock_history_activate_rollout($1,$2,$3,$4,$5,$6)",
+    [...args, JSON.stringify([first])]), "STOCK_CUTOVER_LEASE_CLOSED");
+  expect(await counts()).toEqual([0, 0, 0]);
+  const published = await publish();
+  expect(published).toMatchObject({ baselineId: id, cutoff: opened.cutoff, coverageFrom: opened.cutoff, verificationState: "verified" });
+  expect(await publish()).toEqual(published);
+  expect(await authorize(old, [...args.slice(0, 4), randomUUID()]))
+    .toMatchObject({ state: "already_verified", baselineId: id, cutoff: opened.cutoff });
+  expect(await status(reviewer)).toMatchObject({ state: "already_verified", baselineId: id, cutoff: opened.cutoff, fenceGeneration });
+  expect(await scalar("SELECT active_id FROM private.stock_history_cutover_scope WHERE store_id='A'")).toBeNull();
+  expect(await scalar("SELECT verification_state || ':' || opening_kind FROM public.stock_history_baselines WHERE id=$1", [id])).toBe("verified:physical_count");
+  expect(await scalar("SELECT quantity::text FROM public.stock_history_openings WHERE baseline_id=$1 AND product_id=$2", [id, zeroProduct])).toBe("0");
+  expect(await scalar("SELECT count(*) FROM public.terminal_tokens WHERE id::uuid=ANY($1::uuid[]) AND status='revoked'", [old])).toBe(2);
+  expect(await scalar("SELECT count(*) FROM public.stock_history_movements")).toBe(0);
+  expect(await fixture.stock()).toBe("7");
+  expect(await receipts()).toBe(originalReceiptCount);
+  const earlier = await scalar<string>("SELECT private.stock_history_cutover_utc($1::timestamptz-interval '1 second')", [opened.cutoff]);
+  expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, earlier]))
+    .toMatchObject({ status: "unsupported", rows: [] });
+  expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, opened.cutoff]))
+    .toMatchObject({ status: "complete", reasons: [], rows: expect.arrayContaining([
+      expect.objectContaining({ productId: zeroProduct, quantity: "0" }),
+    ]) });
+
+  const late = await fixture.sourceOperation({ includeAdjustmentReceipt: true });
+  await late.upload();
+  expect(await fixture.stock()).toBe("4");
+  expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, await dbTime()]))
+    .toMatchObject({ status: "incomplete", reasons: expect.arrayContaining(["UNVALIDATED_STOCK_EFFECTS"]), rows: [] });
+  expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, opened.cutoff]))
+    .toMatchObject({ status: "complete", reasons: [] });
+  const { manifest } = await scalar<{manifest: {pages: string[][]}}>("SELECT public.pos_stock_history_replica_manifest('A',$1)", [terminal]);
+  const ticks = await scalar("SELECT trunc(private.stock_history_ticks($1))::text", [opened.cutoff]);
+  expect(manifest).toMatchObject({ coverageState: "complete", coverageFrom: ticks, coverageThrough: ticks,
+    headCursor: "0", baseline: expect.arrayContaining([id, opened.cutoff]) });
+  expect(manifest.pages.every(page => page[0] === "openings")).toBe(true);
+  await denied(() => scalar("SELECT public.pos_stock_history_replica_manifest('A',$1)", [old[0]]), "STOCK_HISTORY_REPLICA_SCOPE_DENIED");
+  await late.accept();
+  expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, earlier]))
+    .toMatchObject({ status: "unsupported", rows: [] });
+  expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, opened.cutoff]))
+    .toMatchObject({ status: "complete", reasons: [] });
+}, 30_000);
