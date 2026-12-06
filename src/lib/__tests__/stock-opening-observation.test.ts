@@ -1,4 +1,4 @@
-import { createHash, randomUUID, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -22,6 +22,7 @@ const parallelEnrollmentSql = readFileSync("scripts/preparation/stock-history-pa
 const existingShopEnrollmentSql = readFileSync("scripts/preparation/stock-history-existing-shop-enrollment.sql", "utf8");
 const automaticRolloutSql = readFileSync("scripts/preparation/stock-history-automatic-rollout.sql", "utf8");
 const openingInventorySql = readFileSync("scripts/preparation/stock-history-opening-inventory-reconciliation.sql", "utf8");
+const coordinatedOpeningSql = readFileSync("scripts/preparation/stock-history-coordinated-opening.sql", "utf8");
 const zeroProduct = randomUUID();
 let fixture: Awaited<ReturnType<typeof createActualStockWriter>>;
 
@@ -335,6 +336,116 @@ it("addresses immutable lease and release readbacks to the exact enrolled termin
   await denied(() => loadLease("arm"), "STOCK_CUTOVER_LEASE_CLOSED");
   await denied(() => loadRelease(randomUUID()), "STOCK_CUTOVER_SCOPE_UNCONFIRMED");
   expect(await scalar("SELECT count(*) FROM public.stock_history_baselines")).toBe(0);
+});
+
+it("waits for every configured till, retains a retired-writer hold and opens current stock once after both fenced proofs", async () => {
+  for (const sql of [pilotEnrollmentSql, parallelEnrollmentSql, existingShopEnrollmentSql, automaticRolloutSql,
+    openingInventorySql, coordinatedOpeningSql, coordinatedOpeningSql]) await fixture.db.exec(sql);
+  await fixture.db.exec(`ALTER TABLE public.stores ADD COLUMN IF NOT EXISTS parent_id text,
+    ADD COLUMN IF NOT EXISTS archived_at timestamptz, ADD COLUMN IF NOT EXISTS code text;
+    UPDATE public.stores SET code=id,group_id='coordinated-fixture' WHERE id IN('A','B');`);
+  const second = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+  await fixture.db.query("INSERT INTO public.terminal_tokens(id,location_id,status) VALUES($1,'A','active')", [second]);
+  const retired = randomUUID();
+  const project = fixture.stockSourceFixture.project;
+  const writers = [fixture.terminal, second].map(terminalId => ({ terminalId, databaseId: randomUUID(), key: randomUUID(),
+    pair: generateKeyPairSync("ed25519") }));
+  const configured = writers.map(({ terminalId, databaseId }) => ({ terminalId, databaseId }));
+  const enroll = (requested = configured) => scalar("SELECT public.pos_stock_history_enroll_rollout_shop($1,NULL,$2,'A',$3::jsonb)",
+    [fixture.admin, project, JSON.stringify(requested)]);
+  const status = () => scalar("SELECT public.pos_stock_history_rollout_status($1,NULL,$2,'A')", [fixture.admin, project]);
+  await fixture.db.exec("SAVEPOINT retired_registration");
+  await fixture.db.query("INSERT INTO public.terminal_tokens(id,location_id,status,revoked_at) VALUES($1,'A','revoked',clock_timestamp())", [retired]);
+  expect(await enroll()).toMatchObject({ status: "waiting", reasons: ["ROLLOUT_RETIRED_WRITERS_UNCONFIRMED"] });
+  expect(await status()).toMatchObject({ reasons: expect.arrayContaining(["ROLLOUT_RETIRED_WRITERS_UNCONFIRMED"]) });
+  expect(await scalar("SELECT count(*) FROM private.stock_history_cutover_leases")).toBe(0);
+  await fixture.db.exec("ROLLBACK TO SAVEPOINT retired_registration; RELEASE SAVEPOINT retired_registration");
+
+  const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+  const dbTime = () => scalar<string>("SELECT private.stock_history_cutover_utc(clock_timestamp())");
+  const inventory = hash([fixture.product + ":10", zeroProduct + ":0"].sort().join("\n"));
+  async function observeWriter(writer: typeof writers[number], pending: string, lease?: { id: string; expires: string }, inventoryHash = inventory) {
+    const { terminalId, databaseId, key, pair } = writer;
+    const challengeId = randomUUID(), localFencedAt = await dbTime();
+    const challenge = await scalar<{ nonce: string; cohortHash: string }>(
+      "SELECT public.pos_stock_history_frontier_challenge($1,$2,'A',$3,$4,$5)", [challengeId, project, terminalId, fixture.admin, key]);
+    const claim = lease && { terminalId, databaseId, challengeId, fenceGeneration: randomUUID(),
+      localFencedAt, localExpiresAt: lease.expires, inventoryHash };
+    const gapHash = claim && lease ? hash(["stock401-pause-v2", "arm", project, "A", lease.id, terminalId, challengeId,
+      databaseId, claim.fenceGeneration, claim.localFencedAt, claim.localExpiresAt, claim.inventoryHash].join("\x1f")) : hash("[]");
+    const frontier = stockCoverageFrontierJson({ version: 1, projectOrigin: project, branchId: "A", terminalId,
+      authorId: fixture.admin, databaseId, challengeId, nonce: challenge.nonce, cohortHash: challenge.cohortHash,
+      writerRevision: "stock-history-source.v1", sourceSequence: "0", sourceRoot: null, sourceGeneration: "a".repeat(64),
+      gapHash, pending: { business: pending, metadata: "0", unsigned: "0", unknown: "0" }, observedAt: await dbTime() });
+    const fields = { version: 1, algorithm: "Ed25519", keyId: key, projectOrigin: project, terminalId,
+      authorId: fixture.admin, subject: fixture.admin, branchId: "A", challengeId, frontierHash: hash(frontier) };
+    const proof = JSON.stringify({ ...fields, signature: sign(null, Buffer.from(stockCoverageFrontierMessage(fields)), pair.privateKey).toString("base64url") });
+    const receipt = await scalar("SELECT public.pos_stock_history_accept_frontier($1,'A',$2,$3,$4,true)",
+      [project, terminalId, frontier, proof]);
+    expect(receipt).toMatchObject({ state: pending === "0" ? "accepted" : "unconfirmed" });
+    return claim;
+  }
+  for (const { terminalId, key, pair } of writers) await fixture.db.query(`INSERT INTO pos_sync_private.shift_author_keys
+    (key_id,author_id,terminal_id,project_origin,subject,public_key) VALUES($1,$2::uuid,$3,$4,$2::uuid::text,$5)`,
+    [key, fixture.admin, terminalId, project, pair.publicKey.export({ type: "spki", format: "der" }).toString("base64url")]);
+  await observeWriter(writers[0], "0");
+  expect(await enroll()).toMatchObject({ status: "waiting", reasons: ["ROLLOUT_WRITERS_PENDING"] });
+  await observeWriter(writers[1], "1");
+  expect(await enroll()).toMatchObject({ status: "waiting", reasons: ["ROLLOUT_WRITERS_PENDING"] });
+  await observeWriter(writers[1], "0");
+  expect(await enroll([...configured].reverse())).toMatchObject({ status: "enrolled" });
+  expect(await enroll()).toMatchObject({ status: "enrolled" });
+  expect(await counts()).toEqual([0, 0, 0]);
+
+  const window = await scalar<{ since: string; until: string }>(`SELECT jsonb_build_object(
+    'since',clock_timestamp()-interval '1 minute','until',clock_timestamp()+interval '10 minutes')`);
+  const args = (writer: typeof writers[number]) => [fixture.admin, writer.terminalId, project, "A", writer.databaseId, window.since, window.until];
+  const join = (writer: typeof writers[number], claim?: unknown) => scalar("SELECT public.pos_stock_history_join_automatic_rollout($1,$2,$3,$4,$5,$6,$7,$8::jsonb)",
+    [...args(writer), claim === undefined ? null : JSON.stringify(claim)]);
+  expect(await join(writers[1])).toMatchObject({ state: "waiting", reason: "ROLLOUT_WAITING_FOR_COORDINATOR" });
+  const begun = await scalar<{ stocktakeId: string }>("SELECT public.pos_stock_history_start_automatic_rollout($1,$2,$3,$4,$5,$6,$7)", args(writers[0]));
+  expect(begun).toMatchObject({ state: "draining", stocktakeId: expect.any(String) });
+  expect(await status()).toMatchObject({ opening: { state: "draining" }, writers: 2 });
+  const lease = { id: begun.stocktakeId, expires: await scalar<string>("SELECT private.stock_history_cutover_utc(expires_at) FROM private.stock_history_cutover_leases WHERE id=$1", [begun.stocktakeId]) };
+  expect(await scalar("SELECT public.pos_stock_history_automatic_rollout_roster($1,$2,$3,$4,$5,$6)",
+    [fixture.admin, second, project, "A", lease.id, writers[1].databaseId])).toMatchObject({ productIds: [fixture.product, zeroProduct].sort() });
+  const leaderClaim = await observeWriter(writers[0], "0", lease);
+  expect(await join(writers[0], leaderClaim)).toMatchObject({ state: "draining", needsProof: false });
+  expect(await join(writers[0], leaderClaim)).toMatchObject({ state: "draining", needsProof: false });
+  expect(await counts()).toEqual([0, 0, 0]);
+  await fixture.db.exec("SAVEPOINT different_till_inventory");
+  try {
+    const differentClaim = await observeWriter(writers[1], "0", lease, hash([fixture.product + ":9", zeroProduct + ":0"].sort().join("\n")));
+    expect(await join(writers[1], differentClaim)).toMatchObject({ state: "draining", needsProof: false });
+    expect(await join(writers[0])).toMatchObject({ state: "waiting", reason: "ROLLOUT_INVENTORY_MISMATCH",
+      fenceGeneration: leaderClaim?.fenceGeneration });
+    expect(await join(writers[1])).toMatchObject({ state: "waiting", reason: "ROLLOUT_INVENTORY_MISMATCH",
+      fenceGeneration: differentClaim?.fenceGeneration });
+    expect(await counts()).toEqual([0, 0, 0]);
+    expect(await fixture.stock()).toBe("10");
+  } finally {
+    await fixture.db.exec("ROLLBACK TO SAVEPOINT different_till_inventory; RELEASE SAVEPOINT different_till_inventory");
+  }
+  const secondClaim = await observeWriter(writers[1], "0", lease);
+  await denied(() => join(writers[1], { ...secondClaim, inventoryHash: "f".repeat(64) }), "STOCK_CUTOVER_PROOFS_UNCONFIRMED");
+  expect(await join(writers[1], secondClaim)).toMatchObject({ state: "draining", needsProof: false });
+  expect(await counts()).toEqual([0, 0, 0]);
+  const opened = await join(writers[0]);
+  expect(opened).toMatchObject({ state: "verified", cutoff: expect.any(String), stocktakeId: lease.id });
+  expect(await join(writers[0])).toEqual(opened);
+  expect(await join(writers[1])).toMatchObject({ state: "verified", stocktakeId: lease.id, fenceGeneration: secondClaim?.fenceGeneration });
+  expect(await scalar("SELECT count(*) FROM public.stock_history_baselines WHERE store_id='A' AND verification_state='verified'")).toBe(1);
+  expect(await scalar("SELECT quantity::text FROM public.stock_history_openings WHERE baseline_id=$1 AND product_id=$2", [lease.id, zeroProduct])).toBe("0");
+  expect(await fixture.stock()).toBe("10");
+  const movement = await fixture.sourceOperation();
+  await movement.upload();
+  const accepted = await movement.accept();
+  expect(await movement.accept()).toEqual(accepted);
+  expect(await fixture.stock()).toBe("7");
+  expect(await scalar("SELECT count(*) FROM public.stock_history_movements WHERE store_id='A'")).toBe(1);
+  expect(await scalar("SELECT quantity::text FROM public.stock_history_openings WHERE baseline_id=$1 AND product_id=$2",
+    [lease.id, fixture.product])).toBe("10");
+  expect(await join(writers[0])).toEqual(opened);
 });
 
 it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled without older receipts"])("checks %s at a fenced reporting-only opening", async (evidence) => {

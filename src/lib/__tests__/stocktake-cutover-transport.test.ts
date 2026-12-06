@@ -243,4 +243,73 @@ describe("verified Stock Report cutover transport", () => {
     serviceRest.mockResolvedValueOnce(Response.json({ ...mismatch, fenceGeneration: undefined }));
     expect((await request()).status).toBe(503);
   });
+
+  it("enrolls the approved existing shop on sync and retries the atomic opening without a Web action", async () => {
+    const till = { backendOrigin: "https://relay.fixture", projectOrigin: "https://beta.fixture", branchId: "A", terminalId, databaseId };
+    const since = "2026-11-21T00:00:00.0000000Z", until = "2026-11-21T01:00:00.0000000Z";
+    runtimeEnvValue.mockImplementation(name => name === "POS_STOCK_HISTORY_PREOPENING_TILL" ? JSON.stringify(till)
+      : name === "POS_STOCK_HISTORY_AUTOMATIC_ROLLOUT_WINDOW" ? JSON.stringify({ ...till, since, until }) : undefined);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-21T00:10:00Z"));
+    const request = () => stocktakeCutover({ version: 1, branchId: "A", terminalId, action: "resume-rollout", databaseId },
+      terminal, "verified-admin", signal, `${till.backendOrigin}/api/v1/pos/sync`);
+    const absent = { branchId: "A", state: "waiting", reason: "ROLLOUT_SCOPE_UNCONFIRMED" };
+    try {
+      serviceRest.mockResolvedValueOnce(Response.json(absent))
+        .mockResolvedValueOnce(Response.json({ branchId: "A", status: "waiting", reasons: ["ROLLOUT_RETIRED_WRITERS_UNCONFIRMED"] }));
+      expect(await (await request()).json()).toMatchObject({ ok: true,
+        result: { ...absent, reason: "ROLLOUT_RETIRED_WRITERS_UNCONFIRMED" } });
+      expect(serviceRest.mock.calls.map(([name]) => name)).toEqual([
+        "rpc/pos_stock_history_start_automatic_rollout", "rpc/pos_stock_history_enroll_rollout_shop",
+      ]);
+      expect(JSON.parse(serviceRest.mock.calls[1][1].body)).toEqual({ p_actor: "verified-admin", p_terminal: terminalId,
+        p_project: till.projectOrigin, p_branch: "A", p_writers: [{ terminalId, databaseId }] });
+
+      serviceRest.mockClear();
+      const draining = { branchId: "A", state: "draining", stocktakeId };
+      serviceRest.mockResolvedValueOnce(Response.json(absent))
+        .mockResolvedValueOnce(Response.json({ branchId: "A", status: "enrolled" }))
+        .mockResolvedValueOnce(Response.json(draining));
+      expect(await (await request()).json()).toMatchObject({ ok: true, result: draining });
+      expect(serviceRest.mock.calls[0]).toEqual(serviceRest.mock.calls[2]);
+
+      serviceRest.mockClear();
+      const alreadyVerified = { branchId: "A", state: "verified", cutoff: "2026-11-21T00:10:00.0000000Z" };
+      serviceRest.mockResolvedValueOnce(Response.json(alreadyVerified));
+      expect(await (await request()).json()).toMatchObject({ ok: true, result: alreadyVerified });
+      expect(serviceRest).toHaveBeenCalledTimes(1);
+
+      serviceRest.mockClear();
+      clock.mockReturnValue(Date.parse("2026-11-21T00:56:00Z"));
+      serviceRest.mockResolvedValueOnce(Response.json(absent));
+      expect(await (await request()).json()).toMatchObject({ ok: true,
+        result: { ...absent, reason: "ROLLOUT_WINDOW_CLOSED" } });
+      expect(serviceRest).toHaveBeenCalledTimes(1);
+    } finally { clock.mockRestore(); }
+  });
+
+  it("lets a second approved till submit only its own proof and reserves starting the opening for the coordinator", async () => {
+    const other = { terminalId: "ffffffff-ffff-4fff-8fff-ffffffffffff", databaseId: stocktakeId };
+    const writers = [other, { terminalId, databaseId }];
+    const config = { backendOrigin: "https://relay.fixture", projectOrigin: "https://beta.fixture", branchId: "A", writers };
+    const since = "2026-11-21T00:00:00.0000000Z", until = "2026-11-21T01:00:00.0000000Z";
+    runtimeEnvValue.mockImplementation(name => name === "POS_STOCK_HISTORY_PREOPENING_TILL" ? JSON.stringify(config)
+      : name === "POS_STOCK_HISTORY_AUTOMATIC_ROLLOUT_WINDOW" ? JSON.stringify({ ...config, writers: [...writers].reverse(), since, until }) : undefined);
+    const participant = { ...terminal, id: other.terminalId };
+    const identity = { version: 1 as const, branchId: "A", ...other };
+    const run = (input: Parameters<typeof stocktakeCutover>[0]) => stocktakeCutover(input, participant,
+      "verified-admin", signal, `${config.backendOrigin}/api/v1/pos/sync`);
+    expect((await run({ ...identity, action: "resume-rollout" })).status).toBe(403);
+    const proof = { ...other, challengeId: terminalId, fenceGeneration: databaseId, inventoryHash: "f".repeat(64),
+      localFencedAt: "2026-11-21T00:01:00.0000000Z", localExpiresAt: "2026-11-21T00:05:00.0000000Z" };
+    expect((await run({ ...identity, action: "join-rollout", proof: { ...proof, databaseId } })).status).toBe(403);
+    expect((await run({ ...scope, terminalId: other.terminalId, action: "finish-rollout", proofs: [proof] })).status).toBe(403);
+    expect(serviceRest).not.toHaveBeenCalled();
+    serviceRest.mockResolvedValueOnce(Response.json({ branchId: "A", state: "draining", stocktakeId, needsProof: false }));
+    expect(await (await run({ ...identity, action: "join-rollout", proof })).json()).toMatchObject({ ok: true,
+      result: { state: "draining", needsProof: false } });
+    const [rpc, init] = serviceRest.mock.calls[0];
+    expect(rpc).toBe("rpc/pos_stock_history_join_automatic_rollout");
+    expect(JSON.parse(init.body)).toEqual({ p_subject: "verified-admin", p_terminal: other.terminalId,
+      p_project: config.projectOrigin, p_branch: "A", p_database: stocktakeId, p_since: since, p_until: until, p_claim: proof });
+  });
 });

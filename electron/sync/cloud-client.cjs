@@ -537,7 +537,11 @@ class CloudClient {
     if(result.preopening===null)return null;
     if(result.preopening?.projectOrigin!==source.project.projectOrigin)
       fail('ESTOCK_HISTORY_CONTEXT_CHANGED');
-    return {databaseId:identifier(result.preopening.databaseId,true),...(result.preopening.automaticRollout===true?{automaticRollout:true}:{})};
+    const {automaticRollout,coordinatedRollout,rolloutCoordinator}=result.preopening;
+    if(coordinatedRollout!==undefined&&(automaticRollout!==true||coordinatedRollout!==true||typeof rolloutCoordinator!=="boolean"))
+      fail('ESTOCK_FRONTIER_ACK_UNCONFIRMED');
+    return {databaseId:identifier(result.preopening.databaseId,true),...(automaticRollout===true?{automaticRollout:true}:{}),
+      ...(coordinatedRollout===true?{coordinatedRollout,rolloutCoordinator}:{})};
   }
   stockFrontierRequest(action,batch){
     const{identifier,fail}=require('../db/stock-history-contract.cjs'),terminal=this.terminalStore.read()??{},branch=terminal.locationId??terminal.storeId??terminal.branchId;
@@ -582,13 +586,13 @@ class CloudClient {
     const terminal = require("../verified-activation.cjs").binding(source.terminal);
     if (terminal?.mode !== "operations" || terminal.platform !== "pc" ||
         terminal.branchId !== branchId || terminal.id !== terminalId ||
-        !["resume-rollout", "rollout-roster", "finish-rollout"].includes(action)) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
+        !["resume-rollout", "join-rollout", "rollout-roster", "finish-rollout"].includes(action)) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
     const database = identifier(databaseId, true);
-    if (action === "finish-rollout" && (proof?.terminalId !== terminalId || proof.databaseId !== database))
+    if ((action === "finish-rollout" || proof !== undefined) && (proof?.terminalId !== terminalId || proof.databaseId !== database))
       fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
     const response = await this.request({ sqlServerStocktakeCutover: {
       version: 1, action, branchId, terminalId,
-      ...(action === "resume-rollout" ? { databaseId: database } : action === "rollout-roster"
+      ...(action === "resume-rollout" || action === "join-rollout" ? { databaseId: database, ...(proof ? { proof } : {}) } : action === "rollout-roster"
         ? { stocktakeId: identifier(stocktakeId, true), databaseId: database }
         : { stocktakeId: identifier(stocktakeId, true), proofs: [proof] }),
     } });
@@ -605,7 +609,7 @@ class CloudClient {
     } else if (result.state === "waiting" && result.reason === "ROLLOUT_INVENTORY_MISMATCH") {
       if (identifier(result.stocktakeId, true) !== result.stocktakeId ||
           identifier(result.fenceGeneration, true) !== result.fenceGeneration ||
-          (action === "finish-rollout" && (result.stocktakeId !== stocktakeId || result.fenceGeneration !== proof.fenceGeneration)))
+          (proof && (result.stocktakeId !== stocktakeId || result.fenceGeneration !== proof.fenceGeneration)))
         fail("ESTOCK_STOCKTAKE_SCOPE");
     } else if (action === "finish-rollout") {
       if (result.baselineId !== stocktakeId || result.verificationState !== "verified" || result.openingKind !== "system_snapshot")
@@ -617,7 +621,12 @@ class CloudClient {
         identifier(result.stocktakeId, true);
         identifier(result.fenceGeneration, true);
       } else if (result.fenceGeneration !== undefined) fail("ESTOCK_STOCKTAKE_SCOPE");
-    } else if (result.state === "draining") identifier(result.stocktakeId, true);
+      if (proof && (result.stocktakeId !== stocktakeId || result.fenceGeneration !== proof.fenceGeneration)) fail("ESTOCK_STOCKTAKE_SCOPE");
+    } else if (result.state === "draining") {
+      identifier(result.stocktakeId, true);
+      if (action === "join-rollout" && (typeof result.needsProof !== "boolean" || (proof && (result.needsProof ||
+          result.stocktakeId !== stocktakeId)))) fail("ESTOCK_STOCKTAKE_SCOPE");
+    }
     else if (result.state !== "waiting" || typeof result.reason !== "string" ||
         result.stocktakeId !== undefined || result.fenceGeneration !== undefined) fail("ESTOCK_STOCKTAKE_SCOPE");
     return result;

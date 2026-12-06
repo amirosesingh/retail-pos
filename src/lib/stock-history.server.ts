@@ -60,7 +60,9 @@ export async function readStockRolloutReadiness(proof:CallerProof,branch:string)
   const response=await serviceRest('rpc/'+name,request);
   return {response,payload:await response.json().catch(()=>null)};
  };
- let {response,payload}=await read('pos_stock_history_rollout_progress');
+ let {response,payload}=await read('pos_stock_history_rollout_status');
+ if(response.status===404&&payload?.code==='PGRST202'&&String(payload.message).includes('pos_stock_history_rollout_status'))
+  ({response,payload}=await read('pos_stock_history_rollout_progress'));
  if(response.status===404&&payload?.code==='PGRST202'&&String(payload.message).includes('pos_stock_history_rollout_progress'))
   ({response,payload}=await read('pos_stock_history_rollout_readiness'));
  if(!response.ok){
@@ -81,18 +83,22 @@ export async function readStockRolloutReadiness(proof:CallerProof,branch:string)
 export async function enrollExistingStockShop(proof:CallerProof,branch:string,requestUrl:string):Promise<StockRolloutEnrollment>{
  const {scope,branchId}=await authorizeStockRollout(proof,branch);
  if(scope.kind!=='staff'||scope.terminalId)throw new Error('Existing-shop enrollment requires a Web Management administrator.');
- const [{serviceRest},{supabaseConfig},{configuredStockPreopeningTill}]=await Promise.all([
+ const [{serviceRest},{supabaseConfig},{configuredStockPreopeningWriters}]=await Promise.all([
   import('@/core/api/pos-relay.server'),import('./external-supabase-config'),import('./stock-coverage-frontier.server'),
  ]);
  const project=new URL(supabaseConfig().url).origin;
- const device=configuredStockPreopeningTill(branchId,project,requestUrl);
- if(!device)return{branchId,status:'waiting',reasons:['ROLLOUT_EXISTING_SHOP_NOT_CONFIGURED']};
- const response=await serviceRest('rpc/pos_stock_history_enroll_existing_shop',{method:'POST',redirect:'error',body:JSON.stringify({
-  p_actor:scope.staffUserId,p_terminal:null,p_project:project,p_branch:branchId,p_writer:device.terminalId,p_database:device.databaseId,
- })});
- const payload=await response.json().catch(()=>null);
+ const writers=configuredStockPreopeningWriters(branchId,project,requestUrl);
+ if(!writers)return{branchId,status:'waiting',reasons:['ROLLOUT_EXISTING_SHOP_NOT_CONFIGURED']};
+ const actor={p_actor:scope.staffUserId,p_terminal:null,p_project:project,p_branch:branchId};
+ async function enroll(name:string, parameters:Record<string,unknown>){
+  const response=await serviceRest('rpc/'+name,{method:'POST',redirect:'error',body:JSON.stringify(parameters)});
+  return{response,payload:await response.json().catch(()=>null)};
+ }
+ let {response,payload}=await enroll('pos_stock_history_enroll_rollout_shop',{...actor,p_writers:writers});
+ if(writers.length===1&&response.status===404&&payload?.code==='PGRST202'&&String(payload.message).includes('pos_stock_history_enroll_rollout_shop'))
+  ({response,payload}=await enroll('pos_stock_history_enroll_existing_shop',{...actor,p_writer:writers[0].terminalId,p_database:writers[0].databaseId}));
  if(!response.ok){
-  if(response.status===404&&payload?.code==='PGRST202'&&String(payload.message).includes('pos_stock_history_enroll_existing_shop'))
+  if(response.status===404&&payload?.code==='PGRST202'&&/pos_stock_history_enroll_(?:existing|rollout)_shop/.test(String(payload.message)))
    return{branchId,status:'waiting',reasons:['SCHEMA_NOT_INSTALLED']};
   if(payload?.code==='55P03'||payload?.message==='STOCK_CUTOVER_ENROLLMENT_BUSY')
    throw new Error('A stock operation is in progress. Try enrollment again when it finishes.');

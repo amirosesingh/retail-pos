@@ -41,9 +41,10 @@ describe('actual stock-history function with existing current-account scope reso
   getRequest.mockReturnValue(new Request(route));
   rest.mockImplementation(async(path:string)=>Response.json(path.startsWith('app_users?')?[row]:{branchId:'a',status:'enrolled'}));
   await expect(enroll()).resolves.toEqual({branchId:'a',status:'enrolled'});
-  const [,init]=rest.mock.calls.find(([path])=>path==='rpc/pos_stock_history_enroll_existing_shop')!;
+  const [,init]=rest.mock.calls.find(([path])=>path==='rpc/pos_stock_history_enroll_rollout_shop')!;
   expect(init.redirect).toBe('error');
-  expect(JSON.parse(init.body)).toEqual({p_actor:'cashier',p_terminal:null,p_project:'https://beta.fixture',p_branch:'a',p_writer:terminal,p_database:product});
+  expect(JSON.parse(init.body)).toEqual({p_actor:'cashier',p_terminal:null,p_project:'https://beta.fixture',p_branch:'a',
+   p_writers:[{terminalId:terminal,databaseId:product}]});
  });
  it('uses the database time for today and keeps any recorded fallback at that exact instant',async()=>{
   const selected='2026-11-05T01:00:00.9876540Z';

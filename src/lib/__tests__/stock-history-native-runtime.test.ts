@@ -109,6 +109,8 @@ describe("Main stock history pilot scope", () => {
     await expect(f.runtime.stocktake("arm", request)).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_UNAVAILABLE" });
     expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
     f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: enrollment.databaseGuid });
+    f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId: enrollment.branchId,
+      terminalId: enrollment.terminalId, projectOrigin: enrollment.projectOrigin, manifest: null });
     await f.runtime.download({ branchId: enrollment.branchId, runInstall: vi.fn() });
     await expect(f.runtime.stocktake("approve-financial", request)).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_INVALID" });
     await expect(f.runtime.stocktake("arm", request)).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_SCOPE" });
@@ -123,6 +125,8 @@ describe("Main stock history pilot scope", () => {
   it("runs the approved one-time opening only for the current administrator when the exclusive lane is acquired", async () => {
     const f = fixture(null, true, true);
     f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: enrollment.databaseGuid, automaticRollout: true });
+    f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId: enrollment.branchId,
+      terminalId: enrollment.terminalId, projectOrigin: enrollment.projectOrigin, manifest: null });
     const runInstall = vi.fn(async (work: (ownsLease: () => boolean) => unknown) => {
       f.switchActor();
       return work(() => true);
@@ -130,10 +134,23 @@ describe("Main stock history pilot scope", () => {
     await f.runtime.download({ branchId: enrollment.branchId, runInstall });
     expect(runInstall).not.toHaveBeenCalled();
     f.person.level = "admin";
-    await f.runtime.download({ branchId: enrollment.branchId, runInstall });
+    await expect(f.runtime.download({ branchId: enrollment.branchId, runInstall }))
+      .rejects.toMatchObject({ code: "ESTOCK_HISTORY_CONTEXT_CHANGED" });
     expect(runInstall).toHaveBeenCalledTimes(1);
     expect(f.query).not.toHaveBeenCalled();
     expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
+  });
+
+  it("downloads the opening through the existing replica path for the approved ordinary till", async () => {
+    const f = fixture(null, true, true);
+    const { branchId, terminalId, projectOrigin, databaseGuid } = enrollment;
+    f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: databaseGuid, coordinatedRollout: true, rolloutCoordinator: false });
+    f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId, terminalId, projectOrigin, manifest: null });
+    const runInstall = vi.fn();
+    await expect(f.runtime.download({ branchId, runInstall })).resolves.toBeNull();
+    expect(f.cloud.downloadStockHistory).toHaveBeenCalledExactlyOnceWith({ action: "manifest", version: 1, branchId, terminalId });
+    expect(runInstall).not.toHaveBeenCalled();
+    expect(f.runtime.capture).toBeNull();
   });
 
   it("collects the first opening proof and retains replica downloads when stock capture is already configured", async () => {

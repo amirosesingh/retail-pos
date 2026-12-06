@@ -229,6 +229,48 @@ the separate zero quantity, and reuses the same opening and time on retry.
 The scoped automatic trigger is described above. Live approval and
 acceptance are still open.
 
+### 6 December — Coordinate the first opening across approved tills
+
+The first ledger opening uses the current recorded quantity at the exact
+verified cutoff for each product at the location, including zero. An existing
+verified opening keeps its original instant. Earlier records remain available
+with their evidence and limits. Subsequent accepted stock movements retain their
+original identities and timestamps and extend the supported ledger period.
+
+Within an approved Beta window, the designated Windows till automatically
+attempts existing-shop enrollment through normal synchronization. The server
+requires a recent accepted upload check from every active writer before it
+starts the lease. Each participating till then pauses its own stock writes,
+drains its existing upload queue and submits evidence bound to the same lease,
+physical database, location and inventory roster. The server saves each proof
+so a lost response or reconnect can resume the same attempt. The coordinator
+publishes the snapshot only if every proof supports the same central inventory.
+It releases the lease in the publication transaction. Other tills read their
+own release receipt and use the existing history download to install the
+scoped opening. A mismatch releases the pause and leaves stock and history
+unchanged. A new window follows the existing approval process.
+
+The preopening and automatic-window settings accept either the existing single
+`terminalId` and `databaseId` or a `writers` array of 1–16 distinct pairs. Both
+settings must name the same set, project, HTTPS backend and location. The first
+terminal by canonical ID coordinates the attempt. Each participant uses the
+existing Administrator authority for stocktake operations. This remains an
+isolated Beta rollout slot. Production promotion and installer publication
+follow their own approvals.
+
+`scripts/preparation/stock-history-coordinated-opening.sql` is the additional,
+schema-only Beta payload. The older approved SQL files keep their existing
+bytes. The new payload checks the four installed function definitions before
+extending them and replays safely against the same migration baseline.
+
+A formerly claimed, retired registration with outstanding evidence makes the
+shop report the missing handover before opening. Demo’s prior activation file
+contains no final upload receipts, and the available SQL catalog contains no
+database backup from either former registration. Recover that evidence through
+the authorized workflow before starting the live pause. The installed Web and
+Windows opening and ordinary writer coverage after that opening remain part of
+Beta acceptance.
+
 ### 1 December — Hosted database and Web Management first
 
 The owner deferred installed Windows acceptance. Continue hosted SQL,

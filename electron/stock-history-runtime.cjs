@@ -208,10 +208,15 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
     state.checkAfter = performance.now() + 300000;
     state.approvedUntil = scope ? state.checkAfter : 0;
     state.automaticRollout = scope?.automaticRollout === true;
+    state.coordinatedRollout = scope?.coordinatedRollout === true;
+    state.rolloutCoordinator = scope?.rolloutCoordinator === true;
     if (scope?.databaseId !== state.databaseId) {
       state.databaseId = scope?.databaseId;
       state.openingComplete = false;
       state.localOpeningPresent = false;
+      state.downloader = !downloader && scope ? createStockHistoryDownloader({
+        ...createStockHistoryInstaller(manager, scope.databaseId), request: input => cloud.downloadStockHistory(input),
+      }) : null;
       state.observer = scope && createStockCoverageFrontierRuntime({
         manager, keys, session, terminal, branch, project, cloud,
         context: () => operationsSource()?.fingerprint,
@@ -248,7 +253,8 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
       const current = () => assertLease() === true && session.epoch() === epoch && session.hasLevel("admin") &&
         preopeningScope === state && performance.now() < state.approvedUntil && sameSource(state.source, operationsSource());
       if (!current()) return;
-      return state.observer.stocktake.finishOpening({ assertLease: current });
+      return state.observer.stocktake.finishOpening({ assertLease: current,
+        coordinated: state.coordinatedRollout, coordinator: state.rolloutCoordinator });
     });
     try {
       const result = await openingAttempt;
@@ -307,21 +313,25 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
       return frontier.run({ assertLease: () => assertLease() === true && sourceContext()?.fingerprint === source.fingerprint });
     },
     download({ branchId, runInstall }) {
-      if (!downloader) return resumeConfiguredOpening(branchId, runInstall);
-      if (active.branchId !== branchId || downloading || !session.hasPosAuthority()) return;
-      const source = sourceContext();
-      if (!source) return;
-      const assertSource = sourceGuard(source), epoch = session.epoch();
-      const guard = () => {
-        assertSource();
-        if (session.epoch() !== epoch || !session.hasPosAuthority()) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
-      };
-      const scope = { branchId, terminalId: active.terminalId, projectOrigin: active.projectOrigin };
+      if ((active && active.branchId !== branchId) || downloading || !session.hasPosAuthority()) return;
+      const epoch = session.epoch();
       downloading = (async () => {
+        const observed = downloader ? null : await refreshPreopeningScope(branchId);
+        const reader = downloader ?? observed?.downloader;
+        const source = downloader ? sourceContext() : observed?.source;
+        if (!reader || !source) return;
+        const guard = () => {
+          if (downloader) sourceGuard(source)();
+          else if (preopeningScope !== observed || observed.downloader !== reader ||
+              performance.now() >= observed.approvedUntil || !sameSource(source, operationsSource()))
+            fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
+          if (session.epoch() !== epoch || !session.hasPosAuthority()) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
+        };
+        const scope = { branchId, terminalId: recordId(source.terminal.tokenId), projectOrigin: source.project.projectOrigin };
         try { await resumeConfiguredOpening(branchId, runInstall); }
         catch { /* A temporary opening refusal must leave normal report download available. */ }
         guard();
-        return downloader(scope, guard, work => runInstall(assertLease => work(() => {
+        return reader(scope, guard, work => runInstall(assertLease => work(() => {
           guard();
           if (assertLease() !== true) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
         })));

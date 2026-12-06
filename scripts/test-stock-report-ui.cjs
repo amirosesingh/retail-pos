@@ -127,7 +127,8 @@ export const readStockRolloutReadiness=async branchId=>['enrolled','draining','m
   ...(model.enrollmentCase==='draining'?{opening:{state:'draining'}}:{}),
   ...(model.enrollmentCase==='mismatch'?{opening:{state:'needs_reconciliation'}}:{}),
   ...(model.enrollmentCase==='verified'?{opening:{state:'verified',kind:'database_reconciled',cutoff:'2026-11-30T23:10:00.0000000Z'}}:{})}
- :{branchId,writers:0,confirmed:0,reasons:['ROLLOUT_SCOPE_UNCONFIRMED']};
+ :{branchId,writers:0,confirmed:0,reasons:model.enrollmentCase==='retired'
+  ?['ROLLOUT_SCOPE_UNCONFIRMED','ROLLOUT_RETIRED_WRITERS_UNCONFIRMED']:['ROLLOUT_SCOPE_UNCONFIRMED']};
 export const recordStockRolloutOpening=()=>Promise.reject(new Error('Opening is outside this fixture.'));
 export const enrollExistingStockShop=async branchId=>{
  enrollmentCalls.push(branchId);
@@ -664,9 +665,13 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    passed++;console.log('PASS historical valuation uses saved cutoff costs, preserves quantity and zero value, and hides costs after revocation');await page.close();
   }
   {
-   const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',enrollmentCase:'waiting'}));
+   const page=await fresh();await page.evaluate(()=>window.fixture.set({verification:true,kind:'incomplete',enrollmentCase:'retired'}));
    const panel=page.getByRole('region',{name:'Stock History Verification'});
    const enroll=panel.getByRole('button',{name:'Enroll existing till',exact:true});
+   await panel.getByText(/An earlier till registration has no verified final upload or handover/).waitFor();
+   assert.equal(await enroll.count(),0);
+   assert.equal(await panel.getByRole('button',{name:'Record rollout opening',exact:true}).count(),0);
+   await page.evaluate(()=>{window.fixture.set({enrollmentCase:'waiting'});window.dispatchEvent(new Event('online'));});
    await enroll.waitFor();
    assert.equal(await page.evaluate(()=>window.fixture.enrollmentCalls.length),0);
    await enroll.click();
@@ -678,7 +683,7 @@ window.fixture=f;function App(){const m=f.watch();useLayoutEffect(()=>{f.commits
    assert.deepEqual(await page.evaluate(()=>window.fixture.enrollmentCalls),['a','a']);
    assert.equal(await panel.getByText('Verified',{exact:true}).count(),0);
    await page.evaluate(()=>{window.fixture.set({enrollmentCase:'draining'});window.dispatchEvent(new Event('online'));});
-   await panel.getByText('The till is proving its final uploads for the one-time opening.',{exact:true}).waitFor();
+   await panel.getByText('The tills are confirming their final uploads for the one-time opening.',{exact:true}).waitFor();
    assert.equal(await panel.getByRole('button',{name:'Record rollout opening',exact:true}).count(),0);
    await page.evaluate(()=>{window.fixture.set({enrollmentCase:'mismatch'});window.dispatchEvent(new Event('online'));});
    await panel.getByText(/The Windows till and online inventory had different quantities/).waitFor();

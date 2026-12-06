@@ -193,17 +193,25 @@ function createStockCoverageFrontierRuntime({manager,keys,session,terminal,branc
    captured.assertCurrent();
    return fence.release(captured,lease,fenceGeneration,released);
   },
-  async finishOpening({assertLease}){
+  async finishOpening({assertLease,coordinated=false,coordinator=false}){
    const captured=capture(assertLease,true);
    await fence.checkLocalCapability(captured);
    captured.assertCurrent();
    const request={branchId:captured.branchId,terminalId:captured.binding.terminalId,databaseId:captured.databaseId};
-   const state=await stocktakeBackend.resumeRollout(request);
+   let state=await (coordinated?stocktakeBackend.joinRollout(request):stocktakeBackend.resumeRollout(request));
    captured.assertCurrent();
+   if(coordinated&&coordinator&&state.state==='waiting'&&
+      ['ROLLOUT_SCOPE_UNCONFIRMED','ROLLOUT_WAITING_FOR_COORDINATOR'].includes(state.reason)){
+    state=await stocktakeBackend.resumeRollout(request);
+    captured.assertCurrent();
+    if(state.state==='draining')state=await stocktakeBackend.joinRollout(request);
+    captured.assertCurrent();
+   }
    if(state.state==='waiting'||state.state==='verified'){
     if(state.stocktakeId)await stocktake.release({assertLease,stocktakeId:state.stocktakeId,fenceGeneration:state.fenceGeneration});
     return state;
    }
+   if(coordinated&&!state.needsProof)return state;
    const stocktakeId=state.stocktakeId;
    const roster=await stocktakeBackend.rolloutRoster({...request,stocktakeId});
    captured.assertCurrent();
@@ -211,6 +219,13 @@ function createStockCoverageFrontierRuntime({manager,keys,session,terminal,branc
    captured.assertCurrent();
    const proof=await stocktake.prove({assertLease,stocktakeId,phase:'arm',productIds:roster.productIds});
    captured.assertCurrent();
+   if(coordinated){
+    const progress=await stocktakeBackend.joinRollout({...request,stocktakeId,proof});
+    captured.assertCurrent();
+    if(progress.stocktakeId&&progress.fenceGeneration)
+     await stocktake.release({assertLease,stocktakeId:progress.stocktakeId,fenceGeneration:progress.fenceGeneration});
+    return progress;
+   }
    const opening=await stocktakeBackend.finishRollout({...request,stocktakeId,proof});
    captured.assertCurrent();
    await stocktake.release({assertLease,stocktakeId,fenceGeneration:proof.fenceGeneration});

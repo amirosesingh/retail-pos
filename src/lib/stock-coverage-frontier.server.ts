@@ -10,35 +10,51 @@ type Base={version:1;branchId:string;terminalId:string};
 export type StockCoverageFrontierOperation=Base&({action:'preopening-scope'}|{action:'challenge';challengeId:string;authorId:string;keyId:string}|{action:'accept';frontierJson:string;proofJson:string});
 const encoder=new TextEncoder(),fail=(code='ESTOCK_FRONTIER_UNCONFIRMED',status=503):never=>{throw new ShiftAuthorError(code,'Stock writer coverage remains unconfirmed.',status);};
 
-export function configuredStockPreopeningTill(branchId:string,projectOrigin:string,requestUrl:string|undefined){
+const writerId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+type RolloutWriter={terminalId:string;databaseId:string};
+
+function configuredRollout(branchId:string,projectOrigin:string,requestUrl:string|undefined,window:boolean){
  if(RELEASE_CHANNEL!=='beta'||!requestUrl)return null;
- const origin=new URL(requestUrl).origin;
- if(!origin.startsWith('https://'))return null;
- const raw=runtimeEnvValue('POS_STOCK_HISTORY_PREOPENING_TILL');
- if(!raw||encoder.encode(raw).length>1024)return null;
- let configured:Record<string,unknown>;
- try{configured=JSON.parse(raw);}catch{return null;}
- if(!configured||Object.keys(configured).length!==5||configured.backendOrigin!==origin||
-    configured.projectOrigin!==projectOrigin||configured.branchId!==branchId)return null;
- const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
- const {terminalId,databaseId}=configured;
- if(typeof terminalId!=='string'||typeof databaseId!=='string'||!uuid.test(terminalId)||!uuid.test(databaseId))return null;
- return{terminalId,databaseId};
+ const raw=runtimeEnvValue(window?'POS_STOCK_HISTORY_AUTOMATIC_ROLLOUT_WINDOW':'POS_STOCK_HISTORY_PREOPENING_TILL');
+ if(!raw||encoder.encode(raw).length>4096)return null;
+ try{
+  const origin=new URL(requestUrl).origin,configured=JSON.parse(raw);
+  if(!origin.startsWith('https://')||!configured||configured.backendOrigin!==origin||
+     configured.projectOrigin!==projectOrigin||configured.branchId!==branchId)return null;
+  const windowFields=window?2:0;
+  const legacy=!Object.hasOwn(configured,'writers');
+  if(Object.keys(configured).length!==(legacy?5:4)+windowFields)return null;
+  const writers:RolloutWriter[]=legacy?[{terminalId:configured.terminalId,databaseId:configured.databaseId}]:configured.writers;
+  if(!Array.isArray(writers)||writers.length<1||writers.length>16||writers.some(writer=>!writer||
+     Object.keys(writer).length!==2||typeof writer.terminalId!=='string'||!writerId.test(writer.terminalId)||
+     typeof writer.databaseId!=='string'||!writerId.test(writer.databaseId))||
+     new Set(writers.map(writer=>writer.terminalId)).size!==writers.length||
+     new Set(writers.map(writer=>writer.databaseId)).size!==writers.length)return null;
+  const sorted=[...writers].sort((a,b)=>a.terminalId<b.terminalId?-1:1);
+  if(window){
+   if(typeof configured.since!=='string'||typeof configured.until!=='string')return null;
+   const duration=stockInstant(configured.until)-stockInstant(configured.since);
+   if(duration<3_000_000_000n||duration>864_000_000_000n)return null;
+  }
+  return {writers:sorted,since:configured.since as string|undefined,until:configured.until as string|undefined};
+ }catch{return null;}
+}
+
+export function configuredStockPreopeningWriters(branchId:string,projectOrigin:string,requestUrl?:string){
+ return configuredRollout(branchId,projectOrigin,requestUrl,false)?.writers??null;
+}
+
+export function configuredStockPreopeningTill(branchId:string,projectOrigin:string,requestUrl?:string){
+ const writers=configuredStockPreopeningWriters(branchId,projectOrigin,requestUrl);
+ return writers?.length===1?writers[0]:null;
 }
 
 export function configuredStockRolloutWindow(branchId:string, projectOrigin:string, requestUrl?:string) {
- const till = configuredStockPreopeningTill(branchId, projectOrigin, requestUrl);
- const raw = runtimeEnvValue('POS_STOCK_HISTORY_AUTOMATIC_ROLLOUT_WINDOW');
- if (!till || !requestUrl || !raw || encoder.encode(raw).length > 1024) return null;
- try {
-  const window = JSON.parse(raw);
-  if (!window || Object.keys(window).length !== 7 || window.backendOrigin !== new URL(requestUrl).origin ||
-      window.projectOrigin !== projectOrigin || window.branchId !== branchId || window.terminalId !== till.terminalId ||
-      window.databaseId !== till.databaseId || typeof window.since !== 'string' || typeof window.until !== 'string') return null;
-  const duration = stockInstant(window.until) - stockInstant(window.since);
-  if (duration < 3_000_000_000n || duration > 864_000_000_000n) return null;
-  return { ...till, since: window.since as string, until: window.until as string };
- } catch { return null; }
+ const writers=configuredStockPreopeningWriters(branchId,projectOrigin,requestUrl);
+ const window=configuredRollout(branchId,projectOrigin,requestUrl,true);
+ if(!writers||!window?.since||!window.until||writers.length!==window.writers.length||writers.some((writer,i)=>
+    writer.terminalId!==window.writers[i].terminalId||writer.databaseId!==window.writers[i].databaseId))return null;
+ return {...writers[0],writers,since:window.since,until:window.until};
 }
 
 /** Verified native sync lane only. No opening/stock/financial acknowledgement. */
@@ -49,9 +65,11 @@ export async function stockCoverageFrontierOperation(input:StockCoverageFrontier
  if(input.version!==1||!['challenge','accept','preopening-scope'].includes(input.action)||encoder.encode(JSON.stringify(input)).length>20480)return fail('ESTOCK_FRONTIER_INVALID',400);
  if(input.action==='preopening-scope'){
   if(input.branchId!==terminal.branchId)return fail('SYNC_BRANCH_FORBIDDEN',403);
-  const approved=configuredStockPreopeningTill(input.branchId,project,requestUrl);
-  const preopening=approved?.terminalId===input.terminalId?{projectOrigin:project,databaseId:approved.databaseId,
-   ...(configuredStockRolloutWindow(input.branchId,project,requestUrl)?{automaticRollout:true}:{})}:null;
+  const approved=configuredStockPreopeningWriters(input.branchId,project,requestUrl)?.find(writer=>writer.terminalId===input.terminalId);
+  const window=configuredStockRolloutWindow(input.branchId,project,requestUrl);
+  const preopening=approved?{projectOrigin:project,databaseId:approved.databaseId,
+   ...(window?{automaticRollout:true,...(window.writers.length>1?{coordinatedRollout:true,
+    rolloutCoordinator:window.terminalId===input.terminalId}:{})}:{})}:null;
   return{ok:true,version:1,branchId:input.branchId,terminalId:terminal.id,preopening};
  }
  if(input.action==='challenge'){

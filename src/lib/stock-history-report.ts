@@ -101,9 +101,11 @@ export function stockHistoryExplanation(reason:string):string{
   case 'CAPTURE_CONTRACT_UNVERIFIED':return 'The stock history capture schema could not be verified.';
   case 'UNSCOPED_STOCK_PAIRS':return 'Some stocked products could not be matched to this location’s catalogue.';
   case 'ROLLOUT_SCOPE_UNCONFIRMED':return 'This location has no approved writer scope for ledger activation.';
-  case 'ROLLOUT_EXISTING_SHOP_NOT_CONFIGURED':return 'The Beta server still needs the approved till and local SQL Server database for this location.';
+  case 'ROLLOUT_EXISTING_SHOP_NOT_CONFIGURED':return 'This location needs an approved list of tills and their local SQL Server databases.';
   case 'ROLLOUT_EXISTING_SHOP_SLOT_IN_USE':return 'An existing location is already enrolled in this rollout.';
   case 'ROLLOUT_WRITER_ROSTER_UNCONFIRMED':return 'The registered stock writers need to be reconciled with this location’s approved scope.';
+  case 'ROLLOUT_RETIRED_WRITERS_UNCONFIRMED':return 'An earlier till registration has no verified final upload or handover. Review its saved work before publishing the opening.';
+  case 'ROLLOUT_WAITING_FOR_COORDINATOR':return 'Waiting for the authorized till to start the one-time opening.';
   case 'ROLLOUT_WRITERS_PENDING':return 'Some tills still need to confirm their latest stock uploads.';
   case 'MANAGEMENT_LOCAL_HISTORY_UNAVAILABLE':return 'Historical stock on a management terminal uses its authorized online report.';
   case 'STOCK_HISTORY_REPLICA_MISMATCH':return 'This copy of stock history belongs to a different terminal or project. Check the active database profile and terminal registration.';

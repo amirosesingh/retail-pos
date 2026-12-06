@@ -14,6 +14,7 @@ const tillProofIdentity = { ...scopeIdentity, databaseId: uuid, challengeId: uui
 const proofFields = { terminalId: uuid, databaseId: uuid, challengeId: uuid, fenceGeneration: uuid,
   localFencedAt: instant, localExpiresAt: instant };
 const proofs = z.array(z.object(proofFields).strict()).min(1).max(16);
+const openingProof = z.object({ ...proofFields, inventoryHash: digest }).strict();
 const counts = z.array(z.tuple([uuid, z.string().regex(/^(?:0|[1-9][0-9]{0,37})$/)])).max(10000);
 export const stocktakeCutoverSchema = z.discriminatedUnion("action", [
   z.object({ ...tillProofIdentity, action: z.literal("enroll") }).strict(),
@@ -23,9 +24,10 @@ export const stocktakeCutoverSchema = z.discriminatedUnion("action", [
   z.object({ ...identity, action: z.literal("arm"), proofs }).strict(),
   z.object({ ...identity, action: z.literal("activate-rollout"), proofs }).strict(),
   z.object({ ...scopeIdentity, action: z.literal("resume-rollout"), databaseId: uuid }).strict(),
+  z.object({ ...scopeIdentity, action: z.literal("join-rollout"), databaseId: uuid, proof: openingProof.optional() }).strict(),
   z.object({ ...identity, action: z.literal("rollout-roster"), databaseId: uuid }).strict(),
   z.object({ ...identity, action: z.literal("finish-rollout"),
-    proofs: z.array(z.object({ ...proofFields, inventoryHash: digest }).strict()).length(1) }).strict(),
+    proofs: z.array(openingProof).length(1) }).strict(),
   z.object({ ...identity, action: z.literal("seal"), rosterHash: digest, cutoff: instant, counts }).strict(),
   z.object({ ...identity, action: z.literal("review") }).strict(),
   z.object({ ...identity, action: z.literal("publish"), evidenceHash: digest, proofs }).strict(),
@@ -76,6 +78,7 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
     arm: "arm_stocktake_pause",
     "activate-rollout": "activate_rollout",
     "resume-rollout": "start_automatic_rollout",
+    "join-rollout": "join_automatic_rollout",
     "rollout-roster": "automatic_rollout_roster",
     "finish-rollout": "finish_automatic_rollout",
     seal: "seal_stocktake",
@@ -86,16 +89,23 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
   };
   const tillProof = input.action === "enroll" || input.action === "approve-financial";
   const rollout = input.action === "activate-rollout" || input.action === "finish-rollout";
-  const automatic = input.action === "resume-rollout" || input.action === "rollout-roster" || input.action === "finish-rollout";
+  const automatic = input.action === "resume-rollout" || input.action === "join-rollout" ||
+    input.action === "rollout-roster" || input.action === "finish-rollout";
+  const window = automatic ? configuredStockRolloutWindow(input.branchId, projectOrigin, requestUrl) : null;
   let parameters: Record<string, unknown> = "stocktakeId" in input ? { ...scope, p_id: input.stocktakeId } : scope;
   if (automatic) {
-    const window = configuredStockRolloutWindow(input.branchId, projectOrigin, requestUrl);
     const submitted = input.action === "finish-rollout" ? input.proofs[0] : input;
-    if (!window || submitted.terminalId !== terminal.id || window.terminalId !== terminal.id || submitted.databaseId !== window.databaseId)
+    const writer = window?.writers.find(candidate => candidate.terminalId === terminal.id);
+    if (!window || !writer || submitted.terminalId !== terminal.id || submitted.databaseId !== writer.databaseId ||
+        (input.action === "resume-rollout" && window.terminalId !== terminal.id) ||
+        (input.action === "finish-rollout" && window.writers.length !== 1) ||
+        (input.action === "join-rollout" && (window.writers.length < 2 || (input.proof &&
+          (input.proof.terminalId !== terminal.id || input.proof.databaseId !== writer.databaseId)))))
       return Response.json({ ok: false, code: "STOCK_CUTOVER_SCOPE_DENIED" }, { status: 403 });
-    parameters = input.action === "rollout-roster" ? { ...parameters, p_database: window.databaseId }
+    parameters = input.action === "rollout-roster" ? { ...parameters, p_database: writer.databaseId }
       : { ...parameters, p_since: window.since, p_until: window.until,
-        ...(input.action === "resume-rollout" ? { p_database: window.databaseId } : {}) };
+        ...(input.action === "resume-rollout" || input.action === "join-rollout" ? { p_database: writer.databaseId } : {}),
+        ...(input.action === "join-rollout" ? { p_claim: input.proof ?? null } : {}) };
   } else if (tillProof || rollout) {
     const pilot = boundPilot(input.branchId, projectOrigin, requestUrl);
     if (rollout) {
@@ -135,16 +145,54 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
   if (Buffer.byteLength(requestBytes, "utf8") > 2_100_000)
     return Response.json({ ok: false, code: "STOCK_CUTOVER_TOO_LARGE" }, { status: 413 });
   try {
-    const response = await serviceRest("rpc/pos_stock_history_" + names[input.action],
-      { method: "POST", body: requestBytes, signal, ...(tillProof || rollout || automatic ? { redirect: "error" as const } : {}) });
-    const raw = await response.text();
     // An armed count returns the frozen roster. Review also includes each
     // recorded count, so both use the bounded full-stocktake response limit.
     const responseLimit = input.action === "arm" || input.action === "review" ? 8 * 1024 * 1024
       : input.action === "rollout-roster" ? 400000 : 262144;
-    if (Buffer.byteLength(raw, "utf8") > responseLimit)
-      throw new Error("Unexpected stocktake response size");
-    const result: unknown = JSON.parse(raw);
+    async function call(name: string, body: string, limit = responseLimit) {
+      const response = await serviceRest("rpc/pos_stock_history_" + name,
+        { method: "POST", body, signal, ...(tillProof || rollout || automatic ? { redirect: "error" as const } : {}) });
+      const raw = await response.text();
+      if (Buffer.byteLength(raw, "utf8") > limit) throw new Error("Unexpected stocktake response size");
+      return { response, result: JSON.parse(raw) as unknown };
+    }
+    let { response, result } = await call(names[input.action], requestBytes);
+    if (input.action === "resume-rollout" && window && response.ok && z.object({ branchId: z.literal(input.branchId),
+      state: z.literal("waiting"), reason: z.literal("ROLLOUT_SCOPE_UNCONFIRMED") }).strict().safeParse(result).success) {
+      // The Worker owns the approval window. PostgreSQL still verifies the
+      // administrator, current roster and signed upload receipt before enrollment.
+      const now = Date.now();
+      if (now < Date.parse(window.since) || now + 300_000 > Date.parse(window.until)) {
+        result = { branchId: input.branchId, state: "waiting", reason: "ROLLOUT_WINDOW_CLOSED" };
+      } else {
+        const actor = {
+          p_actor: subject, p_terminal: terminal.id, p_project: projectOrigin, p_branch: input.branchId,
+        };
+        let enrollment = await call("enroll_rollout_shop", JSON.stringify({ ...actor, p_writers: window.writers }), 8192);
+        if (window.writers.length === 1 && enrollment.response.status === 404 && z.object({ code: z.literal("PGRST202"),
+          message: z.string().includes("pos_stock_history_enroll_rollout_shop") }).safeParse(enrollment.result).success) {
+          enrollment = await call("enroll_existing_shop", JSON.stringify({ ...actor,
+            p_writer: terminal.id, p_database: input.databaseId }), 8192);
+        }
+        if (enrollment.response.ok) {
+          const status = z.discriminatedUnion("status", [
+            z.object({ branchId: z.literal(input.branchId), status: z.literal("enrolled") }).strict(),
+            z.object({ branchId: z.literal(input.branchId), status: z.literal("waiting"), reasons: z.array(z.enum([
+              "ROLLOUT_WRITERS_PENDING", "ROLLOUT_EXISTING_SHOP_SLOT_IN_USE", "ROLLOUT_RETIRED_WRITERS_UNCONFIRMED",
+            ])).length(1) }).strict(),
+          ]).parse(enrollment.result);
+          if (status.status === "enrolled") ({ response, result } = await call(names[input.action], requestBytes));
+          else result = { branchId: input.branchId, state: "waiting", reason: status.reasons[0] };
+        } else {
+          const error = z.object({ code: z.string().optional(), message: z.string() }).safeParse(enrollment.result);
+          const reason = error.success && (error.data.code === "55P03" || error.data.message === "STOCK_CUTOVER_ENROLLMENT_BUSY")
+            ? "ROLLOUT_CUTOVER_BUSY" : error.success && error.data.message === "STOCK_CUTOVER_ROSTER_UNCONFIRMED"
+              ? "ROLLOUT_WRITER_ROSTER_UNCONFIRMED" : undefined;
+          if (reason) result = { branchId: input.branchId, state: "waiting", reason };
+          else ({ response, result } = enrollment);
+        }
+      }
+    }
     if (!response.ok) {
       const error = z.object({ message: z.string() }).safeParse(result);
       const code = error.success && /^STOCK(?:_CUTOVER|TAKE)_[A-Z_]{1,60}$/.test(error.data.message)
@@ -162,14 +210,17 @@ export async function stocktakeCutover(input: z.infer<typeof stocktakeCutoverSch
       ? z.object({ branchId: z.literal(input.branchId), stocktakeId: z.literal(input.stocktakeId),
         databaseId: z.literal(input.databaseId), productIds: z.array(uuid).max(10000).refine(ids =>
           ids.every((id, index) => index === 0 || id > ids[index - 1])) }).strict().parse(result)
-      : input.action === "resume-rollout"
+      : input.action === "resume-rollout" || input.action === "join-rollout"
       ? z.union([
         mismatch,
         z.object({ branchId: z.literal(input.branchId), state: z.literal("waiting"), reason: z.enum([
           "ROLLOUT_SCOPE_UNCONFIRMED", "ROLLOUT_WRITERS_PENDING", "ROLLOUT_WINDOW_CLOSED",
           "ROLLOUT_LEASE_ENDED", "ROLLOUT_ORIGINAL_ADMIN_REQUIRED", "ROLLOUT_CUTOVER_BUSY",
+          "ROLLOUT_EXISTING_SHOP_SLOT_IN_USE", "ROLLOUT_WRITER_ROSTER_UNCONFIRMED", "ROLLOUT_RETIRED_WRITERS_UNCONFIRMED",
+          "ROLLOUT_WAITING_FOR_COORDINATOR",
         ]) }).strict(),
-        z.object({ branchId: z.literal(input.branchId), state: z.literal("draining"), stocktakeId: uuid }).strict(),
+        z.object({ branchId: z.literal(input.branchId), state: z.literal("draining"), stocktakeId: uuid,
+          ...(input.action === "join-rollout" ? { needsProof: z.boolean() } : {}) }).strict(),
         z.object({ branchId: z.literal(input.branchId), state: z.literal("verified"), cutoff: instant,
           stocktakeId: uuid.optional(), fenceGeneration: uuid.optional() }).strict()
           .refine(value => Boolean(value.stocktakeId) === Boolean(value.fenceGeneration)),

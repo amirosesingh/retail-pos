@@ -195,6 +195,8 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
 
   const { date, cutoff, sampleCurrent } = selection;
   const rolloutOpening = rolloutReadiness?.opening;
+  const retiredHandoverPending = rolloutReadiness?.reasons.includes("ROLLOUT_RETIRED_WRITERS_UNCONFIRMED") ||
+    (enrollment?.status === "waiting" && enrollment.reasons.includes("ROLLOUT_RETIRED_WRITERS_UNCONFIRMED"));
   const checksCurrentTime = !web && date === today;
   const useDatabaseClock = RELEASE_CHANNEL === "beta" && web;
   const samplesHostedTime = useDatabaseClock && sampleCurrent;
@@ -268,14 +270,14 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
           .format(new Date(rolloutOpening.cutoff))}</time>.
       </p> : <>
         {!rolloutOpening && rolloutReadiness.writers > 0 && <p>{rolloutReadiness.confirmed} of {rolloutReadiness.writers} enrolled tills have a current accepted upload check.</p>}
-        {rolloutOpening?.state === "draining" ? <p>The till is proving its final uploads for the one-time opening.</p>
+        {rolloutOpening?.state === "draining" ? <p>The tills are confirming their final uploads for the one-time opening.</p>
           : rolloutOpening?.state === "needs_reconciliation" ? <p>The Windows till and online inventory had different quantities at the opening cutoff. Let the till sync, then review the quantities before scheduling another opening attempt.</p>
           : rolloutReadiness.reasons.length ? rolloutReadiness.reasons.map(reason => <p key={reason}>{stockHistoryExplanation(reason)}</p>)
             : <p>The current writer checks passed. The registered till can publish the opening automatically during an approved rollout window.</p>}
       </>}
     </div>}
     {mayRecordOpening && !rolloutOpening && <div className="space-y-2 border-t pt-4">
-      {(enrolling || rolloutReadiness?.reasons.includes("ROLLOUT_SCOPE_UNCONFIRMED")) && enrollment?.status !== "enrolled" &&
+      {!retiredHandoverPending && (enrolling || rolloutReadiness?.reasons.includes("ROLLOUT_SCOPE_UNCONFIRMED")) && enrollment?.status !== "enrolled" &&
         <Button type="button" variant="outline" disabled={enrolling || recording} onClick={() => void enrollTill()}>
           {enrolling ? "Enrolling till…" : "Enroll existing till"}
         </Button>}
@@ -284,9 +286,9 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening }: 
         {enrollment.status === "enrolled" ? "Till enrolled. Verification can finish during the approved rollout window after the till confirms its uploads."
           : enrollment.reasons.map(stockHistoryExplanation).join(" ")}
       </p>}
-      <p className="text-sm text-muted-foreground">Save the location’s database quantities at the time of rollout. A physical count and proof of till uploads and later movements are separate.</p>
-      <Button type="button" variant="outline" disabled={enrolling || recording || opening?.status === "recorded" || opening?.status === "already_verified"}
-        onClick={() => void recordOpening()}>{recording ? "Recording opening…" : "Record rollout opening"}</Button>
+      <p className="text-sm text-muted-foreground">The approved rollout saves the location’s existing quantities once at the verified cutoff. Later stock movements build on that opening.</p>
+      {!retiredHandoverPending && <Button type="button" variant="outline" disabled={enrolling || recording || opening?.status === "recorded" || opening?.status === "already_verified"}
+        onClick={() => void recordOpening()}>{recording ? "Recording opening…" : "Record rollout opening"}</Button>}
       {openingError && <p role="alert" className="text-sm text-destructive">{openingError}</p>}
       {opening && <p role="status" className="text-sm text-muted-foreground">
         {opening.status === "waiting" ? opening.reasons.map(stockHistoryExplanation).join(" ")
