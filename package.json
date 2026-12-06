@@ -102,7 +102,7 @@
     "@tanstack/react-router": "1.170.44",
     "@tanstack/react-start": "1.169.2",
     "bcryptjs": "^3.0.3",
-    "capacitor-secure-storage-plugin": "0.15.0",
+    "capacitor-secure-storage-plugin": "0.14.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
