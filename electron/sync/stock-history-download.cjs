@@ -44,7 +44,7 @@ function checkManifest(response, scope) {
     return { withdrawal: response.withdrawal.coverageGeneration };
   }
   const manifest = response.manifest;
-  if (!fields(manifest, manifestFields)) fail();
+  if (!fields(manifest, Object.hasOwn(manifest, "automationProof") ? [...manifestFields, "automationProof"] : manifestFields)) fail();
   const { snapshotId, revision, headCursor, coverageGeneration, coverageState, coverageFrom, coverageThrough, baseline, pages } = manifest;
   if (!uuid(snapshotId) || !hash(revision) || !cursor(headCursor) || !cursor(coverageGeneration) ||
       !["complete", "incomplete", "recorded"].includes(coverageState) || !ticks(coverageFrom) || !ticks(coverageThrough) || BigInt(coverageThrough) < BigInt(coverageFrom) ||
@@ -69,6 +69,10 @@ function checkManifest(response, scope) {
   if (coverageState === "recorded" && (kind !== "physical_count" || movements === 0 || BigInt(coverageThrough) <= BigInt(coverageFrom))) fail();
   if (sha256(JSON.stringify([snapshotId, scope.projectOrigin, scope.branchId, scope.terminalId, headCursor, coverageGeneration,
     coverageState, coverageFrom, coverageThrough, baseline, pages])) !== revision) fail();
+  const proof = manifest.automationProof;
+  if (proof != null && (!tuple(proof, 2) || !ticks(proof[0]) || proof[1] !== sha256(JSON.stringify([revision, proof[0]])) ||
+      !(coverageState === "recorded" && proof[0] === coverageThrough ||
+        coverageState === "complete" && headCursor === sourceCursor && BigInt(proof[0]) > BigInt(coverageThrough)))) fail();
   return manifest;
 }
 
@@ -153,7 +157,7 @@ function appendPage(staged, response, scope) {
   staged.index++;
 }
 
-function createStockHistoryDownloader({ request, current, install, withdraw, now = Date.now }) {
+function createStockHistoryDownloader({ request, current, refresh, install, withdraw, now = Date.now }) {
   let staged = null, nextAt = 0;
   const download = async (scope, assertCurrent, runInstall = work => work(assertCurrent), { onMissing, onPublished } = {}) => {
     if (now() < nextAt) return null;
@@ -179,9 +183,18 @@ function createStockHistoryDownloader({ request, current, install, withdraw, now
           return withdraw(manifest.withdrawal, scope, guard);
         });
       }
-      if (await current(manifest, scope, assertCurrent)) {
+      const installed = await current(manifest, scope, assertCurrent);
+      if (installed) {
         staged = null;
         nextAt = now() + RETRY_AFTER;
+        if (installed === "proof-changed") {
+          const checked = performance.now();
+          return await runInstall(guard => {
+            guard();
+            if (performance.now() - checked > MAX_INSTALL_WAIT) fail();
+            return refresh(manifest, scope, guard);
+          });
+        }
         return null;
       }
       await onPublished?.(manifest);
@@ -204,6 +217,7 @@ function createStockHistoryDownloader({ request, current, install, withdraw, now
         rechecked.coverageGeneration !== manifest.coverageGeneration || ready.cursor !== BigInt(manifest.headCursor) ||
         ready.openings.length !== manifest.baseline[5] || (manifest.coverageState === "recorded" &&
           ready.recordedThrough !== BigInt(manifest.coverageThrough))) fail();
+      ready.manifest = rechecked;
       const checked = performance.now();
       const result = await runInstall(guard => {
         guard();

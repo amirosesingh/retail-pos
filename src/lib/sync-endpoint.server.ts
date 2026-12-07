@@ -1113,7 +1113,8 @@ export async function handleSyncRequest(request: Request): Promise<Response> {
     // Management replication already authenticated both device proofs. The
     // stock replica RPC checks the requested location and registration again.
     return stockHistoryDownload(body.sqlServerStockHistoryDownload,
-      { id: scope.terminalId, platform: "pc", mode: "management", branchId: null }, request.signal, true);
+      { id: scope.terminalId, platform: "pc", mode: "management", branchId: null }, request.signal, true,
+      request.headers.get("x-pos-stock-history-automation") === "1");
   }
   if (body.sqlServerStockHistoryDownload || body.sqlServerStocktakeCutover) {
     if (!verifiedTerminal || !body.deviceBindingProof || verifiedTerminal.id !== body.terminalToken ||
@@ -1121,7 +1122,8 @@ export async function handleSyncRequest(request: Request): Promise<Response> {
         scope.managementDevice || scope.managementReplica || scope.stale)
       return Response.json({ ok: false, code: "STOCK_HISTORY_REPLICA_SCOPE_DENIED" }, { status: 403 });
     if (body.sqlServerStockHistoryDownload)
-      return stockHistoryDownload(body.sqlServerStockHistoryDownload, verifiedTerminal, request.signal);
+      return stockHistoryDownload(body.sqlServerStockHistoryDownload, verifiedTerminal, request.signal, false,
+        request.headers.get("x-pos-stock-history-automation") === "1");
     if (!body.sqlServerStocktakeCutover || scope.kind === "terminal" || !scope.staffUserId ||
         (scope.role !== "admin" && scope.roleSlug !== "admin"))
       return Response.json({ ok: false, code: "STOCK_CUTOVER_SCOPE_DENIED" }, { status: 403 });

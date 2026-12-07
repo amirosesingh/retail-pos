@@ -335,7 +335,11 @@ class CloudClient {
       method: "POST",
       ...(groupedRead || payload?.sqlServerSettingsEdit || payload?.sqlServerCashCheckout || payload?.sqlServerRefund ||
         payload?.sqlServerStockHistory || payload?.sqlServerStockFrontier || stockDownload || stocktakeCutover || productMerge || financialAggregate?.stockSourceCohorts ? { redirect: "error" } : {}),
-      headers: { "content-type": "application/json", ...(payload?.sqlServerLegacyRecovery ? { "x-pos-legacy-recovery": "1" } : {}) },
+      headers: {
+        "content-type": "application/json",
+        ...(payload?.sqlServerLegacyRecovery ? { "x-pos-legacy-recovery": "1" } : {}),
+        ...(payload?.sqlServerStockHistoryDownload?.action === "manifest" ? { "x-pos-stock-history-automation": "1" } : {}),
+      },
       body: requestBody,
       signal: AbortSignal.timeout(stockDownload ? 4_000 : payload?.sqlServerStockFrontier || stocktakeCutover ? 5_000 : productMerge ? 8_000
         : historyRead || payload?.sqlServerHeldSaleReview ? 12_000 : 30_000),

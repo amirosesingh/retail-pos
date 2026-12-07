@@ -5,7 +5,7 @@ DECLARE @local_cursor bigint,@committed bigint,@installed_generation bigint,@ins
 DECLARE @baseline_id uniqueidentifier=CONVERT(uniqueidentifier,@baseline),@first_cursor bigint=CONVERT(bigint,@source_cursor);
 
 -- Parse and check the already verified package before locking the report head.
-IF @revision IS NOT NULL
+IF @revision IS NOT NULL AND @proof_only=0
 BEGIN
 CREATE TABLE #StockDownloadOpenings(id uniqueidentifier NOT NULL PRIMARY KEY,product_id uniqueidentifier NOT NULL UNIQUE,
  quantity decimal(38,0) NOT NULL,product_name nvarchar(max) NOT NULL,sku nvarchar(max) NULL,barcode nvarchar(max) NULL,owner_store_id nvarchar(128) NULL);
@@ -52,7 +52,19 @@ IF @installed_generation=CONVERT(bigint,@generation) AND (@revision IS NULL OR
   SELECT 1 FROM dbo.stock_history_baselines WITH(HOLDLOCK) WHERE id=@baseline_id
    AND CONVERT(varbinary(max),store_id)=CONVERT(varbinary(max),@branch)
    AND verification_state=N'verified' AND evidence_hash=@evidence_hash)))
- BEGIN SELECT N'unchanged' status; RETURN; END;
+BEGIN
+ IF @revision IS NOT NULL AND @committed=CONVERT(bigint,@head_cursor) AND
+   (ISNULL(JSON_VALUE(@watermarks,'$.stockHistoryDownload.automationThrough'),N'')<>
+    ISNULL(JSON_VALUE(@provenance,'$.automationThrough'),N''))
+ BEGIN
+  UPDATE dbo.stock_history_heads SET coverage_generation=coverage_generation+1,
+   terminal_watermarks=JSON_MODIFY(terminal_watermarks,'$.stockHistoryDownload',JSON_QUERY(@provenance)),
+   updated_at=SYSDATETIMEOFFSET() WHERE store_id=@branch;
+  SELECT N'proof-updated' status; RETURN;
+ END;
+ SELECT N'unchanged' status; RETURN;
+END;
+IF @proof_only=1 THROW 51031,'STOCK_HISTORY_DOWNLOAD_STALE',1;
 
 IF @revision IS NULL
 BEGIN

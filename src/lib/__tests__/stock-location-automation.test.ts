@@ -33,6 +33,7 @@ beforeAll(async () => {
   await fixture.db.query("UPDATE public.app_users SET store_id=NULL WHERE user_id=$1", [fixture.admin]);
   await fixture.db.exec(preparation("stock-history-location-automation"));
   await fixture.db.exec(preparation("stock-history-location-automation"));
+  await fixture.db.exec(preparation("stock-history-location-replica-proof"));
 }, 30_000);
 
 afterAll(async () => fixture?.db.close());
@@ -168,5 +169,40 @@ describe("automatic stock history per database location", () => {
       rows: [], sourceRevision: expect.stringMatching(/^stock-history-automation\.v1:opening:/) });
     await fixture.db.exec("UPDATE public.stores SET group_id='cluster-A' WHERE id='warehouse-quiet'");
     expect(await readWarehouse()).toBeNull();
+  });
+
+  it("gives Windows a proof only for its authorized current replica and withdraws it when the writer has pending work", async () => {
+    const id = randomUUID();
+    const { database } = fixture.stockSourceFixture;
+    await fixture.db.query(`INSERT INTO private.stock_history_cutover_scope(store_id,project_origin,cluster_id,marker)
+      VALUES('A',$1,'cluster-A','A')`, [project]);
+    await fixture.db.query(`INSERT INTO private.stock_history_cutover_enrollment(store_id,terminal_id,database_id)
+      VALUES('A',$1,$2)`, [fixture.terminal, database]);
+    const opening = await fixture.scalar("SELECT private.stock_history_opening_candidate('A')");
+    await fixture.db.query(`WITH t AS (SELECT private.stock_history_cutover_utc(clock_timestamp()-interval '1 minute') at)
+      INSERT INTO public.stock_history_baselines(id,store_id,cutoff_at_raw,cutoff_ticks,captured_at_raw,captured_ticks,
+        source_cursor,opening_kind,verification_state,expected_pairs,terminal_watermarks,verified_by,evidence_hash)
+      SELECT $1,'A',at,private.stock_history_ticks(at),at,private.stock_history_ticks(at),
+        0,'system_snapshot','verified',$3,jsonb_build_object('projectOrigin',$2::text),'isolated fixture',repeat('a',64) FROM t`,
+      [id, project, opening.pairCount]);
+    await fixture.db.query(`INSERT INTO public.stock_history_openings(id,baseline_id,product_id,store_id,quantity,product_name)
+      SELECT gen_random_uuid(),$1,(p->>'id')::uuid,'A',(p->>'quantity')::numeric,p->>'name'
+      FROM jsonb_array_elements($2::jsonb) p`, [id, JSON.stringify(opening.pairs)]);
+    await fixture.db.query(`INSERT INTO public.stock_history_heads(store_id,baseline_id,coverage_state,coverage_from_ticks,coverage_through_ticks)
+      SELECT store_id,id,'complete',cutoff_ticks,cutoff_ticks FROM public.stock_history_baselines WHERE id=$1`, [id]);
+    const manifest = await fixture.scalar("SELECT public.pos_stock_history_replica_manifest('A',$1)", [fixture.terminal]);
+    const verify = (origin = project, snapshot = manifest.manifest.snapshotId, terminal = fixture.terminal) =>
+      fixture.scalar("SELECT public.pos_stock_history_automation_replica_proof($1,'A',$2,$3)", [origin, terminal, snapshot]);
+    expect(await verify()).toBeNull();
+    expect(await submitFrontier("0")).toMatchObject({ state: "accepted" });
+    await tick();
+    expect(await verify()).toEqual(expect.stringMatching(/^\d+$/));
+    expect(await verify("https://other.fixture")).toBeNull();
+    expect(await verify(project, randomUUID())).toBeNull();
+    await fixture.db.exec("SAVEPOINT unbound_terminal");
+    await expect(verify(project, manifest.manifest.snapshotId, randomUUID())).rejects.toThrow("STOCK_HISTORY_REPLICA_SCOPE_DENIED");
+    await fixture.db.exec("ROLLBACK TO SAVEPOINT unbound_terminal");
+    expect(await submitFrontier("1")).toMatchObject({ state: "unconfirmed" });
+    expect(await verify()).toBeNull();
   });
 });
