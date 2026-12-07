@@ -2,15 +2,13 @@ import { serviceRest } from "@/core/api/pos-relay.server";
 import { runtimeEnvValue, setRuntimeEnv, supabaseConfig } from "./external-supabase-config";
 import { RELEASE_CHANNEL } from "./release-channel";
 
-const APPROVED_BETA_PROJECT = "https://irjkmhgrjgcaoixcixut.supabase.co";
-
 export async function runStockLocationAutomation(bindings: unknown) {
   if (RELEASE_CHANNEL !== "beta") return;
   setRuntimeEnv(bindings);
+  if (runtimeEnvValue("POS_STOCK_HISTORY_FLEET_ENABLED") !== "true") return;
   const approvedProject = runtimeEnvValue("POS_STOCK_HISTORY_FLEET_PROJECT");
-  if (!approvedProject) return;
   const project = new URL(supabaseConfig().url).origin;
-  if (project !== approvedProject || project !== APPROVED_BETA_PROJECT) {
+  if (project !== approvedProject) {
     throw new Error("Stock history automation requires the approved Beta database.");
   }
   const response = await serviceRest("rpc/pos_stock_history_automation_tick", {
