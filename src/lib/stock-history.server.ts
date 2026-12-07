@@ -1,5 +1,6 @@
 import type {CallerProof} from './privileged-caller.server';
 import type {StockHistoryPage,StockHistoryRequest,StockRolloutEnrollment,StockRolloutOpening,StockRolloutReadiness} from './stock-history-report';
+import {STOCK_AUTOMATION_ACCEPTANCE_REVISION,STOCK_AUTOMATION_OBSERVATION_REVISION,isRecordedStockOpening} from './stock-history-report';
 import {checkedStockHistoryPage,stockHistoryCostSchema,stockHistoryRequestSchema} from './stock-history-validation';
 import {sameBranchId} from './branch-id';
 import {stockDateTimeInput} from './stock-history-selection';
@@ -78,11 +79,12 @@ export async function readRetiredOpeningScope(proof: CallerProof, branch: string
 
 export async function readStockRolloutReadiness(proof:CallerProof,branch:string):Promise<StockRolloutReadiness>{
  const {scope,branchId}=await authorizeStockRollout(proof,branch);
- const [{serviceRest},{supabaseConfig}]=await Promise.all([
+ const [{serviceRest},{supabaseConfig,runtimeEnvValue}]=await Promise.all([
   import('@/core/api/pos-relay.server'),import('./external-supabase-config'),
  ]);
+ const project=new URL(supabaseConfig().url).origin;
  const request={method:'POST',body:JSON.stringify({
-  p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_project:new URL(supabaseConfig().url).origin,
+  p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_branch:branchId,p_project:project,
  })};
  const read=async(name:string)=>{
   const response=await serviceRest('rpc/'+name,request);
@@ -105,7 +107,18 @@ export async function readStockRolloutReadiness(proof:CallerProof,branch:string)
    z.object({state:z.literal('verified'),cutoff:rolloutCutoff,kind:z.enum(['database_reconciled','verified_opening'])}).strict(),
   ]).optional()}).parse(payload);
  if(!sameBranchId(result.branchId,branchId)||result.confirmed>result.writers)throw new Error('The rollout source returned invalid writer evidence.');
- return result;
+ if(runtimeEnvValue('POS_STOCK_HISTORY_FLEET_PROJECT')!==project)return result;
+ const background=await read('pos_stock_history_automation_status');
+ if(background.response.status===404&&background.payload?.code==='PGRST202')return result;
+ if(!background.response.ok)return {...result,automationUnavailable:true};
+ if(background.payload===null)return result;
+ const ticks=z.string().regex(/^-?\d{1,20}$/).nullable();
+ const {branchId: observedBranch,...automation}=z.object({branchId:rolloutBranch,checkedAt:rolloutCutoff,
+  openingAt:rolloutCutoff.nullable(),openingGrade:z.enum(['recorded','verified']).nullable(),
+  acceptedThroughTicks:ticks,verifiedAcceptedThroughTicks:ticks,lastVerifiedThroughTicks:ticks,reasons:z.array(z.string().max(64)).max(8),
+ }).strict().parse(background.payload);
+ if(observedBranch!==branchId)throw new Error('The background stock-history check returned a different location.');
+ return {...result,automation};
 }
 
 export async function enrollExistingStockShop(proof:CallerProof,branch:string,requestUrl:string):Promise<StockRolloutEnrollment>{
@@ -164,6 +177,74 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
  if(request.valuation&&scope.role!=='admin'&&scope.roleSlug!=='admin'&&scope.permissions.can_view_cost_margin!==true)
   throw new Error('Cost and margin permission is required for historical stock valuation.');
  const {serviceRest}=await import('@/core/api/pos-relay.server');
+ const acceptancePinned=request.sourceRevision?.startsWith(STOCK_AUTOMATION_ACCEPTANCE_REVISION);
+ const observationPinned=request.sourceRevision?.startsWith(STOCK_AUTOMATION_OBSERVATION_REVISION);
+ const approvedProject=async()=>{
+  if(RELEASE_CHANNEL!=='beta')return null;
+  const {runtimeEnvValue,supabaseConfig}=await import('./external-supabase-config');
+  const approved=runtimeEnvValue('POS_STOCK_HISTORY_FLEET_PROJECT');
+  return approved&&approved===new URL(supabaseConfig().url).origin?approved:null;
+ };
+ const acceptedPage=async(cutoff:string):Promise<StockHistoryPage|null>=>{
+  if(request.closedShiftId||request.valuation)return null;
+  const approved=await approvedProject();
+  if(!approved)return null;
+  const rpc='pos_stock_history_automation_accepted_page';
+  const response=await serviceRest('rpc/'+rpc,{method:'POST',redirect:'error',body:JSON.stringify({
+   p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_project:approved,p_branch:branchId,p_cutoff:cutoff,p_zone:request.timeZone,
+   p_after:request.after??null,p_limit:request.limit??100,p_source_revision:request.sourceRevision??null,
+   p_period_start:request.periodStart??null,p_export:request.export??false,
+  })});
+  const result=await response.json().catch(()=>null) as unknown;
+  if(!response.ok){
+   const error=result as {code?:string;message?:string}|null;
+   if(response.status===404&&error?.code==='PGRST202'&&error.message?.includes(rpc))return null;
+   if(error?.message==='STOCK_HISTORY_SOURCE_CHANGED')throw Object.assign(new Error('Stock history changed. Refresh the report before continuing.'),{code:'ESTOCK_HISTORY_SOURCE_CHANGED'});
+   if(!acceptancePinned&&response.status>=500)return null;
+   throw new Error('Verified stock history by database acceptance time could not be read.');
+  }
+  if(result===null)return null;
+  const page=checkedStockHistoryPage(result,branchId);
+  if(page.status!=='complete'||page.cutoff!==cutoff||page.timeZone!==request.timeZone||page.period?.start!==request.periodStart||
+   page.coverage?.timeGrade!=='recorded'||!page.sourceRevision?.startsWith(STOCK_AUTOMATION_ACCEPTANCE_REVISION))
+   throw new Error('The stock history returned unexpected database acceptance evidence.');
+  return page;
+ };
+ if(acceptancePinned){
+  const accepted=await acceptedPage(request.cutoff);
+  if(accepted)return accepted;
+  throw Object.assign(new Error('Stock history changed. Refresh the report before continuing.'),{code:'ESTOCK_HISTORY_SOURCE_CHANGED'});
+ }
+ const observedPage=async(cutoff:string):Promise<StockHistoryPage|{recordedOpeningAt:string}|null>=>{
+  if(request.verifiedOnly||request.export||request.closedShiftId||request.periodStart||request.valuation)return null;
+  const approved=await approvedProject();
+  if(!approved)return null;
+  const rpc='pos_stock_history_automation_observed_page';
+  const response=await serviceRest('rpc/'+rpc,{method:'POST',redirect:'error',body:JSON.stringify({
+   p_actor:scope.staffUserId,p_terminal:scope.terminalId??null,p_project:approved,p_branch:branchId,p_cutoff:cutoff,p_zone:request.timeZone,
+   p_after:request.after??null,p_limit:Math.min(request.limit??100,100),p_source_revision:request.sourceRevision??null,
+  })});
+  const result=await response.json().catch(()=>null) as unknown;
+  if(!response.ok){
+   const error=result as {code?:string;message?:string}|null;
+   if(response.status===404&&error?.code==='PGRST202'&&error.message?.includes(rpc))return null;
+   if(error?.message==='STOCK_HISTORY_SOURCE_CHANGED')throw Object.assign(new Error('Stock history changed. Refresh the report before continuing.'),{code:'ESTOCK_HISTORY_SOURCE_CHANGED'});
+   if(!observationPinned&&response.status>=500)return null;
+   throw new Error('The recorded opening could not be read.');
+  }
+  if(result===null)return null;
+  const metadata=z.object({recordedOpeningAt:rolloutCutoff}).strict().safeParse(result);
+  if(metadata.success)return metadata.data;
+  const page=checkedStockHistoryPage(result,branchId);
+  if(!isRecordedStockOpening(page)||page.cutoff!==cutoff||page.timeZone!==request.timeZone)
+   throw new Error('The recorded opening returned an unexpected location or time.');
+  return page;
+ };
+ if(observationPinned){
+  const observed=await observedPage(request.cutoff);
+  if(observed&&'rows' in observed)return observed;
+  throw Object.assign(new Error('Stock history changed. Refresh the report before continuing.'),{code:'ESTOCK_HISTORY_SOURCE_CHANGED'});
+ }
  const readRecorded=async(cutoff=request.cutoff):Promise<StockHistoryPage|null>=>{
   const rpc='pos_stock_history_recorded_page';
   const response=await serviceRest('rpc/'+rpc,{method:'POST',body:JSON.stringify({
@@ -221,6 +302,14 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
    throw new Error('The verification returned an unexpected business date.');
  }else if(!request.closedShiftId&&page.cutoff!==request.cutoff)throw new Error('The stock report cutoff changed unexpectedly.');
  if(request.periodStart?(page.period?.start!==request.periodStart):page.period!==undefined)throw new Error('The stock report period changed unexpectedly.');
+ if(!request.sourceRevision&&!request.after&&page.reasons.some(reason=>reason==='NO_VERIFIED_OPENING'||reason==='BEFORE_BASELINE')){
+  const observed=await observedPage(page.cutoff);
+  if(observed)return 'rows' in observed?observed:{...page,...observed};
+ }
+ if(page.status==='incomplete'&&!request.sourceRevision&&!request.after&&page.reasons.includes('INCOMPLETE_MOVEMENTS')){
+  const accepted=await acceptedPage(page.cutoff);
+  if(accepted)return accepted;
+ }
  if(allowRecorded&&!request.sourceRevision&&!request.after&&page.status==='incomplete'&&
     page.reasons.includes('INCOMPLETE_MOVEMENTS')&&page.reasons.every(reason=>
      ['INCOMPLETE_MOVEMENTS','CLOCK_UNVERIFIED','BASELINE_PREHISTORY_CHANGED'].includes(reason)))

@@ -13,7 +13,7 @@ import { useManagementInventory } from "@/lib/management-inventory-client";
 import { useAuth } from "@/lib/pos-auth";
 import { usePos } from "@/lib/pos-store";
 import { sessionEpoch } from "@/lib/session-epoch";
-import { canonicalStockInstant } from "@/lib/stock-as-of";
+import { canonicalStockInstant, stockInstantFromTicks } from "@/lib/stock-as-of";
 import { enrollExistingStockShop, loadStockHistoryPage, readStockRolloutReadiness, recordStockRolloutOpening } from "@/lib/stock-history-client";
 import { stockHistoryExplanation, stockHistoryVerificationCandidates, type StockHistoryPage, type StockHistoryRequest, type StockRolloutEnrollment, type StockRolloutOpening, type StockRolloutReadiness } from "@/lib/stock-history-report";
 import { stockDateTimeInput, stockEndOfDay } from "@/lib/stock-history-selection";
@@ -197,6 +197,8 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening, ma
 
   const { date, cutoff, sampleCurrent } = selection;
   const rolloutOpening = rolloutReadiness?.opening;
+  const automation = rolloutReadiness?.automation;
+  const localInstant = (value: string) => new Intl.DateTimeFormat(undefined, { timeZone, dateStyle: "medium", timeStyle: "long" }).format(new Date(value));
   const retiredHandoverPending = rolloutReadiness?.reasons.includes("ROLLOUT_RETIRED_WRITERS_UNCONFIRMED") ||
     (enrollment?.status === "waiting" && enrollment.reasons.includes("ROLLOUT_RETIRED_WRITERS_UNCONFIRMED"));
   const checksCurrentTime = !web && date === today;
@@ -266,6 +268,17 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening, ma
     {(!inspection && date && !dateError || inspection?.running) && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Checking coverage…</p>}
     {inspection?.error && <p role="alert" className="text-sm text-destructive">{inspection.error}</p>}
     {inspection?.report && <CoverageReadout report={inspection.report} verifiedCutoff={inspection.verifiedCutoff} />}
+    {rolloutReadiness?.automationUnavailable && <p role="status" className="text-sm text-muted-foreground">The last background check is temporarily unavailable.</p>}
+    {automation && <div className="space-y-1 text-sm text-muted-foreground" role="status">
+      <p>Last background check <time dateTime={automation.checkedAt}>{localInstant(automation.checkedAt)}</time></p>
+      {automation.openingAt && automation.openingGrade === "recorded" &&
+        <p>Database opening recorded at <time dateTime={automation.openingAt}>{localInstant(automation.openingAt)}</time></p>}
+      {automation.lastVerifiedThroughTicks && <p>Last verified through {localInstant(stockInstantFromTicks(BigInt(automation.lastVerifiedThroughTicks)))}</p>}
+      {automation.verifiedAcceptedThroughTicks ? <p>Verified by database acceptance time through {localInstant(stockInstantFromTicks(BigInt(automation.verifiedAcceptedThroughTicks)))}</p>
+        : automation.acceptedThroughTicks && <p>Accepted records through {localInstant(stockInstantFromTicks(BigInt(automation.acceptedThroughTicks)))}</p>}
+      {automation.reasons.filter(reason => reason !== "NO_VERIFIED_OPENING" || !automation.openingAt)
+        .map(reason => <p key={reason}>{stockHistoryExplanation(reason)}</p>)}
+    </div>}
     {mayRecordOpening && !auditedStocktake && rolloutReadinessError && <p role="status" className="text-sm text-muted-foreground">{rolloutReadinessError}</p>}
     {mayRecordOpening && !auditedStocktake && rolloutReadiness && <div className="space-y-1 text-sm text-muted-foreground" role="status">
       {rolloutOpening?.state === "verified" ? <p>
@@ -294,7 +307,7 @@ function VerificationForm({ branchId, branchName, timeZone, mayRecordOpening, ma
           : enrollment.reasons.map(stockHistoryExplanation).join(" ")}
       </p>}
       <p className="text-sm text-muted-foreground">The approved rollout saves the location’s existing quantities once at the verified cutoff. Later stock movements build on that opening.</p>
-      <Button type="button" variant="outline" disabled={!rolloutReadiness || enrolling || recording || opening?.status === "recorded" || opening?.status === "already_verified"}
+      <Button type="button" variant="outline" disabled={!rolloutReadiness || enrolling || recording || Boolean(automation?.openingAt) || opening?.status === "recorded" || opening?.status === "already_verified"}
         onClick={() => void recordOpening()}>{recording ? "Recording opening…" : "Record rollout opening"}</Button>
       {openingError && <p role="alert" className="text-sm text-destructive">{openingError}</p>}
       {opening && <p role="status" className="text-sm text-muted-foreground">

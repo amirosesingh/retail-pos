@@ -54,7 +54,8 @@ async function scalar<T>(sql: string, args: unknown[] = []): Promise<T> {
   return fixture.scalar(sql, args);
 }
 
-async function submitOpeningFrontier(pendingBusiness: string) {
+async function submitOpeningFrontier(pendingBusiness: string, source: { sourceSequence: string; sourceRoot: string | null } =
+  { sourceSequence: "0", sourceRoot: null }) {
   const { project, database, key, pair } = fixture.stockSourceFixture;
   const challengeId = randomUUID();
   const challenge = await scalar<{ nonce: string; cohortHash: string; issuedAt: string }>(
@@ -65,7 +66,7 @@ async function submitOpeningFrontier(pendingBusiness: string) {
     version: 1, projectOrigin: project, branchId: "A", terminalId: fixture.terminal,
     authorId: fixture.author, databaseId: database, challengeId, nonce: challenge.nonce,
     cohortHash: challenge.cohortHash, writerRevision: "stock-history-source.v1",
-    sourceSequence: "0", sourceRoot: null, sourceGeneration: "a".repeat(64), gapHash: hash("[]"),
+    ...source, sourceGeneration: "a".repeat(64), gapHash: hash("[]"),
     pending: { business: pendingBusiness, metadata: "0", unsigned: "0", unknown: "0" }, observedAt: challenge.issuedAt,
   });
   const fields = { version: 1, algorithm: "Ed25519", keyId: key, projectOrigin: project,
@@ -712,6 +713,38 @@ it.each(["no prior effect", "matching receipt", "missing receipt", "enrolled wit
   expect(await scalar("SELECT coverage_state FROM public.stock_history_heads WHERE store_id='A'")).toBe("incomplete");
   expect(await fixture.stock()).toBe(afterAdjustment);
   expect(await scalar("SELECT private.stock_history_recorded_through('B')::text")).toBeNull();
+
+  if (snapshotOnly) {
+    await fixture.db.exec("ALTER TABLE public.stores ADD COLUMN IF NOT EXISTS location_type text");
+    await fixture.db.exec(readFileSync("scripts/preparation/stock-history-replica-export.sql", "utf8").replace(/^BEGIN;|^COMMIT;/gm, ""));
+    const readerStart = recordedContinuationSql.indexOf("CREATE OR REPLACE FUNCTION private.stock_history_replica_source");
+    await fixture.db.exec(recordedContinuationSql.slice(readerStart).replace(/^COMMIT;$/gm, ""));
+    await fixture.db.exec(readFileSync("scripts/preparation/stock-history-location-automation.sql", "utf8"));
+    const message = JSON.parse(JSON.parse(operation.submission.sourceCohortJson).proofJson);
+    const source = { sourceSequence: message.sourceSequence, sourceRoot: message.sourceRoot };
+    const tick = () => scalar("SELECT public.pos_stock_history_automation_tick($1)", [project]);
+    const readAccepted = (revision: string | null = null) => scalar<{ sourceRevision: string } | null>(
+      "SELECT public.pos_stock_history_automation_accepted_page($1,$2,$3,'A',$4,'Asia/Brunei',NULL,50,$5,NULL,false)",
+      [fixture.admin, fixture.terminal, project, accepted.receipts[0].acceptedAt, revision]);
+    await tick();
+    expect(await readAccepted()).toBeNull();
+    const status = () => scalar("SELECT public.pos_stock_history_automation_status($1,$2,$3,'A')",
+      [fixture.admin, fixture.terminal, project]);
+    const wireTicks = cutoffTicks.split(".")[0];
+    expect(await status()).toMatchObject({ acceptedThroughTicks: wireTicks, verifiedAcceptedThroughTicks: null });
+    expect(await submitOpeningFrontier("0", source)).toMatchObject({ state: "accepted" });
+    await fixture.db.exec("UPDATE private.stock_history_location_automation SET checked_at=clock_timestamp()-interval '2 minutes'");
+    await tick();
+    expect(await status()).toMatchObject({ verifiedAcceptedThroughTicks: wireTicks });
+    const verified = await readAccepted();
+    expect(verified).toMatchObject({ status: "complete", pendingCount: "0", sourceRevision: expect.stringMatching(/^stock-history-automation\.v1:/),
+      coverage: { balanceGrade: "verified", writers: "confirmed", timeGrade: "recorded" },
+      rows: expect.arrayContaining([expect.objectContaining({ productId: fixture.product, quantity: afterAdjustment })]) });
+    expect(await readAccepted(verified!.sourceRevision)).toMatchObject({ sourceRevision: verified!.sourceRevision });
+    expect(await submitOpeningFrontier("1", source)).toMatchObject({ state: "unconfirmed" });
+    expect(await readAccepted()).toBeNull();
+    await denied(() => readAccepted(verified!.sourceRevision), "STOCK_HISTORY_SOURCE_CHANGED");
+  }
 
   await fixture.db.query("UPDATE public.products SET stock_by_store=jsonb_set(stock_by_store,'{A}','6') WHERE id=$1", [fixture.product]);
   expect(await inspect()).toBeNull();

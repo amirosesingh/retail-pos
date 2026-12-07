@@ -1,5 +1,36 @@
 ## 30 November — Automatic Stock History on Web Management
 
+### 7 December — Hosted background opening and verification
+
+The prepared Beta worker checks active database locations in bounded batches.
+It picks up newly created locations and records one immutable opening
+observation at its database observation time, including the catalogue's
+explicit zeros. This also runs for warehouses with no registered till. The
+recorded opening is available at its exact timestamp and does not carry
+verified or export status. Earlier unproved effects remain visible as gaps.
+
+For a previously verified opening, the worker checks the immutable admission
+prefix and the current writer roster. It can certify a no-change interval
+and supported accepted stock movements. A warehouse without a direct till
+still checks for possible related native writers. An expired, pending or
+changed writer receipt leaves affected coverage on hold. Web rechecks this
+evidence when opening or paging a verified acceptance-time report. Existing
+effective-time reports keep their original reader and proof.
+
+Apply `scripts/preparation/stock-history-location-automation.sql` only after
+exact Beta schema approval. The file creates reporting objects without
+running the background job or taking a first-stocktake pause. The Beta Worker
+requires `POS_STOCK_HISTORY_FLEET_PROJECT` to match its actual hosted POS
+database origin before making an automation call. Test the schedule against
+the isolated Beta project before broader activation. Roll back by removing
+that runtime binding while retaining reporting evidence.
+
+Independent first verified openings still require a proven source or the
+approved stocktake flow. The current native setup retains its single
+protected existing-shop rollout slot. Windows downloads its existing
+canonical replica and does not yet display the Web acceptance-time
+certificate. Keep these rollout checks open.
+
 ### 7 December — Automatic stock history for each database location
 
 The owner approved continuing PR #514 in Beta for every eligible active

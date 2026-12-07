@@ -77,3 +77,4 @@
 /scripts/preparation/stock-history-opening-inventory-reconciliation.sql text eol=lf
 /scripts/preparation/stock-history-coordinated-opening.sql text eol=lf
 /scripts/preparation/stock-history-audited-retired-opening.sql text eol=lf
+/scripts/preparation/stock-history-location-automation.sql text eol=lf

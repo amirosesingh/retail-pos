@@ -38,24 +38,38 @@ export type StockHistoryPage={
  coverageThroughTicks?:string|null;
  /** Last supported central-ledger admission cutoff, when recorded stock is available. */
  recordedThrough?:string;
+ recordedOpeningAt?:string;
  sourceRevision?:string|null;
  pendingCount?:string;
  restatable?:true;
  valuationReadFailed?:true;
  /** Accepted ledger and all-writer knowledge are separate. No clock proof. */
  coverage?:{acceptedLedger:'complete'|'incomplete';writers:'confirmed'|'pending'|'unknown';
-  balanceGrade:'verified'|'recorded_provisional';timeGrade:'recorded'|'author_entered'|'mixed'};
+  balanceGrade:'verified'|'recorded_provisional'|'recorded_opening';timeGrade:'recorded'|'author_entered'|'mixed'};
  /** The exclusive end bounds the final business day; fullDay indicates that its last tick was requested. */
  period?:{start:string;endExclusive:string;through:string;fullDay:boolean};
  rows:StockHistoryRow[];
  next:string|null;
 };
 export const STOCK_HISTORY_PAGE_SIZE=100;
+export const STOCK_AUTOMATION_ACCEPTANCE_REVISION = 'stock-history-automation.v1:';
+export const STOCK_AUTOMATION_OBSERVATION_REVISION = 'stock-history-automation-observed.v1:';
+export function isRecordedStockOpening(page:StockHistoryPage):boolean {
+ return page.coverage?.balanceGrade==='recorded_opening'&&page.coverage.acceptedLedger==='incomplete'&&
+  page.coverage.writers==='unknown'&&page.coverage.timeGrade==='recorded'&&page.status==='incomplete'&&
+  page.reasons.length===1&&page.reasons[0]==='OPENING_OBSERVED'&&page.recordedOpeningAt===page.cutoff&&
+  page.baselineAt===page.cutoff&&!!page.readAt&&stockInstant(page.readAt)>=stockInstant(page.cutoff)&&
+  !!page.sourceRevision?.startsWith(STOCK_AUTOMATION_OBSERVATION_REVISION)&&!page.period&&
+  page.rows.every(row=>row.quantity!==null);
+}
 export type StockRolloutOpening =
  | {status:'already_verified';branchId:string;cutoff:string}
  | {status:'recorded';branchId:string;cutoff:string;productCount:number}
  | {status:'waiting';branchId:string;reasons:string[]};
 export type StockRolloutReadiness={branchId:string;writers:number;confirmed:number;reasons:string[];
+ automationUnavailable?:true;
+ automation?:{checkedAt:string;openingAt:string|null;openingGrade:'verified'|'recorded'|null;
+  acceptedThroughTicks:string|null;verifiedAcceptedThroughTicks:string|null;lastVerifiedThroughTicks:string|null;reasons:string[]};
  opening?:{state:'draining'}|{state:'needs_reconciliation'}|{state:'verified';cutoff:string;kind:'database_reconciled'|'verified_opening'}};
 export type StockRolloutEnrollment={branchId:string;status:'enrolled'}|
  {branchId:string;status:'waiting';reasons:string[]};
@@ -97,6 +111,10 @@ export function stockHistoryExplanation(reason:string):string{
   case 'UNVALIDATED_STOCK_EFFECTS':return 'Accepted stock changes are waiting for their original movement and coverage checks.';
   case 'CAPTURE_GAPS':return 'Some stock changes have incomplete history evidence and need review.';
   case 'OPENING_SCOPE_OVERSIZED':return 'This location exceeds the supported size for a single opening snapshot.';
+  case 'OPENING_EVIDENCE_REQUIRED':return 'The location is waiting for sufficient evidence to record an opening.';
+  case 'OPENING_OBSERVED':return 'These quantities were recorded at the opening time. Writer coverage is still unverified.';
+  case 'STOCK_AUTOMATION_RETRY':return 'The background check will retry after the current stock work finishes.';
+  case 'STOCK_AUTOMATION_CHECK_FAILED':return 'The background check could not read this location’s evidence and will retry.';
   case 'STOCK_VALUE_UNVERIFIED':return 'Some opening quantities or product identities could not be validated.';
   case 'CAPTURE_CONTRACT_UNVERIFIED':return 'The stock history capture schema could not be verified.';
   case 'UNSCOPED_STOCK_PAIRS':return 'Some stocked products could not be matched to this location’s catalogue.';

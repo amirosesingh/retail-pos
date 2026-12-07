@@ -21,7 +21,7 @@ import { exportStockHistoryCsv, exportStockHistoryXlsx, stockHistoryForExport } 
 import { syncState } from "@/lib/sync-status";
 import { currentPlatform } from "@/platform-config/features";
 import { stockDateTimeInput, stockEndOfDay, stockTimeChoices, type StockTimeChoice } from "@/lib/stock-history-selection";
-import { stockHistoryExplanation, stockHistoryOpeningCutoff, type StockHistoryPage, type StockHistoryRequest, type StockHistoryRow } from "@/lib/stock-history-report";
+import { STOCK_AUTOMATION_ACCEPTANCE_REVISION, isRecordedStockOpening, stockHistoryExplanation, stockHistoryOpeningCutoff, type StockHistoryPage, type StockHistoryRequest, type StockHistoryRow } from "@/lib/stock-history-report";
 import { stockReportDay } from "../../../../../electron/shared/stock-report-day.mjs";
 import { canonicalStockInstant, stockInstant } from "@/lib/stock-as-of";
 import { STOCK_ACTIVITY_BALANCE_PAGE_SIZE } from "@/lib/stock-activity-balances";
@@ -42,6 +42,7 @@ const movementLabels: Record<StockHistoryMovementPage["rows"][number]["kind"], s
 // eslint-disable-next-line react-refresh/only-export-components -- Pure presentation decision is independently regression tested.
 export function stockReportDisplayGrade(page: StockHistoryPage | null): "verified" | "provisional" | "unavailable" {
   if (!page || page.rows.some(row => row.quantity === null)) return "unavailable";
+  if (isRecordedStockOpening(page)) return "provisional";
   if (page.status === "complete" && (!page.coverage || (page.coverage.acceptedLedger === "complete"
     && page.coverage.writers === "confirmed" && page.coverage.balanceGrade === "verified"))) return "verified";
   if (page.status === "incomplete" && page.coverage?.acceptedLedger === "complete"
@@ -202,7 +203,8 @@ export function StockReport({ branchId, branchName, initialView = "current", his
   const matchesSearch = (row: StockActivityProduct) => !searchText ||
     [row.name, row.sku, row.barcode, row.productId].some(value => value?.toLocaleLowerCase().includes(searchText));
   const visibleRows = visiblePage?.rows.filter(row => (!zeroOnly || zeroQuantity(row)) && matchesSearch(row));
-  const canOpenMovements = !simpleHistory && grade === "verified" && Boolean(visiblePage?.sourceRevision && visiblePage.baselineAt);
+  const canOpenMovements = !simpleHistory && grade === "verified" && Boolean(visiblePage?.sourceRevision && visiblePage.baselineAt &&
+    !visiblePage.sourceRevision.startsWith(STOCK_AUTOMATION_ACCEPTANCE_REVISION));
   const visibleMovement = canOpenMovements && movement?.identity === identity ? movement : null;
   const movementProductId = visibleMovement?.product.productId, movementPageNumber = visibleMovement?.number;
   const unresolvedShift = Boolean(visibleRequest?.closedShiftId && visiblePage?.cutoff === unresolvedClosedShiftCutoff);
@@ -373,7 +375,8 @@ export function StockReport({ branchId, branchName, initialView = "current", his
   refreshVisible.current = () => {
     if (visibleRequest && !shownBusy && !shownExporting) {
       const now = new Date();
-      const todayThroughNow = mode === "day" && day === stockDateTimeInput(now, timeZone).slice(0, 10);
+      const todayThroughNow = mode === "day" && day === stockDateTimeInput(now, timeZone).slice(0, 10) &&
+        (!visiblePage || !isRecordedStockOpening(visiblePage));
       void read({
         ...visibleRequest,
         cutoff: todayThroughNow ? canonicalStockInstant(now.toISOString()) : visibleRequest.cutoff,
@@ -511,13 +514,16 @@ export function StockReport({ branchId, branchName, initialView = "current", his
         {grade === "verified" && visiblePage.baselineAt === visiblePage.cutoff &&
           <p className="text-sm font-medium">Verified opening balances</p>}
         {grade !== "verified" && <p className="text-sm text-muted-foreground" role="status">
-          {grade === "provisional" ? "Recorded balances may change when outstanding stock movements arrive."
+          {isRecordedStockOpening(visiblePage) ? stockHistoryExplanation("OPENING_OBSERVED") : grade === "provisional" ? "Recorded balances may change when outstanding stock movements arrive."
             : unresolvedShift || !historicalCutoff ? asOfCoverageMessage
               : before.loading || after.loading ? "Checking recorded stock balances…"
                 : `${asOfCoverageMessage} Recorded quantities include confirmed zeros. Unavailable means there is no confirmed balance for the selected time.`}
         </p>}
         {openingCutoff && !unresolvedShift && <Button type="button" size="sm" variant="outline" disabled={shownBusy || shownExporting}
           onClick={() => void read({ cutoff: openingCutoff, timeZone, branchId })}>View balances at saved opening time</Button>}
+        {visiblePage.recordedOpeningAt && visiblePage.recordedOpeningAt !== visiblePage.cutoff && !unresolvedShift &&
+          <Button type="button" size="sm" variant="outline" disabled={shownBusy || shownExporting}
+            onClick={() => void read({ cutoff: visiblePage.recordedOpeningAt!, timeZone, branchId })}>View recorded opening</Button>}
         <AsOfBalanceTable key={JSON.stringify([visiblePage.cutoff, searchText, zeroOnly])}
           rows={grade === "unavailable"
             ? balances.filter(matchesSearch)

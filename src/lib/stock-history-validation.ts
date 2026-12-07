@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {canonicalStockInstant,stockInstant} from './stock-as-of';
 import type {StockHistoryPage} from './stock-history-report';
+import {isRecordedStockOpening} from './stock-history-report';
 const exactInstant=z.string().min(20).max(40).transform(value=>canonicalStockInstant(value));
 export const stockHistoryRequestSchema=z.object({
  cutoff:exactInstant,timeZone:z.string().min(1).max(100).refine(value=>{try{new Intl.DateTimeFormat('en',{timeZone:value}).format(0);return true;}catch{return false;}},'Choose a valid time zone.'),
@@ -22,11 +23,12 @@ const responseSchema=z.object({
  cutoff:exactInstant,timeZone:z.string().min(1).max(100),branchId:z.string().min(1).max(128),
  baselineAt:exactInstant.nullable().optional(),readAt:exactInstant.optional(),coverageThroughTicks:z.string().regex(/^-?\d{1,20}$/).nullable().optional(),
  recordedThrough:exactInstant.optional(),
+ recordedOpeningAt:exactInstant.optional(),
  sourceRevision:z.string().min(1).max(512).nullable().optional(),pendingCount:z.string().regex(/^\d{1,20}$/).optional(),restatable:z.literal(true).optional(),
  valuationReadFailed:z.literal(true).optional(),
  period:z.object({start:exactInstant,endExclusive:exactInstant,through:exactInstant,fullDay:z.boolean()}).optional(),
  coverage:z.object({acceptedLedger:z.enum(['complete','incomplete']),writers:z.enum(['confirmed','pending','unknown']),
-  balanceGrade:z.enum(['verified','recorded_provisional']),timeGrade:z.enum(['recorded','author_entered','mixed'])}).strict().optional(),
+  balanceGrade:z.enum(['verified','recorded_provisional','recorded_opening']),timeGrade:z.enum(['recorded','author_entered','mixed'])}).strict().optional(),
  rows:z.array(z.object({productId:z.string().uuid(),locationId:z.string().min(1).max(128),name:z.string().max(200000),sku:z.string().max(20000).nullable(),
   barcode:z.string().max(20000).nullable(),quantity:units.nullable(),negative:z.boolean().nullable(),
   openingQuantity:units.nullable().optional(),inQuantity:z.string().regex(/^(?:0|[1-9]\d{0,37})$/).nullable().optional(),
@@ -58,6 +60,8 @@ export function checkedStockHistoryPage(input:unknown,branchId?:string):StockHis
    stockInstant(page.recordedThrough)<=stockInstant(page.baselineAt)||stockInstant(page.recordedThrough)>stockInstant(page.readAt)||
    stockInstant(page.recordedThrough)>=stockInstant(page.cutoff)))throw new Error('The recorded stock cutoff could not be verified.');
  if(page.coverage){
+  const observation=isRecordedStockOpening(page);
+  if(page.coverage.balanceGrade==='recorded_opening'&&!observation)throw new Error('The recorded opening was not bound to its observation time.');
   const provisional=page.coverage.acceptedLedger==='complete'&&page.coverage.balanceGrade==='recorded_provisional'&&page.coverage.writers!=='confirmed';
   if(page.coverage.balanceGrade==='recorded_provisional'&&!provisional||page.status==='complete'&&
     (page.coverage.acceptedLedger!=='complete'||page.coverage.writers!=='confirmed'||page.coverage.balanceGrade!=='verified'))
@@ -66,7 +70,7 @@ export function checkedStockHistoryPage(input:unknown,branchId?:string):StockHis
     !page.reasons.some(reason=>['WRITER_COVERAGE_PENDING','WRITER_COVERAGE_UNKNOWN'].includes(reason))||page.rows.some(row=>row.quantity===null)||
     stockInstant(page.baselineAt)>stockInstant(page.cutoff)||stockInstant(page.cutoff)>stockInstant(page.readAt)))
    throw new Error('The recorded stock snapshot is not fully bound to its accepted ledger.');
-  if(page.status!=='complete'&&page.rows.some(row=>row.quantity!==null)&&(!provisional||page.status!=='incomplete'||
+  if(page.status!=='complete'&&!observation&&page.rows.some(row=>row.quantity!==null)&&(!provisional||page.status!=='incomplete'||
     page.reasons.some(reason=>!['WRITER_COVERAGE_PENDING','WRITER_COVERAGE_UNKNOWN','CLOCK_UNVERIFIED'].includes(reason))))
    throw new Error('Unproven historical quantities cannot be displayed as recorded stock.');
  }else if(page.status!=='complete'&&page.rows.some(row=>row.quantity!==null))throw new Error('Recorded stock requires explicit accepted-ledger coverage.');
