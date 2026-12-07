@@ -21,6 +21,16 @@ const localDefinitionSql=`
  ) pins(name,digest) WHERE COALESCE(LOWER(CONVERT(char(64),HASHBYTES('SHA2_256',
   CONVERT(varbinary(max),REPLACE(OBJECT_DEFINITION(OBJECT_ID(name)),NCHAR(13)+NCHAR(10),NCHAR(10)))),2)),'')<>digest)
   THROW 51031,'STOCK_HISTORY_STOCKTAKE_SCHEMA_REQUIRED',1;`;
+const openingExistsSql=`/*stocktake:opening-exists*/
+ ${localDefinitionSql}
+ DECLARE @canonical_uuid bit=CASE WHEN DATALENGTH(@branch)=72
+  AND CONVERT(varbinary(max),LOWER(CONVERT(nvarchar(36),TRY_CONVERT(uniqueidentifier,@branch))))=CONVERT(varbinary(max),@branch)
+  THEN 1 ELSE 0 END;
+ SELECT CONVERT(bit,CASE WHEN EXISTS(
+  SELECT 1 FROM dbo.stock_history_baselines WITH(HOLDLOCK,NOWAIT)
+  WHERE (store_id=@branch OR (@canonical_uuid=1 AND LOWER(store_id)=@branch)) AND verification_state=N'verified'
+   AND CONVERT(varbinary(max),CASE WHEN @canonical_uuid=1 THEN LOWER(store_id) ELSE store_id END)=CONVERT(varbinary(max),@branch)
+ ) THEN 1 ELSE 0 END) opening_exists;`;
 const readFenceSql=`/*stocktake:fence*/
  DECLARE @latch int;
  EXEC @latch=sys.sp_getapplock @Resource=N'retail:stock-history:stocktake',@LockMode=N'Shared',@LockOwner=N'Transaction',@LockTimeout=2000;
@@ -44,18 +54,52 @@ function checkedLease(capture,stocktakeId,purpose,value){
  const id=identifier(stocktakeId,true);
  const allowed=purpose==='arm'?['draining','armed']:purpose==='confirm'?['armed']:['draining','armed','released','expired'];
  if(value?.stocktakeId!==id||value.projectOrigin!==capture.binding.projectOrigin||value.branchId!==capture.branchId||
-  value.terminalId!==capture.binding.terminalId||value.databaseId!==capture.databaseId||!allowed.includes(value.state))
+  value.terminalId!==capture.binding.terminalId||value.databaseId!==capture.databaseId||!allowed.includes(value.state)||
+  (Object.hasOwn(value,'auditedOpening')&&value.auditedOpening!==true))
   fail('ESTOCK_STOCKTAKE_SCOPE');
  const issuedAt=stocktakeInstant(value.leaseIssuedAt),expiresAt=stocktakeInstant(value.leaseExpiresAt);
  if(instant(expiresAt)-instant(issuedAt)!==3000000000n)fail('ESTOCK_STOCKTAKE_SCOPE');
- return Object.freeze({id,issuedAt,expiresAt});
+ return Object.freeze({id,issuedAt,expiresAt,auditedOpening:value.auditedOpening===true});
 }
 
 function stocktakeGapHash(capture,lease,phase,claim){
  if(phase!=='arm'&&phase!=='confirm')fail('ESTOCK_STOCKTAKE_SCOPE');
- return hash(['stock401-pause-v1',phase,capture.binding.projectOrigin,capture.branchId,lease.id,
-  claim.terminalId,claim.challengeId,claim.databaseId,claim.fenceGeneration,claim.localFencedAt,claim.localExpiresAt].join('\x1f'));
+ const inventoryHash=claim.inventoryHash;
+ if(inventoryHash!==undefined&&(lease.auditedOpening||phase!=='arm'||typeof inventoryHash!=='string'||!(/^[a-f0-9]{64}$/).test(inventoryHash)))
+  fail('ESTOCK_STOCKTAKE_SCOPE');
+ const purpose=lease.auditedOpening?'stock401-audited-pause-v1':inventoryHash===undefined?'stock401-pause-v1':'stock401-pause-v2';
+ return hash([purpose,phase,capture.binding.projectOrigin,capture.branchId,lease.id,
+  claim.terminalId,claim.challengeId,claim.databaseId,claim.fenceGeneration,claim.localFencedAt,claim.localExpiresAt,
+  ...(inventoryHash===undefined?[]:[inventoryHash])].join('\x1f'));
 }
+
+const openingInventorySql=`/*stocktake:opening-inventory*/
+ DECLARE @expected table(id uniqueidentifier PRIMARY KEY);
+ DECLARE @uuid_branch bit=CASE WHEN DATALENGTH(@branch)=72 AND LOWER(@branch) COLLATE Latin1_General_100_BIN2=
+  LOWER(CONVERT(nvarchar(36),TRY_CONVERT(uniqueidentifier,@branch))) COLLATE Latin1_General_100_BIN2 THEN 1 ELSE 0 END;
+ INSERT @expected SELECT CONVERT(uniqueidentifier,[value]) FROM OPENJSON(@product_ids);
+ SELECT LOWER(CONVERT(varchar(36),e.id)) id,CONVERT(bit,COALESCE(shape.valid,0)) valid,
+  slot.quantity,slot.kind,slot.slot_count,slot.exact_count
+ FROM @expected e LEFT JOIN dbo.products p WITH(HOLDLOCK,NOWAIT) ON p.id=e.id
+ CROSS APPLY(SELECT CASE WHEN ISJSON(p.stock_by_store)=1 AND LEFT(LTRIM(p.stock_by_store),1)=N'{' THEN 1 ELSE 0 END valid) shape
+ CROSS APPLY(SELECT COUNT(*) slot_count,COUNT(CASE WHEN j.[key] COLLATE Latin1_General_100_BIN2=
+   @branch COLLATE Latin1_General_100_BIN2 THEN 1 END) exact_count,MAX(j.[value]) quantity,MAX(j.[type]) kind
+  FROM OPENJSON(CASE WHEN shape.valid=1 THEN p.stock_by_store ELSE N'{}' END) j
+  WHERE DATALENGTH(j.[key])=DATALENGTH(@branch) AND
+   (j.[key] COLLATE Latin1_General_100_BIN2=@branch COLLATE Latin1_General_100_BIN2 OR
+    (@uuid_branch=1 AND LOWER(j.[key]) COLLATE Latin1_General_100_BIN2=LOWER(@branch) COLLATE Latin1_General_100_BIN2))) slot;
+ SELECT CONVERT(bit,CASE WHEN EXISTS(
+  SELECT 1 FROM dbo.products p WITH(HOLDLOCK,NOWAIT)
+  WHERE NOT EXISTS(SELECT 1 FROM @expected e WHERE e.id=p.id)
+   AND ((DATALENGTH(p.owner_store_id)=DATALENGTH(@branch) AND
+     (p.owner_store_id COLLATE Latin1_General_100_BIN2=@branch COLLATE Latin1_General_100_BIN2 OR
+      (@uuid_branch=1 AND LOWER(p.owner_store_id) COLLATE Latin1_General_100_BIN2=LOWER(@branch) COLLATE Latin1_General_100_BIN2)))
+    OR EXISTS(SELECT 1 FROM OPENJSON(CASE WHEN ISJSON(p.stock_by_store)=1 AND LEFT(LTRIM(p.stock_by_store),1)=N'{'
+      THEN p.stock_by_store ELSE N'{}' END) j
+     WHERE DATALENGTH(j.[key])=DATALENGTH(@branch) AND
+      (j.[key] COLLATE Latin1_General_100_BIN2=@branch COLLATE Latin1_General_100_BIN2 OR
+       (@uuid_branch=1 AND LOWER(j.[key]) COLLATE Latin1_General_100_BIN2=LOWER(@branch) COLLATE Latin1_General_100_BIN2)))))
+ THEN 1 ELSE 0 END) extra;`;
 
 function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFrontierSnapshot}){
  async function inTransaction(capture,work){
@@ -122,8 +166,16 @@ function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFronti
   });
  }
 
+ async function verifiedOpeningExists(capture,tx,sql){
+  const {recordset}=await scopedRequest(sql,tx,capture,{id:null}).query(openingExistsSql);
+  capture.assertCurrent();
+  if(recordset?.length!==1||typeof recordset[0].opening_exists!=='boolean')fail('ESTOCK_STOCKTAKE_SCOPE');
+  return recordset[0].opening_exists;
+ }
+
  async function arm(capture,lease){
   return inTransaction(capture,async(tx,sql)=>{
+   if(lease.auditedOpening&&await verifiedOpeningExists(capture,tx,sql))fail('ESTOCK_STOCKTAKE_OPENING_EXISTS');
    await scopedRequest(sql,tx,capture,lease).input('expires',sql.NVarChar(28),lease.expiresAt).query(`/*stocktake:arm*/
     ${localDefinitionSql}
     DECLARE @d uniqueidentifier=CONVERT(uniqueidentifier,@database),@t uniqueidentifier=CONVERT(uniqueidentifier,@terminal),
@@ -144,9 +196,35 @@ function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFronti
   return fence.generation;
  }
 
- async function observe(capture,lease,generation,sign){
+ async function openingInventoryHash(capture,lease,tx,sql,productIds){
+  if(!Array.isArray(productIds)||productIds.length>10000||
+    productIds.some((id,i)=>typeof id!=='string'||identifier(id,true)!==id||(i>0&&id<=productIds[i-1])))
+   fail('ESTOCK_STOCKTAKE_INVENTORY_UNCONFIRMED');
+  const result=await scopedRequest(sql,tx,capture,lease).input('product_ids',sql.NVarChar(sql.MAX),JSON.stringify(productIds))
+   .query(openingInventorySql);
+  const [rows,remainder]=result.recordsets??[];
+  if(!rows||rows.length!==productIds.length||remainder?.[0]?.extra!==false)
+   fail('ESTOCK_STOCKTAKE_INVENTORY_UNCONFIRMED');
+  const quantities=new Map();
+  for(const row of rows){
+   // OPENJSON preserves the exact decimal text without losing integer digits
+   // to a JavaScript number conversion.
+   const value=row.slot_count===0?'0':row.quantity;
+   if(row.valid!==true||quantities.has(row.id)||![0,1].includes(row.slot_count)||row.exact_count!==row.slot_count||
+      (row.slot_count===1&&(![1,2].includes(row.kind)||typeof value!=='string'))||
+      !(/^(?:0|-?[1-9][0-9]{0,37})$/).test(value))
+    fail('ESTOCK_STOCKTAKE_INVENTORY_UNCONFIRMED');
+   quantities.set(row.id,value);
+  }
+  if(productIds.some(id=>!quantities.has(id)))fail('ESTOCK_STOCKTAKE_INVENTORY_UNCONFIRMED');
+  return hash(productIds.map(id=>id+':'+quantities.get(id)).join('\n'));
+ }
+
+ async function observe(capture,lease,generation,sign,productIds){
   function verifyClean(snapshot,fence){
-   if(snapshot?.available!==true||snapshot.databaseId!==capture.databaseId||snapshot.branchId!==capture.branchId||
+   if(lease.auditedOpening&&snapshot?.openingAbsent===false)fail('ESTOCK_STOCKTAKE_OPENING_EXISTS');
+   if((lease.auditedOpening&&snapshot?.openingAbsent!==true)||snapshot?.available!==true||
+    snapshot.databaseId!==capture.databaseId||snapshot.branchId!==capture.branchId||
     snapshot.terminalId!==capture.binding.terminalId||snapshot.gapHash!==cleanGapHash||
     !Array.isArray(snapshot.blockers)||snapshot.blockers.length||!snapshot.pending||
     Object.keys(snapshot.pending).length!==emptyCounts.length||emptyCounts.some(key=>snapshot.pending[key]!=='0')||
@@ -166,7 +244,9 @@ function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFronti
    const before=requireActive(await readFence(capture,lease,tx,sql));
    if(before.generation!==generation)fail('ESTOCK_STOCKTAKE_FENCE_CHANGED');
    const actual=verifyClean(await snapshot(capture,tx),before);
-   const signed=sign(actual,before);
+   const inventoryHash=productIds===undefined?undefined:await openingInventoryHash(capture,lease,tx,sql,productIds);
+   if(inventoryHash!==undefined)capture.assertCurrent();
+   const signed=sign(actual,before,inventoryHash);
    if(!signed||typeof signed.then==='function')fail('ESTOCK_STOCKTAKE_SCOPE');
    capture.assertCurrent();
    const current=verifyClean(await snapshot(capture,tx),before);
@@ -200,7 +280,13 @@ function createStocktakeFence({manager,drain,readSnapshot=readStockHistoryFronti
  const enrollmentSnapshot=capture=>inTransaction(capture,transaction=>readSnapshot({manager,
   transaction,firstStocktake:true,branchId:capture.branchId,terminalId:capture.binding.terminalId,
   assertCurrent:capture.assertCurrent,assertLease:capture.assertLease,onContextChanged:reason=>capture.trace?.('context',reason)}));
- return Object.freeze({arm,drainBeforeProof,observe,release,suppressNormalObservation,enrollmentSnapshot});
+ function checkLocalCapability(capture) {
+  return inTransaction(capture,(transaction,sql)=>scopedRequest(sql,transaction,capture,{id:null}).query(localDefinitionSql));
+ }
+ const openingAbsence=capture=>inTransaction(capture,async(tx,sql)=>({
+  branchId:capture.branchId,openingAbsent:!(await verifiedOpeningExists(capture,tx,sql)),
+ }));
+ return Object.freeze({arm,drainBeforeProof,observe,release,suppressNormalObservation,enrollmentSnapshot,checkLocalCapability,openingAbsence});
 }
 
 module.exports={checkedLease,createStocktakeFence,stocktakeGapHash};

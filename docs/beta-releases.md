@@ -70,6 +70,10 @@ Build beta with `POS_RELEASE_CHANNEL=beta npm run build`, then run
 `npx wrangler deploy --config dist/server/wrangler.beta.json --keep-vars`.
 The helper preserves Nitro's assets and module paths, selects only the beta
 domains, enables logs and leaves database configuration in Cloudflare.
+The stock history schedule also requires the Beta Worker's
+`POS_STOCK_HISTORY_FLEET_ENABLED` setting to be `true` and
+`POS_STOCK_HISTORY_FLEET_PROJECT` to match its approved Beta Supabase origin
+exactly. Keep both settings on the dedicated Beta Worker.
 Until the helper is merged into beta, the beta Worker's saved deploy command
 performs the same configuration conversion inline. Never run the default
 production deploy command for a beta publication.

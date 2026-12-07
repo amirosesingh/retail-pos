@@ -18,7 +18,7 @@ const [movement] = changes(normalizeContext({ operationId: id(3), branchId: scop
 const opening = [id(5), product.id, "9007199254740993", product.name, null, "000001", null];
 const incomingMovement = ["8", at, movement.payload_hash, movement.payload_json];
 
-function fixture({ rows = [[opening], [incomingMovement]], generation = "9", headCursor = "8", publication = id(7) } = {}) {
+function fixture({ rows = [[opening], [incomingMovement]], generation = "9", headCursor = "8", publication = id(7), now = Date.now } = {}) {
   const pageRows = rows.map(row => JSON.stringify(row, null, 1));
   const head = {
     snapshotId: publication, headCursor, coverageGeneration: generation, coverageState: "complete", coverageFrom: String(instant(at)),
@@ -32,7 +32,7 @@ function fixture({ rows = [[opening], [incomingMovement]], generation = "9", hea
     index, kind: manifest.pages[index]?.[0], rowsJson: pageRows[index] });
   const request = vi.fn(async (input: { action: string; index: number }) => input.action === "manifest" ? manifestReply : page(input.index));
   const current = vi.fn(async () => false), install = vi.fn(async (_staged: unknown) => "installed"), withdraw = vi.fn(async (_revision: string) => "withdrawn");
-  const run = createStockHistoryDownloader({ request, current, install, withdraw });
+  const run = createStockHistoryDownloader({ request, current, install, withdraw, now });
   return { run, request, current, install, withdraw, page, manifestReply };
 }
 
@@ -83,6 +83,27 @@ describe("stock-history immutable download", () => {
     expect(never.withdraw).not.toHaveBeenCalled();
     expect(await withdrawn.run(scope, () => undefined)).toBe("withdrawn");
     expect(withdrawn.withdraw).toHaveBeenCalledWith("10", scope, expect.any(Function));
+  });
+
+  it("keeps a timeout distinct from an absent opening and retries the original manifest after backoff", async () => {
+    let now = 0;
+    const f = fixture({ now: () => now });
+    const onMissing = vi.fn();
+    const run = () => f.run(scope, () => undefined, undefined, { onMissing });
+    f.request.mockRejectedValueOnce(Object.assign(new Error("Cloud synchronization timed out"), { code: "ETIMEDOUT" }));
+    await expect(run()).rejects.toMatchObject({ code: "ETIMEDOUT" });
+    expect(onMissing).not.toHaveBeenCalled();
+    expect(f.withdraw).not.toHaveBeenCalled();
+    expect(f.install).not.toHaveBeenCalled();
+    now = 29_999;
+    expect(await run()).toBeNull();
+    expect(f.request).toHaveBeenCalledTimes(1);
+    now = 30_000;
+    expect(await run()).toBe("installed");
+    expect(f.install.mock.calls[0]?.[0]).toMatchObject({
+      manifest: { baseline: [id(6), at, at, "7", "physical_count", 1, "reviewer", "a".repeat(64), "{}"] },
+      movements: [{ id: movement.id }],
+    });
   });
 
   it("resumes a bounded page set on the next sync without changing the selected package", async () => {

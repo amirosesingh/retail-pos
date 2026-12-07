@@ -14,7 +14,9 @@ function acceptance(){
   frontierHash:createHash('sha256').update(frontierJson).digest('hex')};
  return{branchId:'a',terminalId,frontierJson,proofJson:JSON.stringify({...fields,signature:sign(null,Buffer.from(protocol.stockCoverageFrontierMessage(fields)),pair.privateKey).toString('base64url')})};
 }
-type Pending={body:Record<string,any>;resolve:(value:Response)=>void};let pending:Pending[];
+type RequestBody = Record<string, unknown> & { sqlServerScopedHistory?: { action?: string } };
+type Pending = { body: RequestBody; resolve: (value: Response) => void };
+let pending: Pending[];
 beforeEach(()=>{pending=[];vi.stubGlobal('fetch',vi.fn((_url:unknown,options:RequestInit)=>new Promise(resolve=>pending.push({body:JSON.parse(String(options.body)),resolve}))));});
 afterEach(()=>vi.unstubAllGlobals());
 function fixture(){const terminal={tokenId:terminalId,branchId:'a',locationId:'a',deviceUse:'operations',deviceBindingProof:'a'.repeat(64)},manager={pool:{},profile:{id:'profile',host:'SQL',database:'fixture'}};
@@ -28,6 +30,48 @@ const respond=(index:number,value:unknown={})=>{
  resolve(Response.json(value,{headers}));
 };
 describe('original frontier metadata on the existing serialized data lane',()=>{
+ it('accepts preopening scope only from the currently configured hosted project and device',async()=>{
+  const {client}=fixture();
+  const input={branchId:'a',terminalId};
+  const scoped=(projectOrigin:string)=>({ok:true,version:1,...input,preopening:{projectOrigin,databaseId:challenge}});
+  const first=client.stockPreopeningScope(input);
+  expect(pending[0]?.body).toMatchObject({sqlServerStockFrontier:{action:'preopening-scope',...input},deviceBindingProof:'a'.repeat(64)});
+  respond(0,scoped('https://project.test'));
+  await expect(first).resolves.toEqual({databaseId:challenge});
+  const second=client.stockPreopeningScope(input);
+  await tick();
+  respond(1,scoped('https://other.test'));
+  await expect(second).rejects.toMatchObject({code:'ESTOCK_HISTORY_CONTEXT_CHANGED'});
+ });
+ it('binds automatic discovery to the physical database and rejects rollout flags on a readiness-only response',async()=>{
+  const {client,manager}=fixture();
+  const query=vi.fn().mockResolvedValue({recordset:[{database_guid:challenge}]});
+  class Request { query=query; }
+  Object.assign(manager,{sql:()=>({Request})});
+  const input={branchId:'a',terminalId,discoverLocation:true};
+  const scope={ok:true,version:1,branchId:'a',terminalId};
+  const observed={projectOrigin:'https://project.test',databaseId:challenge,observationOnly:true};
+  async function discover(preopening:object){
+   const index=pending.length;
+   const result=client.stockPreopeningScope(input);
+   await tick();
+   expect(pending[index]?.body.sqlServerStockFrontier).not.toHaveProperty('databaseId');
+   respond(index,{...scope,preopening:null});
+   await tick();
+   expect(pending[index+1]?.body.sqlServerStockFrontier).toMatchObject({action:'preopening-scope',databaseId:challenge});
+   respond(index+1,{...scope,preopening});
+   return result;
+  }
+  await expect(discover(observed)).resolves.toEqual({databaseId:challenge,observationOnly:true});
+  expect(query).toHaveBeenCalledWith(expect.stringContaining('database_id=DB_ID()'));
+  await expect(discover({...observed,automaticRollout:true})).rejects.toMatchObject({code:'ESTOCK_FRONTIER_ACK_UNCONFIRMED'});
+  await expect(discover({...observed,databaseId:key})).rejects.toMatchObject({code:'ESTOCK_HISTORY_CONTEXT_CHANGED'});
+  const legacy=client.stockPreopeningScope(input);
+  await tick();
+  respond(6,{...scope,preopening:{projectOrigin:observed.projectOrigin,databaseId:challenge,automaticRollout:true}});
+  await expect(legacy).resolves.toEqual({databaseId:challenge,automaticRollout:true});
+  expect(query).toHaveBeenCalledTimes(3);
+ });
  it('gives bounded frontier metadata an upload turn between existing downloads without overlap',async()=>{
   const{client}=fixture(),first=client.counts({branchId:'a'}),download=client.pullBatch({branchId:'a',cursor:0,limit:10}),frontier=client.requestStockFrontierChallenge(challengeInput());
   expect(pending).toHaveLength(1);

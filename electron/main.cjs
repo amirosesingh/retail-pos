@@ -99,6 +99,8 @@ const shiftAuthority = new (require("./shift-authority.cjs").ShiftAuthorAuthorit
 const { installedStockHistoryEnrollment, createStockHistoryRuntime } = require("./stock-history-runtime.cjs");
 const stockHistory = createStockHistoryRuntime({
   enrollment: installedStockHistoryEnrollment(process.env),
+  allowPreopening: /^\d+\.\d+\.\d+-beta\.\d+$/.test(app.getVersion()) ||
+    (!app.isPackaged && process.env.POS_RELEASE_CHANNEL === 'beta'),
   manager: databaseManager, cloud: syncCloud, keys: shiftAuthorKeys, session: adminSession,
   terminal:()=>terminalStore.read(), branch:localBranchId, project:()=>cloudCredentials.read({strict:true})?.url,
   stocktakeBackend: {
@@ -109,6 +111,10 @@ const stockHistory = createStockHistoryRuntime({
       syncCloud.loadStocktakeLease({ branchId, terminalId, databaseId, stocktakeId, purpose }),
     loadRelease: ({ branchId, terminalId, databaseId, stocktakeId }) =>
       syncCloud.loadStocktakeRelease({ branchId, terminalId, databaseId, stocktakeId }),
+    resumeRollout: request => syncCloud.automaticStockRollout("resume-rollout", request),
+    joinRollout: request => syncCloud.automaticStockRollout("join-rollout", request),
+    rolloutRoster: request => syncCloud.automaticStockRollout("rollout-roster", request),
+    finishRollout: request => syncCloud.automaticStockRollout("finish-rollout", request),
   },
   ready:()=>{
     const state=databaseService.snapshot();

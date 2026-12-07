@@ -286,11 +286,15 @@ class StockHistoryStore{
       WHERE parsed.[key] COLLATE Latin1_General_100_BIN2=N'stockHistoryDownload') THEN 1 ELSE 0 END download_present,
      JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.recorded') recorded_history,
      JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.headCursor') recorded_cursor,
+     CONVERT(nvarchar(30),TRY_CONVERT(decimal(20,0),JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.automationThrough'))) automation_through,
      JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.projectOrigin') download_project,
      JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.terminalId') download_terminal,
      b.cutoff_at_raw,CONVERT(nvarchar(30),b.cutoff_ticks) cutoff_ticks,b.captured_at_raw,CONVERT(nvarchar(30),b.source_cursor) source_cursor,b.expected_pairs,b.verification_state,
      CONVERT(nvarchar(40),SYSUTCDATETIME(),127)+N'Z' read_at,
-     (SELECT COUNT_BIG(*) FROM dbo.stock_history_movements m WITH(HOLDLOCK,NOWAIT) WHERE m.store_id=h.store_id AND CONVERT(varbinary(max),m.store_id)=CONVERT(varbinary(max),h.store_id) AND m.ingested_cursor IS NULL) pending_count,
+     (SELECT COUNT_BIG(*) FROM dbo.stock_history_movements m WITH(HOLDLOCK,NOWAIT)
+      WHERE m.store_id=h.store_id AND CONVERT(varbinary(max),m.store_id)=CONVERT(varbinary(max),h.store_id)
+       AND m.ingested_cursor IS NULL
+       AND (m.clock_state<>N'verified' OR m.effective_ticks<=CONVERT(decimal(20,0),@history_ticks))) pending_at_cutoff,
      (SELECT COUNT_BIG(*) FROM dbo.stock_history_movements m WITH(HOLDLOCK,NOWAIT) WHERE m.store_id=h.store_id AND CONVERT(varbinary(max),m.store_id)=CONVERT(varbinary(max),h.store_id) AND m.ingested_cursor<=h.committed_cursor
       AND m.effective_ticks>b.cutoff_ticks AND m.effective_ticks<=CONVERT(decimal(20,0),@history_ticks) AND m.clock_state<>N'verified') uncertain_count,
      (SELECT COUNT_BIG(*) FROM dbo.stock_history_movements m WITH(HOLDLOCK,NOWAIT) WHERE m.store_id=h.store_id AND CONVERT(varbinary(max),m.store_id)=CONVERT(varbinary(max),h.store_id) AND m.ingested_cursor<=h.committed_cursor
@@ -322,7 +326,14 @@ class StockHistoryStore{
     downloadMatches);
    const exactOpening=recordedProof&&!period&&meta.cutoff_ticks===cutoffTicks&&
     BigInt(String(meta.baseline_changed_count??0))===0n;
-   const recorded=recordedProof&&!exactOpening&&!input.export&&!closedShift&&!movements;
+   const recorded=recordedProof&&!exactOpening&&!input.verifiedOnly&&!input.export&&!closedShift&&!movements;
+   const automationThrough=downloadMatches&&meta.recorded_cursor===meta.committed_cursor&&meta.automation_through!=null
+    ?BigInt(meta.automation_through):null;
+   const quiet=automationThrough!==null&&meta.coverage_state==='complete'&&meta.committed_cursor===meta.source_cursor&&
+    !period&&!input.verifiedOnly&&!input.export&&!closedShift&&!movements&&meta.coverage_through_ticks!=null&&
+    BigInt(cutoffTicks)>BigInt(meta.coverage_through_ticks)&&BigInt(cutoffTicks)<=automationThrough;
+   const verifiedRecorded=(recorded&&automationThrough!==null&&BigInt(cutoffTicks)<=automationThrough)||quiet;
+   const through=quiet?String(automationThrough):meta?.coverage_through_ticks;
    const readAt=recorded?contract.utc(BigInt(meta.coverage_through_ticks)):meta?.read_at;
    const reasons=[];
    if(!recorded&&readAt&&contract.instant(cutoff)>contract.instant(readAt))reasons.push('FUTURE_CUTOFF');
@@ -330,21 +341,21 @@ class StockHistoryStore{
    else{
     if(meta.verification_state!=='verified'||String(meta.expected_pairs)!==String(meta.actual_pairs))reasons.push('UNVERIFIED_OPENING');
     if(contract.instant(cutoff)<contract.instant(meta.cutoff_at_raw)||(period&&contract.instant(period.start)<=contract.instant(meta.cutoff_at_raw)))reasons.push('BEFORE_BASELINE');
-    if((!recorded&&!exactOpening&&meta.coverage_state!=='complete')||meta.coverage_from_ticks==null||meta.coverage_through_ticks==null||
-      BigInt(String(meta.coverage_from_ticks??0))>BigInt(String(meta.cutoff_ticks??0))||BigInt(String(meta.coverage_through_ticks??0))<BigInt(cutoffTicks))reasons.push('INCOMPLETE_MOVEMENTS');
-    if(BigInt(String(meta.pending_count??0))>0n)reasons.push('PENDING_UPLOADS');
+    if((!recorded&&!exactOpening&&meta.coverage_state!=='complete')||meta.coverage_from_ticks==null||through==null||
+      BigInt(String(meta.coverage_from_ticks??0))>BigInt(String(meta.cutoff_ticks??0))||BigInt(through)<BigInt(cutoffTicks))reasons.push('INCOMPLETE_MOVEMENTS');
+    if(BigInt(String(meta.pending_at_cutoff??0))>0n)reasons.push('PENDING_UPLOADS');
     if(!recorded&&BigInt(String(meta.uncertain_count??0))>0n)reasons.push('CLOCK_UNVERIFIED');
     if(!recorded&&BigInt(String(meta.baseline_changed_count??0))>0n)reasons.push('BASELINE_PREHISTORY_CHANGED');
     if(!recorded&&BigInt(String(meta.missing_opening_count??0))>0n)reasons.push('MISSING_OPENING');
    }
    const interval=period?`period:${period.start}:${cutoff}`:`point:${cutoff}`;
-   const revision=meta?`${recorded?'recorded:':''}${cap.databaseKey}:${branch}:${meta.committed_cursor}:${meta.local_committed_cursor}:${meta.coverage_generation}:${meta.baseline_id??''}:${interval}:${zone}`:null;
+   const revision=meta?`${recorded||quiet?'recorded:':''}${cap.databaseKey}:${branch}:${meta.committed_cursor}:${meta.local_committed_cursor}:${meta.coverage_generation}:${meta.baseline_id??''}:${interval}:${zone}`:null;
    if(input.sourceRevision!=null&&input.sourceRevision!==revision)contract.fail('ESTOCK_HISTORY_SOURCE_CHANGED');
    if(reasons.length){
     const latestRecorded=recorded&&reasons.length===1&&reasons[0]==='INCOMPLETE_MOVEMENTS'&&BigInt(cutoffTicks)>BigInt(meta.coverage_through_ticks);
     return{status:reasons.some(reason=>['BEFORE_BASELINE','FUTURE_CUTOFF'].includes(reason))?'unsupported':'incomplete',reasons,cutoff,timeZone:zone,branchId:branch,
-     baselineAt:meta?.cutoff_at_raw??null,coverageThroughTicks:meta?.coverage_through_ticks==null?null:String(meta.coverage_through_ticks),
-     pendingCount:String(meta?.pending_count??0),sourceRevision:revision,...(period?{period}:{}),
+     baselineAt:meta?.cutoff_at_raw??null,coverageThroughTicks:meta?.coverage_through_ticks==null||(input.verifiedOnly&&recordedProof)?null:String(meta.coverage_through_ticks),
+     pendingCount:String(meta?.pending_at_cutoff??0),sourceRevision:revision,...(period?{period}:{}),
      ...(latestRecorded?{readAt,recordedThrough:readAt}:{}),rows:[],next:null};}
    if(movements){
     return {status:'complete',reasons:[],baselineAt:meta.cutoff_at_raw,...await readVerifiedMovements(this.request(tx),movements,meta)};
@@ -355,9 +366,10 @@ class StockHistoryStore{
    if(!wire||typeof wire.rows_json!=='string'||Buffer.byteLength(wire.rows_json,'utf8')>245760)contract.fail('ESTOCK_HISTORY_OVERSIZED');
    const rows=JSON.parse(wire.rows_json);
    if(!Array.isArray(rows)||rows.length>limit)contract.fail();
-   return{status:recorded?'incomplete':'complete',reasons:recorded?['WRITER_COVERAGE_UNKNOWN']:[],cutoff,timeZone:zone,branchId:branch,baselineAt:meta.cutoff_at_raw,
+   return{status:recorded&&!verifiedRecorded?'incomplete':'complete',reasons:recorded&&!verifiedRecorded?['WRITER_COVERAGE_UNKNOWN']:[],cutoff,timeZone:zone,branchId:branch,baselineAt:meta.cutoff_at_raw,
     readAt:contract.canonicalInstant(readAt),sourceRevision:revision,pendingCount:'0',restatable:true,
-    ...(recorded?{coverageThroughTicks:String(meta.coverage_through_ticks),coverage:{acceptedLedger:'complete',writers:'unknown',balanceGrade:'recorded_provisional',timeGrade:'recorded'}}:{}),
+    ...(recorded||quiet?{coverageThroughTicks:String(through),coverage:{acceptedLedger:'complete',writers:verifiedRecorded?'confirmed':'unknown',
+     balanceGrade:verifiedRecorded?'verified':'recorded_provisional',timeGrade:'recorded'}}:{}),
     ...(period?{period}:{}),rows,next:wire.next_id?String(wire.next_id).toLowerCase():null};
   });
   await recheckRead();return page;

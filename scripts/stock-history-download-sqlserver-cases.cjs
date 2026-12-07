@@ -13,11 +13,18 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   const scope = { branchId: "replica-fixture", terminalId: randomUUID(), projectOrigin: "https://replica.fixture" };
   const product = { id: randomUUID(), name: "Fixture 📦", stock_by_store: { [scope.branchId]: "9007199254740993" } };
   const opening = [randomUUID(), product.id, "9007199254740993", product.name, null, "00040", scope.branchId];
-  const selectedBaseline = [randomUUID(), at, at, "7", "physical_count", 1, "reviewer", "a".repeat(64), "{}"];
+  const auditedBaseline = (openingId, cutoff = at, sourceCursor = "7") => [
+    openingId, cutoff, cutoff, sourceCursor, "physical_count", 1, "reviewer", "a".repeat(64), JSON.stringify({
+      kind: "paused_physical_stocktake", retiredOpeningResolution: "forward_only_unverified_prior_history",
+      retiredApprovalHash: "b".repeat(64), projectOrigin: scope.projectOrigin, stocktakeId: openingId, custodyHash: "a".repeat(64),
+    }),
+  ];
+  const selectedBaseline = auditedBaseline(randomUUID());
   const envelope = { ...scope, ok: true, version: 1 };
   const hash = value => createHash("sha256").update(value).digest("hex");
-  const movement = (terminalId = randomUUID()) => contract.changes(contract.normalizeContext({ operationId: randomUUID(),
-    branchId: scope.branchId, terminalId, actorId: randomUUID(), kind: "stock", clockState: "verified", effectiveAt: through }, through),
+  const movement = (terminalId = randomUUID(), effectiveAt = through, clockState = "verified") => contract.changes(
+    contract.normalizeContext({ operationId: randomUUID(), branchId: scope.branchId, terminalId, actorId: randomUUID(),
+      kind: "stock", clockState, effectiveAt }, effectiveAt),
     [product], [{ ...product, stock_by_store: { [scope.branchId]: "9007199254740994" } }])[0];
   const remote = movement();
   const databaseGuid = (await pool.request().query("SELECT LOWER(CONVERT(nvarchar(36),database_guid)) guid FROM sys.database_recovery_status WHERE database_id=DB_ID();")).recordset[0].guid;
@@ -40,15 +47,20 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   };
   const payload = (cursor, row) => [cursor, through, row.payload_hash, row.payload_json];
   const replica = { tokenId: scope.terminalId, deviceUse: "management", deviceType: "pc" };
-  const receive = (generation, headCursor, selectedOpening, selectedRows, baseline = selectedBaseline, coverageState = "complete", changes, management = false, destination = scope) => {
+  const receive = (generation, headCursor, selectedOpening, selectedRows, baseline = selectedBaseline, coverageState = "complete", changes,
+    management = false, destination = scope, snapshotId = randomUUID(), supportedThrough = through, proofThrough = null) => {
     const chunks = [["openings", JSON.stringify([selectedOpening])]];
     if (selectedRows.length) chunks.push(["movements", JSON.stringify(selectedRows)]);
-    const manifest = { snapshotId: randomUUID(), headCursor, coverageGeneration: generation, coverageState,
-      coverageFrom: String(contract.instant(baseline[1])), coverageThrough: String(contract.instant(through)), baseline,
+    const manifest = { snapshotId, headCursor, coverageGeneration: generation, coverageState,
+      coverageFrom: String(contract.instant(baseline[1])), coverageThrough: String(contract.instant(supportedThrough)), baseline,
       pages: chunks.map(([kind, raw]) => [kind, JSON.parse(raw).length, hash(raw)]),
     };
     manifest.revision = hash(JSON.stringify([manifest.snapshotId, destination.projectOrigin, destination.branchId, destination.terminalId,
       manifest.headCursor, manifest.coverageGeneration, manifest.coverageState, manifest.coverageFrom, manifest.coverageThrough, manifest.baseline, manifest.pages]));
+    if (proofThrough !== null) {
+      const ticks = String(contract.instant(proofThrough));
+      manifest.automationProof = [ticks, hash(JSON.stringify([manifest.revision, ticks]))];
+    }
     const binding = { ...envelope, ...destination };
     const response = { ...binding, manifest };
     const request = async ({ action, index, branchId, terminalId }) => {
@@ -116,6 +128,20 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   assert.equal(observation.pending.metadata, "0");
   pass("downloaded accepted rows do not manufacture unsigned local frontier debt or outbound claims");
 
+  const afterCutoff = "2026-11-10T00:00:00.7654322Z";
+  const laterPending = movement(scope.terminalId, afterCutoff);
+  await inTx(async tx => store.insertMovements(tx, scope.branchId, [laterPending]));
+  const offlinePrior = await store.readPage({ cutoff: through, timeZone: "Asia/Brunei" });
+  assert.equal(offlinePrior.status, "complete");
+  assert.equal(offlinePrior.rows[0].quantity, loaded.rows[0].quantity);
+  assert.equal(offlinePrior.pendingCount, "0");
+  assert(JSON.parse((await state()).movements).some(row => row.id.toLowerCase() === laterPending.id && row.ingested_cursor == null));
+  await inTx(async tx => store.insertMovements(tx, scope.branchId, [movement(scope.terminalId, afterCutoff, "unverified")]));
+  const uncertainPrior = await store.readPage({ cutoff: through, timeZone: "Asia/Brunei" });
+  assert.equal(uncertainPrior.status, "incomplete");
+  assert(uncertainPrior.reasons.includes("PENDING_UPLOADS"));
+  pass("only a pending movement with proven timing after the cutoff leaves earlier verified history readable");
+
   const pending = movement(scope.terminalId);
   await inTx(async tx => store.insertMovements(tx, scope.branchId, [{ ...pending, author_proof_json: '{"fixture":"original"}' }]));
   const localSaved = await state();
@@ -131,6 +157,55 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   assert.equal(otherReport.page.rows[0].quantity, "0");
   assert.equal(otherReport.page.rows[0].locationId, other.branchId);
   pass("a Management PC reads two independent ledgers and downloading one leaves the other's pending work and cursor intact");
+
+  const quietScope = { ...scope, branchId: "quiet-ledger-fixture" };
+  const quietOpening = [randomUUID(), product.id, "0", "Quiet branch product", null, null, quietScope.branchId];
+  const quietBaseline = [randomUUID(), ...selectedBaseline.slice(1)];
+  const quietSnapshot = randomUUID();
+  const receiveQuiet = proof => receive("11", "7", quietOpening, [], quietBaseline, "complete", undefined, true,
+    quietScope, quietSnapshot, at, proof);
+  const quietReader = reader(quietScope);
+  const quietRequest = { cutoff: through, timeZone: "Asia/Brunei" };
+  assert.equal(await receiveQuiet(null), "installed");
+  assert.equal((await quietReader.readPage(quietRequest)).status, "incomplete");
+  assert.equal(await receiveQuiet(through), "proof-updated");
+  const quiet = await quietReader.readPage(quietRequest);
+  assert.equal(quiet.status, "complete");
+  assert.equal(quiet.rows[0].quantity, "0");
+  assert.deepEqual(quiet.coverage, { acceptedLedger: "complete", writers: "confirmed", balanceGrade: "verified", timeGrade: "recorded" });
+  assert.equal((await quietReader.readPage({ ...quietRequest, verifiedOnly: true })).status, "incomplete");
+  assert.equal((await quietReader.readPage({ ...quietRequest, cutoff: afterCutoff })).status, "incomplete");
+  assert.equal(await receiveQuiet(through), null);
+  assert.equal(await receiveQuiet(null), "proof-updated");
+  assert.equal((await quietReader.readPage(quietRequest)).status, "incomplete");
+  await assert.rejects(quietReader.readPage({ ...quietRequest, sourceRevision: quiet.sourceRevision }), { code: "ESTOCK_HISTORY_SOURCE_CHANGED" });
+  assert.deepEqual(await state(), localSaved);
+  pass("Windows installs, reuses and withdraws a scoped quiet proof without changing ledger rows or pending business work");
+
+  const recordedScope = { ...scope, branchId: "recorded-ledger-fixture" };
+  const recordedOpening = [randomUUID(), product.id, "5", "Recorded branch product", null, null, recordedScope.branchId];
+  const recordedBaseline = [randomUUID(), ...selectedBaseline.slice(1)];
+  const recordedSnapshot = randomUUID();
+  const sale = contract.changes(contract.normalizeContext({ operationId: randomUUID(), branchId: recordedScope.branchId,
+    terminalId: randomUUID(), kind: "sale", clockState: "unverified", effectiveAt: at }, at),
+  [{ ...product, stock_by_store: { [recordedScope.branchId]: "5" } }],
+  [{ ...product, stock_by_store: { [recordedScope.branchId]: "3" } }])[0];
+  const receiveRecorded = proof => receive("11", "8", recordedOpening, [payload("8", sale)], recordedBaseline, "recorded",
+    undefined, true, recordedScope, recordedSnapshot, through, proof);
+  const recordedReader = reader(recordedScope);
+  assert.equal(await receiveRecorded(null), "installed");
+  const provisional = await recordedReader.readPage(quietRequest);
+  assert.equal(provisional.status, "incomplete");
+  assert.deepEqual(provisional.reasons, ["WRITER_COVERAGE_UNKNOWN"]);
+  assert.equal(provisional.rows[0].quantity, "3");
+  assert.equal(await receiveRecorded(through), "proof-updated");
+  const verified = await recordedReader.readPage(quietRequest);
+  assert.equal(verified.status, "complete");
+  assert.equal(verified.rows[0].quantity, "3");
+  assert.deepEqual(verified.coverage, { acceptedLedger: "complete", writers: "confirmed", balanceGrade: "verified", timeGrade: "recorded" });
+  assert.equal((await recordedReader.readPage({ ...quietRequest, cutoff: at })).rows[0].quantity, "5");
+  await assert.rejects(receiveRecorded(afterCutoff), { code: "ESTOCK_HISTORY_DOWNLOAD_UNVERIFIED" });
+  pass("Windows verifies an accepted-sale prefix at the database acceptance instant and rejects coverage beyond the installed prefix");
 
   const anotherRemote = movement();
   assert.equal(await receive("12", "9", opening, [payload("8", remote), payload("9", anotherRemote)]), "installed");
@@ -157,11 +232,65 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   pass("authoritative withdrawal fences stale coverage without removing report or business evidence");
 
   const newerCutoff = "2026-11-09T02:00:00.1234567Z", newerOpening = [randomUUID(), ...opening.slice(1)];
-  const newerBaseline = [randomUUID(), newerCutoff, newerCutoff, "8", ...selectedBaseline.slice(4)];
-  assert.equal(await receive("14", "9", newerOpening, [payload("9", anotherRemote)], newerBaseline), "installed");
+  const anotherFirstOpening = auditedBaseline(randomUUID(), newerCutoff, "8");
+  await noChange(() => receive("14", "9", newerOpening, [payload("9", anotherRemote)], anotherFirstOpening));
+  const sameCutoff = [randomUUID(), ...selectedBaseline.slice(1, 8), "{}"];
+  await noChange(() => receive("14", "9", newerOpening, [payload("8", remote), payload("9", anotherRemote)], sameCutoff));
+
+  const snapshotId = randomUUID();
+  assert.equal(await receive("14", "9", opening, [payload("8", remote), payload("9", anotherRemote)], selectedBaseline,
+    "complete", undefined, false, scope, snapshotId), "installed");
+  const originalAtReconnect = await state();
+  // Model a restored replica whose verified rows survived but whose report
+  // head lost its baseline binding. A matching revision alone cannot skip it.
+  await query(`UPDATE dbo.stock_history_heads SET baseline_id=NULL,coverage_state=N'incomplete',
+    coverage_from_ticks=NULL,coverage_through_ticks=NULL WHERE store_id=@branch;`);
+  assert.equal(await installer.hasVerifiedOpening(scope.branchId, () => undefined), true);
+  assert.equal(await receive("14", "9", opening, [payload("8", remote), payload("9", anotherRemote)], selectedBaseline,
+    "complete", undefined, false, scope, snapshotId), "installed");
+  const reinstalled = await state();
+  assert.equal(JSON.parse(reinstalled.head)[0].baseline_id, JSON.parse(originalAtReconnect.head)[0].baseline_id);
+  for (const kind of ["baseline", "openings", "movements", "journal", "business"]) {
+    assert.equal(reinstalled[kind], originalAtReconnect[kind]);
+  }
+  assert.equal(await installer.hasVerifiedOpening(scope.branchId.toUpperCase(), () => undefined), false);
+  pass("a restored or withdrawn replica recovers the same first opening and keeps pending bytes; a second first opening is rejected");
+
+  const cutoffOnly = (generation, destination = scope, acceptedOpening = opening, baseline = selectedBaseline) =>
+    receive(generation, "7", acceptedOpening, [], baseline, "complete", undefined, false, destination, randomUUID(), at);
+  assert.equal(await cutoffOnly("15"), null);
+  assert.deepEqual(await state(), reinstalled);
+  assert.equal(await installer.withdraw("15", scope, () => undefined), "withdrawn");
+  assert.equal(await cutoffOnly("16"), "installed");
+  const cutoffRestored = await state();
+  assert.equal(JSON.parse(cutoffRestored.head)[0].committed_cursor, 9);
+  assert.equal(JSON.parse(cutoffRestored.head)[0].coverage_state, "complete");
+  assert.equal(String(JSON.parse(cutoffRestored.head)[0].coverage_through_ticks),
+    String(JSON.parse(cutoffRestored.head)[0].coverage_from_ticks));
+  assert.equal(cutoffRestored.movements, reinstalled.movements);
+  assert.equal(cutoffRestored.journal, reinstalled.journal);
+  assert.equal(cutoffRestored.business, reinstalled.business);
+
+  const restoredScope = { ...scope, branchId: "opening-only-restore-fixture" };
+  const restoredOpening = [randomUUID(), product.id, "0", product.name, null, "00040", restoredScope.branchId];
+  const restoredBaseline = auditedBaseline(randomUUID());
+  assert.equal(await cutoffOnly("16", restoredScope, restoredOpening, restoredBaseline), "installed");
+  const restoredReader = reader(restoredScope);
+  const zeroAtOpening = await restoredReader.readPage({ cutoff: at, timeZone: "Asia/Brunei" });
+  assert.equal(zeroAtOpening.status, "complete");
+  assert.equal(zeroAtOpening.rows[0].quantity, "0");
+  const laterThanOpening = await restoredReader.readPage({ cutoff: through, timeZone: "Asia/Brunei" });
+  assert.notEqual(laterThanOpening.status, "complete");
+  pass("opening-only coverage recovers zero at its original cutoff without rewinding accepted movement progress or later proven coverage");
+
+  const newerBaseline = [...anotherFirstOpening.slice(0, 8), "{}"];
+  assert.equal(await receive("17", "9", newerOpening, [payload("9", anotherRemote)], newerBaseline), "installed");
   const olderDate = await store.readPage({ cutoff: "2026-11-09T01:00:00.1234567Z", timeZone: "Asia/Brunei" });
   assert.equal(olderDate.status, "unsupported");
   assert(olderDate.reasons.includes("BEFORE_BASELINE"));
-  assert.equal(JSON.parse((await state()).baseline).length, 2);
-  pass("the downloaded head selects only its certified opening while retaining the earlier immutable rows");
+  const newerCheckpoint = await state();
+  assert.equal(JSON.parse(newerCheckpoint.baseline).length, 2);
+  assert.equal(await cutoffOnly("18"), null);
+  assert.deepEqual(await state(), newerCheckpoint);
+  pass("a later authorized checkpoint is kept while earlier immutable opening records stay available for recovery");
 };

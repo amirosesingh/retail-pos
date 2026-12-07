@@ -19,12 +19,12 @@ const expiresAt = "2026-11-21T04:05:00.0000000Z";
 const observedAt = "2026-11-21T04:00:02.1234567Z";
 const digest = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
 
-function setup(enrolling = false) {
+function setup(enrolling = false, auditedOpening = false) {
   const pair = generateKeyPairSync("ed25519");
   const publicKey = pair.publicKey.export({ type: "spki", format: "der" }).toString("base64url");
   const state = {
     active: false, armed: false, released: false, role: "admin", epoch: 1, hasAuthority: true,
-    context: "exact Beta identity", now: observedAt, generation, sqlDatabase: database, pins: true,
+    context: "exact Beta identity", now: observedAt, generation, sqlDatabase: database, pins: true, openingExists: false,
     marker: "a".repeat(64), gapHash: digest("[]"), pending: { business: "0", metadata: "0", unsigned: "0", unknown: "0" },
   };
   const events: string[] = [];
@@ -62,6 +62,13 @@ function setup(enrolling = false) {
       expect(transaction).not.toBeNull();
       if (sql.includes("/*stocktake:optional*/")) return { recordset: [{ installed: true }] };
       if (sql.includes("/*stocktake:normal-observation*/")) return { recordset: [{ paused: state.armed && !state.released && state.now < expiresAt }] };
+      if (sql.includes("/*stocktake:opening-exists*/")) {
+        expect(this.values).toMatchObject({ project, branch: "A", database, terminal: terminalId });
+        expect(sql).toContain("WITH(HOLDLOCK,NOWAIT)");
+        if (!state.pins || state.sqlDatabase !== database) throw Error("STOCKTAKE_REFUSED");
+        events.push("opening");
+        return { recordset: [{ opening_exists: state.openingExists }] };
+      }
       expect(this.values).toMatchObject({ project, branch: "A", database, stocktake: stocktakeId, terminal: terminalId });
       if (sql.includes("/*stocktake:arm*/")) {
         expect(this.values.expires).toBe(expiresAt);
@@ -96,7 +103,8 @@ function setup(enrolling = false) {
   const loadLease = vi.fn(async (_scope, purpose) => {
     assertOutsideTx();
     return { stocktakeId, projectOrigin: project, branchId: "A", terminalId, databaseId: database,
-      state: purpose === "confirm" ? "armed" : "draining", leaseIssuedAt: issuedAt, leaseExpiresAt: expiresAt };
+      state: purpose === "confirm" ? "armed" : "draining", leaseIssuedAt: issuedAt, leaseExpiresAt: expiresAt,
+      ...(auditedOpening ? { auditedOpening: true } : {}) };
   });
   const loadRelease = vi.fn<() => Promise<unknown>>(async () => null);
   const enroll = vi.fn(async (_scope: { challengeId: string }) => {
@@ -115,7 +123,7 @@ function setup(enrolling = false) {
     input.assertCurrent();
     events.push("snapshot");
     return { available: true, databaseId: state.sqlDatabase, databaseKey: database + ":31:fixture", branchId: "A", terminalId,
-      observedAt: state.now, sourceSequence: "0", sourceRoot: null, sourceGeneration: state.marker,
+      observedAt: state.now, openingAbsent: !state.openingExists, sourceSequence: "0", sourceRoot: null, sourceGeneration: state.marker,
       gapHash: state.gapHash, pending: { ...state.pending }, blockers: [] };
   });
   const keys = {
@@ -255,6 +263,48 @@ describe("Main-only signed stocktake fence", () => {
     }
     expect(arm.challengeId).not.toBe(confirm.challengeId);
     expect(f.runtime.status()).toMatchObject({ state: "unavailable", reason: "NOT_OBSERVED" });
+  });
+
+  it("checks the restored opening through authorized IPC and again before pausing", async () => {
+    const f = setup(false, true);
+    const handlers = new Map();
+    registerStocktakeControl({
+      ipcMain: { handle: (key: string, callback: unknown) => handlers.set(key, callback) },
+      session: { epoch: () => f.state.epoch, hasPosAuthority: () => true, hasLevel: () => f.state.role === "admin" },
+      coordinator: { ownsExclusive: () => true, paused: false, withExclusive: (work: () => unknown) => work() },
+      isPosSender: () => true,
+      run: (action: string, request: unknown) => {
+        expect(action).toBe("opening-absence");
+        return f.runtime.stocktake.openingAbsence(request);
+      },
+    });
+    const check = handlers.get("business:stocktake-control");
+    const input = { action: "opening-absence" };
+    expect(await check({}, { ...input, branchId: "B" })).toMatchObject({ ok: false, code: "ESTOCK_STOCKTAKE_INVALID" });
+    f.state.role = "staff";
+    expect(await check({}, input)).toMatchObject({ ok: false, code: "PERMISSION_DENIED" });
+    f.state.role = "admin";
+    expect(await check({}, input)).toEqual({ ok: true, result: { branchId: "A", openingAbsent: true } });
+    f.state.openingExists = true;
+    expect(await check({}, input)).toEqual({ ok: true, result: { branchId: "A", openingAbsent: false } });
+    await expect(f.runtime.stocktake.arm(f.input)).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_OPENING_EXISTS" });
+    expect(f.state.armed).toBe(false);
+    expect(f.events).toEqual(["opening", "opening", "opening"]);
+  });
+
+  it("binds both audited proof phases to their hosted purpose and rejects a newly restored opening", async () => {
+    const f = setup(false, true);
+    await f.runtime.stocktake.arm(f.input);
+    for (const phase of ["arm", "confirm"] as const) {
+      const claim = await f.prove(phase);
+      const frontier = JSON.parse(f.wire.at(-1)!.frontierJson);
+      expect(frontier.gapHash).toBe(digest(["stock401-audited-pause-v1", phase, project, "A", stocktakeId,
+        terminalId, claim.challengeId, database, generation, fencedAt, expiresAt].join("\x1f")));
+    }
+    f.state.openingExists = true;
+    await expect(f.prove("confirm")).rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_OPENING_EXISTS" });
+    expect(f.cloud.acceptStockFrontier).toHaveBeenCalledTimes(2);
+    expect(f.keys.signStockCoverageFrontier).toHaveBeenCalledTimes(2);
   });
 
   it.each(["admin", "pilot", "database", "definition", "unarmed", "expiry", "upload", "snapshot", "gap", "generation", "epoch"])(

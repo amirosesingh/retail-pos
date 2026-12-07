@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { serviceRest } from "@/core/api/pos-relay.server";
-import { supabaseConfig } from "./external-supabase-config";
+import { runtimeEnvValue, supabaseConfig } from "./external-supabase-config";
+import { RELEASE_CHANNEL } from "./release-channel";
 import type { VerifiedTerminalDescriptor } from "./terminal-binding.server";
 
 const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -43,7 +44,7 @@ function identify(manifest: z.infer<typeof manifestSchema>, project: string, bra
 }
 
 export async function stockHistoryDownload(input: z.infer<typeof stockHistoryDownloadSchema>,
-  terminal: VerifiedTerminalDescriptor, signal: AbortSignal, managementReplica = false) {
+  terminal: VerifiedTerminalDescriptor, signal: AbortSignal, managementReplica = false, requestAutomationProof = false) {
   if (terminal.platform !== "pc" || terminal.id !== input.terminalId ||
       (managementReplica
         ? terminal.mode !== "management" || terminal.branchId !== null
@@ -72,8 +73,21 @@ export async function stockHistoryDownload(input: z.infer<typeof stockHistoryDow
       const { manifest, withdrawal } = manifestResult.parse(result);
       if (!manifest) return Response.json({ ...binding, manifest, ...(withdrawal ? { withdrawal } : {}) });
       if (withdrawal) throw new Error("Stock history publication is inconsistent");
+      let automationThrough: string | null = null;
+      if (requestAutomationProof && RELEASE_CHANNEL === "beta" &&
+          runtimeEnvValue("POS_STOCK_HISTORY_FLEET_ENABLED") === "true" &&
+          runtimeEnvValue("POS_STOCK_HISTORY_FLEET_PROJECT") === projectOrigin) {
+        const proof = await serviceRest("rpc/pos_stock_history_automation_replica_proof", {
+          method: "POST", signal, body: JSON.stringify({ ...params, p_project: projectOrigin, p_snapshot: manifest.snapshotId }),
+        });
+        if (proof.ok) automationThrough = z.union([ticks, z.null()]).parse(await proof.json());
+        else await proof.body?.cancel();
+      }
+      const revision = identify(manifest, projectOrigin, input.branchId, terminal.id);
       return Response.json({ ...binding, manifest: {
-        ...manifest, revision: identify(manifest, projectOrigin, input.branchId, terminal.id),
+        ...manifest, revision,
+        ...(requestAutomationProof ? { automationProof: automationThrough === null ? null :
+          [automationThrough, sha256(JSON.stringify([revision, automationThrough]))] } : {}),
       } });
     }
     const page = pageResult.parse(result);

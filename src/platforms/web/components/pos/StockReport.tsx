@@ -21,7 +21,7 @@ import { exportStockHistoryCsv, exportStockHistoryXlsx, stockHistoryForExport } 
 import { syncState } from "@/lib/sync-status";
 import { currentPlatform } from "@/platform-config/features";
 import { stockDateTimeInput, stockEndOfDay, stockTimeChoices, type StockTimeChoice } from "@/lib/stock-history-selection";
-import { stockHistoryExplanation, stockHistoryOpeningCutoff, type StockHistoryPage, type StockHistoryRequest, type StockHistoryRow } from "@/lib/stock-history-report";
+import { STOCK_AUTOMATION_ACCEPTANCE_REVISION, isRecordedStockOpening, stockHistoryExplanation, stockHistoryOpeningCutoff, type StockHistoryPage, type StockHistoryRequest, type StockHistoryRow } from "@/lib/stock-history-report";
 import { stockReportDay } from "../../../../../electron/shared/stock-report-day.mjs";
 import { canonicalStockInstant, stockInstant } from "@/lib/stock-as-of";
 import { STOCK_ACTIVITY_BALANCE_PAGE_SIZE } from "@/lib/stock-activity-balances";
@@ -42,6 +42,7 @@ const movementLabels: Record<StockHistoryMovementPage["rows"][number]["kind"], s
 // eslint-disable-next-line react-refresh/only-export-components -- Pure presentation decision is independently regression tested.
 export function stockReportDisplayGrade(page: StockHistoryPage | null): "verified" | "provisional" | "unavailable" {
   if (!page || page.rows.some(row => row.quantity === null)) return "unavailable";
+  if (isRecordedStockOpening(page)) return "provisional";
   if (page.status === "complete" && (!page.coverage || (page.coverage.acceptedLedger === "complete"
     && page.coverage.writers === "confirmed" && page.coverage.balanceGrade === "verified"))) return "verified";
   if (page.status === "incomplete" && page.coverage?.acceptedLedger === "complete"
@@ -163,6 +164,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
   const timeZone = separateHistory ? state.settings.integrations.timeZone || "Asia/Brunei" : configuredTimeZone;
   const mayRead = can("can_view_inventory"), mayExport = can("can_export_reports");
   const mayReadShifts = isAdmin || can("can_shift_closing_history_view");
+  const mayValue = historicalValuation && (isAdmin || can("can_view_cost_margin"));
   const [showCurrent, setShowCurrent] = useState(!separateHistory);
   const [zeroOnly, setZeroOnly] = useState(false);
   const [search, setSearch] = useState("");
@@ -183,7 +185,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
   const activityHeading = useRef<HTMLHeadingElement>(null);
   const returnMovementFocus = useRef(false);
   const generation = useRef(0), mounted = useRef(false);
-  const identity = JSON.stringify([branchId, timeZone, mayRead, mayExport, mayReadShifts, sessionEpoch(),
+  const identity = JSON.stringify([branchId, timeZone, mayRead, mayExport, mayReadShifts, mayValue, sessionEpoch(),
     authUserId, appUser?.id, terminalUser?.cashierId, user?.staffId]);
   const currentIdentity = useRef(identity); currentIdentity.current = identity;
   // Render-time scope ownership hides protected rows before effects can run.
@@ -201,7 +203,8 @@ export function StockReport({ branchId, branchName, initialView = "current", his
   const matchesSearch = (row: StockActivityProduct) => !searchText ||
     [row.name, row.sku, row.barcode, row.productId].some(value => value?.toLocaleLowerCase().includes(searchText));
   const visibleRows = visiblePage?.rows.filter(row => (!zeroOnly || zeroQuantity(row)) && matchesSearch(row));
-  const canOpenMovements = !simpleHistory && grade === "verified" && Boolean(visiblePage?.sourceRevision && visiblePage.baselineAt);
+  const canOpenMovements = !simpleHistory && grade === "verified" && Boolean(visiblePage?.sourceRevision && visiblePage.baselineAt &&
+    !visiblePage.sourceRevision.startsWith(STOCK_AUTOMATION_ACCEPTANCE_REVISION));
   const visibleMovement = canOpenMovements && movement?.identity === identity ? movement : null;
   const movementProductId = visibleMovement?.product.productId, movementPageNumber = visibleMovement?.number;
   const unresolvedShift = Boolean(visibleRequest?.closedShiftId && visiblePage?.cutoff === unresolvedClosedShiftCutoff);
@@ -336,6 +339,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
             ...(showPeriod ? { periodStart: stockReportDay(value.slice(0, 10), timeZone).start } : {}) };
         }
       }
+      if (mayValue) selected = { ...selected, valuation: true };
       const selectedRequest = Object.freeze({ ...selected });
       let pageRequest = selectedRequest;
       let result: StockHistoryPage;
@@ -371,7 +375,8 @@ export function StockReport({ branchId, branchName, initialView = "current", his
   refreshVisible.current = () => {
     if (visibleRequest && !shownBusy && !shownExporting) {
       const now = new Date();
-      const todayThroughNow = mode === "day" && day === stockDateTimeInput(now, timeZone).slice(0, 10);
+      const todayThroughNow = mode === "day" && day === stockDateTimeInput(now, timeZone).slice(0, 10) &&
+        (!visiblePage || !isRecordedStockOpening(visiblePage));
       void read({
         ...visibleRequest,
         cutoff: todayThroughNow ? canonicalStockInstant(now.toISOString()) : visibleRequest.cutoff,
@@ -447,10 +452,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
   }
   if (!mayRead) return null;
   return <section className="min-w-0 space-y-4" aria-label="Stock report data">
-    {historicalValuation && <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
-      <h2 className="font-semibold">Historical cost and retail values are unavailable</h2>
-      <p className="mt-1 text-muted-foreground">The report can show dated quantities where evidence exists. This source has no dated cost or selling prices for valuation.</p>
-    </div>}
+    {mayValue && <p className="text-sm text-muted-foreground">Dated unit costs are available at verified openings that recorded them. Other cutoffs can still show verified quantities.</p>}
     <form className="space-y-3" onSubmit={event => { event.preventDefault(); if (!shownBusy && !shownExporting) void read(); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Label className="space-y-1"><span>{mode === "day" ? "Date" : "Date and time"} · {timeZone}</span>
@@ -504,17 +506,24 @@ export function StockReport({ branchId, branchName, initialView = "current", his
         </>}</p>
         {grade === "verified" && <p className="sr-only" data-stock-report-print-summary>Verified historical balances at {visiblePage.cutoff} · {visiblePage.timeZone}</p>}
       </header>
+      {mayValue && openingCutoff && !unresolvedShift && <Button type="button" size="sm" variant="outline" disabled={shownBusy}
+        onClick={() => void read({ cutoff: openingCutoff, timeZone, branchId })}>View valuation at saved opening time</Button>}
+      {mayValue && visiblePage.valuationReadFailed && <p className="text-sm text-muted-foreground" role="status">Dated costs could not be checked. Stock quantities are shown below.</p>}
+      {mayValue && grade === "unavailable" && <p className="text-sm text-muted-foreground" role="status">Stock valuation is unavailable because quantities at this cutoff are unverified.</p>}
       {simpleHistory ? <>
         {grade === "verified" && visiblePage.baselineAt === visiblePage.cutoff &&
           <p className="text-sm font-medium">Verified opening balances</p>}
         {grade !== "verified" && <p className="text-sm text-muted-foreground" role="status">
-          {grade === "provisional" ? "Recorded balances may change when outstanding stock movements arrive."
+          {isRecordedStockOpening(visiblePage) ? stockHistoryExplanation("OPENING_OBSERVED") : grade === "provisional" ? "Recorded balances may change when outstanding stock movements arrive."
             : unresolvedShift || !historicalCutoff ? asOfCoverageMessage
               : before.loading || after.loading ? "Checking recorded stock balances…"
                 : `${asOfCoverageMessage} Recorded quantities include confirmed zeros. Unavailable means there is no confirmed balance for the selected time.`}
         </p>}
         {openingCutoff && !unresolvedShift && <Button type="button" size="sm" variant="outline" disabled={shownBusy || shownExporting}
           onClick={() => void read({ cutoff: openingCutoff, timeZone, branchId })}>View balances at saved opening time</Button>}
+        {visiblePage.recordedOpeningAt && visiblePage.recordedOpeningAt !== visiblePage.cutoff && !unresolvedShift &&
+          <Button type="button" size="sm" variant="outline" disabled={shownBusy || shownExporting}
+            onClick={() => void read({ cutoff: visiblePage.recordedOpeningAt!, timeZone, branchId })}>View recorded opening</Button>}
         <AsOfBalanceTable key={JSON.stringify([visiblePage.cutoff, searchText, zeroOnly])}
           rows={grade === "unavailable"
             ? balances.filter(matchesSearch)
@@ -536,7 +545,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
       </> : <>
       {grade === "unavailable" && !unresolvedShift && <StockRecordedBalances rows={balances.filter(matchesSearch)} zeroOnly={zeroOnly} selected={activityProduct}
         selectProduct={selectActivityProduct} format={activityFormat} />}
-      {grade !== "unavailable" && <><div className="overflow-x-auto rounded-md border"><Table aria-label="Stock at selected time" data-stock-report-print-table={grade === "verified" && visibleRows?.length ? true : undefined}><TableHeader><TableRow><TableHead>Product</TableHead><TableHead>SKU / barcode</TableHead>{visiblePage.period && <TableHead className="text-right">Opening stock</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock in</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock out</TableHead>}<TableHead className="text-right">Stock available</TableHead><TableHead>Last recorded change</TableHead><TableHead>Balance status</TableHead></TableRow></TableHeader><TableBody>
+      {grade !== "unavailable" && <><div className="overflow-x-auto rounded-md border"><Table aria-label="Stock at selected time" data-stock-report-print-table={grade === "verified" && visibleRows?.length ? true : undefined}><TableHeader><TableRow><TableHead>Product</TableHead><TableHead>SKU / barcode</TableHead>{visiblePage.period && <TableHead className="text-right">Opening stock</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock in</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock out</TableHead>}<TableHead className="text-right">Stock available</TableHead>{mayValue && <><TableHead className="text-right">Dated unit cost</TableHead><TableHead className="text-right">Stock value at cost</TableHead></>}<TableHead>Last recorded change</TableHead><TableHead>Balance status</TableHead></TableRow></TableHeader><TableBody>
         {visibleRows?.length ? visibleRows.map(row => <TableRow key={row.productId}>
           <TableCell className="min-w-40 max-w-80 whitespace-normal break-words"><span>{row.name}</span>
             {canOpenMovements && <Button variant="link" size="sm" className="block h-auto px-0 py-1" disabled={shownBusy || shownExporting}
@@ -552,9 +561,13 @@ export function StockReport({ branchId, branchName, initialView = "current", his
           {visiblePage.period && <TableCell className="numeric whitespace-nowrap text-right">{row.inQuantity}</TableCell>}
           {visiblePage.period && <TableCell className="numeric whitespace-nowrap text-right">{row.outQuantity}</TableCell>}
           <TableCell className={`numeric whitespace-nowrap text-right ${row.negative ? "text-destructive" : ""}`}>{row.quantity}{row.negative && <span className="block text-xs">Negative stock</span>}</TableCell>
+          {mayValue && <>
+            <TableCell className="numeric whitespace-nowrap text-right">{row.unitCost ?? "Unavailable"}</TableCell>
+            <TableCell className="numeric whitespace-nowrap text-right">{row.stockCost ?? (grade === "verified" && zeroQuantity(row) ? "0" : "Unavailable")}</TableCell>
+          </>}
           <TableCell className="whitespace-normal text-xs"><StockActivityTime format={activityFormat} value={(activityProduct === row.productId && (itemBefore.evidence || itemActivityFailed) ? itemEvidence : evidence).latest.get(row.productId)} /></TableCell>
           <TableCell className="text-xs">{grade === "verified" ? "Verified" : "Recorded"}</TableCell>
-        </TableRow>) : <TableRow><TableCell colSpan={visiblePage.period ? 8 : 5}>{searchText ? "No products on this page match your search." : zeroOnly ? "No zero-stock products on this page." : "No products in the verified opening for this location."}</TableCell></TableRow>}
+        </TableRow>) : <TableRow><TableCell colSpan={(visiblePage.period ? 8 : 5) + (mayValue ? 2 : 0)}>{searchText ? "No products on this page match your search." : zeroOnly ? "No zero-stock products on this page." : "No products in the verified opening for this location."}</TableCell></TableRow>}
       </TableBody></Table></div>
       {visiblePage.next && visibleRequest && <Button variant="outline" disabled={shownBusy || shownExporting} onClick={() => void read({ ...visibleRequest, after: visiblePage.next })}>Next products</Button>}</>}
       {grade !== "verified" && !unresolvedShift && <p className="text-xs text-muted-foreground">

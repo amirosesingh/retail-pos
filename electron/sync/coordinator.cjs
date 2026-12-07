@@ -185,7 +185,12 @@ class SyncCoordinator {
     // overlaps the active coordinator run.
     // Closing needs central acknowledgement of outgoing records. Downloading
     // unrelated history must not turn an acknowledged close into a failure.
-    const result=await this.runNow({ ...options, includeActivity:true, final:true, pushOnly:true });
+    const finalOptions={ ...options, includeActivity:true, final:true, pushOnly:true };
+    // Cutover already owns the exclusive lane. A periodic run queued behind
+    // that lane cannot finish until this final drain releases it.
+    if (this.ownsExclusive() && (this.running || this.paused))
+      return {ok:false,allUploaded:false,code:this.paused?"ESYNC_PAUSED":"ESYNC_BUSY"};
+    const result=await (this.ownsExclusive()?this.runOnce(finalOptions):this.runNow(finalOptions));
     if(!result.ok)return result;
     if(result.historyUploadHeld)return{...result,ok:false,allUploaded:false,code:'EHISTORY_UPLOAD_REVIEW',error:result.historyUploadHeld.message};
     const financialHold = result.cashUploadHeld ?? result.refundUploadHeld;

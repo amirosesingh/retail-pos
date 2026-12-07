@@ -16,16 +16,17 @@ const FORBIDDEN: { name: string; pattern: RegExp }[] = [
 
 function files(dir: string): string[] {
   let out: string[] = [];
-  let entries: string[];
+  let entries;
   try {
-    entries = readdirSync(dir);
+    entries = readdirSync(dir, { withFileTypes: true });
   } catch {
     return out;
   }
   for (const entry of entries) {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) out = out.concat(files(full));
-    else if (/\.(ts|tsx|js|cjs|mjs|json|md|sql)$/.test(entry)) out.push(full);
+    const full = join(dir, entry.name);
+    // Only links need a separate stat to preserve the original traversal.
+    if (entry.isDirectory() || (entry.isSymbolicLink() && statSync(full).isDirectory())) out = out.concat(files(full));
+    else if (/\.(ts|tsx|js|cjs|mjs|json|md|sql)$/.test(entry.name)) out.push(full);
   }
   return out;
 }

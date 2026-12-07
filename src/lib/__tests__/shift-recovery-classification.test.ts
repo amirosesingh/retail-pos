@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { expect, it } from "vitest";
 
 it("runs the exact retained-graph classifier regression suite in the native runtime", () => {
-  const output = execFileSync(process.execPath, ["--test", "scripts/test-shift-recovery-classification.cjs"], {
+  const output = execFileSync(process.execPath, ["--test", "--test-reporter=tap", "scripts/test-shift-recovery-classification.cjs"], {
     cwd: process.cwd(),
     encoding: "utf8",
     windowsHide: true,
@@ -15,7 +15,7 @@ it("runs the exact retained-graph classifier regression suite in the native runt
 });
 
 it("runs the recovery-evidence safety tests without requiring a live database", () => {
-  const output = execFileSync(process.execPath, ["--test", "scripts/test-shift-recovery-evidence.cjs"], {
+  const output = execFileSync(process.execPath, ["--test", "--test-reporter=tap", "scripts/test-shift-recovery-evidence.cjs"], {
     cwd: process.cwd(),
     encoding: "utf8",
     windowsHide: true,

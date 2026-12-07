@@ -62,6 +62,25 @@ describe('shift closing synchronization progress', () => {
   });
 });
 describe('optional report review never changes the core final acknowledgement barrier',()=>{
+ it('drains under the held cutover lane before a separately queued background sync can run',async()=>{
+  const f=fixture({pending:0,failed:0,held:0});
+  let entered!:()=>void, proceed!:()=>void;
+  const exclusive=new Promise<void>(resolve=>{entered=resolve;});
+  const allowed=new Promise<void>(resolve=>{proceed=resolve;});
+  const cutover=f.coordinator.withExclusive(async()=>{
+   entered();
+   await allowed;
+   return f.coordinator.runFinal({branchId:'a'});
+  });
+  await exclusive;
+  const periodic=f.coordinator.runNow({branchId:'a'});
+  proceed();
+  await expect(cutover).resolves.toMatchObject({ok:true,allUploaded:true});
+  await expect(periodic).resolves.toMatchObject({ok:true});
+  expect(f.push.mock.calls).toHaveLength(2);
+  expect(f.push).toHaveBeenNthCalledWith(1,expect.objectContaining({final:true,pushOnly:true}));
+  expect(f.pull).toHaveBeenCalledTimes(1);
+ });
  it('returns honest counts and allUploaded false only for durably classified report rows',async()=>{
   const f=fixture();expect(await f.coordinator.runFinal({branchId:'a'})).toMatchObject({ok:true,final:true,allUploaded:false,reportHistoryPending:1,pending:0,failed:1});
   expect(f.stockHistory.reviewHeldCount).toHaveBeenCalledWith(f.summary,'a','t');expect(f.pull).not.toHaveBeenCalled();

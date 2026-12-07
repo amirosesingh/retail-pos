@@ -5,7 +5,7 @@ const { identifier, fail } = require('./db/stock-history-contract.cjs');
 const { activityRequest, readStockActivity } = require('./db/stock-activity.cjs');
 const { activityBalancesRequest, readStockActivityBalances } = require('./db/stock-activity-balances.cjs');
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-const reportKeys = new Set(['cutoff','timeZone','branchId','after','sourceRevision','limit','export','closedShiftId','periodStart']);
+const reportKeys = new Set(['cutoff','timeZone','branchId','after','sourceRevision','limit','export','verifiedOnly','closedShiftId','periodStart']);
 const movementKeys = new Set(['cutoff','timeZone','branchId','after','sourceRevision','limit','productId','closedShiftId','periodStart']);
 const permissions = value => {
   if (typeof value === 'string') { try { value = JSON.parse(value); } catch { fail('PERMISSION_DENIED'); } }
@@ -15,7 +15,8 @@ const permissions = value => {
 function safeRequest(value, movements) {
   const keys = movements ? movementKeys : reportKeys;
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !keys.has(key)) ||
-      Buffer.byteLength(JSON.stringify(value), 'utf8') > 4096 || (value.export != null && typeof value.export !== 'boolean')) fail();
+      Buffer.byteLength(JSON.stringify(value), 'utf8') > 4096 || (value.export != null && typeof value.export !== 'boolean') ||
+      (value.verifiedOnly !== undefined && typeof value.verifiedOnly !== 'boolean')) fail();
   return { ...value };
 }
 /** Dedicated read admission; no SQL text, ledger writes or renderer-selected identity. */
@@ -44,7 +45,8 @@ function createStockHistoryReader({manager,session,terminal,branch,isPosSender,c
             ...await admission.authorizeRead(exporting), requiresReplicaProof: true,
           }),
         });
-        admission.assertCurrent(); session.touch();
+        admission.assertCurrent();
+        if (!request.verifiedOnly) session.touch();
         return {ok:true,page};
       }
       const registeredBranch = branch();
@@ -80,7 +82,9 @@ function createStockHistoryReader({manager,session,terminal,branch,isPosSender,c
           projectOrigin,terminalId:registered.id};
       };
       const page = await readPage(pool, request, {branchId, assertCurrent, authorizeRead});
-      assertCurrent(); session.touch();
+      assertCurrent();
+      // A background coverage check must not keep the operator signed in.
+      if (!request.verifiedOnly) session.touch();
       return {ok:true,page};
     } catch (error) {
       const code = typeof error?.code === 'string' && /^(?:ESTOCK_HISTORY_|PERMISSION_DENIED$|SYNC_BRANCH_FORBIDDEN$)/.test(error.code) ? error.code : 'ESTOCK_HISTORY_READ';
@@ -137,12 +141,13 @@ function registerStocktakeControl({ ipcMain, session, isPosSender, coordinator, 
       trace?.("stage", "admission");
       if (!isPosSender(event) || !session.hasPosAuthority() || !session.hasLevel("admin")) fail("PERMISSION_DENIED");
       const { action, stocktakeId, phase, fenceGeneration } = input ?? {};
-      const expected = tillProof ? ["action"] : ["action", "stocktakeId"];
+      const noStocktakeId = tillProof || action === "opening-absence";
+      const expected = noStocktakeId ? ["action"] : ["action", "stocktakeId"];
       if (action === "prove") expected.push("phase");
       if (action === "release") expected.push("fenceGeneration");
-      if (!input || !(tillProof || ["arm", "prove", "release"].includes(action)) || Object.keys(input).length !== expected.length ||
+      if (!input || !(noStocktakeId || ["arm", "prove", "release"].includes(action)) || Object.keys(input).length !== expected.length ||
           expected.some(key => !Object.hasOwn(input, key)) ||
-          (!tillProof && (typeof stocktakeId !== "string" || !UUID.test(stocktakeId))) ||
+          (!noStocktakeId && (typeof stocktakeId !== "string" || !UUID.test(stocktakeId))) ||
           (action === "prove" && phase !== "arm" && phase !== "confirm") ||
           (action === "release" && (typeof fenceGeneration !== "string" || !UUID.test(fenceGeneration)))) fail("ESTOCK_STOCKTAKE_INVALID");
       const epoch = session.epoch();
@@ -157,7 +162,7 @@ function registerStocktakeControl({ ipcMain, session, isPosSender, coordinator, 
       const result = await coordinator.withExclusive(() => {
         if (!assertLease()) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
         return run(action, {
-          assertLease, ...(tillProof ? { trace } : { stocktakeId: identifier(stocktakeId, true) }),
+          assertLease, ...(trace ? { trace } : {}), ...(!noStocktakeId ? { stocktakeId: identifier(stocktakeId, true) } : {}),
           ...(phase ? { phase } : {}),
           ...(fenceGeneration ? { fenceGeneration: identifier(fenceGeneration, true) } : {}),
         });

@@ -1,12 +1,27 @@
 import {readFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
 import {stockReportDisplayGrade} from '@/platforms/web/components/pos/StockReport';
-import type {StockHistoryPage} from '../stock-history-report';
+import {stockHistoryVerificationCandidates,type StockHistoryPage} from '../stock-history-report';
+import {stockInstant} from '../stock-as-of';
 
 const page=():StockHistoryPage=>({status:'complete',reasons:[],cutoff:'2026-11-06T00:00:00.1234567Z',timeZone:'Asia/Brunei',branchId:'a',
  baselineAt:'2026-11-01T00:00:00.0000000Z',readAt:'2026-11-07T00:00:00.0000000Z',sourceRevision:'fixture',pendingCount:'0',
  rows:[{productId:'11111111-1111-4111-8111-111111111111',locationId:'a',name:'Original archive',sku:'0001',barcode:'00001',quantity:'9007199254740993',negative:false}],next:null});
 const provisional=():StockHistoryPage=>({...page(),status:'incomplete',reasons:['WRITER_COVERAGE_PENDING'],coverage:{acceptedLedger:'complete',writers:'pending',balanceGrade:'recorded_provisional',timeGrade:'author_entered'}});
+
+describe('Earlier coverage exact-time candidates',()=>{
+ it('preserves the final 100ns digit and tries the verified opening if the later bound no longer holds',()=>{
+  const through='2026-11-06T00:00:00.1234566Z';
+  const response={...page(),status:'incomplete' as const,coverageThroughTicks:String(stockInstant(through))};
+  expect(stockHistoryVerificationCandidates(response)).toEqual([through,response.baselineAt]);
+  expect(stockHistoryVerificationCandidates({...response,cutoff:through})).toEqual([response.baselineAt]);
+  expect(stockHistoryVerificationCandidates({...response,cutoff:response.baselineAt!})).toEqual([]);
+ });
+ it('never offers a provisional recorded cutoff as a verified candidate',()=>{
+  const record={...provisional(),coverageThroughTicks:String(stockInstant('2026-11-06T00:00:00.1234566Z'))};
+  expect(stockHistoryVerificationCandidates(record)).toEqual([record.baselineAt]);
+ });
+});
 
 describe('Stock report presentation follows supplied accepted-ledger evidence',()=>{
  it('preserves complete legacy point reports without fabricating a coverage DTO',()=>{
