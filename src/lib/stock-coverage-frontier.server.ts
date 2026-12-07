@@ -7,7 +7,7 @@ import type{VerifiedTerminalDescriptor}from'./terminal-binding.server';
 import{ShiftAuthorError,createStockEventVerificationRequest}from'./shift-author-verification.server';
 import{verifyStockCoverageFrontier}from'./stock-coverage-frontier-verification.server';
 type Base={version:1;branchId:string;terminalId:string};
-export type StockCoverageFrontierOperation=Base&({action:'preopening-scope'}|{action:'challenge';challengeId:string;authorId:string;keyId:string}|{action:'accept';frontierJson:string;proofJson:string});
+export type StockCoverageFrontierOperation=Base&({action:'preopening-scope';databaseId?:string}|{action:'challenge';challengeId:string;authorId:string;keyId:string}|{action:'accept';frontierJson:string;proofJson:string});
 const encoder=new TextEncoder(),fail=(code='ESTOCK_FRONTIER_UNCONFIRMED',status=503):never=>{throw new ShiftAuthorError(code,'Stock writer coverage remains unconfirmed.',status);};
 
 const writerId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -66,6 +66,23 @@ export function configuredRetiredOpeningWindow(branchId:string, projectOrigin:st
  return window?.writers.length===1?window:null;
 }
 
+async function currentStockLocation(branchId: string): Promise<boolean> {
+ const query = new URLSearchParams({
+  id: 'eq.' + branchId,
+  is_active: 'eq.true',
+  archived_at: 'is.null',
+  deleted_at: 'is.null',
+  select: 'id',
+  limit: '1',
+ });
+ const response = await serviceRest('stores?' + query);
+ if (!response.ok) return fail('ESTOCK_FRONTIER_UNAVAILABLE');
+ const matches: unknown = await response.json();
+ if (!Array.isArray(matches) || matches.length > 1 || matches.some(row => row?.id !== branchId))
+  return fail('ESTOCK_FRONTIER_UNAVAILABLE');
+ return matches.length === 1;
+}
+
 /** Verified native sync lane only. No opening/stock/financial acknowledgement. */
 export async function stockCoverageFrontierOperation(input:StockCoverageFrontierOperation,terminal:VerifiedTerminalDescriptor,requestUrl?:string){
  if(terminal.platform!=='pc'||terminal.mode!=='operations'||!terminal.branchId||input.terminalId!==terminal.id||
@@ -79,7 +96,10 @@ export async function stockCoverageFrontierOperation(input:StockCoverageFrontier
   const preopening=approved?{projectOrigin:project,databaseId:approved.databaseId,
    ...(window?{automaticRollout:true,...(window.writers.length>1?{coordinatedRollout:true,
     rolloutCoordinator:window.terminalId===input.terminalId}:{})}:{})}:null;
-  return{ok:true,version:1,branchId:input.branchId,terminalId:terminal.id,preopening};
+  const discover = !preopening && RELEASE_CHANNEL === 'beta' && input.databaseId && writerId.test(input.databaseId);
+  const observed = discover && await currentStockLocation(input.branchId)
+   ? {projectOrigin:project,databaseId:input.databaseId,observationOnly:true as const} : null;
+  return{ok:true,version:1,branchId:input.branchId,terminalId:terminal.id,preopening:preopening??observed};
  }
  if(input.action==='challenge'){
   challengeId=input.challengeId;endpoint='pos_stock_history_frontier_challenge';

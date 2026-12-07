@@ -1,5 +1,43 @@
 ## 30 November — Automatic Stock History on Web Management
 
+### 7 December — Automatic stock history for each database location
+
+The owner approved continuing PR #514 in Beta for every eligible active
+database location, including newly created shops and warehouses. Location IDs
+and writer relationships come from verified application scope and the
+database directory. A location name or a manually maintained pilot list must
+not gate routine processing.
+
+Beta Windows now discovers the active location on its existing sync lane
+using the registered terminal and the physical SQL database identity. It can
+collect signed readiness evidence and download an already published,
+authorized opening without a configured pilot name. The discovery response
+carries no stocktake authority. Existing approved openings continue through
+their original flow. Inactive, deleted or foreign locations remain outside
+the discovered scope.
+
+Remaining work for the full rollout:
+
+1. Track each eligible location, including hosted-only locations without a
+   Windows till, through an application-owned opening workflow. Keep the
+   opening and writer roster per location. Replace the single existing-shop
+   slot and its fixed trigger bindings with reviewed, location-scoped
+   fencing. Shared-catalogue and warehouse writes need their actual writer
+   relationships. A missing writer or incomplete retirement handover holds
+   that location instead of holding its neighbours.
+2. Use verified native and hosted acceptance through the existing sync and
+   report paths to publish a durable, continuous coverage boundary per
+   location. Persist the last trusted cutoff across restart. Report missing
+   evidence, and keep provisional quantities separate. Late uploads keep
+   their original business time and use the approved verified acceptance
+   time for reporting.
+3. Exercise two eligible locations independently, including a newly created
+   warehouse, offline and retired writer holds, explicit zero quantities,
+   exact cutoff and day-end, cross-location denial, restart and repeat
+   download, and Web and Windows agreement. Live schema installation and
+   new stocktake pauses require their separate approvals.
+
+
 ### 6 December — Audited physical opening and replica recovery
 
 The owner approved implementing the audited physical-count fallback in

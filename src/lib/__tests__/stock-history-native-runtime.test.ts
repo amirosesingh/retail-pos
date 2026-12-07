@@ -98,10 +98,31 @@ describe("Main stock history pilot scope", () => {
     expect(beta.cloud.stockPreopeningScope).not.toHaveBeenCalled();
     await beta.runtime.download(skipped);
     await beta.runtime.download(skipped);
-    expect(beta.cloud.stockPreopeningScope).toHaveBeenCalledExactlyOnceWith({ branchId, terminalId: enrollment.terminalId });
+    expect(beta.cloud.stockPreopeningScope).toHaveBeenCalledExactlyOnceWith({ branchId, terminalId: enrollment.terminalId, discoverLocation: true });
     expect(beta.runtime.capture).toBeNull();
     expect(beta.query).not.toHaveBeenCalled();
     expect(runInstall).not.toHaveBeenCalled();
+  });
+
+  it("checks for the canonical replica without giving a discovered location authority to start a stocktake", async () => {
+    const f = fixture(null, true, true);
+    f.person.level = "admin";
+    f.cloud.stockPreopeningScope.mockResolvedValue({ databaseId: enrollment.databaseGuid, observationOnly: true });
+    f.cloud.downloadStockHistory.mockResolvedValue({ ok: true, version: 1, branchId: enrollment.branchId,
+      terminalId: enrollment.terminalId, projectOrigin: enrollment.projectOrigin, manifest: null });
+    const runInstall = vi.fn();
+    await f.runtime.download({ branchId: enrollment.branchId, runInstall });
+    expect(f.cloud.stockPreopeningScope).toHaveBeenCalledWith({
+      branchId: enrollment.branchId, terminalId: enrollment.terminalId, discoverLocation: true,
+    });
+    expect(f.cloud.downloadStockHistory).toHaveBeenCalledExactlyOnceWith({
+      version: 1, action: "manifest", branchId: enrollment.branchId, terminalId: enrollment.terminalId,
+    });
+    expect(runInstall).not.toHaveBeenCalled();
+    await expect(f.runtime.stocktake("arm", { assertLease: () => true, stocktakeId: operation }))
+      .rejects.toMatchObject({ code: "ESTOCK_STOCKTAKE_UNAVAILABLE" });
+    expect(f.stocktakeBackend?.loadLease).not.toHaveBeenCalled();
+    expect(f.runtime.capture).toBeNull();
   });
 
   it("requires a current approved ordinary source and a hosted lease before preparing a local fence", async () => {

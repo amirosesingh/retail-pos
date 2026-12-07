@@ -526,21 +526,43 @@ class CloudClient {
   registerFinancialBoundary(batch) { return this.pushAggregate({...batch,registerFinancialBoundary:true}); }
   requestStockFrontierChallenge(batch){return this.stockFrontierRequest('challenge',batch);}
   acceptStockFrontier(batch){return this.stockFrontierRequest('accept',batch);}
-  async stockPreopeningScope({branchId,terminalId}) {
+  async stockPreopeningScope({branchId,terminalId,discoverLocation=false}) {
     const source=this.requestContext(false),{identifier,fail}=require('../db/stock-history-contract.cjs');
     if(groupedSettings.operationsScope(source)!==branchId||recordId(source.terminal.tokenId)!==terminalId)
       fail('ESTOCK_HISTORY_CONTEXT_CHANGED');
-    const result=await this.request({sqlServerStockFrontier:{version:1,action:'preopening-scope',branchId,terminalId:identifier(terminalId,true)}});
-    this.assertRequestContext(source,false);
-    if(result?.ok!==true||result.version!==1||result.branchId!==branchId||result.terminalId!==terminalId)
-      fail('ESTOCK_FRONTIER_ACK_UNCONFIRMED');
+    const scopeRequest=async databaseId=>{
+      const result=await this.request({sqlServerStockFrontier:{version:1,action:'preopening-scope',branchId,terminalId:identifier(terminalId,true),
+        ...(databaseId?{databaseId}:{})}});
+      this.assertRequestContext(source,false);
+      if(result?.ok!==true||result.version!==1||result.branchId!==branchId||result.terminalId!==terminalId)
+        fail('ESTOCK_FRONTIER_ACK_UNCONFIRMED');
+      return result;
+    };
+    // Preserve approved first-opening workflows on older hosted releases.
+    let result=await scopeRequest();
+    let databaseId;
+    if(result.preopening===null&&discoverLocation) {
+      const request=new(this.connectionManager.sql().Request)(source.pool,{requestTimeout:1000});
+      const {recordset}=await request.query("SELECT LOWER(CONVERT(nvarchar(36),database_guid)) database_guid FROM sys.database_recovery_status WHERE database_id=DB_ID();");
+      this.assertRequestContext(source,false);
+      if(recordset?.length!==1)fail('ESTOCK_HISTORY_DATABASE_UNVERIFIED');
+      databaseId=identifier(recordset[0].database_guid,true);
+      result=await scopeRequest(databaseId);
+    }
     if(result.preopening===null)return null;
     if(result.preopening?.projectOrigin!==source.project.projectOrigin)
       fail('ESTOCK_HISTORY_CONTEXT_CHANGED');
-    const {automaticRollout,coordinatedRollout,rolloutCoordinator}=result.preopening;
+    const {automaticRollout,coordinatedRollout,rolloutCoordinator,observationOnly}=result.preopening;
+    const approvedDatabase=identifier(result.preopening.databaseId,true);
+    if(databaseId&&approvedDatabase!==databaseId)fail('ESTOCK_HISTORY_CONTEXT_CHANGED');
+    if(observationOnly!==undefined) {
+      if(observationOnly!==true||!databaseId||automaticRollout!==undefined||coordinatedRollout!==undefined||rolloutCoordinator!==undefined)
+        fail('ESTOCK_FRONTIER_ACK_UNCONFIRMED');
+      return {databaseId:approvedDatabase,observationOnly:true};
+    }
     if(coordinatedRollout!==undefined&&(automaticRollout!==true||coordinatedRollout!==true||typeof rolloutCoordinator!=="boolean"))
       fail('ESTOCK_FRONTIER_ACK_UNCONFIRMED');
-    return {databaseId:identifier(result.preopening.databaseId,true),...(automaticRollout===true?{automaticRollout:true}:{}),
+    return {databaseId:approvedDatabase,...(automaticRollout===true?{automaticRollout:true}:{}),
       ...(coordinatedRollout===true?{coordinatedRollout,rolloutCoordinator}:{})};
   }
   stockFrontierRequest(action,batch){

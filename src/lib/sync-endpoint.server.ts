@@ -681,7 +681,7 @@ const bodySchema = z.object({
   sqlServerStocktakeCutover: stocktakeCutoverSchema.optional(),
   sqlServerProductMerge: stockHistoryProductMergeRelaySchema.optional(),
   sqlServerStockFrontier:z.discriminatedUnion('action',[
-    z.object({version:z.literal(1),action:z.literal('preopening-scope'),branchId:z.string().min(1).max(128),terminalId:z.string().uuid()}).strict(),
+    z.object({version:z.literal(1),action:z.literal('preopening-scope'),branchId:z.string().min(1).max(128),terminalId:z.string().uuid(),databaseId:z.string().uuid().optional()}).strict(),
     z.object({version:z.literal(1),action:z.literal('challenge'),branchId:z.string().min(1).max(128),terminalId:z.string().min(1).max(128),
       challengeId:z.string().uuid(),authorId:z.string().uuid(),keyId:z.string().uuid()}).strict(),
     z.object({version:z.literal(1),action:z.literal('accept'),branchId:z.string().min(1).max(128),terminalId:z.string().min(1).max(128),

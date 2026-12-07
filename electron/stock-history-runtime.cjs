@@ -200,7 +200,9 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
     if (performance.now() < state.checkAfter) return state;
     state.checkAfter = performance.now() + 30000;
     state.approvedUntil = 0;
-    const approved = await cloud.stockPreopeningScope({ branchId, terminalId: recordId(source.terminal.tokenId) });
+    const approved = await cloud.stockPreopeningScope({
+      branchId, terminalId: recordId(source.terminal.tokenId), ...(!active ? { discoverLocation: true } : {}),
+    });
     if (preopeningScope !== state || !session.hasPosAuthority() || !sameSource(source, operationsSource())) return;
     // A terminal configured to capture stock may participate in the opening
     // only for the same SQL database as its installed writer.
@@ -210,8 +212,10 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
     state.automaticRollout = scope?.automaticRollout === true;
     state.coordinatedRollout = scope?.coordinatedRollout === true;
     state.rolloutCoordinator = scope?.rolloutCoordinator === true;
-    if (scope?.databaseId !== state.databaseId) {
+    const observationOnly = scope?.observationOnly === true;
+    if (scope?.databaseId !== state.databaseId || observationOnly !== state.observationOnly) {
       state.databaseId = scope?.databaseId;
+      state.observationOnly = observationOnly;
       state.openingComplete = false;
       state.localOpeningPresent = false;
       state.downloader = !downloader && scope ? createStockHistoryDownloader({
@@ -221,7 +225,7 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
         manager, keys, session, terminal, branch, project, cloud,
         context: () => operationsSource()?.fingerprint,
         expectedDatabaseGuid: scope.databaseId,
-        stocktakeBackend,
+        stocktakeBackend: observationOnly ? null : stocktakeBackend,
         preopening: true,
       });
     }
@@ -375,14 +379,14 @@ function createStockHistoryRuntime({ enrollment, manager, cloud, keys, session, 
           if (assertLease() !== true) fail("ESTOCK_HISTORY_CONTEXT_CHANGED");
         })), {
           onMissing: async () => {
-            if (!session.hasLevel("admin")) return;
+            if (observed?.observationOnly || !session.hasLevel("admin")) return;
             try { return await resumeConfiguredOpening(branchId, runInstall, guard); }
             catch (error) {
               if (error?.code !== "ESTOCK_STOCKTAKE_FENCE_UNAVAILABLE") throw error;
             }
           },
           onPublished: async manifest => {
-            if (!session.hasLevel("admin")) return;
+            if (observed?.observationOnly || !session.hasLevel("admin")) return;
             try { await releasePublishedOpening(manifest, scope, runInstall, guard); }
             catch (error) {
               if (!["ESTOCK_STOCKTAKE_FENCE_UNAVAILABLE", "ESTOCK_STOCKTAKE_FENCE_CLOSED",
