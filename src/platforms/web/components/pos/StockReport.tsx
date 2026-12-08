@@ -92,12 +92,16 @@ function existedAt(createdAt: string | undefined, cutoff: string | undefined) {
   catch { return false; }
 }
 
-type AsOfBalance = StockActivityProduct & { quantity: string | number | null; supportedAt?: string };
+type AsOfBalance = StockActivityProduct & Pick<StockHistoryRow, "openingQuantity" | "inQuantity" | "outQuantity"> & {
+  quantity: string | number | null;
+  supportedAt?: string;
+};
 type AsOfEvidenceScope = { identity: string; cutoff: string; branchId: string; zeroOnly: boolean; format: Intl.DateTimeFormat };
 
-function AsOfBalanceTable({ rows, verified, paginate, empty, checkingProduct, checkProduct, evidenceScope }: {
+function AsOfBalanceTable({ rows, verified, period, paginate, empty, checkingProduct, checkProduct, evidenceScope }: {
   rows: AsOfBalance[];
   verified: boolean;
+  period: boolean;
   paginate: boolean;
   empty: string;
   checkingProduct?: string;
@@ -124,11 +128,21 @@ function AsOfBalanceTable({ rows, verified, paginate, empty, checkingProduct, ch
         <TableHeader><TableRow>
           <TableHead>Product</TableHead>
           <TableHead>Barcode</TableHead>
-          <TableHead className="text-right">Stock quantity</TableHead>
+          {period && <>
+            <TableHead className="text-right">Opening stock</TableHead>
+            <TableHead className="text-right">Stock in</TableHead>
+            <TableHead className="text-right">Stock out</TableHead>
+          </>}
+          <TableHead className="text-right">{period ? "Closing stock" : "Stock quantity"}</TableHead>
         </TableRow></TableHeader>
         <TableBody>{visible.length ? visible.map(row => <TableRow key={row.productId}>
           <TableCell className="min-w-36 whitespace-normal break-words">{row.name}</TableCell>
           <TableCell className="whitespace-nowrap">{row.barcode || "—"}</TableCell>
+          {period && <>
+            <TableCell className="numeric text-right">{row.openingQuantity}</TableCell>
+            <TableCell className="numeric text-right">{row.inQuantity}</TableCell>
+            <TableCell className="numeric text-right">{row.outQuantity}</TableCell>
+          </>}
           <TableCell className="numeric whitespace-nowrap text-right">
             {row.quantity !== null ? <>{row.quantity}
               {row.supportedAt && evidenceScope && <span className="block text-xs text-muted-foreground">
@@ -137,7 +151,7 @@ function AsOfBalanceTable({ rows, verified, paginate, empty, checkingProduct, ch
               disabled={checkingProduct === row.productId} aria-label={`Check recorded balance for ${row.name}`}
               onClick={() => checkProduct(row.productId)}>{checkingProduct === row.productId ? "Checking…" : "Unavailable"}</Button> : "Unavailable"}
           </TableCell>
-        </TableRow>) : <TableRow><TableCell colSpan={3}>{checkingEvidence ? "Checking recorded stock balances…" : empty}</TableCell></TableRow>}</TableBody>
+        </TableRow>) : <TableRow><TableCell colSpan={period ? 6 : 3}>{checkingEvidence ? "Checking recorded stock balances…" : empty}</TableCell></TableRow>}</TableBody>
       </Table>
     </div>
     {evidence?.state === "failed" && <p role="status" className="text-sm text-muted-foreground">
@@ -195,6 +209,8 @@ export function StockReport({ branchId, branchName, initialView = "current", his
   const shownBusy = active && busy, shownExporting = active && exporting, shownError = active ? error : "";
   const grade = stockReportDisplayGrade(visiblePage);
   const openingCutoff = stockHistoryOpeningCutoff(visiblePage);
+  const availableAfterOpening = visibleRequest?.periodStart && visiblePage?.baselineAt &&
+    visiblePage.reasons.includes("BEFORE_BASELINE") && stockInstant(visiblePage.cutoff) >= stockInstant(visiblePage.baselineAt);
   const historicalCutoff = !visiblePage?.reasons.includes("FUTURE_CUTOFF");
   const asOfCoverageMessage = visiblePage?.reasons.includes("NO_VERIFIED_OPENING") && historicalCutoff && !visibleRequest?.closedShiftId
     ? "Verified stock history has not started for this location."
@@ -473,8 +489,8 @@ export function StockReport({ branchId, branchName, initialView = "current", his
           {shifts.error && <span role="alert" className="block text-xs text-destructive">{shifts.error}</span>}
         </Label>}
       </div>
-      {!simpleHistory && mode !== "shift" && <div className="flex items-start gap-2 text-sm"><Switch id={periodId} className="mt-0.5" checked={showPeriod}
-        onCheckedChange={checked => { invalidate(); setShowCurrent(false); setShowPeriod(checked); }} /><Label htmlFor={periodId} className="block leading-normal">Show inventory changes for this day<span className="block text-xs text-muted-foreground">Opening stock, stock in and stock out through the same selected time.</span></Label></div>}
+      {mode !== "shift" && <div className="flex items-start gap-2 text-sm"><Switch id={periodId} className="mt-0.5" checked={showPeriod}
+        onCheckedChange={checked => { invalidate(); setShowCurrent(false); setShowPeriod(checked); }} /><Label htmlFor={periodId} className="block leading-normal">Show opening and closing balances<span className="block text-xs text-muted-foreground">Opening stock, stock in, stock out and closing stock through the selected time.</span></Label></div>}
       <div className="flex flex-wrap gap-2"><Button type="submit" disabled={shownBusy || shownExporting}>{shownBusy && <Loader2 className="size-4 animate-spin" />}{separateHistory ? "Generate Report" : "Show stock at selected time"}</Button>
         {!showCurrent && !separateHistory && <Button type="button" variant="outline" onClick={() => { invalidate(); setChoices([]); setChoice(""); setShiftId(""); setMode("time"); setShowPeriod(false); setShowCurrent(true); }}>Return to current stock</Button>}
         {separateHistory && <Button type="button" variant="outline" onClick={() => {
@@ -510,6 +526,13 @@ export function StockReport({ branchId, branchName, initialView = "current", his
         onClick={() => void read({ cutoff: openingCutoff, timeZone, branchId })}>View valuation at saved opening time</Button>}
       {mayValue && visiblePage.valuationReadFailed && <p className="text-sm text-muted-foreground" role="status">Dated costs could not be checked. Stock quantities are shown below.</p>}
       {mayValue && grade === "unavailable" && <p className="text-sm text-muted-foreground" role="status">Stock valuation is unavailable because quantities at this cutoff are unverified.</p>}
+      {availableAfterOpening && <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm text-muted-foreground">This day started before the verified opening.</p>
+        <Button type="button" size="sm" variant="outline" disabled={shownBusy || shownExporting}
+          onClick={() => { setShowPeriod(false); void read({ cutoff: visiblePage.cutoff, timeZone, branchId }); }}>Check closing stock only</Button>
+      </div>}
+      {visiblePage.coverage?.timeGrade === "recorded" && simpleHistory && grade === "verified" &&
+        <p className="text-xs text-muted-foreground">Movements are counted when the central stock ledger recorded them.</p>}
       {simpleHistory ? <>
         {grade === "verified" && visiblePage.baselineAt === visiblePage.cutoff &&
           <p className="text-sm font-medium">Verified opening balances</p>}
@@ -531,7 +554,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
           evidenceScope={grade === "unavailable" && activityBranch && activityCutoff ? {
             identity: activityScope, branchId: activityBranch, cutoff: activityCutoff, zeroOnly, format: activityFormat,
           } : undefined}
-          verified={grade === "verified"} paginate={grade === "unavailable"}
+          verified={grade === "verified"} period={Boolean(visiblePage.period && grade !== "unavailable")} paginate={grade === "unavailable"}
           checkingProduct={itemBefore.loading || itemAfter.loading ? activityProduct : undefined}
           checkProduct={grade === "unavailable" && activityBranch && activityCutoff ? selectActivityProduct : undefined}
           empty={searchText ? "No matching products." : zeroOnly ? "No products with a known zero balance on this page." : "No stock balances are available for this time."} />
@@ -545,7 +568,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
       </> : <>
       {grade === "unavailable" && !unresolvedShift && <StockRecordedBalances rows={balances.filter(matchesSearch)} zeroOnly={zeroOnly} selected={activityProduct}
         selectProduct={selectActivityProduct} format={activityFormat} />}
-      {grade !== "unavailable" && <><div className="overflow-x-auto rounded-md border"><Table aria-label="Stock at selected time" data-stock-report-print-table={grade === "verified" && visibleRows?.length ? true : undefined}><TableHeader><TableRow><TableHead>Product</TableHead><TableHead>SKU / barcode</TableHead>{visiblePage.period && <TableHead className="text-right">Opening stock</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock in</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock out</TableHead>}<TableHead className="text-right">Stock available</TableHead>{mayValue && <><TableHead className="text-right">Dated unit cost</TableHead><TableHead className="text-right">Stock value at cost</TableHead></>}<TableHead>Last recorded change</TableHead><TableHead>Balance status</TableHead></TableRow></TableHeader><TableBody>
+      {grade !== "unavailable" && <><div className="overflow-x-auto rounded-md border"><Table aria-label="Stock at selected time" data-stock-report-print-table={grade === "verified" && visibleRows?.length ? true : undefined}><TableHeader><TableRow><TableHead>Product</TableHead><TableHead>SKU / barcode</TableHead>{visiblePage.period && <TableHead className="text-right">Opening stock</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock in</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock out</TableHead>}<TableHead className="text-right">{visiblePage.period ? "Closing stock" : "Stock available"}</TableHead>{mayValue && <><TableHead className="text-right">Dated unit cost</TableHead><TableHead className="text-right">Stock value at cost</TableHead></>}<TableHead>Last recorded change</TableHead><TableHead>Balance status</TableHead></TableRow></TableHeader><TableBody>
         {visibleRows?.length ? visibleRows.map(row => <TableRow key={row.productId}>
           <TableCell className="min-w-40 max-w-80 whitespace-normal break-words"><span>{row.name}</span>
             {canOpenMovements && <Button variant="link" size="sm" className="block h-auto px-0 py-1" disabled={shownBusy || shownExporting}

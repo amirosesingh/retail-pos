@@ -275,17 +275,17 @@ window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEff
   const fresh=async(width=390,dark=false)=>{const page=await browser.newPage({viewport:{width,height:840},colorScheme:dark?'dark':'light'});
    await page.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());await page.goto(origin+pagePath,{waitUntil:'domcontentloaded',timeout:60000});
    if(dark)await page.evaluate(()=>document.documentElement.classList.add('dark'));await page.getByRole('region',{name:'Stock report data'}).waitFor();return page;};
-  const show=page=>page.getByRole('button',{name:'Show stock at selected time',exact:true}),explain=page=>page.getByRole('switch',{name:/Show inventory changes for this day/});
+  const show=page=>page.getByRole('button',{name:'Show stock at selected time',exact:true}),explain=page=>page.getByRole('switch',{name:/Show opening and closing balances/});
   const stockHeading=page=>page.getByRole('heading',{name:'Stock at selected time',exact:true});
   const coverageDetails=page=>page.getByText('Report coverage details',{exact:true});
   const details=page=>page.getByRole('button',{name:/View movements for Fixture A product/});
   for(const width of[1440,390])for(const dark of[false,true]){
    const page=await fresh(width,dark);assert.equal(await page.evaluate(()=>window.fixture.calls.length),0);
    await page.getByLabel('Stock report date and time').fill('2026-11-06T08:00');await explain(page).check();await show(page).click();
-   await page.getByRole('columnheader',{name:/^Stock available/}).waitFor();await page.getByText('9007199254740993',{exact:true}).waitFor();
+   await page.getByRole('columnheader',{name:/^Closing stock/}).waitFor();await page.getByText('9007199254740993',{exact:true}).waitFor();
    for(const label of['Opening stock','Stock in','Stock out'])assert.equal(await page.getByRole('columnheader',{name:new RegExp('^'+label)}).count(),1);
    const cells=await page.locator('tbody tr').first().locator('td').evaluateAll(nodes=>nodes.map(node=>({label:node.getAttribute('data-label'),value:node.textContent})));
-   assert.deepEqual(cells.map(cell=>cell.label),['Product','SKU / barcode','Opening stock','Stock in','Stock out','Stock available','Last recorded change','Balance status']);
+   assert.deepEqual(cells.map(cell=>cell.label),['Product','SKU / barcode','Opening stock','Stock in','Stock out','Closing stock','Last recorded change','Balance status']);
    assert.deepEqual(cells.slice(2,6).map(cell=>cell.value),['9007199254740991','5','3','9007199254740993']);
    const request=await page.evaluate(()=>window.fixture.calls[0]);assert.equal(request.cutoff,'2026-11-06T00:00:00.0000000Z');assert.equal(request.periodStart,'2026-11-05T16:00:00.0000000Z');
    const before=await page.evaluate(()=>window.fixture.calls.length);await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>window.fixture.calls.length),before);
@@ -538,6 +538,17 @@ window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEff
    await page.evaluate(async()=>{window.fixture.resolve();await new Promise(requestAnimationFrame);});
    assert.equal(await page.evaluate(()=>window.fixture.exports.length),1);
    passed++;console.log('PASS current stock workbook honors scope unmount while an export is preparing');await page.close();
+  }
+  {
+   const page=await fresh();await page.evaluate(()=>window.fixture.set({balanceBatch:true}));
+   await page.getByLabel('Stock report date',{exact:true}).fill('2026-11-05');
+   await page.getByRole('switch',{name:/Show opening and closing balances/}).check();
+   await page.getByRole('button',{name:'Generate Report',exact:true}).click();
+   const balances=page.getByRole('table',{name:'Stock at selected time'});
+   await balances.getByRole('columnheader',{name:'Closing stock'}).waitFor();
+   const amounts=await balances.getByRole('row',{name:/Fixture A product/}).getByRole('cell').allTextContents();
+   assert.deepEqual(amounts.slice(2),['9007199254740991','5','3','9007199254740993']);
+   passed++;console.log('PASS standard As of Date shows verified opening, stock in, stock out and closing quantities');await page.close();
   }
   {
    const page=await fresh();await page.evaluate(()=>window.fixture.set({kind:'incomplete',balanceBatch:true}));
