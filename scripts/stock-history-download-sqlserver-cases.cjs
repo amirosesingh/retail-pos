@@ -173,6 +173,10 @@ module.exports = async function stockHistoryDownloadCases({ pool, sql, inTx, pas
   assert.equal(quiet.status, "complete");
   assert.equal(quiet.rows[0].quantity, "0");
   assert.deepEqual(quiet.coverage, { acceptedLedger: "complete", writers: "confirmed", balanceGrade: "verified", timeGrade: "recorded" });
+  const quietDay = await quietReader.readPage({ ...quietRequest, timeZone: "UTC", periodStart: "2026-11-10T00:00:00.0000000Z" });
+  assert.equal(quietDay.status, "complete");
+  const { openingQuantity, inQuantity, outQuantity, quantity } = quietDay.rows[0];
+  assert.deepEqual([openingQuantity, inQuantity, outQuantity, quantity], ["0", "0", "0", "0"]);
   assert.equal((await quietReader.readPage({ ...quietRequest, verifiedOnly: true })).status, "incomplete");
   assert.equal((await quietReader.readPage({ ...quietRequest, cutoff: afterCutoff })).status, "incomplete");
   assert.equal(await receiveQuiet(through), null);

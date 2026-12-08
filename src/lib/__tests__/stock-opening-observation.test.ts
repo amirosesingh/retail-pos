@@ -905,9 +905,41 @@ it("opens audited retired stock once with exact active fences and independent re
       expect.objectContaining({ productId: zeroProduct, quantity: "0" }),
     ]) });
 
+  await fixture.db.exec("ALTER TABLE public.stores ADD COLUMN IF NOT EXISTS location_type text");
+  await fixture.db.exec(readFileSync("scripts/preparation/stock-history-location-automation.sql", "utf8"));
+  const continuation = readFileSync("scripts/preparation/stock-history-audited-automation-continuation.sql", "utf8");
+  await fixture.db.exec(continuation);
+  await fixture.db.exec(continuation);
+  const confirmedAt = await scalar<string>(`SELECT private.stock_history_cutover_utc(issued_at)
+    FROM private.stock_history_frontier_challenges WHERE id=$1`, [last.challengeId]);
+  const confirmed = (at: string) => scalar("SELECT private.stock_history_automation_writers_confirmed($1,'A',private.stock_history_ticks($2))",
+    [beta, at]);
+  expect(await confirmed(earlier)).toBe(false);
+  expect(await confirmed(confirmedAt)).toBe(true);
+  await scalar("SELECT public.pos_stock_history_automation_tick($1)", [beta]);
+  const automaticReport = (at: string, revision?: string, start?: string, branch = "A") => scalar<{sourceRevision: string} | null>(
+    "SELECT public.pos_stock_history_automation_accepted_page($1,$2,$3,$4,$5,'UTC',NULL,100,$6,$7,false)",
+    [admin, branch === "A" ? terminal : null, beta, branch, at, revision ?? null, start ?? null]);
+  const confirmedReport = await automaticReport(confirmedAt);
+  expect(confirmedReport).toMatchObject({ status: "complete", cutoff: confirmedAt, rows: expect.arrayContaining([
+    expect.objectContaining({ productId: fixture.product, quantity: "7" }),
+    expect.objectContaining({ productId: zeroProduct, quantity: "0" }),
+  ]) });
+  expect(await automaticReport(earlier)).toBeNull();
+  expect(await automaticReport(confirmedAt, confirmedReport!.sourceRevision))
+    .toMatchObject({ sourceRevision: confirmedReport!.sourceRevision, cutoff: confirmedAt });
+  await denied(() => automaticReport(opened.cutoff, confirmedReport!.sourceRevision), "STOCK_HISTORY_SOURCE_CHANGED");
+  await fixture.db.exec("SAVEPOINT unaccounted_retired_till");
+  await fixture.db.query(`INSERT INTO public.terminal_tokens(id,location_id,status,revoked_at)
+    VALUES($1,'A','revoked',clock_timestamp())`, [randomUUID()]);
+  expect(await confirmed(confirmedAt)).toBe(false);
+  expect(await automaticReport(confirmedAt)).toBeNull();
+  await fixture.db.exec("ROLLBACK TO SAVEPOINT unaccounted_retired_till");
+
   const late = await fixture.sourceOperation({ includeAdjustmentReceipt: true });
   await late.upload();
   expect(await fixture.stock()).toBe("4");
+  expect(await automaticReport(confirmedAt)).toBeNull();
   expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, await dbTime()]))
     .toMatchObject({ status: "incomplete", reasons: expect.arrayContaining(["UNVALIDATED_STOCK_EFFECTS"]), rows: [] });
   expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, opened.cutoff]))
@@ -919,8 +951,52 @@ it("opens audited retired stock once with exact active fences and independent re
   expect(manifest.pages.every(page => page[0] === "openings")).toBe(true);
   await denied(() => scalar("SELECT public.pos_stock_history_replica_manifest('A',$1)", [old[0]]), "STOCK_HISTORY_REPLICA_SCOPE_DENIED");
   await late.accept();
+  const acceptedAt = await scalar<string>(`SELECT private.stock_history_cutover_utc(ingested_at)
+    FROM public.stock_history_movements WHERE id=$1`, [late.row.id]);
+  expect(acceptedAt).toEqual(expect.any(String));
+  const laterProof = await prove("confirm", reviewer);
+  const laterAt = await scalar<string>(`SELECT private.stock_history_cutover_utc(issued_at)
+    FROM private.stock_history_frontier_challenges WHERE id=$1`, [laterProof.challengeId]);
+  expect(laterAt > acceptedAt).toBe(true);
+  await fixture.db.exec("UPDATE private.stock_history_location_automation SET checked_at=clock_timestamp()-interval '2 minutes'");
+  await scalar("SELECT public.pos_stock_history_automation_tick($1)", [beta]);
+  const beforeMovement = await automaticReport(confirmedAt);
+  expect(beforeMovement).toMatchObject({ status: "complete", rows: expect.arrayContaining([
+    expect.objectContaining({ productId: fixture.product, quantity: "7" }),
+  ]) });
+  for (const cutoff of [acceptedAt, laterAt]) {
+    expect(await automaticReport(cutoff)).toMatchObject({ status: "complete", cutoff, rows: expect.arrayContaining([
+      expect.objectContaining({ productId: fixture.product, quantity: "4" }),
+      expect.objectContaining({ productId: zeroProduct, quantity: "0" }),
+    ]) });
+  }
+  expect(await automaticReport(await dbTime())).toBeNull();
   expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, earlier]))
     .toMatchObject({ status: "unsupported", rows: [] });
   expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, opened.cutoff]))
     .toMatchObject({ status: "complete", reasons: [] });
+
+  await fixture.db.query("UPDATE public.app_users SET store_id=NULL WHERE id=$1", [admin]);
+  await fixture.db.exec(`INSERT INTO public.stores(id,code,name,is_active,location_type,group_id,private_catalogue)
+    VALUES('quiet-warehouse','quiet-warehouse','Quiet warehouse',true,'central_warehouse','isolated-warehouse',true)`);
+  const quietId = randomUUID();
+  // A disposable warehouse has a previously verified opening. Its report
+  // should cover a quiet business day without depending on a till.
+  await fixture.db.query(`WITH t AS (SELECT private.stock_history_cutover_utc(clock_timestamp()-interval '2 days') at)
+    INSERT INTO public.stock_history_baselines(id,store_id,cutoff_at_raw,cutoff_ticks,captured_at_raw,captured_ticks,
+      source_cursor,opening_kind,verification_state,expected_pairs,terminal_watermarks,verified_by,evidence_hash)
+    SELECT $1,'quiet-warehouse',at,private.stock_history_ticks(at),at,private.stock_history_ticks(at),
+      0,'system_snapshot','verified',0,jsonb_build_object('projectOrigin',$2::text),'isolated fixture',repeat('a',64) FROM t`, [quietId, beta]);
+  await fixture.db.query(`INSERT INTO public.stock_history_heads(store_id,baseline_id,coverage_state,coverage_from_ticks,coverage_through_ticks)
+    SELECT store_id,id,'complete',cutoff_ticks,cutoff_ticks FROM public.stock_history_baselines WHERE id=$1`, [quietId]);
+  await scalar("SELECT public.pos_stock_history_automation_tick($1)", [beta]);
+  const day = await scalar<string>("SELECT to_char((clock_timestamp() AT TIME ZONE 'Asia/Brunei')-interval '1 day','YYYY-MM-DD')");
+  const period = await scalar<{start: string; endExclusive: string}>("SELECT private.stock_history_calendar_day($1,'Asia/Brunei')", [day]);
+  const finalSecond = await scalar<string>("SELECT private.stock_history_cutover_utc($1::timestamptz-interval '1 second')",
+    [period.endExclusive]);
+  const dayEnd = finalSecond.replace(".0000000Z", ".9999999Z");
+  expect(await scalar(`SELECT public.pos_stock_history_automation_accepted_page(
+    $1,NULL,$2,'quiet-warehouse',$3,'Asia/Brunei',NULL,100,NULL,$4,false)`, [admin, beta, dayEnd, period.start]))
+    .toMatchObject({ status: "complete", period: { start: period.start, endExclusive: period.endExclusive, through: dayEnd, fullDay: true },
+      rows: [] });
 }, 30_000);

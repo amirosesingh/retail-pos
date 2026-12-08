@@ -330,7 +330,7 @@ class StockHistoryStore{
    const automationThrough=downloadMatches&&meta.recorded_cursor===meta.committed_cursor&&meta.automation_through!=null
     ?BigInt(meta.automation_through):null;
    const quiet=automationThrough!==null&&meta.coverage_state==='complete'&&meta.committed_cursor===meta.source_cursor&&
-    !period&&!input.verifiedOnly&&!input.export&&!closedShift&&!movements&&meta.coverage_through_ticks!=null&&
+    !input.verifiedOnly&&!input.export&&!closedShift&&!movements&&meta.coverage_through_ticks!=null&&
     BigInt(cutoffTicks)>BigInt(meta.coverage_through_ticks)&&BigInt(cutoffTicks)<=automationThrough;
    const verifiedRecorded=(recorded&&automationThrough!==null&&BigInt(cutoffTicks)<=automationThrough)||quiet;
    const through=quiet?String(automationThrough):meta?.coverage_through_ticks;
