@@ -2409,6 +2409,10 @@ is20261117052540. Preserve original NULL fields; no financial backfill or cursor
 reset occurred. Native comparison/guard code still requires a new approved beta
 installer before installed-client acceptance; publication is a separate action.
 
+## 9 December 2026 — Effective staff page grants
+
+Replace the ineffective Grant page entry button with an effective checkbox, expose shared prerequisites, preserve independent action and branch restrictions, and hide unauthorized receipt controls. Verify the saved cashier grant and its revocation through navigation, direct entry and platform authorization.
+
 ## 21 November — approved Stock Report and project rules
 
 Use the owner-approved brief stock pause only for the first isolated Retail

@@ -11444,6 +11444,12 @@ and stock-count approval marker. Keep hold reads, writes and cleanup scoped to
 the two tables that own those columns. Preserve the existing sale correction
 approval and append-only audit path. This fix needs no schema change.
 
+## 9 December 2026 — Effective staff page grants
+
+Replace the ineffective Grant page entry button with an effective checkbox, expose shared prerequisites, preserve independent action and branch restrictions, and hide unauthorized receipt controls. Verify the saved cashier grant and its revocation through navigation, direct entry and platform authorization.
+
+The actual entry checkbox passed grant, save, reload and revoke in Chrome at 390 and 1280 pixels with a synthetic cashier. Verify on a deployed Beta user and installed clients before Production.
+
 ## 3 December — Missing products in Production search
 
 The Production register returned no result for a known barcode. At 361 Degree
