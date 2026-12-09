@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
+import { Checkbox } from "./ui/checkbox";
 import { Switch } from "./ui/switch";
 import { Dialog, DialogContent, DialogTitle, DialogFooter } from "./ui/dialog";
 import { usePos } from "@/lib/pos-store";
@@ -255,7 +256,11 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                   return wallTime ? posDateTimeToIso(wallTime) : null;
                 };
                 try {
-                  const value = { ...draft.value, startsAt: instant("startsAt"), endsAt: instant("endsAt") };
+                  const value = {
+                    ...draft.value,
+                    startsAt: instant("startsAt"),
+                    endsAt: instant("endsAt"),
+                  };
                   void save({ ...draft, value }, true);
                 } catch (error) {
                   notifyError(error, "Setting schedule");
@@ -335,7 +340,9 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                       <Input
                         type="datetime-local"
                         name={field}
-                        defaultValue={draft.value[field] ? posDateTimeInput(draft.value[field]!) : ""}
+                        defaultValue={
+                          draft.value[field] ? posDateTimeInput(draft.value[field]!) : ""
+                        }
                       />
                     </label>
                   ))}
@@ -351,16 +358,22 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                 <div className="max-h-44 overflow-y-auto rounded border p-2">
                   {unavailable.map((id) => (
                     <label key={id} className="flex gap-2">
-                      <input type="checkbox" checked onChange={() => toggleItem(id)} />
+                      <Checkbox
+                        type="button"
+                        aria-label={state.products.find((p) => p.id === id)?.name ?? id}
+                        checked
+                        onCheckedChange={() => toggleItem(id)}
+                      />
                       {state.products.find((p) => p.id === id)?.name ?? id} (unavailable here)
                     </label>
                   ))}
                   {matches.map((p) => (
                     <label className="flex gap-2 py-1" key={p.id}>
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                        type="button"
+                        aria-label={[p.name, p.sku].filter(Boolean).join(" ")}
                         checked={draft.value.productIds.includes(p.id)}
-                        onChange={() => toggleItem(p.id)}
+                        onCheckedChange={() => toggleItem(p.id)}
                       />
                       {p.name} {p.sku && <small>{p.sku}</small>}
                     </label>
@@ -370,11 +383,12 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                   )}
                 </div>
                 <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
+                  <Switch
+                    type="button"
+                    aria-label="Campaign enabled"
                     checked={draft.value.active}
                     disabled={!flags.clearanceReady && !draft.value.active}
-                    onChange={(e) => setValue({ active: e.target.checked })}
+                    onCheckedChange={(active) => setValue({ active })}
                   />
                   Campaign enabled
                 </label>
