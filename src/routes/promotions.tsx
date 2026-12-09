@@ -323,7 +323,10 @@ function Promotions() {
                 </div>}
                 <label className="block text-sm">Percent off
                   <Input type="number" min="0.01" max="100" step="0.01" value={draft.value ?? ""}
-                    onChange={e => setDraft({ ...draft, value: Number(e.target.value), valueType: "percent" })} />
+                    onChange={e => {
+                      const percent = e.currentTarget.valueAsNumber;
+                      setDraft({ ...draft, value: Number.isFinite(percent) ? percent : undefined, valueType: "percent" });
+                    }} />
                 </label>
                 <p className="text-xs text-muted-foreground">{currentStore.groupId ? "Applies at branches in this cluster that carry the selected items." : "Applies wherever the selected catalogue items are sold."} Cashiers receive the sale price automatically.</p>
                 <label className="block text-sm">Products ({Object.keys(itemSelection).length} selected)
