@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { ClearanceItemImport } from "./ClearanceItemImport";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Checkbox } from "./ui/checkbox";
@@ -45,6 +46,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
   const { flags, ready } = usePublicFlags();
   const [confirmDevices, setConfirmDevices] = useState(false);
   const [draft, setDraft] = useState<ClearanceEdit | null>(null);
+  const [importPending, setImportPending] = useState(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -250,6 +252,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
               className="space-y-3"
               onSubmit={(e) => {
                 e.preventDefault();
+                if (importPending) return;
                 const fields = new FormData(e.currentTarget);
                 const instant = (field: "startsAt" | "endsAt") => {
                   const wallTime = String(fields.get(field) ?? "");
@@ -347,6 +350,19 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                     </label>
                   ))}
                 </div>
+                <ClearanceItemImport
+                  key={JSON.stringify([
+                    draft.id,
+                    draft.target,
+                    user?.staffId,
+                    ownBranch,
+                    canSwitchStores,
+                  ])}
+                  eligible={eligible}
+                  selected={draft.value.productIds}
+                  onPending={setImportPending}
+                  onAdd={(ids) => setValue({ productIds: [...draft.value.productIds, ...ids] })}
+                />
                 <label className="block">
                   Items ({draft.value.productIds.length} selected)
                   <Input
@@ -406,7 +422,10 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                 >
                   Cancel
                 </Button>
-                <Button type="submit" disabled={busy || !draft.value.productIds.length}>
+                <Button
+                  type="submit"
+                  disabled={busy || importPending || !draft.value.productIds.length}
+                >
                   {busy ? "Saving…" : "Save campaign"}
                 </Button>
               </DialogFooter>

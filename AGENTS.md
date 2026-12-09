@@ -873,3 +873,7 @@ that device builds require. The guard lives in
   manual pauses on reconnect. Keep existing item-sale rules and receipt prices.
   Configuration changes create no financial or stock movement. Checkout records
   the actual net sale and its ordinary stock movement once.
+- Import clearance item lists into the campaign draft. Match exact SKUs or
+  barcodes in the selected location, preserve identifier text and existing
+  selections, and show invalid or ambiguous workbook cells before adding items.
+  Save the reviewed selection through the existing authorized campaign writer.

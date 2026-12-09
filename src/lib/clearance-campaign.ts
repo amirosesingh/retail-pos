@@ -2,6 +2,7 @@ import type { Promotion, Store } from "@/core/types/pos-types";
 import { sameRecordId } from "./sale-identity";
 import { z } from "zod";
 
+export const CLEARANCE_ITEM_LIMIT = 1000;
 export const CLEARANCE_BUCKET = "clearance_campaigns_v1";
 export const clearanceScope = z.object({
   scope: z.enum(["BRANCH", "CLUSTER"]),
@@ -15,7 +16,7 @@ export const clearanceValue = z
     productIds: z
       .array(z.string().uuid())
       .min(1)
-      .max(1000)
+      .max(CLEARANCE_ITEM_LIMIT)
       .refine(
         (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length,
         "Select each item once.",
