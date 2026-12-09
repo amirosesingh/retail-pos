@@ -388,17 +388,25 @@ describe("scoped SQL Server synchronization", () => {
   it.each([1, 100_000])("reads a %i-product catalogue without serializable range locks", async (count) => {
     const transaction = { begin: vi.fn(), commit: vi.fn(), rollback: vi.fn() };
     let offset = 0;
+    let afterId: string | undefined;
     let limit = 2000;
     let yielded = false;
     const heartbeat = setImmediate(() => { yielded = true; });
-    const query = vi.fn(async (_sql: string) => ({ recordset: Array.from(
-      { length: Math.max(0, Math.min(limit, count - offset)) },
-      (_, index) => ({ id: `P${offset + index + 1}`, deleted_at: null }),
-    ) }));
+    const query = vi.fn(async (sql: string) => {
+      // Another writer removes the first already-read row. A subsequent OFFSET
+      // skips P2001, while a seek from P2000 still starts at P2001.
+      const seek = sql.includes("source.[id]>CONVERT(uniqueidentifier,@afterProductId)");
+      const start = seek && afterId ? Number(afterId.slice(1)) : offset + Number(offset > 0);
+      return { recordset: Array.from(
+        { length: Math.max(0, Math.min(limit, count - start)) },
+        (_, index) => ({ id: `P${start + index + 1}`, deleted_at: null }),
+      ) };
+    });
     const request = {
-      input: vi.fn((name: string, value: number) => {
-        if (name === "offset") offset = value;
-        if (name === "limit") limit = value;
+      input: vi.fn((name: string, value: number | string) => {
+        if (name === "offset") offset = Number(value);
+        if (name === "limit") limit = Number(value);
+        if (name === "afterProductId") afterId = String(value);
         return request;
       }),
       query,
@@ -426,7 +434,10 @@ describe("scoped SQL Server synchronization", () => {
     expect(rows).toHaveLength(count);
     expect(rows[0]).toEqual({ id: "P1", deleted_at: null });
     expect(rows.at(-1)?.id).toBe(`P${count}`);
-    if (count > 2000) expect(yielded).toBe(true);
+    if (count > 2000) {
+      expect(yielded).toBe(true);
+      expect(rows[2000]?.id).toBe("P2001");
+    }
     expect(transaction.begin).toHaveBeenCalledWith(2);
     expect(transaction.commit).toHaveBeenCalledOnce();
     expect(transaction.rollback).not.toHaveBeenCalled();

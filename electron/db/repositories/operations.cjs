@@ -588,16 +588,28 @@ class OperationsRepository {
     const names = new Set(table.columns.map((column) => column.sqlServerColumn));
     const where = [];
     if (names.has("deleted_at")) where.push("deleted_at IS NULL");
-    if (name === "products") where.push(rendererReadBranchPredicate(this.registry, table, "source"));
+    const isProductCatalogue = name === "products";
+    if (isProductCatalogue) where.push(rendererReadBranchPredicate(this.registry, table, "source"));
+    let afterProductId = null;
     const sql = this.connectionManager.sql();
     const transaction = new sql.Transaction(this.pool());
     await transaction.begin(sql.ISOLATION_LEVEL?.READ_COMMITTED);
     const rows = [];
     try {
       for (let offset = 0; offset <= MAX_SNAPSHOT_ROWS; offset += SNAPSHOT_PAGE_ROWS) {
-        const request = new sql.Request(transaction).input("offset", offset).input("limit", SNAPSHOT_PAGE_ROWS);
-        if (name === "products") request.input("branch", branchId == null ? null : String(branchId));
-        const page = await request.query(`SELECT ${name === "products" ? `source.*,${catalogueStoreIdsProjection(this.registry)} AS [_catalogue_store_ids]` : "*"} FROM dbo.[${name}]${name === "products" ? " source" : ""} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY [id] OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY;`);
+        const request = new sql.Request(transaction)
+          .input("offset", isProductCatalogue ? 0 : offset).input("limit", SNAPSHOT_PAGE_ROWS);
+        const pageWhere = [...where];
+        if (isProductCatalogue) {
+          request.input("branch", branchId == null ? null : String(branchId));
+          // Concurrent deletes or inserts before this cursor must not shift
+          // the remaining SQL Server pages. Compare in native GUID order.
+          if (afterProductId !== null) {
+            request.input("afterProductId", afterProductId);
+            pageWhere.push("source.[id]>CONVERT(uniqueidentifier,@afterProductId)");
+          }
+        }
+        const page = await request.query(`SELECT ${isProductCatalogue ? `source.*,${catalogueStoreIdsProjection(this.registry)} AS [_catalogue_store_ids]` : "*"} FROM dbo.[${name}]${isProductCatalogue ? " source" : ""} ${pageWhere.length ? `WHERE ${pageWhere.join(" AND ")}` : ""} ORDER BY [id] OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY;`);
         const pageRows = page.recordset ?? [];
         // The extra empty page proves that exactly MAX_SNAPSHOT_ROWS is safe;
         // any row beyond it must fail visibly instead of being silently omitted.
@@ -613,6 +625,16 @@ class OperationsRepository {
         if (pageRows.length < SNAPSHOT_PAGE_ROWS) {
           await transaction.commit();
           return rows;
+        }
+        if (isProductCatalogue) {
+          const lastId = pageRows.at(-1)?.id;
+          if (typeof lastId !== "string" || !lastId || lastId === afterProductId) {
+            throw Object.assign(new Error("SQL Server returned an invalid product catalogue cursor."), {
+              code: "ESNAPSHOT_CURSOR",
+              table: name,
+            });
+          }
+          afterProductId = lastId;
         }
         // Large catalogues must leave time for IPC and other Main-process work
         // between SQL pages instead of chaining immediately resolved queries.
