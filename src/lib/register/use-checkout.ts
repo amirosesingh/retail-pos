@@ -150,7 +150,7 @@ export function useCheckout(deps: CheckoutDeps) {
    */
   const linesWithEffectiveTax = (lines: CartLine[]) => {
     const taxRate = state.settings.tax.enabled ? state.settings.tax.rate / 100 : 0;
-    return lines.map((line) => (line.taxRate === taxRate ? line : { ...line, taxRate }));
+    return lines.map(({ itemSaleBasePrice: _draftPrice, ...line }) => ({ ...line, taxRate }));
   };
 
   /**

@@ -395,7 +395,8 @@ const rowToPromotion = (r: Row): Promotion => normalizeUuidFields({
   endDate: r.end_date ?? undefined,
   pointsPerDollar: num(r.points_per_dollar, 1),
   minBill: num(r.min_spend),
-  focProductId: r.foc_product_id ?? undefined,
+  focProductId: r.promo_type === "item_sale" ? undefined : r.foc_product_id ?? undefined,
+  saleProductId: r.promo_type === "item_sale" && r.foc_product_id ? recordId(r.foc_product_id) : undefined,
   focQty: 1,
   value: num(r.discount_percent) || num(r.discount_amount),
   valueType: num(r.discount_percent) ? "percent" : "amount",
@@ -450,11 +451,13 @@ const promotionToRow = (p: Promotion): Row => ({
   end_date: p.endDate || null,
   points_per_dollar: p.pointsPerDollar ?? 1,
   min_spend: p.minBill ?? 0,
-  foc_product_id: p.focProductId ?? null,
+  // The existing product FK also scopes promotion replication to its catalogue.
+  foc_product_id: (p.type === "item_sale" ? p.saleProductId : p.focProductId) ?? null,
   discount_percent: p.valueType === "percent" ? (p.value ?? 0) : 0,
   discount_amount: p.valueType === "amount" ? (p.value ?? 0) : 0,
   tier_rates: p.tierRates ?? null,
   partner: p.partner?.trim() || "",
+  ...(p.type === "item_sale" ? { code_scope: "item", code_cluster_id: p.codeClusterId || null } : {}),
   ...(p.type === "code" ? { code_scope: p.codeScope ?? "bill", code_cluster_id: p.codeClusterId || null } : {}),
 });
 
@@ -1472,13 +1475,10 @@ export async function loadCloudState(
       }
       return first;
     })(),
-    authenticatedClient
-      .from("promotions")
-      .select("*")
+    readAllPages<Row>((from, to, withCount) => authenticatedClient.from("promotions")
+      .select("*", withCount ? { count: "exact" } : {})
       .is("deleted_at", null)
-      .order("updated_at", { ascending: false })
-      .order("id")
-      .limit(1000),
+      .order("updated_at", { ascending: false }).order("id").range(from, to)),
 
     // Publish the small identity row as soon as it answers; the catalogue can
     // take many pages, and the shell should not show a placeholder meanwhile.
@@ -1529,7 +1529,7 @@ export async function loadCloudState(
     priceOverrides.error ||
     members.error ||
     sales.error ||
-    promotions.error ||
+    promotions.error || (promotions.capped ? new Error("Promotion catalogue is incomplete.") : null) ||
     settings.error ||
     settingFields.error ||
     // Location discovery is critical. `null` means the query did not answer;
@@ -3333,6 +3333,14 @@ export const db = {
   },
 
   /** Save a promotion and wait until it is stored somewhere. */
+  commitItemSales: async (rules: Promotion[]) => {
+    const { requireItemSaleClientsReady } = await import("@/lib/public-flags");
+    await requireItemSaleClientsReady();
+    return commitOps("Saving clearance promotions", [
+      { kind: "upsert", table: "promotions", rows: rules.map(promotionToRow) },
+    ]);
+  },
+
   commitPromotion: (p: Promotion) =>
     commitOps("Saving promotion", [
       { kind: "upsert", table: "promotions", rows: [promotionToRow(p)] },

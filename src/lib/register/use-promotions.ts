@@ -90,7 +90,7 @@ export function usePromotions(deps: PromotionsDeps) {
     const code = couponCode.trim();
     if (!code) return;
     const rule = findReusableCode(promotions, code) ?? promotions.find(
-      (p) => isLive(p) && p.name.toLowerCase() === code.toLowerCase() && p.value,
+      (p) => p.type !== "item_sale" && isLive(p) && p.name.toLowerCase() === code.toLowerCase() && p.value,
     );
     if (!rule) {
       toast.error(`No active promotion matches “${code}”`);
