@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/table";
 import { money, stockAt, usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
+import { isWebShell } from "@/platform-config/features";
 import { useVisibility } from "@/lib/ui-visibility";
 
 import { createCatalogueVisibility } from "@/lib/branch-policy";
@@ -92,6 +93,7 @@ import { cn } from "@/lib/utils";
 import { inventoryMetrics, inventoryUnitMargin, isLowStock, needsCostReview } from "@/lib/inventory-metrics";
 import { InventorySummaryCards } from "@/platforms/web/components/pos/InventorySummaryCards";
 import { InventoryCatalogueStatus } from "@/platforms/web/components/pos/InventoryCatalogueStatus";
+import { CatalogueAssignmentDialog } from "@/platforms/web/components/pos/CatalogueAssignmentDialog";
 import { totalUnitCost } from "@/lib/total-unit-cost";
 import { TotalUnitCostDialog } from "@/platforms/web/components/pos/TotalUnitCostDialog";
 
@@ -152,7 +154,9 @@ function Inventory() {
     mergeProducts,
   } = usePos();
   const [branchPriceOnly, setBranchPriceOnly] = useState(false);
+  const [assignmentOpen, setAssignmentOpen] = useState(false);
   const { can, isAdmin, user, terminalUser, terminalStoreId, canSwitchStores } = useAuth();
+  const canReviewAssignments = isWebShell() && isAdmin && !terminalStoreId && !!currentStore.id;
   const { visible } = useVisibility();
   // Money columns need the reporting permission *and* the administrator's
   // "show cost & margin" switch for this role.
@@ -485,6 +489,7 @@ function Inventory() {
                   else setDuplicateOpen(true);
                 }}>Check duplicate codes</DropdownMenuItem>
                 <DropdownMenuSeparator />
+                {canReviewAssignments && <DropdownMenuItem onSelect={() => setAssignmentOpen(true)}>Review catalogue assignments</DropdownMenuItem>}
                 {isAdmin && showMoney && <DropdownMenuItem onSelect={() => setUnitCostEdit({ ids: selected, initialTarget: selected.length ? "selected" : "default" })}><SlidersHorizontal className="size-4" />Total Unit Cost rules</DropdownMenuItem>}
                 <DropdownMenuItem onSelect={() => setExportOpen(true)}><FileSpreadsheet className="size-4" />Export to Excel</DropdownMenuItem>
               </DropdownMenuContent>
@@ -1236,6 +1241,8 @@ function Inventory() {
           </div>
         )}
 
+        {assignmentOpen && canReviewAssignments && <CatalogueAssignmentDialog key={currentStore.id}
+          branchId={currentStore.id} branchName={currentStore.name} onClose={() => setAssignmentOpen(false)} />}
         <InventoryCatalogueStatus ready={inventoryReady} loadPhase={loadPhase} activeCount={branchCounts.active} archivedCount={archivedCount} />
         <div className="rounded-lg border border-border bg-card" style={{ marginTop: "1.75rem" }}>
           <Table key={tableFilterVersion} tableId="routes/inventory#1" className="inventory-products" columnControls layoutControls controlsTarget={columnControlsTarget} onColumnFiltersChange={setColumnFilters}>
