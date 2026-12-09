@@ -582,6 +582,30 @@ class OperationsRepository {
   branchPredicate(table, alias = "source", seen = new Set()) {
     return branchPredicate(this.registry, table, alias, seen);
   }
+  async inventoryCatalogueTotals(branchId) {
+    const predicate = rendererReadBranchPredicate(this.registry, this.tables.get("products"), "source");
+    const result = await this.pool().request().input("branch", branchId).query(`
+      IF NOT EXISTS(SELECT 1 FROM dbo.stores WHERE id=@branch)
+        THROW 51001, 'The catalogue location is not present in this local database.', 1;
+      SELECT @branch AS branchId,COUNT_BIG(*) AS total,
+        COUNT_BIG(CASE WHEN balance.quantity>0 THEN 1 END) AS active
+      FROM dbo.products source
+      OUTER APPLY (
+        SELECT SUM(TRY_CONVERT(decimal(38,8),stock.[value])) AS quantity
+        FROM OPENJSON(CASE WHEN ISJSON(source.stock_by_store)=1
+          THEN source.stock_by_store ELSE N'{}' END) stock
+        WHERE LTRIM(RTRIM(stock.[key])) COLLATE Latin1_General_100_BIN2=@branch COLLATE Latin1_General_100_BIN2
+          OR (LEN(@branch)=36 AND TRY_CONVERT(uniqueidentifier,@branch) IS NOT NULL
+            AND LOWER(LTRIM(RTRIM(stock.[key]))) COLLATE DATABASE_DEFAULT=LOWER(@branch) COLLATE DATABASE_DEFAULT)
+      ) balance
+      WHERE source.deleted_at IS NULL AND (${predicate});
+    `);
+    const row = result.recordset?.[0];
+    const total = Number(row?.total), active = Number(row?.active);
+    if (row?.branchId !== branchId || !Number.isSafeInteger(total) || !Number.isSafeInteger(active) ||
+        active < 0 || total < active) throw new Error("SQL Server did not confirm the catalogue totals.");
+    return { branchId, total, active, archived: total - active };
+  }
   async snapshotRows(name, branchId = null, onProgress = () => {}) {
     const table = this.tables.get(name);
     if (!table) return [];
@@ -783,6 +807,13 @@ class OperationsRepository {
     // The list below contains only shared catalogue/reference data.
     const names = options.salesOnly ? [] : ["products", "members", "stores", "promotions", "membership_tiers"];
     const output = {};
+    if (!options.salesOnly && branchId && this.tables.has("products")) {
+      const totals = await this.inventoryCatalogueTotals(branchId);
+      if (totals.total > MAX_SNAPSHOT_ROWS) {
+        throw Object.assign(new Error("Use Inventory to view the exact database catalogue totals. The full terminal snapshot exceeds the workspace limit."),
+          { code: "ESNAPSHOT_LIMIT", table: "products" });
+      }
+    }
     for (const name of names) {
       if (!this.tables.has(name)) continue;
       output[name === "membership_tiers" ? "tiers" : name] = await this.snapshotRows(name, branchId, options.onProgress);

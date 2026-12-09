@@ -699,6 +699,10 @@ export type PosBridge = {
     settings?: LocalSaleRow | null;
     settingFields?: LocalSaleRow[];
   }>;
+  inventoryCatalogueTotals?: (branchId: string) => Promise<
+    { ok: true; branchId: string; total: number; active: number; archived: number } |
+    { ok: false; error: string; code?: string }
+  >;
   /** Branch-scoped, read-only query against this Electron terminal's SQL Server. */
   query?: (
     table: string,

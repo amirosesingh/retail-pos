@@ -1345,6 +1345,11 @@ async function loadCompleteProductCatalogue(client: typeof supabase, showProgres
   try { return await readProductCatalogue(client, task.report); } finally { task.finish(); }
 }
 async function readProductCatalogue(client: typeof supabase, report: (completed: number, total: number | null) => void): Promise<PagedRead<Row>> {
+  // Prevent a full renderer allocation when the ordinary workspace cannot
+  // contain this catalogue. Inventory can still read the exact database total.
+  const size = await client.from("products").select("id", { head: true, count: "exact" }).is("deleted_at", null);
+  if (!size.error && size.count !== null && size.count > MAX_ROWS)
+    return { data: null, error: null, total: size.count, capped: true };
   const readProjection = createProductProjectionReader(`${productReadColumns()},${VERIFIED_RECEIVING_CATALOGUE}`);
   return readCataloguePages<Row>(async (afterId, limit) => {
     if (!hasStaffSession()) {

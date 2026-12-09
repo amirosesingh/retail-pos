@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld("pos", {
   authorizeRefund: (value) => invoke("approval:authorize-refund", value),
   prepareCentralTransfer: (value) => invoke("transfers:prepare-central", value),
   snapshot: (options) => invoke("business:snapshot", options),
+  inventoryCatalogueTotals: (branch) => invoke("business:catalogue-totals", branch),
   analytics: (from, to, timeZone) => invoke("business:analytics", from, to, timeZone),
   managementReport: (options) => invoke("business:management-report", options),
   managementInventory: (request) => invoke("business:management-inventory", request),
