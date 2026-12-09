@@ -1,3 +1,5 @@
+import { priceItemSales, itemSaleOffers } from "@/lib/item-sales";
+import { posDayKey as offerDayKey } from "@/lib/time-zone";
 import { posDateTimeInput, posDateTimeToIso } from "@/lib/time-zone";
 import { projectReusableCoupon } from "@/lib/reusable-coupon-code";
 import { formatDateTime as posDisplayDateTime, formatDate as posDisplayDate } from "@/lib/time-zone";
@@ -551,9 +553,13 @@ function Register() {
     // The register settings decide whether an out-of-stock item can be sold.
     preventNegativeStock: rules.prevent_negative_stock_sale,
   });
+  const tradingDay = offerDayKey();
+  const itemOffers = useMemo(() => itemSaleOffers(state.promotions, tradingDay, currentStore.groupId),
+    [state.promotions, tradingDay, currentStore.groupId]);
+  const pricedLines = useMemo(() => priceItemSales(rawCartLines, itemOffers), [rawCartLines, itemOffers]);
   const { lines, coupon } = useMemo(
-    () => projectReusableCoupon(rawCartLines, rawCartCoupon, state.promotions, new Date(), currentStore.groupId),
-    [rawCartLines, rawCartCoupon, state.promotions, currentStore.groupId],
+    () => projectReusableCoupon(pricedLines, rawCartCoupon, state.promotions, new Date(), currentStore.groupId),
+    [pricedLines, rawCartCoupon, state.promotions, currentStore.groupId],
   );
   revokeApprovalDiscountRef.current = (approval) => {
     // Functional updates cannot overwrite a cart mutation that landed after
@@ -632,8 +638,13 @@ function Register() {
   // Recheck wall-clock eligibility at checkout, including tickets held overnight.
   // Never silently charge a different amount: update the cart and require review.
   const validateCouponBeforeCommit = () => {
+    if (offerDayKey() !== tradingDay) {
+      setLines(current => [...current]);
+      toast.info("The trading date changed. Review the current sale prices before charging.");
+      return false;
+    }
     if (!coupon?.reusable) return true;
-    const fresh = projectReusableCoupon(rawCartLines, coupon, state.promotions, new Date(), currentStore.groupId);
+    const fresh = projectReusableCoupon(pricedLines, coupon, state.promotions, new Date(), currentStore.groupId);
     if (fresh.coupon) return true;
     setLines(fresh.lines);
     setCoupon(null);
@@ -2187,6 +2198,7 @@ function Register() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">
                     {l.name}
+                    {l.itemSaleBasePrice !== undefined && <Badge variant="outline" className="ml-2">On sale · {itemOffers.get(l.productId)?.value}% off</Badge>}
                     {l.credit && (
                       <Badge variant="outline" className="ml-2 text-[10px]">
                         credit

@@ -50,3 +50,15 @@ it("syncs code scope and cluster, publishes global changes and preserves FOC bra
   await db.exec("select sync_delete_promotions('B')");
   expect((await db.query("select title from promotions")).rows).toEqual([{ title: "Gift" }]);
 });
+
+it("preserves selected product, percentage and cluster through promotion upload and scoped download", async () => {
+  const selected = "11111111-9999-4111-8111-111111111111";
+  const productId = "22222222-9999-4222-8222-222222222222";
+  await db.query("insert into products values($1,'A')", [productId]);
+  const row = { id: selected, title: "Clearance", promo_type: "item_sale", foc_product_id: productId,
+    code_scope: "item", code_cluster_id: "sports", is_active: true, discount_percent: 40, row_version: 1 };
+  await db.query("select sync_apply_promotions($1::jsonb)", [JSON.stringify([row])]);
+  const query = "select promo_type, code_cluster_id, foc_product_id, discount_percent::int as percent from pos_sync_bootstrap_scoped($1) where id=$2";
+  expect((await db.query(query, ["A", selected])).rows).toEqual([{ promo_type: "item_sale", code_cluster_id: "sports", foc_product_id: productId, percent: 40 }]);
+  expect((await db.query(query, ["B", selected])).rows).toEqual([]);
+});

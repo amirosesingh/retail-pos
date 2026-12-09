@@ -1,3 +1,5 @@
+import { itemSaleOffers, itemSalePrice } from "@/lib/item-sales";
+import { posDayKey as offerDayKey } from "@/lib/time-zone";
 import { canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -230,6 +232,9 @@ function Inventory() {
   const [columnControlsTarget, setColumnControlsTarget] = useState<HTMLDivElement | null>(null);
   const [skuFilter, setSkuFilter] = useState("");
   const [costReviewOnly, setCostReviewOnly] = useState(false);
+  const day = offerDayKey();
+  const saleOffers = useMemo(() => itemSaleOffers(state.promotions, day, currentStore.groupId), [state.promotions, day, currentStore.groupId]);
+  const [saleOnly, setSaleOnly] = useState(false);
   const [stockFilter, setStockFilter] = useState("all");
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
@@ -292,6 +297,7 @@ function Inventory() {
     return state.products.filter((p) => {
       if (!catalogueVisible(p, state.currentStoreId)) return false;
       if (!searchingBothViews && branchInventoryArchived(p, state.currentStoreId) !== showArchived) return false;
+      if (saleOnly && !saleOffers.has(p.id)) return false;
       if (catFilter !== "all" && p.category !== catFilter) return false;
       if (groupFilter !== "all" && (p.group ?? "") !== groupFilter) return false;
       if (subFilter !== "all" && (p.subCategory ?? "") !== subFilter) return false;
@@ -340,6 +346,7 @@ function Inventory() {
     state.currentStoreId,
     showArchived,
     searchingBothViews,
+    saleOnly, saleOffers,
     columnFilters,
     currentStore.code,
     currentStore.id,
@@ -1014,7 +1021,7 @@ function Inventory() {
         <InventorySummaryCards metrics={{ ...metrics, products: branchCounts.active, lowStock: lowStockCount, negativeStock: branchCounts.negative }} ready={inventoryReady} loadPhase={loadPhase} showStockValue={showStockValue} totalUnitCostValue={totalUnitCostValue} productLabel="Active products at this branch" onReviewNegativeStock={() => setNegativeReviewOpen(true)} onReviewLowStock={() => {
           setShowArchived(false); setStockFilter("low"); setSelected([]);
           setQuery(""); setSkuFilter(""); setCatFilter("all"); setGroupFilter("all"); setSubFilter("all");
-          setMinPrice(""); setMaxPrice(""); setMinMargin(""); setCostReviewOnly(false); setColumnFilters({});
+          setSaleOnly(false); setMinPrice(""); setMaxPrice(""); setMinMargin(""); setCostReviewOnly(false); setColumnFilters({});
           setTableFilterVersion(value => value + 1);
         }} />
         <Dialog open={negativeReviewOpen} onOpenChange={setNegativeReviewOpen}>
@@ -1113,6 +1120,7 @@ function Inventory() {
                 />
               </div>
               <div className="space-y-1">
+                <label className="flex items-center gap-2 text-sm"><Checkbox checked={saleOnly} onCheckedChange={checked => setSaleOnly(checked === true)} />On sale only</label>
                 <Label className="text-xs">Price range</Label>
                 <div className="flex gap-1">
                   <Input
@@ -1153,7 +1161,7 @@ function Inventory() {
                   setSubFilter("all");
                   setSkuFilter("");
                   setStockFilter("all");
-                  setMinPrice("");
+                  setSaleOnly(false); setMinPrice("");
                   setMaxPrice("");
                   setMinMargin("");
                 }}
@@ -1318,7 +1326,13 @@ function Inventory() {
                     {totalUnitCost(p.cost, p.id, state.settings.integrations.totalUnitCost) === null ? "—" : money(totalUnitCost(p.cost, p.id, state.settings.integrations.totalUnitCost)!)}
                     <span className="block text-[10px] text-muted-foreground">{state.settings.integrations.totalUnitCost?.overrides?.[p.id] ? "Custom" : "Default"}</span>
                   </TableCell>}
-                  <TableCell className="numeric text-right">{money(p.price)}</TableCell>
+                  <TableCell className="numeric text-right">
+                    {saleOffers.has(p.id) ? <details>
+                      <summary className="cursor-pointer text-primary">On sale · {money(itemSalePrice(p.price, saleOffers.get(p.id)!.value!))}</summary>
+                      <span>{saleOffers.get(p.id)!.name} · {saleOffers.get(p.id)!.value}% off {money(p.price)}
+                        {saleOffers.get(p.id)!.endDate && ` · through ${saleOffers.get(p.id)!.endDate}`}</span>
+                    </details> : money(p.price)}
+                  </TableCell>
                   {showMoney && (
                     <TableCell className="inventory-detail numeric text-right text-accent">
                       {inventoryUnitMargin(p, state.settings.integrations.totalUnitCost) === null ? "—" : `${Math.round(inventoryUnitMargin(p, state.settings.integrations.totalUnitCost)!)}%`}

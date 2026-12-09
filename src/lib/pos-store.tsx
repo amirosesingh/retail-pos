@@ -442,6 +442,7 @@ type Ctx = {
   upsertMember: (member: Member) => Promise<CommitTarget>;
   removeMember: (id: string) => Promise<void>;
   upsertPromotion: (promotion: Promotion) => Promise<CommitTarget>;
+  saveItemSales: (rules: Promotion[]) => Promise<CommitTarget>;
   removePromotion: (id: string) => Promise<void>;
   togglePromotion: (id: string, active: boolean) => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => boolean | void;
@@ -513,7 +514,6 @@ function applyCloud(s: PosState, cloud: CloudSlice, pendingSales?: Set<string>):
   const cloudProducts = cloud.products ?? [];
   const cloudMembers = cloud.members ?? [];
   const cloudSales = cloud.sales ?? [];
-  const cloudPromotions = cloud.promotions ?? [];
   const cloudStores = cloud.stores ?? [];
   const cloudSettings = cloud.settings ?? ({} as CloudSlice["settings"]);
   const settings = mergeCloudSettings(cloudSettings);
@@ -539,7 +539,7 @@ function applyCloud(s: PosState, cloud: CloudSlice, pendingSales?: Set<string>):
     })(),
     // Shifts are central now so every terminal agrees on what is open.
     shifts: cloudShifts.length ? cloudShifts : s.shifts,
-    promotions: cloudPromotions.length ? cloudPromotions : s.promotions,
+    promotions: cloud.promotions ?? s.promotions,
     // This is an authoritative snapshot, including an authoritative empty
     // directory. Keeping the old array when the answer is empty resurrects
     // deleted branches after reconnect or restart.
@@ -3677,6 +3677,17 @@ export function PosProvider({ children }: { children: ReactNode }) {
     return target;
   }, []);
 
+  const saveItemSales = useCallback(async (rules: Promotion[]) => {
+    if (!can("can_manage_promotions")) throw new Error("Promotion management permission is required.");
+    const target = await db.commitItemSales(rules);
+    const ids = new Set(rules.map(rule => rule.id));
+    setState(current => ({ ...current, promotions: [...rules, ...current.promotions.filter(rule => !ids.has(rule.id))] }));
+    logger.log("promotion", "Selected-item sale saved", "promotions", {
+      name: rules[0]?.name, products: rules.length, percent: rules[0]?.value, target,
+    });
+    return target;
+  }, [can]);
+
   const removePromotion = useCallback(async (id: string) => {
     const promotion = stateRef.current.promotions.find((p) => p.id === id);
     await db.deletePromotion(id);
@@ -3696,7 +3707,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
           promotionId: id,
           name: p.name,
         });
-        await db.upsertPromotion({ ...p, active });
+        await db.commitPromotion({ ...p, active });
       }
     }
     setState((s) => ({
@@ -4520,6 +4531,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     upsertMember,
     removeMember,
     upsertPromotion,
+    saveItemSales,
     removePromotion,
     togglePromotion,
     updateSettings,

@@ -273,7 +273,8 @@ export async function runOpLive(context: string, op: SyncOp): Promise<void> {
   // Older databases are missing newer columns. Drop whichever column the
   // error names and retry until the core row saves, exactly like the queued
   // path does, so a direct (online-first) write never fails on schema drift.
-  if (op.kind === "upsert" || op.kind === "insert") {
+  if ((op.kind === "upsert" || op.kind === "insert") &&
+      !(op.table === "promotions" && op.rows.some(row => row.promo_type === "item_sale"))) {
     const dropped: string[] = [];
     let guard = 0;
     while (res.error?.code === "PGRST204" && guard++ < 12) {

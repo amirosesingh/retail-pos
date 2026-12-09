@@ -2418,3 +2418,7 @@ approved source work and relevant tests in PR #401 without repeating routine
 approval. Preserve separate authorization for protected database actions,
 installer publication and production. The local rules reconciliation preserves
 the owner's existing sections and has a byte-verified prior copy.
+
+## 9 December 2026 — Selected-item clearance promotions
+
+An authorized marketer selects multiple catalogue products and a dated percentage offer. Inventory shows the active offer and checkout applies it to qualifying items. Preserve branch eligibility, manual approval rules, historic receipts and the existing sale/stock transaction. Offer maintenance changes pricing configuration only. Verify mixed baskets, expiry, competing offers, refunds and existing clients before rollout.
