@@ -697,6 +697,7 @@ export type PosBridge = {
     promotions?: LocalSaleRow[];
     tiers?: LocalSaleRow[];
     settings?: LocalSaleRow | null;
+    clearanceBuckets?: LocalSaleRow[];
     settingFields?: LocalSaleRow[];
   }>;
   inventoryCatalogueTotals?: (branchId: string) => Promise<

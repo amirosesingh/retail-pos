@@ -1,3 +1,4 @@
+import { useCampaignTime } from "@/lib/use-campaign-time";
 import { priceItemSales, itemSaleOffers } from "@/lib/item-sales";
 import { posDayKey as offerDayKey } from "@/lib/time-zone";
 import { posDateTimeInput, posDateTimeToIso } from "@/lib/time-zone";
@@ -553,9 +554,12 @@ function Register() {
     // The register settings decide whether an out-of-stock item can be sold.
     preventNegativeStock: rules.prevent_negative_stock_sale,
   });
+  const campaignTime = useCampaignTime(state.promotions);
   const tradingDay = offerDayKey();
-  const itemOffers = useMemo(() => itemSaleOffers(state.promotions, tradingDay, currentStore.groupId),
-    [state.promotions, tradingDay, currentStore.groupId]);
+  const currentSaleContext = useRef({ rules: state.promotions, branch: currentStore.id, cluster: currentStore.groupId });
+  currentSaleContext.current = { rules: state.promotions, branch: currentStore.id, cluster: currentStore.groupId };
+  const itemOffers = useMemo(() => itemSaleOffers(state.promotions, tradingDay, currentStore.groupId, currentStore.id, campaignTime),
+    [state.promotions, tradingDay, currentStore.groupId, currentStore.id, campaignTime]);
   const pricedLines = useMemo(() => priceItemSales(rawCartLines, itemOffers), [rawCartLines, itemOffers]);
   const { lines, coupon } = useMemo(
     () => projectReusableCoupon(pricedLines, rawCartCoupon, state.promotions, new Date(), currentStore.groupId),
@@ -638,9 +642,14 @@ function Register() {
   // Recheck wall-clock eligibility at checkout, including tickets held overnight.
   // Never silently charge a different amount: update the cart and require review.
   const validateCouponBeforeCommit = () => {
-    if (offerDayKey() !== tradingDay) {
+    // A pause or edit can arrive while an earlier checkout awaits authorization.
+    const latest = currentSaleContext.current;
+    const currentOffers = itemSaleOffers(latest.rules, offerDayKey(), latest.cluster, latest.branch);
+    const changed = priceItemSales(rawCartLines, currentOffers).some((line, index) =>
+      line.price !== pricedLines[index].price || line.promoId !== pricedLines[index].promoId);
+    if (latest.branch !== currentStore.id || changed || offerDayKey() !== tradingDay) {
       setLines(current => [...current]);
-      toast.info("The trading date changed. Review the current sale prices before charging.");
+      toast.info("Sale prices may have changed. Review the current ticket before charging.");
       return false;
     }
     if (!coupon?.reusable) return true;

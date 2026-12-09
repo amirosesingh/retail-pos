@@ -1,3 +1,5 @@
+import { useCampaignTime } from "@/lib/use-campaign-time";
+import { ClearanceCampaigns } from "@/components/ClearanceCampaigns";
 import { useMembershipTiers } from "@/lib/membership-tiers";
 import { Table } from "@/components/ui/table";
 import { createFileRoute } from "@tanstack/react-router";
@@ -85,7 +87,7 @@ function Promotions() {
   const tiers = useMembershipTiers();
   const TIERS: MemberTier[] = [...new Set([...(tiers.data ?? []).map(tier => tier.name), "Bronze", "Silver", "Gold"])];
   const { state, currentStore, saveItemSales, upsertPromotion, removePromotion, togglePromotion } = usePos();
-  const { can, isAdmin } = useAuth();
+  const { can, isAdmin, canSwitchStores, terminalStoreId, user } = useAuth();
   const { flags, ready: flagsReady } = usePublicFlags();
   const [confirmingDevices, setConfirmingDevices] = useState(false);
   const [draft, setDraft] = useState<Promotion | null>(null);
@@ -113,6 +115,12 @@ function Promotions() {
   const catalogueIds = useMemo(() => new Set(catalogueProducts.map(p => p.id)), [catalogueProducts]);
   const rules = state.promotions.filter(p => p.type !== "code" && (p.type !== "item_sale" ||
     (p.saleProductId && catalogueIds.has(p.saleProductId) && (!p.codeClusterId || p.codeClusterId === currentStore.groupId))));
+
+  const ownBranch = terminalStoreId || user?.storeId || state.currentStoreId;
+  const campaigns = state.promotions.filter(rule => rule.saleCampaign && (canSwitchStores ||
+    (rule.saleCampaign.scope === "BRANCH" && rule.saleCampaign.scopeId === ownBranch)));
+  const allRules = [...rules, ...campaigns];
+  const now = useCampaignTime(state.promotions);
 
   function summary(p: Promotion) {
     switch (p.type) {
@@ -158,13 +166,15 @@ function Promotions() {
           <div>
             <h1 className="text-2xl font-semibold">Promotions & discounts</h1>
             <p className="text-sm text-muted-foreground page-description">
-              {rules.filter((p) => isLive(p)).length} live · {rules.length} rules configured
+              {allRules.filter((p) => isLive(p, new Date(now))).length} live · {allRules.length} rules configured
             </p>
           </div>
           <Button onClick={() => openDraft(blank())}>
             <Plus className="size-4" /> Add promotion / rule
           </Button>
         </header>
+
+        <ClearanceCampaigns rules={campaigns} now={now} />
 
         <div className="overflow-x-auto rounded-lg border border-border">
           <Table tableId="routes/promotions.native#1" clientDataControls={false} className="w-full text-sm">
@@ -257,7 +267,7 @@ function Promotions() {
               {!rules.length && (
                 <tr>
                   <td colSpan={6} className="px-3 py-10 text-center text-muted-foreground">
-                    No promotion rules yet.
+                    No other promotion rules.
                   </td>
                 </tr>
               )}
@@ -287,7 +297,7 @@ function Promotions() {
                   ariaLabel="Promo type"
                   value={draft.type}
                   onChange={(v) => setDraft({ ...draft, type: v as PromoType, ...(v === "item_sale" ? { valueType: "percent" as const } : {}) })}
-                  options={(Object.keys(typeLabel) as PromoType[]).filter((t) => t !== "code" && (!draftContext.original || (t === "item_sale") === (draftContext.original.type === "item_sale"))).map((t) => ({
+                  options={(Object.keys(typeLabel) as PromoType[]).filter((t) => t !== "code" && (t !== "item_sale" || !!draftContext.original) && (!draftContext.original || (t === "item_sale") === (draftContext.original.type === "item_sale"))).map((t) => ({
                     value: t,
                     label: typeLabel[t],
                   }))}

@@ -1,5 +1,6 @@
+import { useCampaignTime } from "@/lib/use-campaign-time";
 import { itemSaleOffers, itemSalePrice } from "@/lib/item-sales";
-import { posDayKey as offerDayKey } from "@/lib/time-zone";
+import { formatDateTime as posCampaignDate, posDayKey as offerDayKey } from "@/lib/time-zone";
 import { canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -232,8 +233,9 @@ function Inventory() {
   const [columnControlsTarget, setColumnControlsTarget] = useState<HTMLDivElement | null>(null);
   const [skuFilter, setSkuFilter] = useState("");
   const [costReviewOnly, setCostReviewOnly] = useState(false);
+  const campaignTime = useCampaignTime(state.promotions);
   const day = offerDayKey();
-  const saleOffers = useMemo(() => itemSaleOffers(state.promotions, day, currentStore.groupId), [state.promotions, day, currentStore.groupId]);
+  const saleOffers = useMemo(() => itemSaleOffers(state.promotions, day, currentStore.groupId, currentStore.id, campaignTime), [state.promotions, day, currentStore.groupId, currentStore.id, campaignTime]);
   const [saleOnly, setSaleOnly] = useState(false);
   const [stockFilter, setStockFilter] = useState("all");
   const [minPrice, setMinPrice] = useState("");
@@ -1335,6 +1337,7 @@ function Inventory() {
                     {offer ? <details>
                       <summary className="cursor-pointer text-primary">On sale · {money(sellingPrice)}</summary>
                       <span>{offer.name} · {offer.value}% off {money(p.price)}
+                        {offer.saleCampaign?.endsAt && ` · ends ${posCampaignDate(offer.saleCampaign.endsAt)}`}
                         {offer.endDate && ` · through ${offer.endDate}`}</span>
                     </details> : money(p.price)}
                   </TableCell>

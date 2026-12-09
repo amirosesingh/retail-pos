@@ -1,3 +1,4 @@
+import { CLEARANCE_BUCKET, clearanceFromBuckets } from "@/lib/clearance-campaign";
 import { productReadColumns, canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { readShiftSharing } from '@/lib/shift-sharing-policy';
 import { createProductProjectionReader, VERIFIED_RECEIVING_CATALOGUE } from "@/lib/product-projection";
@@ -1442,6 +1443,7 @@ export async function loadCloudState(
     members,
     sales,
     promotions,
+    clearanceBuckets,
     settings,
     settingFields,
     stores,
@@ -1480,6 +1482,9 @@ export async function loadCloudState(
       .is("deleted_at", null)
       .order("updated_at", { ascending: false }).order("id").range(from, to)),
 
+    readAllPages<Row>((from,to,count) => authenticatedClient.from("settings_scoped")
+      .select("scope,scope_id,key,value", count ? {count:"exact"} : {}).eq("key",CLEARANCE_BUCKET)
+      .order("scope").order("scope_id").range(from,to)),
     // Publish the small identity row as soon as it answers; the catalogue can
     // take many pages, and the shell should not show a placeholder meanwhile.
     authenticatedClient
@@ -1529,6 +1534,7 @@ export async function loadCloudState(
     priceOverrides.error ||
     members.error ||
     sales.error ||
+    clearanceBuckets.error || (clearanceBuckets.capped ? new Error("Clearance catalogue is incomplete.") : null) ||
     promotions.error || (promotions.capped ? new Error("Promotion catalogue is incomplete.") : null) ||
     settings.error ||
     settingFields.error ||
@@ -1557,7 +1563,7 @@ export async function loadCloudState(
     ),
     members: (members.data ?? []).map((m) => rowToMember(m, tierName)),
     sales: (sales.data ?? []).map(rowToSale),
-    promotions: (promotions.data ?? []).map(rowToPromotion),
+    promotions: [...(promotions.data ?? []).map(rowToPromotion), ...clearanceFromBuckets(clearanceBuckets.data ?? [])],
     settings: rowToSettings(applySettingsFields(settings.data as Row | null, settingFields.data)),
     stores: stores.ok ? stores.stores : [],
     shifts: ((shifts.data as Row[] | null) ?? []).map(rowToShift),
@@ -1704,7 +1710,7 @@ async function loadLocalState(cause: unknown, showProgress = false): Promise<Clo
     products: (result.products ?? []).map(rowToProduct),
     members: (result.members ?? []).map((row) => rowToMember(row, tierName)),
     sales: (result.sales ?? []).map(rowToSale),
-    promotions: (result.promotions ?? []).map(rowToPromotion),
+    promotions: [...(result.promotions ?? []).map(rowToPromotion), ...clearanceFromBuckets(result.clearanceBuckets ?? [])],
     settings: rowToSettings(
       applySettingsFields(
         (result.settings as Row | null) ?? null,

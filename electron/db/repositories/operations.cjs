@@ -86,6 +86,8 @@ class OperationsRepository {
       if (op.rows) op.rows = normalizeUuidFields(op.rows);
       if (op.values) op.values = normalizeUuidFields(op.values);
       if (op.match) op.match = normalizeUuidFields(op.match);
+      if (op.table === "settings_scoped" && [...(op.rows ?? []), op.values, op.match].some(r => String(r?.key ?? "").trimEnd().toLowerCase() === "clearance_campaigns_v1"))
+        throw new Error("Use Marketing to update a clearance campaign online.");
       const table = this.tables.get(op?.table);
       if (!table) throw new Error("Unsupported business table.");
       if (["settings_scoped", "settings_overrides"].includes(op.table)) {
@@ -553,7 +555,8 @@ class OperationsRepository {
     const where = match.map(([column, value], index) => value === null ? `[${column}] IS NULL` : `[${column}]=@m${index}`).join(" AND ");
     let query, declaration;
     const ownership = financialStock ? rendererReadBranchPredicate(this.registry, table, "source") : this.branchPredicate(table, "source");
-    const restrictedWhere = `${where}${ownership ? ` AND (${ownership})` : ""}`;
+    const writableSetting = op.table === "settings_scoped" ? " AND source.[key]<>N'clearance_campaigns_v1'" : "";
+    const restrictedWhere = `${where}${ownership ? ` AND (${ownership})` : ""}${writableSetting}`;
     if (op.kind === "delete" && table.deleteRule === "tombstone" && table.columns.some((column) => column.sqlServerColumn === "deleted_at")) {
       request.input("deletedAt", new Date().toISOString());
       const setters = ["[deleted_at]=@deletedAt"];
@@ -866,6 +869,10 @@ class OperationsRepository {
         .input("branch", String(branchId ?? ""))
         .input("terminal", String(terminalId ?? ""))
         .query(`SELECT TOP (200) * FROM dbo.settings_scoped source WHERE [key] LIKE N'pos_field:%' AND [scope]=N'GLOBAL' AND [scope_id]=N'' AND ${scope} ORDER BY [key];`);
+      const campaigns = await this.pool().request()
+        .input("branch", String(branchId ?? "")).input("terminal", String(terminalId ?? ""))
+        .query(`SELECT [scope],scope_id,[key],[value] FROM dbo.settings_scoped source WHERE [key]=N'clearance_campaigns_v1' AND ${scope};`);
+      output.clearanceBuckets = (campaigns.recordset ?? []).map(row => toRendererRow(table,row));
       output.settingFields = (result.recordset ?? []).map((row) =>
         toRendererRow(table, row));
     }
