@@ -72,6 +72,7 @@ describe("route guards", () => {
       expect(NAV).toContain(`to: "${path}"`);
     }
     expect(NAV).toContain('"/settings": "can_access_pos_settings"');
+    expect(routePermissionForPath("/marketing")).toBe("can_manage_promotions");
   });
 
   it("uses one route permission registry instead of a second AppShell map", () => {
