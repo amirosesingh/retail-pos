@@ -297,7 +297,10 @@ function Inventory() {
     return state.products.filter((p) => {
       if (!catalogueVisible(p, state.currentStoreId)) return false;
       if (!searchingBothViews && branchInventoryArchived(p, state.currentStoreId) !== showArchived) return false;
-      if (saleOnly && !saleOffers.has(p.id)) return false;
+      const offer = saleOffers.get(p.id);
+      if (saleOnly && !offer) return false;
+      const sellingPrice = offer ? itemSalePrice(p.price, offer.value!) : p.price;
+      const margin = inventoryUnitMargin(p, state.settings.integrations.totalUnitCost, sellingPrice);
       if (catFilter !== "all" && p.category !== catFilter) return false;
       if (groupFilter !== "all" && (p.group ?? "") !== groupFilter) return false;
       if (subFilter !== "all" && (p.subCategory ?? "") !== subFilter) return false;
@@ -314,8 +317,8 @@ function Inventory() {
         "Sub-category": p.subCategory || "—",
         "Purchase Cost": `${Number.isFinite(p.cost) ? `${p.cost} ${money(p.cost)}` : "—"} ${needsCostReview(p.cost) ? "Review" : ""}`,
         "Total Unit Cost": `${unitCost === null ? "—" : `${unitCost} ${money(unitCost)}`} ${state.settings.integrations.totalUnitCost?.overrides?.[p.id] ? "Custom" : "Default"}`,
-        Price: `${p.price} ${money(p.price)}`,
-        Margin: inventoryUnitMargin(p, state.settings.integrations.totalUnitCost) === null ? "—" : `${Math.round(inventoryUnitMargin(p, state.settings.integrations.totalUnitCost)!)}%`,
+        Price: `${sellingPrice} ${money(sellingPrice)}`,
+        Margin: margin === null ? "—" : `${Math.round(margin)}%`,
         [`Stock · ${currentStore.code}`]: `${branchStock} in stock${branchStock < 0 ? " Negative stock" : ""}`,
         "Other stores": sources.length ? `Other Sources: ${sources.length} Total Available: ${sources.reduce((sum, store) => sum + stockAt(p, store.id), 0)} ${p.unit ?? "pcs"} ${sources.map(store => `${store.name} ${store.code} ${stockAt(p, store.id)}`).join(" ")}` : "No available sources",
       };
@@ -329,9 +332,8 @@ function Inventory() {
       if (stockFilter === "low" && !isLowStock(branchStock, p.reorderLevel)) return false;
       if (stockFilter === "negative" && branchStock >= 0) return false;
       if (showMoney && costReviewOnly && !needsCostReview(p.cost)) return false;
-      if (minPrice !== "" && p.price < Number(minPrice)) return false;
-      if (maxPrice !== "" && p.price > Number(maxPrice)) return false;
-      const margin = inventoryUnitMargin(p, state.settings.integrations.totalUnitCost);
+      if (minPrice !== "" && sellingPrice < Number(minPrice)) return false;
+      if (maxPrice !== "" && sellingPrice > Number(maxPrice)) return false;
       if (minMargin !== "" && (margin === null || margin < Number(minMargin))) return false;
       if (!needle) return true;
       // Cheapest fields first — most searches stop on the name.
@@ -1291,8 +1293,11 @@ function Inventory() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {pageRows.map((p) => (
-                <TableRow key={p.id} data-expanded={expandedProducts.includes(p.id)}>
+              {pageRows.map((p) => {
+                const offer = saleOffers.get(p.id);
+                const sellingPrice = offer ? itemSalePrice(p.price, offer.value!) : p.price;
+                const margin = inventoryUnitMargin(p, state.settings.integrations.totalUnitCost, sellingPrice);
+                return <TableRow key={p.id} data-expanded={expandedProducts.includes(p.id)}>
                   <TableCell className="inventory-selection">
                     <Checkbox
                       checked={selected.includes(p.id)}
@@ -1327,15 +1332,15 @@ function Inventory() {
                     <span className="block text-[10px] text-muted-foreground">{state.settings.integrations.totalUnitCost?.overrides?.[p.id] ? "Custom" : "Default"}</span>
                   </TableCell>}
                   <TableCell className="numeric text-right">
-                    {saleOffers.has(p.id) ? <details>
-                      <summary className="cursor-pointer text-primary">On sale · {money(itemSalePrice(p.price, saleOffers.get(p.id)!.value!))}</summary>
-                      <span>{saleOffers.get(p.id)!.name} · {saleOffers.get(p.id)!.value}% off {money(p.price)}
-                        {saleOffers.get(p.id)!.endDate && ` · through ${saleOffers.get(p.id)!.endDate}`}</span>
+                    {offer ? <details>
+                      <summary className="cursor-pointer text-primary">On sale · {money(sellingPrice)}</summary>
+                      <span>{offer.name} · {offer.value}% off {money(p.price)}
+                        {offer.endDate && ` · through ${offer.endDate}`}</span>
                     </details> : money(p.price)}
                   </TableCell>
                   {showMoney && (
                     <TableCell className="inventory-detail numeric text-right text-accent">
-                      {inventoryUnitMargin(p, state.settings.integrations.totalUnitCost) === null ? "—" : `${Math.round(inventoryUnitMargin(p, state.settings.integrations.totalUnitCost)!)}%`}
+                      {margin === null ? "—" : `${Math.round(margin)}%`}
                     </TableCell>
                   )}
                   {canEcom && (
@@ -1444,8 +1449,8 @@ function Inventory() {
                       </Button>
                     )}
                   </TableCell>
-                </TableRow>
-              ))}
+                </TableRow>;
+              })}
             </TableBody>
           </Table>
           <TablePagination

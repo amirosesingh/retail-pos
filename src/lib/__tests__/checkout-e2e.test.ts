@@ -51,6 +51,7 @@ import {
 } from "@/core/api/pos-db";
 import { setPreferredDatabaseMode, setStartupOnlineMode } from "@/core/local-db/db-mode";
 import type { Member, Product, Sale } from "@/core/types/pos-types";
+import { itemSaleOffers, priceItemSales } from "../item-sales";
 import { cancelBookingAuthoritative, collectBookingPayment, commitBookingHandover } from "../booking-collection";
 
 const sale = (over: Partial<Sale> = {}): Sale =>
@@ -356,6 +357,29 @@ describe("checkout commit", () => {
     expect(saleArgs()?.["_items"]).toHaveLength(1);
     expect(saleArgs()?.["_payments"]).toHaveLength(1);
     expect(saleArgs()?.["_movements"]).toHaveLength(1);
+  });
+
+  it("posts only the discounted tender, receipt line and ordinary stock movement on both adapters", async () => {
+    const ruleId = "33333333-3333-4333-8333-333333333333";
+    const offers = itemSaleOffers([{ id: ruleId, type: "item_sale", name: "Clearance",
+      active: true, saleProductId: "p1", value: 40, valueType: "percent" }], "2026-12-01");
+    const ticket = sale({ lines: priceItemSales(sale().lines, offers), subtotal: 60, total: 60, paid: 60 });
+    const chargedItem = { product_id: "p1", unit_price: 60, promo_id: ruleId, discount_amount: 0 };
+    const movement = { product_id: "p1", quantity_delta: -1 };
+    await expect(db.commitSale(ticket, [], null)).resolves.toBe("cloud");
+    const cloud = saleArgs()!;
+    expect(cloud._items).toEqual([expect.objectContaining(chargedItem)]);
+    expect(cloud._payments).toEqual([expect.objectContaining({ amount: 60 })]);
+    expect(cloud._movements).toEqual([expect.objectContaining(movement)]);
+
+    platform.offlineFirst = true;
+    setPreferredDatabaseMode("local");
+    await expect(db.commitSale(ticket, [], null)).resolves.toBe("local");
+    const operations = localAggregate.mock.calls[0][0].operations as Array<{ table: string; rows?: unknown[] }>;
+    const rows = (table: string) => operations.filter(op => op.table === table).flatMap(op => op.rows ?? []);
+    expect(rows("sale_items")).toEqual([expect.objectContaining(chargedItem)]);
+    expect(rows("payment_transactions")).toEqual([expect.objectContaining({ amount: 60 })]);
+    expect(rows("item_activity_logs")).toEqual([expect.objectContaining(movement)]);
   });
 
   it("records only the old-POS exchange difference and both stock movements", async () => {
