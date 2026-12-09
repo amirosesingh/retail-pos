@@ -42,6 +42,10 @@ policy conflict with the owner rather than silently broadening authority.
 | T23 | Download updates independently of sign-in and sync completion. Install through the safe-update barrier; preserve registration, credentials, pending transactions, receipts and checkpoints. Resume eligible sync after restart. |
 | T24 | Updates preserve device data. An explicit uninstall-cleanup choice explains what it removes and protects unresolved transactions through the approved recovery/backup process. Never treat reinstall or cache deletion as an ordinary repair of unreadable registration. |
 
+For Bill Search & History, the entry checkbox includes the existing sales-report
+read permission. Show the Reports dependency when hidden. Ordinary receipt
+reprints and shift-report reprints each require their own action grant.
+
 T10 means the device must already hold verified synchronized authorization; the
 person need not have previously signed in there. Download only the terminal's
 authorized staff projection, including selected approvers where applicable under

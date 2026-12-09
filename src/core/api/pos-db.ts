@@ -779,7 +779,6 @@ const SALE_COLUMNS_BASE =
   "discount_amount, tax_amount, total_amount, paid_amount, change_amount, payment_type, " +
   "payments, points_earned, is_refunded, original_bill_number, exchanged_to_bill_number, " +
   "exchange_credit, coupon_code, coupon_promo_id, coupon_scope, coupon_discount, created_at, " +
-  "store_name_snapshot, store_address_snapshot, " +
   "sale_items(id, product_id, product_name, variant_code, unit_price, quantity, tax_rate, discount_percent, " +
   "discount_amount, is_return, is_foc, promo_id, coupon_code, coupon_discount, unit_cost)";
 
@@ -921,9 +920,34 @@ export async function findReceiptExact(
   const lookup = value.trim();
   if (!lookup || !branchId) return null;
   const local = localDb();
-  if (!local?.findReceipt) return null;
+  if (!local || effectiveDatabaseMode() === "online") {
+    const client = await authenticatedExternalClientSnapshot();
+    if (!client) throw new Error("Sign in to look up a receipt in branch history.");
+    const fields = ["bill_number"];
+    if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(lookup)) {
+      fields.push("id");
+      if (hasClientTxnColumn) fields.push("client_transaction_id");
+    }
+    for (const field of fields) {
+      if (field === "client_transaction_id" && !hasClientTxnColumn) continue;
+      const read = () => client.from("sales").select(saleColumns()).eq("store_id", branchId).eq(field, lookup).limit(2);
+      let result = await read();
+      while (result.error && isMissingTxnColumn(result.error.message)) {
+        const previous = saleColumns();
+        forgetTxnColumn(result.error.message);
+        if (previous === saleColumns() || (field === "client_transaction_id" && !hasClientTxnColumn)) break;
+        result = await read();
+      }
+      if (field === "client_transaction_id" && !hasClientTxnColumn) continue;
+      if (result.error) throw new Error(result.error.message);
+      if ((result.data?.length ?? 0) > 1) throw new Error("Several receipts match. Search by sale ID.");
+      if (result.data?.length) return { source: "cloud", sale: rowToSale(result.data[0] as unknown as Row) };
+    }
+    return null;
+  }
+  if (!local.findReceipt) throw new Error("The local receipt reader is unavailable.");
   const state = await local.database?.getState?.().catch(() => null);
-  if (!state?.connected) return null;
+  if (!state?.connected) throw new Error("Connect to the configured local database to look up a receipt.");
   const { sessionToken, cashierToken, accessToken } = await readCredentials();
   const result = await local.findReceipt(lookup, branchId, {
     sessionToken,

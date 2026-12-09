@@ -515,6 +515,13 @@
   approval requirements. General instructions to finish quickly do not authorize
   live data repairs, billing changes, security bypasses or unreviewed releases.
 
+## Staff page entry and receipt actions
+
+- Show effective entry as a checkbox. Before granting a shared prerequisite,
+  identify its permission and any page whose saved actions will become effective.
+  Turning off one page preserves separately granted actions on other pages.
+  Render receipt and shift-report printing only for the matching grant.
+
 ## Approved page workflows, staff permissions and Settings
 
 - Follow the owner-approved [POS workflow rules](docs/pos-workflow-rules.md)

@@ -51,6 +51,7 @@ import {
   saveRecordEditHistory,
 } from "@/lib/record-edit-flow";
 import { billCorrectionTotals } from "@/lib/bill-correction";
+import { canRequestApproval } from "@/lib/authorization";
 import { useManagerGate } from "@/lib/manager-gate";
 import { AddMissedBillDialog } from "@/platforms/web/components/pos/AddMissedBillDialog";
 import { HistoryDateNavigation } from "@/platforms/web/components/pos/HistoryDateNavigation";
@@ -105,7 +106,10 @@ function ReceiptVault() {
   const [scope, setScope] = useState<"shift" | "range" | "all">("shift");
   const [fromDate, setFromDate] = useState(() => storeDay());
   const [toDate, setToDate] = useState(() => storeDay());
-  const [template, setTemplate] = useState<Template>("standard");
+  const [chosenTemplate, setTemplate] = useState<Template>("standard");
+  const mayViewShiftReport = can("can_shift_report_reprint");
+  const template = chosenTemplate === "zreport" && !mayViewShiftReport ? "standard" : chosenTemplate;
+  const mayPrint = template === "zreport" ? mayViewShiftReport : can("can_reprint_bill");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
@@ -210,7 +214,7 @@ function ReceiptVault() {
       setScope("all");
       if (found.source === "cloud") {
         setCloudHistory((previous) => new Set(previous).add(found.sale.id));
-        toast.success("Receipt retrieved from cloud history and verified locally");
+        toast.success("Receipt retrieved from branch history");
       }
     } catch (error) {
       notifyError(error, "Finding receipt");
@@ -236,12 +240,19 @@ function ReceiptVault() {
     if (!q) return true;
     return (
       s.receiptNo.toLowerCase().includes(q) ||
+      s.id.toLowerCase() === q || s.clientTxnId?.toLowerCase() === q ||
       s.cashier.toLowerCase().includes(q) ||
       s.lines.some((l) => l.name.toLowerCase().includes(q))
     );
   });
 
   const selected: Sale | null = rows.find((s) => s.id === selectedId) ?? rows[0] ?? null;
+  const refundRule = authorizationRules.refund;
+  const refundRole = user?.roles.includes("admin") ? "admin" : user?.roles.includes("manager") ? "manager" : user?.metaRole ?? user?.role;
+  const mayStartRefund = can("can_process_refund") || (!!refundRule?.isEnabled && (
+    refundRule.mode === "pin" || refundRule.mode === "either" ||
+    canRequestApproval(refundRule, { userId: user?.staffId, role: refundRole })
+  )) || !!(selected && hasUncertainRefundSale?.(selected.id, selected));
   const retryingCorrectionAudit = pendingCorrectionAudit?.input.recordId === selected?.id;
   const retryingCorrectionHold = pendingCorrectionHold?.saleId === selected?.id;
 
@@ -289,7 +300,7 @@ function ReceiptVault() {
   }, [selected, template, member, shift, state.sales]);
 
   function print() {
-    if (!selected) return;
+    if (!selected || !mayPrint) return;
     if (template === "zreport") {
       if (!shift) {
         toast.error("No shift record linked to this receipt");
@@ -310,7 +321,7 @@ function ReceiptVault() {
   }
 
   async function openCancel() {
-    if (!selected) return;
+    if (!selected || !mayStartRefund) return;
     if (
       (authorizationRules.refund?.mode ?? "none") === "none" &&
       !(await requirePermission("can_process_refund"))
@@ -657,7 +668,7 @@ function ReceiptVault() {
 
           <aside className="space-y-3">
             <div className="grid gap-2">
-              {TEMPLATES.map((t) => (
+              {TEMPLATES.filter(t => t.key !== "zreport" || mayViewShiftReport).map((t) => (
                 <button
                   key={t.key}
                   onClick={() => setTemplate(t.key)}
@@ -673,9 +684,9 @@ function ReceiptVault() {
               ))}
             </div>
 
-            <Button className="w-full" disabled={!selected} onClick={print}>
+            {mayPrint && <Button className="w-full" disabled={!selected} onClick={print}>
               <Printer className="size-4" /> Print this template
-            </Button>
+            </Button>}
 
             <div className="grid gap-2 rounded-lg border border-border bg-card p-3">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -725,7 +736,7 @@ function ReceiptVault() {
                   </Button>
                 </>
               )}
-              <Button
+              {mayStartRefund && <Button
                 variant="outline"
                 className="w-full justify-start text-destructive hover:text-destructive"
                 disabled={!selected || (selected.refunded && !hasUncertainRefundSale?.(selected.id, selected))}
@@ -733,7 +744,7 @@ function ReceiptVault() {
               >
                 <Ban className="size-4" />
                 {selected && hasUncertainRefundSale?.(selected.id, selected) ? "Confirm saved cancellation" : selected?.refunded ? "Bill already cancelled" : "Cancel this bill"}
-              </Button>
+              </Button>}
               <RefundApprovalRecovery sale={selected} branchId={currentStore.id} />
             </div>
 
