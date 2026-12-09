@@ -86,6 +86,8 @@ class OperationsRepository {
       if (op.rows) op.rows = normalizeUuidFields(op.rows);
       if (op.values) op.values = normalizeUuidFields(op.values);
       if (op.match) op.match = normalizeUuidFields(op.match);
+      if (op.table === "settings_scoped" && [...(op.rows ?? []), op.values, op.match].some(r => r?.key === "clearance_campaigns_v1"))
+        throw new Error("Use Marketing to update a clearance campaign online.");
       const table = this.tables.get(op?.table);
       if (!table) throw new Error("Unsupported business table.");
       if (["settings_scoped", "settings_overrides"].includes(op.table)) {
@@ -866,6 +868,10 @@ class OperationsRepository {
         .input("branch", String(branchId ?? ""))
         .input("terminal", String(terminalId ?? ""))
         .query(`SELECT TOP (200) * FROM dbo.settings_scoped source WHERE [key] LIKE N'pos_field:%' AND [scope]=N'GLOBAL' AND [scope_id]=N'' AND ${scope} ORDER BY [key];`);
+      const campaigns = await this.pool().request()
+        .input("branch", String(branchId ?? "")).input("terminal", String(terminalId ?? ""))
+        .query(`SELECT [scope],scope_id,[key],[value] FROM dbo.settings_scoped source WHERE [key]=N'clearance_campaigns_v1' AND ${scope};`);
+      output.clearanceBuckets = (campaigns.recordset ?? []).map(row => toRendererRow(table,row));
       output.settingFields = (result.recordset ?? []).map((row) =>
         toRendererRow(table, row));
     }

@@ -1,3 +1,5 @@
+import { CLEARANCE_BUCKET, clearanceFromBuckets, campaignPromotion, type ClearanceEdit } from "./clearance-campaign";
+import { saveClearanceOnline } from "./clearance-client";
 import { preserveSessionDrafts } from "./session-draft";
 import { effectiveOperatingShiftSharing, operatingShiftAllowed, readShiftSharing, subscribeShiftSharing } from './shift-sharing-policy';
 import { branchReadApplies, latestOpenShiftForBranch, reconcileActiveShiftRows, shiftIsOpenForBranch } from "./branch-shift-state";
@@ -442,6 +444,7 @@ type Ctx = {
   upsertMember: (member: Member) => Promise<CommitTarget>;
   removeMember: (id: string) => Promise<void>;
   upsertPromotion: (promotion: Promotion) => Promise<CommitTarget>;
+  saveClearanceCampaign: (edit: ClearanceEdit) => Promise<void>;
   saveItemSales: (rules: Promotion[]) => Promise<CommitTarget>;
   removePromotion: (id: string) => Promise<void>;
   togglePromotion: (id: string, active: boolean) => Promise<void>;
@@ -1653,6 +1656,26 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const sharedSettingsReady = snapshotRefreshReady(readsReady, loadPhase, readIdentity, snapshotIdentity);
   const sharedSettingsReadyRef = useRef(sharedSettingsReady);
   sharedSettingsReadyRef.current = sharedSettingsReady;
+  // Pull just the authorized pricing configuration when another register changes it.
+  const campaignWriteVersion=useRef(0);
+  useEffect(()=>{
+    if (!sharedSettingsReady) return;
+    let cancelled=false;
+    const epoch=sessionEpoch();
+    const off=subscribeSettingsRefresh(async ()=>{
+      const version=campaignWriteVersion.current;
+      const {routedQuery}=await import("@/core/api/db-query");
+      const rows=await routedQuery("settings_scoped",{columns:"scope,scope_id,key,value",match:{key:CLEARANCE_BUCKET}});
+      const campaigns=clearanceFromBuckets(rows);
+      setState(current=>{
+        if(cancelled || epoch!==sessionEpoch() || version!==campaignWriteVersion.current) return current;
+        const existing=current.promotions.filter(rule=>rule.saleCampaign);
+        if(hasSameValue(existing,campaigns)) return current;
+        return {...current,promotions:[...current.promotions.filter(rule=>!rule.saleCampaign),...campaigns]};
+      });
+    }, change=>change.table==="settings_scoped" || ["desktop:pull-complete","reconnect","realtime:subscribed"].includes(change.reason));
+    return ()=>{cancelled=true;off();};
+  },[sharedSettingsReady,readIdentity]);
   const sharedSettingsReader = useRef<ReturnType<typeof createSettingsStartupRefresh> | null>(null);
   useEffect(() => {
     if (!signedIn) return;
@@ -3677,6 +3700,19 @@ export function PosProvider({ children }: { children: ReactNode }) {
     return target;
   }, []);
 
+  const saveClearanceCampaign = useCallback(async (edit: ClearanceEdit) => {
+    if (!can("can_manage_promotions")) throw new Error("Promotion management permission is required.");
+    const epoch=sessionEpoch(), identity=recoveryIdentity.current;
+    await saveClearanceOnline(edit);
+    if (epoch!==sessionEpoch() || identity!==recoveryIdentity.current) return;
+    campaignWriteVersion.current++;
+    const promotion=campaignPromotion(edit.id,edit.target,edit.value);
+    setState(current => ({...current, promotions:[promotion,...current.promotions.filter(p=>p.id!==edit.id)]}));
+    logger.log("promotion","Clearance campaign saved","settings_scoped",{
+      campaignId:edit.id, scope:edit.target.scope, location:edit.target.scopeId, items:edit.value.productIds.length, active:edit.value.active,
+    });
+  },[can]);
+
   const saveItemSales = useCallback(async (rules: Promotion[]) => {
     if (!can("can_manage_promotions")) throw new Error("Promotion management permission is required.");
     const target = await db.commitItemSales(rules);
@@ -4532,6 +4568,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     removeMember,
     upsertPromotion,
     saveItemSales,
+    saveClearanceCampaign,
     removePromotion,
     togglePromotion,
     updateSettings,

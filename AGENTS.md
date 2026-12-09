@@ -853,3 +853,16 @@ that device builds require. The guard lives in
   defects, executed checks/results, remaining risks, unverified behavior and
   recovery instructions. Do not claim a full system or security scan passed
   unless its requested scope was actually completed.
+
+
+## Clearance campaigns
+
+- Keep the campaign identity, selected catalogue items, percentage, enabled switch
+  and business-time schedule together. Apply a branch campaign only to that
+  branch and a cluster campaign only to its member branches. Recheck the scope,
+  permission, item membership and previous revision on save.
+- Apply the automatic price from the inclusive start until the exclusive end.
+  An offline till follows the most recent synchronized schedule and receives
+  manual pauses on reconnect. Keep existing item-sale rules and receipt prices.
+  Configuration changes create no financial or stock movement. Checkout records
+  the actual net sale and its ordinary stock movement once.

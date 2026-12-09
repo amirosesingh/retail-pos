@@ -1,3 +1,4 @@
+import { ClearanceCampaigns } from "@/components/ClearanceCampaigns";
 import { useMembershipTiers } from "@/lib/membership-tiers";
 import { Table } from "@/components/ui/table";
 import { createFileRoute } from "@tanstack/react-router";
@@ -166,6 +167,8 @@ function Promotions() {
           </Button>
         </header>
 
+        <ClearanceCampaigns />
+
         <div className="overflow-x-auto rounded-lg border border-border">
           <Table tableId="routes/promotions.native#1" clientDataControls={false} className="w-full text-sm">
             <thead className="bg-surface-2 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
@@ -287,7 +290,7 @@ function Promotions() {
                   ariaLabel="Promo type"
                   value={draft.type}
                   onChange={(v) => setDraft({ ...draft, type: v as PromoType, ...(v === "item_sale" ? { valueType: "percent" as const } : {}) })}
-                  options={(Object.keys(typeLabel) as PromoType[]).filter((t) => t !== "code" && (!draftContext.original || (t === "item_sale") === (draftContext.original.type === "item_sale"))).map((t) => ({
+                  options={(Object.keys(typeLabel) as PromoType[]).filter((t) => t !== "code" && (t !== "item_sale" || !!draftContext.original) && (!draftContext.original || (t === "item_sale") === (draftContext.original.type === "item_sale"))).map((t) => ({
                     value: t,
                     label: typeLabel[t],
                   }))}

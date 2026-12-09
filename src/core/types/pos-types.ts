@@ -1276,6 +1276,7 @@ export type Promotion = {
   minBill?: number;
   /** Catalogue product receiving a selected-item sale price. */
   saleProductId?: string;
+  saleCampaign?: import("@/lib/clearance-campaign").ClearanceCampaign;
   /** foc: product handed out for free */
   focProductId?: string;
   /** foc: how many units */
