@@ -14,7 +14,6 @@ import {
   posDateTimeInput,
   posDateTimeToIso,
 } from "@/lib/time-zone";
-import { useCampaignTime } from "@/lib/use-campaign-time";
 import { CLEARANCE_CLIENTS_READY, usePublicFlags, setPublicFlag } from "@/lib/public-flags";
 import type { Promotion } from "@/core/types/pos-types";
 import { notifyError } from "@/lib/notify";
@@ -38,7 +37,7 @@ function editFor(rule: Promotion): ClearanceEdit {
   };
 }
 
-export function ClearanceCampaigns() {
+export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: number }) {
   const { state, saveClearanceCampaign } = usePos();
   const { isAdmin, canSwitchStores, terminalStoreId, user } = useAuth();
   const groups = useStoreGroups();
@@ -49,7 +48,6 @@ export function ClearanceCampaigns() {
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const uncertainToggle = useRef<ClearanceEdit | null>(null);
-  const now = useCampaignTime(state.promotions);
   const ownBranch = terminalStoreId || user?.storeId || state.currentStoreId;
   const branches = state.stores.filter(
     (s) => s.active !== false && !s.archivedAt && (canSwitchStores || s.id === ownBranch),
@@ -58,12 +56,6 @@ export function ClearanceCampaigns() {
     scope === "BRANCH"
       ? (state.stores.find((s) => s.id === id)?.name ?? id)
       : groupName(groups, id);
-  const rules = state.promotions.filter(
-    (r) =>
-      r.saleCampaign &&
-      (canSwitchStores ||
-        (r.saleCampaign.scope === "BRANCH" && r.saleCampaign.scopeId === ownBranch)),
-  );
   const eligible = useMemo(() => {
     if (!draft) return [];
     const visible = createCatalogueVisibility(state.settings, state.stores, state.transfers);
@@ -257,7 +249,17 @@ export function ClearanceCampaigns() {
               className="space-y-3"
               onSubmit={(e) => {
                 e.preventDefault();
-                void save(draft, true);
+                const fields = new FormData(e.currentTarget);
+                const instant = (field: "startsAt" | "endsAt") => {
+                  const wallTime = String(fields.get(field) ?? "");
+                  return wallTime ? posDateTimeToIso(wallTime) : null;
+                };
+                try {
+                  const value = { ...draft.value, startsAt: instant("startsAt"), endsAt: instant("endsAt") };
+                  void save({ ...draft, value }, true);
+                } catch (error) {
+                  notifyError(error, "Setting schedule");
+                }
               }}
             >
               <fieldset disabled={busy} className="space-y-3">
@@ -332,16 +334,8 @@ export function ClearanceCampaigns() {
                       {field === "startsAt" ? "Starts (optional)" : "Ends (optional)"}
                       <Input
                         type="datetime-local"
-                        value={draft.value[field] ? posDateTimeInput(draft.value[field]!) : ""}
-                        onChange={(e) => {
-                          try {
-                            setValue({
-                              [field]: e.target.value ? posDateTimeToIso(e.target.value) : null,
-                            });
-                          } catch (error) {
-                            notifyError(error, "Setting schedule");
-                          }
-                        }}
+                        name={field}
+                        defaultValue={draft.value[field] ? posDateTimeInput(draft.value[field]!) : ""}
                       />
                     </label>
                   ))}
