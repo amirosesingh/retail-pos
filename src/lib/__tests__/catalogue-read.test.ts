@@ -36,6 +36,31 @@ describe("count-free product catalogue", () => {
     if (count === 9) expect(limits).toEqual([3, 3, 3, 1]);
   });
 
+  it("keeps reading after a provider returns fewer rows than requested", async () => {
+    const products = Array.from({ length: 2292 }, (_, index) => ({ id: String(index + 1).padStart(6, "0") }));
+    const cursors: string[] = [];
+    const result = await readCataloguePages(async (after, limit) => {
+      cursors.push(after);
+      const providerCap = after === "001000" ? 960 : limit;
+      return { data: products.filter(product => product.id > after).slice(0, providerCap), error: null };
+    }, () => {});
+    expect(result).toEqual({ data: products, total: 2292, capped: false, error: null });
+    expect(cursors).toEqual(["", "001000", "001960", "002292"]);
+  });
+
+  it.each([
+    { data: [{ id: "b" }, { id: "a" }] },
+    { data: [{ id: "a" }, { id: "a" }] },
+    { data: [{ name: "missing ID" }] },
+    { data: null },
+  ])("refuses a malformed catalogue page: %j", async ({ data }) => {
+    const result = await readCataloguePages<{ id?: unknown; name?: string }>(
+      async () => ({ data, error: null }), () => {}, { pageSize: 3 },
+    );
+    expect(result.data).toBeNull();
+    expect(result.error).toBeTruthy();
+  });
+
   it("detects extra rows without exposing an incomplete catalogue as complete", async () => {
     const all = Array.from({ length: 10 }, (_, i) => ({ id: String(i + 1).padStart(4, "0") }));
     const result = await readCataloguePages(async (after, limit) => ({
