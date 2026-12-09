@@ -916,18 +916,32 @@ export const rowToSale = (r: Row): Sale => normalizeUuidFields({
 export async function findReceiptExact(
   value: string,
   branchId: string,
+  options: { historyOnly?: boolean } = {},
 ): Promise<{ sale: Sale; source: "local" | "cloud" } | null> {
   const lookup = value.trim();
   if (!lookup || !branchId) return null;
+  const fields: Array<"bill_number" | "id" | "client_transaction_id"> = ["bill_number"];
+  if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(lookup)) {
+    fields.push("id");
+    if (hasClientTxnColumn) fields.push("client_transaction_id");
+  }
   const local = localDb();
-  if (!local || effectiveDatabaseMode() === "online") {
-    const client = await authenticatedExternalClientSnapshot();
-    if (!client) throw new Error("Sign in to look up a receipt in branch history.");
-    const fields = ["bill_number"];
-    if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(lookup)) {
-      fields.push("id");
-      if (hasClientTxnColumn) fields.push("client_transaction_id");
+  const localMode = !!local && effectiveDatabaseMode() === "local";
+  if (localMode && options.historyOnly && !isManagementDevice()) {
+    if (!local.query) throw new Error("The local receipt reader is unavailable.");
+    // Use the same authorized, branch-scoped reader as the Receipt History list.
+    // A missing archived bill can be viewed online without importing financial rows.
+    for (const field of fields) {
+      const page = await loadSalesPage(branchId, null, 2, { exact: { field, value: lookup } });
+      if (page.rows.length > 1) throw new Error("Several receipts match. Search by sale ID.");
+      if (page.rows.length) return { source: page.source, sale: page.rows[0] };
     }
+  }
+  if (!localMode || options.historyOnly) {
+    const client = await authenticatedExternalClientSnapshot();
+    if (!client) throw new Error(localMode
+      ? "This receipt is outside local history. Connect and sign in to search this branch’s online history."
+      : "Sign in to look up a receipt in branch history.");
     for (const field of fields) {
       if (field === "client_transaction_id" && !hasClientTxnColumn) continue;
       const read = () => client.from("sales").select(saleColumns()).eq("store_id", branchId).eq(field, lookup).limit(2);
@@ -945,7 +959,7 @@ export async function findReceiptExact(
     }
     return null;
   }
-  if (!local.findReceipt) throw new Error("The local receipt reader is unavailable.");
+  if (!local?.findReceipt) throw new Error("The local receipt reader is unavailable.");
   const state = await local.database?.getState?.().catch(() => null);
   if (!state?.connected) throw new Error("Connect to the configured local database to look up a receipt.");
   const { sessionToken, cashierToken, accessToken } = await readCredentials();
@@ -1900,11 +1914,12 @@ export async function loadSalesPage(
   storeId: string,
   cursor: Cursor = null,
   limit = PAGE_SIZE,
-  range?: { from?: string; to?: string; shiftId?: string; source?: "auto" | "cloud" },
+  range?: { from?: string; to?: string; shiftId?: string; source?: "auto" | "cloud";
+    exact?: { field: "bill_number" | "id" | "client_transaction_id"; value: string } },
 ): Promise<Page<Sale> & {source:"local"|"cloud"}> {
   if (range?.source !== "cloud" && localDb()?.query) {
     const heads:Row[] = ((await routedQuery("sales", {
-      match: { store_id: storeId, ...(range?.shiftId ? {shift_id:range.shiftId} : {}) },
+      match: { store_id: storeId, ...(range?.exact ? { [range.exact.field]: range.exact.value } : {}), ...(range?.shiftId ? {shift_id:range.shiftId} : {}) },
       ...(range?.from && range?.to ? { dateRange: { column: "created_at", from: range.from, to: range.to } } : {}),
       orderBy: { column: "created_at", ascending: false },
       ...(cursor ? { cursor: { column: "created_at", value: cursor.ts, id: cursor.id } } : {}),
@@ -1939,6 +1954,7 @@ export async function loadSalesPage(
   const query = () => {
     let q = supabase.from("sales").select(saleColumns());
     if (storeId) q = q.eq("store_id", storeId) as typeof q;
+    if (range?.exact) q = q.eq(range.exact.field, range.exact.value) as typeof q;
     if (range?.shiftId) q = q.eq("shift_id",range.shiftId) as typeof q;
     if (range?.from) q = q.gte("created_at", range.from) as typeof q;
     if (range?.to) q = q.lte("created_at", range.to) as typeof q;

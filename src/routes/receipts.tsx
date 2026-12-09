@@ -203,7 +203,9 @@ function ReceiptVault() {
     const requestedBranch = currentStore.id;
     setFindingExact(true);
     try {
-      const found = await findReceiptExact(query, requestedBranch);
+      const found = await findReceiptExact(query, requestedBranch, {
+        historyOnly: !isAdmin && !can("can_reprint_bill") && !can("can_process_refund"),
+      });
       if (historyBranch.current !== requestedBranch) return;
       if (!found) {
         toast.error("No exact receipt was found for this branch");

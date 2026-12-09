@@ -45,6 +45,9 @@ policy conflict with the owner rather than silently broadening authority.
 For Bill Search & History, the entry checkbox includes the existing sales-report
 read permission. Show the Reports dependency when hidden. Ordinary receipt
 reprints and shift-report reprints each require their own action grant.
+A Windows history-only search uses the branch report reader for retained bills
+and the signed-in branch reader for older online bills. Viewing an archived
+receipt posts no data to the local financial tables.
 
 T10 means the device must already hold verified synchronized authorization; the
 person need not have previously signed in there. Download only the terminal's
