@@ -502,6 +502,7 @@ export { Store };
  * Longest prefix wins so child settings pages may tighten their parent gate.
  */
 const ROUTE_PERMISSION_OVERRIDES: Record<string, PermissionFlag> = {
+  "/marketing": "can_manage_promotions",
   "/reports/items": "can_view_sales_reports",
   "/reports/payments": "can_view_sales_reports",
   "/staff": "can_manage_staff",

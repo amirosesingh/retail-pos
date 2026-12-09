@@ -1,6 +1,8 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { permissionDisplayMatches } from "@/lib/permission-display-groups";
+import { canOpenReportsHub } from "@/platforms/web/components/pos/nav-config";
+import { permittedSettingsCards } from "@/platforms/web/components/pos/settings/use-settings-nav";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PERMISSION_PAGES, pageEnabled, setPageVisibility } from "@/lib/permission-pages";
@@ -26,6 +28,8 @@ export function PermissionHierarchy({ permissions, onChange, admin, busy, search
   const query = search.trim().toLowerCase();
   const toggle = (id: string) => { const next = new Set(expanded); if (next.has(id)) next.delete(id); else next.add(id); onExpandedChange(next); };
   const disabled = admin || busy;
+  const can = (flag: string) => hasPermission(permissions, flag);
+  const routeVisible = (path: string) => userRouteVisible(hidden, path, displayRole ?? null, permissions);
   const sections = PERMISSION_SECTIONS.map(section => ({ ...section, pages: PERMISSION_PAGES.filter(page => section.pageIds.includes(page.id) && (!query || section.label.toLowerCase().includes(query) || permissionPageMatches(page.id, query) || permissionDisplayMatches(page.id, query))) })).filter(section => section.pages.length);
   return <div className="space-y-4">
     <p className="text-xs text-muted-foreground">Main section → page → visible information and allowed actions. Page entry includes the listed prerequisites. Branch assignments are unchanged.</p>
@@ -53,7 +57,10 @@ export function PermissionHierarchy({ permissions, onChange, admin, busy, search
               .flatMap(id => permissionEditableKeys(id))
               .filter(key => permissions[key] && !hasPermission(permissions, key) && !entryKeys.includes(key));
             const ownerOnly = page.routes.length > 0 && page.routes.every(isOwnerOnlyRoute);
-            const entry = admin || (enabled && !ownerOnly && !missingEntry.length && page.routes.filter(path => !isOwnerOnlyRoute(path)).every(path => userRouteVisible(hidden, path, displayRole ?? null, permissions)));
+            const canEnter = page.id === "reports" ? canOpenReportsHub(can)
+              : page.id === "settings" ? permittedSettingsCards(admin, can, routeVisible).length > 0
+              : missingEntry.length === 0;
+            const entry = admin || (enabled && !ownerOnly && canEnter && page.routes.filter(path => !isOwnerOnlyRoute(path)).every(routeVisible));
             const restricted = displayRole && !admin ? [...page.routes.map(path => ({ path, label })), ...subpages]
               .filter(item => !userRouteVisible(hidden, item.path, displayRole, permissions)) : [];
             return <section key={page.id} aria-label={`${label} permissions`} className="rounded-lg border border-border/70">
