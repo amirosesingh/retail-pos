@@ -15,16 +15,24 @@ export async function readCataloguePages<T extends { id?: unknown }>(
     const limit = Math.min(size, ceiling - rows.length || 1);
     const result = await read(afterId, limit);
     if (result.error) return { data: null, error: result.error, total: null, capped: false };
-    const page = result.data ?? [];
+    const page = result.data;
+    if (!Array.isArray(page) || page.length > limit)
+      return { data: null, error: { message: "Product catalogue pagination returned an invalid page." }, total: null, capped: false };
+    if (!page.length)
+      return { data: rows, error: null, total: rows.length, capped: false };
+
+    for (const row of page) {
+      const id = row?.id;
+      if (typeof id !== "string" || id <= afterId)
+        return { data: null, error: { message: "Product catalogue pagination returned an invalid ID cursor." }, total: null, capped: false };
+      afterId = id;
+    }
     if (rows.length === ceiling)
-      return { data: rows, error: null, total: page.length ? null : rows.length, capped: page.length > 0 };
+      return { data: rows, error: null, total: null, capped: true };
+
+    // The provider can enforce a smaller limit than requested. Only a
+    // successful empty page after the last ID establishes the end.
     rows.push(...page);
     report(rows.length, null);
-    if (page.length < limit)
-      return { data: rows, error: null, total: rows.length, capped: false };
-    const lastId = page.at(-1)?.id;
-    if (typeof lastId !== "string" || !lastId || (afterId && lastId <= afterId))
-      return { data: null, error: { message: "Product catalogue pagination returned an invalid ID cursor." }, total: null, capped: false };
-    afterId = lastId;
   }
 }
