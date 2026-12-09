@@ -79,6 +79,7 @@ describe("inventory stock categories and cost review", () => {
     const custom = updateUnitCostRules(settings, "selected", ["item-a"], { percent: 50, amount: 1 });
     expect(inventoryUnitMargin(item, custom)).toBe(20);
     expect(inventoryUnitMargin(product({ id: "item-b", price: 20, cost: 10 }), custom)).toBe(25);
+    expect(inventoryUnitMargin(product({ id: "item-b", price: 20, cost: 10 }), custom, 15)).toBe(0);
     expect(inventoryUnitMargin(product({ id: "item-c", price: 20, cost: 0 }), custom)).toBeNull();
   });
   it("keeps low, zero and negative totals disjoint at reorder boundaries", () => {

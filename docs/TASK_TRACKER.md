@@ -11464,3 +11464,9 @@ Run required checks and verify on Beta Web before staging the scoped Production
 promotion. Beta had no posted receipts during diagnosis. Use a controlled
 fixture for the legacy receipt case as well as hosted zero-stock search.
 PR #514 remains a separate work item.
+
+## 9 December 2026 — Selected-item clearance promotions
+
+An authorized marketer selects multiple catalogue products and a dated percentage offer. Inventory shows the active offer and checkout applies it to qualifying items. Preserve branch eligibility, manual approval rules, historic receipts and the existing sale/stock transaction. Offer maintenance changes pricing configuration only. Verify mixed baskets, expiry, competing offers, refunds and existing clients before rollout.
+
+Verified mixed-basket pricing, return values and scoped promotion sync in disposable tests. The Marketing selection form passed in Chrome at 390 and 1280 pixels. Offer authoring requires a one-time administrator confirmation that the selling fleet supports selected-item sales. A disposable SQL Server check saved the rule without a stock movement, then saved the discounted receipt and payment through the native repositories. Reconnect and exact retry preserved one stock deduction and the pending journal. Installed device and hosted Beta acceptance remain pending.

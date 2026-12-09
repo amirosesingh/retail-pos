@@ -377,6 +377,19 @@
   access and the actual platform adapters before claiming recovery complete.
   Keep one-time reviewed schema upgrades separate from normal automatic recovery.
 
+## Selected-item sales and stock history
+
+- Authorized Marketing users can schedule percentage offers for selected
+  catalogue products. Show the same active offer in Inventory and at the
+  register for the applicable cluster, product and POS trading date.
+  Apply one eligible offer per line. Preserve manual approval limits,
+  return values, booked charges and authorized price overrides.
+- Creating or ending an offer changes pricing configuration. Stock moves
+  through the completed sale or return and its existing transaction journal.
+  Preserve the sale-time unit price and rule reference on the receipt line.
+  Test mixed baskets, overlap, expiry, offline/restart and older clients.
+  Before creating the first rule, confirm all selling clients support it.
+
 ## Database calls, imports and historical evidence
 
 - Resolve database/backend configuration from the existing trusted operator or
