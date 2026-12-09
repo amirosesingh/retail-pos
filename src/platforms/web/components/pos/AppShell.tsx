@@ -185,7 +185,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
   const location = useLocation();
   const { visibleRoute } = useVisibility();
   const inventoryRoute = location.pathname.replace(/\/+$/, "") === "/inventory";
-  const canReadCatalogue = !!user && !isNative() && can("can_view_inventory") && visibleRoute("/inventory");
+  const canReadCatalogue = !dataReady && !!user && !isNative() && can("can_view_inventory") && visibleRoute("/inventory");
   const verifiedTerminalLocation = isDesktop() && !isManagementDevice() && startup.registration === "registered"
     ? terminal.config?.locationId : undefined;
   const fixedCatalogueLocation = terminalStoreId || verifiedTerminalLocation || user?.storeId || currentStore.id;

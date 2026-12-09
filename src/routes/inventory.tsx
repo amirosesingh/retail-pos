@@ -43,8 +43,7 @@ import {
 } from "@/components/ui/table";
 import { money, stockAt, usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
-import { isWebShell } from "@/platform-config/features";
-import { isNative } from "@/platform-config/platform";
+import { hasFeature, isWebShell } from "@/platform-config/features";
 import { useVisibility } from "@/lib/ui-visibility";
 
 import { createCatalogueVisibility } from "@/lib/branch-policy";
@@ -493,7 +492,8 @@ function Inventory() {
                   else setDuplicateOpen(true);
                 }}>Check duplicate codes</DropdownMenuItem>
                 <DropdownMenuSeparator />
-                {!isNative() && currentStore.id && <DropdownMenuItem onSelect={() => setCatalogueCountOpen(true)}>Verify catalogue totals</DropdownMenuItem>}
+                {(isWebShell() || hasFeature("localDb")) && currentStore.id &&
+                  <DropdownMenuItem onSelect={() => setCatalogueCountOpen(true)}>Verify catalogue totals</DropdownMenuItem>}
                 {canReviewAssignments && <DropdownMenuItem onSelect={() => setAssignmentOpen(true)}>Review catalogue assignments</DropdownMenuItem>}
                 {isAdmin && showMoney && <DropdownMenuItem onSelect={() => setUnitCostEdit({ ids: selected, initialTarget: selected.length ? "selected" : "default" })}><SlidersHorizontal className="size-4" />Total Unit Cost rules</DropdownMenuItem>}
                 <DropdownMenuItem onSelect={() => setExportOpen(true)}><FileSpreadsheet className="size-4" />Export to Excel</DropdownMenuItem>
