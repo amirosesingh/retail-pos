@@ -6,7 +6,7 @@ import {
   reviewClearanceList,
   type ClearanceList,
 } from "@/lib/clearance-item-import";
-import { isNative } from "@/platform-config/platform";
+import { isMobileShell } from "@/platform-config/features";
 import templateUrl from "@/assets/clearance-items.xlsx?url&inline";
 import { Button } from "./ui/button";
 
@@ -87,7 +87,7 @@ export function ClearanceItemImport({ eligible, selected, onAdd, onPending }: Pr
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        {isNative() ? (
+        {isMobileShell() ? (
           <Button
             type="button"
             variant="outline"
