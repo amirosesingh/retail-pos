@@ -2742,6 +2742,32 @@ function registerIpc() {
   const managementHistoryAdmission=createManagementInventoryAdmission({manager:databaseManager,databaseService,
     session:adminSession,terminal:()=>terminalStore.read(),cloud:syncCloud,isPosSender:isStockReportSender});
   ipcMain.handle("business:management-inventory",createManagementInventoryReader(managementHistoryAdmission,adminSession,syncRegistry,managementInventorySource));
+  ipcMain.handle("business:catalogue-totals", (event, value) => guard.guarded(async () => {
+    const branch = recordId(guard.text(value, { name: "catalogue location", max: 128 }));
+    const canRead = () => adminSession.hasPosAuthority() &&
+      adminSession.identity()?.permissions?.["page:inventory"] !== false &&
+      (adminSession.hasLevel("admin") || adminSession.hasPermission("can_view_inventory"));
+    if (!isStockReportSender(event) || !canRead()) throw Object.assign(new Error("Inventory permission is required."), { code: "PERMISSION_DENIED" });
+    if (isManagementDevice()) {
+      const context = await managementHistoryAdmission(event, { branchId: branch });
+      const locations = await context.locations([branch]);
+      if (locations.length !== 1 || !locations[0].replicaReady) throw Object.assign(new Error("The local catalogue for this location is still synchronizing."), { code: "ECATALOGUE_INCOMPLETE" });
+      await managementInventorySource.assertVerified(context.proof, [branch]);
+      const totals = await operationsRepository.inventoryCatalogueTotals(branch);
+      await context.authorizeRead();
+      context.assertCurrent();
+      return { ok: true, ...totals };
+    }
+    const pool = databaseManager.pool, epoch = adminSession.epoch();
+    const registration = terminalStore.read()?.tokenId;
+    const current = () => canRead() && adminSession.epoch() === epoch &&
+      databaseManager.pool === pool && databaseService.snapshot().tradingReady && !localDataPreparePromise &&
+      terminalStore.read()?.tokenId === registration && authorizedLocalBranch() === branch;
+    if (!pool || !registration || !current()) throw Object.assign(new Error("The selected location or its local database is unavailable."), { code: "ECATALOGUE_CONTEXT" });
+    const totals = await operationsRepository.inventoryCatalogueTotals(branch);
+    if (!current()) throw Object.assign(new Error("The catalogue context changed. Refresh the count."), { code: "ECATALOGUE_CONTEXT" });
+    return { ok: true, ...totals };
+  }));
   require("./stock-history-ipc.cjs").registerStockHistoryRead({
     ipcMain, manager:databaseManager, session:adminSession, terminal:()=>terminalStore.read(),
     branch:()=>authorizedLocalBranch(), context:()=>[authorizationServerUrl(),cloudCredentials.read()?.url],

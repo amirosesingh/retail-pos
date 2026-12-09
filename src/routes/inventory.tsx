@@ -44,6 +44,7 @@ import {
 import { money, stockAt, usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import { isWebShell } from "@/platform-config/features";
+import { isNative } from "@/platform-config/platform";
 import { useVisibility } from "@/lib/ui-visibility";
 
 import { createCatalogueVisibility } from "@/lib/branch-policy";
@@ -94,6 +95,8 @@ import { inventoryMetrics, inventoryUnitMargin, isLowStock, needsCostReview } fr
 import { InventorySummaryCards } from "@/platforms/web/components/pos/InventorySummaryCards";
 import { InventoryCatalogueStatus } from "@/platforms/web/components/pos/InventoryCatalogueStatus";
 import { CatalogueAssignmentDialog } from "@/platforms/web/components/pos/CatalogueAssignmentDialog";
+import { InventoryDatabaseCatalogue } from "@/platforms/web/components/pos/InventoryDatabaseCatalogue";
+import { catalogueCountLocations } from "@/lib/inventory-catalogue-locations";
 import { totalUnitCost } from "@/lib/total-unit-cost";
 import { TotalUnitCostDialog } from "@/platforms/web/components/pos/TotalUnitCostDialog";
 
@@ -155,6 +158,7 @@ function Inventory() {
   } = usePos();
   const [branchPriceOnly, setBranchPriceOnly] = useState(false);
   const [assignmentOpen, setAssignmentOpen] = useState(false);
+  const [catalogueCountOpen, setCatalogueCountOpen] = useState(false);
   const { can, isAdmin, user, terminalUser, terminalStoreId, canSwitchStores } = useAuth();
   const canReviewAssignments = isWebShell() && isAdmin && !terminalStoreId && !!currentStore.id;
   const { visible } = useVisibility();
@@ -489,6 +493,7 @@ function Inventory() {
                   else setDuplicateOpen(true);
                 }}>Check duplicate codes</DropdownMenuItem>
                 <DropdownMenuSeparator />
+                {!isNative() && currentStore.id && <DropdownMenuItem onSelect={() => setCatalogueCountOpen(true)}>Verify catalogue totals</DropdownMenuItem>}
                 {canReviewAssignments && <DropdownMenuItem onSelect={() => setAssignmentOpen(true)}>Review catalogue assignments</DropdownMenuItem>}
                 {isAdmin && showMoney && <DropdownMenuItem onSelect={() => setUnitCostEdit({ ids: selected, initialTarget: selected.length ? "selected" : "default" })}><SlidersHorizontal className="size-4" />Total Unit Cost rules</DropdownMenuItem>}
                 <DropdownMenuItem onSelect={() => setExportOpen(true)}><FileSpreadsheet className="size-4" />Export to Excel</DropdownMenuItem>
@@ -1243,7 +1248,16 @@ function Inventory() {
 
         {assignmentOpen && canReviewAssignments && <CatalogueAssignmentDialog key={currentStore.id}
           branchId={currentStore.id} branchName={currentStore.name} onClose={() => setAssignmentOpen(false)} />}
-        <InventoryCatalogueStatus ready={inventoryReady} loadPhase={loadPhase} activeCount={branchCounts.active} archivedCount={archivedCount} />
+        <Dialog open={catalogueCountOpen} onOpenChange={setCatalogueCountOpen}>
+          <DialogContent aria-describedby={undefined}>
+            <DialogHeader><DialogTitle>Verify catalogue totals</DialogTitle></DialogHeader>
+            <InventoryDatabaseCatalogue key={currentStore.id} currentStoreId={currentStore.id}
+              locations={catalogueCountLocations(stores, terminalStoreId || user?.storeId || currentStore.id, canSwitchStores && !terminalStoreId)}
+              scope={user?.staffId ?? ""} />
+          </DialogContent>
+        </Dialog>
+        <InventoryCatalogueStatus ready={inventoryReady} loadPhase={loadPhase} cards
+          activeCount={branchCounts.active} archivedCount={archivedCount} />
         <div className="rounded-lg border border-border bg-card" style={{ marginTop: "1.75rem" }}>
           <Table key={tableFilterVersion} tableId="routes/inventory#1" className="inventory-products" columnControls layoutControls controlsTarget={columnControlsTarget} onColumnFiltersChange={setColumnFilters}>
             <TableHeader>
