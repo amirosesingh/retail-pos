@@ -556,6 +556,8 @@ function Register() {
   });
   const campaignTime = useCampaignTime(state.promotions);
   const tradingDay = offerDayKey();
+  const currentSaleContext = useRef({ rules: state.promotions, branch: currentStore.id, cluster: currentStore.groupId });
+  currentSaleContext.current = { rules: state.promotions, branch: currentStore.id, cluster: currentStore.groupId };
   const itemOffers = useMemo(() => itemSaleOffers(state.promotions, tradingDay, currentStore.groupId, currentStore.id, campaignTime),
     [state.promotions, tradingDay, currentStore.groupId, currentStore.id, campaignTime]);
   const pricedLines = useMemo(() => priceItemSales(rawCartLines, itemOffers), [rawCartLines, itemOffers]);
@@ -640,9 +642,12 @@ function Register() {
   // Recheck wall-clock eligibility at checkout, including tickets held overnight.
   // Never silently charge a different amount: update the cart and require review.
   const validateCouponBeforeCommit = () => {
-    const currentOffers = itemSaleOffers(state.promotions, offerDayKey(), currentStore.groupId, currentStore.id);
-    const changed = rawCartLines.some(line => currentOffers.get(line.productId)?.id !== itemOffers.get(line.productId)?.id);
-    if (changed || offerDayKey() !== tradingDay) {
+    // A pause or edit can arrive while an earlier checkout awaits authorization.
+    const latest = currentSaleContext.current;
+    const currentOffers = itemSaleOffers(latest.rules, offerDayKey(), latest.cluster, latest.branch);
+    const changed = priceItemSales(rawCartLines, currentOffers).some((line, index) =>
+      line.price !== pricedLines[index].price || line.promoId !== pricedLines[index].promoId);
+    if (latest.branch !== currentStore.id || changed || offerDayKey() !== tradingDay) {
       setLines(current => [...current]);
       toast.info("Sale prices may have changed. Review the current ticket before charging.");
       return false;

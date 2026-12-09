@@ -286,6 +286,7 @@ export function ClearanceCampaigns() {
                   <label>
                     Apply to
                     <select
+                      aria-label="Apply to"
                       className="block w-full rounded border bg-background p-2"
                       value={draft.target.scope}
                       onChange={(e) => {
@@ -305,6 +306,7 @@ export function ClearanceCampaigns() {
                   <label>
                     Location
                     <select
+                      aria-label="Location"
                       required
                       className="block w-full rounded border bg-background p-2"
                       value={draft.target.scopeId}
