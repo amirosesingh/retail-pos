@@ -302,6 +302,8 @@ const bumpItems = (
   });
 
 /** Where the first read of the shop's data has got to. */
+export type RetainCheckoutReceipt = (recover: () => Promise<Sale | null>) => void;
+
 export type LoadPhase = "loading" | "ready" | "stalled" | "failed";
 
 type Ctx = {
@@ -356,6 +358,7 @@ type Ctx = {
     sale: Omit<Sale, "id" | "receiptNo" | "createdAt"> & { receiptNo?: string },
     memberSnapshot?: Member | null,
     verifyClearance?: (billNo: string, terms: string) => Promise<false | import("@/lib/clearance-campaign").ClearanceCommitPermit>,
+    retainReceipt?: RetainCheckoutReceipt,
   ) => Promise<Sale>;
   correctSale: (previous: Sale, corrected: Sale, reason: string, clientKey: string) => Promise<Sale>;
   refundSale: (
@@ -2128,6 +2131,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       input: Omit<Sale, "id" | "receiptNo" | "createdAt"> & { receiptNo?: string },
       memberSnapshot?: Member | null,
       verifyClearance?: (billNo: string, terms: string) => Promise<false | import("@/lib/clearance-campaign").ClearanceCommitPermit>,
+      retainReceipt?: RetainCheckoutReceipt,
       persistBooking?: (sale: Sale, products: Product[], member: Member | null) => Promise<BookingHandoverReceipt>,
     ) => {
       const snapshot = stateRef.current;
@@ -2247,7 +2251,25 @@ export function PosProvider({ children }: { children: ReactNode }) {
               if (review.breaches.length && !permit)
                 throw new Error("A current manager approval for this exact clearance bill is required.");
               const choices=input.lines.flatMap((line,index)=>line.clearanceChoice ? [{index,...line.clearanceChoice}] : []);
-              await db.commitSale(sale, touchedProducts, updatedMember, undefined, permit || undefined, choices);
+              const receiptContext = () => JSON.stringify([sessionEpoch(), actorStaffIdRef.current, readTerminalConfig()?.tokenId,
+                refundDatabaseEpoch.current, effectiveDatabaseMode(), stateRef.current.currentStoreId, selectedShiftRef.current?.id]);
+              const initialContext = receiptContext();
+              const capture = retainReceipt && review.terms.length ? (check: () => Promise<boolean>) => {
+                const original = structuredClone(sale);
+                retainReceipt(async () => {
+                  const assertContext = () => {
+                    if (receiptContext() !== initialContext)
+                      throw new Error("Return to the cashier, branch and shift that submitted this payment.");
+                  };
+                  assertContext();
+                  const accepted = await check();
+                  assertContext();
+                  if (!accepted) return null;
+                  requestBackgroundRefresh();
+                  return original;
+                });
+              } : undefined;
+              await db.commitSale(sale, touchedProducts, updatedMember, undefined, permit || undefined, choices, capture);
             }
             break;
           } catch (error) {
@@ -2762,7 +2784,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         cashier: current.cashier,
         bookingRef: current.ref,
         clientTxnId: clientPaymentId ?? crypto.randomUUID(),
-      }, undefined, undefined, async (prepared, products, member) => {
+      }, undefined, undefined, undefined, async (prepared, products, member) => {
         handover.receipt = await commitBookingHandover(id, amount, prepared, products, member);
         return handover.receipt;
       });

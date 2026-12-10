@@ -21,13 +21,6 @@ export async function commitReviewedClearanceSale(
     throw new Error("A complete sale is required.");
   const proof = args._clearance as ClearanceCommitPermit | undefined;
   const actor = scope.staffUserId;
-  const facts = await service(
-    "rpc/pos_clearance_sale_context_v1",
-    post({ p_branch: sale.store_id, p_terminal: scope.terminalId ?? null, p_items: items }),
-  );
-  if (!facts.ok)
-    throw new Error("The clearance pricing service is unavailable. Refresh the app and retry.");
-  const context = await facts.json();
   if (!actor) throw new Error("Sign in as the cashier before saving a clearance sale.");
   const graph = {
     _sale: sale,
@@ -37,7 +30,7 @@ export async function commitReviewedClearanceSale(
     _member: args._member ?? null,
     _exchange_bill: args._exchange_bill ?? null,
   };
-  const commit = (expires: number | null, replayOnly: boolean) =>
+  const commit = (context: unknown, expires: number | null, replayOnly: boolean) =>
     service(
       "rpc/pos_clearance_checkout_v1",
       post({
@@ -50,6 +43,32 @@ export async function commitReviewedClearanceSale(
         p_choices: args._clearance_choices ?? [],
       }),
     );
+  const confirmed = async (response: Response) => {
+    const receipt = await response.json().catch(() => null);
+    if (typeof sale.id !== "string" || typeof receipt?.id !== "string" || receipt.id.toLowerCase() !== sale.id.toLowerCase())
+      throw new Error("The clearance receipt was not confirmed. Retry the same bill.");
+    return { ok: true };
+  };
+  // Recovery reads only the original authorized receipt. No fresh pricing or
+  // approval is necessary to confirm a payment the writer already accepted.
+  if (args._clearance_replay_only === true) {
+    const replay = await commit(null, null, true);
+    if (!replay.ok) {
+      const reason = await replay.json().catch(() => null);
+      if (reason?.code === "PCL01")
+        return { ok: false, code: "CLEARANCE_NO_RECEIPT", error: reason.message };
+      throw new Error("The original clearance receipt could not be confirmed.");
+    }
+    await confirmed(replay);
+    return { ok: true, data: { id: sale.id } };
+  }
+  const facts = await service(
+    "rpc/pos_clearance_sale_context_v1",
+    post({ p_branch: sale.store_id, p_terminal: scope.terminalId ?? null, p_items: items, p_approver: sale.authorized_by ?? null }),
+  );
+  if (!facts.ok)
+    throw new Error("The clearance pricing service is unavailable. Refresh the app and retry.");
+  const context = await facts.json();
   let expires: number | null = null;
   try {
     const choices = args._clearance_choices ?? [];
@@ -96,11 +115,11 @@ export async function commitReviewedClearanceSale(
       expires = verified.grant.exp;
     }
   } catch (error) {
-    const retry = await commit(null, true);
-    if (retry.ok) return { ok: true };
+    const retry = await commit(context, null, true);
+    if (retry.ok) return confirmed(retry);
     throw error;
   }
-  const result = await commit(expires, false);
+  const result = await commit(context, expires, false);
   if (!result.ok) {
     const reason = await result.json().catch(() => null);
     throw new Error(
@@ -109,5 +128,5 @@ export async function commitReviewedClearanceSale(
         : "The sale could not be committed.",
     );
   }
-  return { ok: true };
+  return confirmed(result);
 }

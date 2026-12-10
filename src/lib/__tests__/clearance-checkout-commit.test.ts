@@ -257,3 +257,19 @@ it("keeps the chosen over-limit rate even when both rates round to the same pric
     ]).required,
   ).toBe(0);
 });
+
+it("looks up an uncertain receipt without pricing or a fresh charge", async () => {
+  const args = {...bill(80, 1), _clearance_replay_only:true};
+  const post = vi.fn(async (_path: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body));
+    expect(body).toMatchObject({p_replay_only:true, p_context:null, p_expires:null, p_actor:scope.staffUserId});
+    return Response.json({id:args._sale.id});
+  });
+  await expect(commitReviewedClearanceSale(args, scope, post)).resolves.toEqual({ok:true, data:{id:args._sale.id}});
+  expect(post).toHaveBeenCalledOnce();
+  expect(post.mock.calls[0][0]).toBe("rpc/pos_clearance_checkout_v1");
+  const missing = vi.fn(async () => Response.json({code:"PCL01",message:"No matching clearance receipt."},{status:409}));
+  await expect(commitReviewedClearanceSale(args, scope, missing)).resolves.toMatchObject({ok:false, code:"CLEARANCE_NO_RECEIPT"});
+  expect(missing).toHaveBeenCalledOnce();
+  expect(verify).not.toHaveBeenCalled();
+});

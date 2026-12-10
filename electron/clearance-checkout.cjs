@@ -4,6 +4,7 @@ const deny = (message) => {
   throw Object.assign(new Error(message), { code: "ECLEARANCE_APPROVAL" });
 };
 const { recordId } = require("./sync/uuid-fields.cjs");
+const { toRendererRow } = require("./sync/row-codec.cjs");
 const newRows = (ops, table) =>
   ops
     .filter((op) => op.table === table && ["insert", "upsert"].includes(op.kind))
@@ -21,7 +22,7 @@ function saleWrites(ops) {
   );
 }
 
-async function pricingContext(sql, transaction, branch, terminal, items) {
+async function pricingContext(sql, transaction, branch, terminal, items, scopedSettingsTable) {
   // UUID case can differ across replicas. Branch codes and named clusters keep their exact case.
   const scopeMatch = (
     column,
@@ -52,6 +53,7 @@ async function pricingContext(sql, transaction, branch, terminal, items) {
     .input("branch", branch)
     .input("terminal", terminal)
     .input("cluster", cluster ?? "default")
+    .input("settingsCluster", cluster || null)
     .input("ids", JSON.stringify([...ids])).query(`
       SELECT id,selling_price,barcode_variants FROM dbo.products WITH(HOLDLOCK) WHERE id IN(SELECT TRY_CONVERT(uniqueidentifier,value) FROM OPENJSON(@ids));
       SELECT [key],scope,value FROM dbo.settings_scoped WITH(HOLDLOCK)
@@ -61,8 +63,13 @@ async function pricingContext(sql, transaction, branch, terminal, items) {
       SELECT id,promo_type,is_active,start_date,end_date,foc_product_id,code_cluster_id,discount_percent,min_spend
         FROM dbo.promotions WITH(HOLDLOCK) WHERE is_active=1 AND deleted_at IS NULL AND
         (promo_type='foc' OR (promo_type='item_sale' AND foc_product_id IN(SELECT TRY_CONVERT(uniqueidentifier,value) FROM OPENJSON(@ids))));
-      SELECT TOP (1) time_zone,integration_settings,enable_tax,tax_mode,tax_percentage FROM dbo.pos_settings WITH(HOLDLOCK) ORDER BY id;`);
-  const [products, prices, promotions, settings] = data.recordsets;
+      SELECT TOP (1) time_zone,integration_settings,enable_tax,tax_mode,tax_percentage FROM dbo.pos_settings WITH(HOLDLOCK) ORDER BY id;
+      SELECT [key],value FROM dbo.settings_scoped WITH(HOLDLOCK) WHERE scope=N'GLOBAL' AND scope_id=N''
+        AND [key] IN(N'pos_field:enable_tax',N'pos_field:tax_mode',N'pos_field:tax_percentage',N'pos_field:integration_settings');
+      SELECT scope,section,patch FROM dbo.settings_overrides WITH(HOLDLOCK) WHERE section IN(N'tax',N'rounding')
+        AND ((scope=N'CLUSTER' AND ${scopeMatch("scope_id", "@settingsCluster")}) OR (scope=N'BRANCH' AND ${scopeMatch("scope_id", "@branch")}));
+      SELECT section,locked FROM dbo.settings_locks WITH(HOLDLOCK) WHERE section IN(N'tax',N'rounding');`);
+  const [products, prices, promotions, settings, fields, overrides, locks] = data.recordsets;
   const day = new Intl.DateTimeFormat("en-CA", {
     timeZone: settings[0]?.time_zone || undefined,
     year: "numeric",
@@ -76,6 +83,9 @@ async function pricingContext(sql, transaction, branch, terminal, items) {
     cluster,
     day,
     settings: settings[0] ?? {},
+    settingFields: fields.map((row) => toRendererRow(scopedSettingsTable, row)),
+    settingOverrides: overrides,
+    settingLocks: locks,
     promotions: promotions.map((p) => ({
       ...p,
       start_date: dateOnly(p.start_date),
@@ -94,6 +104,7 @@ function createClearanceCheckout({ manager, store, captureScope, verifyHosted, n
       aggregate.branchId,
       aggregate.terminalId,
       items,
+      store.operations.tables.get("settings_scoped"),
     );
     if (!context) {
       if (aggregate.clearanceChoices?.length || aggregate.clearancePermit)
@@ -139,6 +150,8 @@ function createClearanceCheckout({ manager, store, captureScope, verifyHosted, n
             Number(item.discount_amount ?? 0) !==
               (l.discountType === "percent" ? 0 : (l.discount ?? 0)) ||
             Number(item.coupon_discount ?? 0) !== (l.couponDiscount ?? 0) ||
+            String(item.coupon_code ?? "") !== String(l.couponCode ?? "") ||
+            (item.branch_id && recordId(item.branch_id) !== recordId(sale.store_id)) ||
             !same(item.sale_id, sale.id)
           );
         })

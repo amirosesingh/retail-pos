@@ -126,6 +126,11 @@ it("saves one scoped record, retries without rewriting, moves both items, and re
     expect(clearanceFromBuckets(await rows()).find((r) => r.id === id(3))?.active).toBe(false);
     const modes = readFileSync("supabase/migrations/20261210010000_clearance_pricing_modes.sql","utf8");
     await db.exec("reset role");
+    const schema = readFileSync("supabase/schema.sql", "utf8").replaceAll("\r\n", "\n");
+    for (const relation of ["sales", "sale_items", "payment_transactions"]) {
+      const start = schema.indexOf("CREATE TABLE IF NOT EXISTS public." + relation + " (");
+      await db.exec(schema.slice(start, schema.indexOf("\n);", start) + 3));
+    }
     await db.exec(modes);
     await db.exec("set role service_role");
     const saveMode = (mode: string,revision: string,previous: string) => db.query(

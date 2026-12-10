@@ -546,7 +546,7 @@ export async function runRelayRpc(
         return {ok:false,code:"CLEARANCE_CHECKOUT",error:error instanceof Error?error.message:"The clearance sale could not be verified."};
       }
     };
-    if(op.args._clearance || op.args._clearance_choices) return reviewedSale();
+    if(op.args._clearance_replay_only === true || op.args._clearance || op.args._clearance_choices) return reviewedSale();
     const saleResult=async(response:Response)=>{
       if(response.ok) return {ok:true};
       const error=(await response.text()).slice(0,400);

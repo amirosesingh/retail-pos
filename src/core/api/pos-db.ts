@@ -3044,6 +3044,7 @@ export const db = {
     bookingOperations?: SyncOp[],
     clearancePermit?: import("@/lib/clearance-campaign").ClearanceCommitPermit,
     clearanceChoices?: import("@/lib/clearance-campaign").ClearanceSaleChoice[],
+    retainReceiptCheck?: (check: () => Promise<boolean>) => void,
   ): Promise<CommitTarget> {
     // A retry may find the header already committed. Reuse its real id and
     // reconcile every required child rather than mistaking a partial sale for completion.
@@ -3104,11 +3105,27 @@ export const db = {
       // archive status; checkout must not rewrite catalogue fields afterward.
       // Such a second write can fail on a cashier's inventory permissions even
       // though the financial transaction has already succeeded.
+      const graph = {...saleArgs, ...((retainReceiptCheck || clearanceChoices?.length)
+        ? {_clearance_choices: clearanceChoices ?? []} : {})};
+      // Both the first submission and its receipt lookup use the same detached
+      // values. Credentials belong only to the first request.
+      const original = retainReceiptCheck ? structuredClone(graph) : graph;
+      if (retainReceiptCheck) {
+        retainReceiptCheck(async () => {
+          const response = await relayOp({ kind: "rpc", table: "sales", fn: "pos_sale_commit",
+            args: { ...original, _clearance_replay_only: true } });
+          if (!response.ok && response.code === "CLEARANCE_NO_RECEIPT") return false;
+          const id = (response.data as {id?: unknown} | null)?.id;
+          if (!response.ok || typeof id !== "string" || id.toLowerCase() !== String(original._sale.id).toLowerCase())
+            throw new Error(response.error || "The original clearance receipt could not be confirmed.");
+          return true;
+        });
+      }
       await runOpLive("Saving sale", {
         kind: "rpc",
         table: "sales",
         fn: "pos_sale_commit",
-        args: { ...saleArgs, ...(clearanceChoices?.length ? {_clearance_choices:clearanceChoices} : {}),
+        args: { ...original,
           ...(clearancePermit ? {_clearance:{grantToken:clearancePermit.grantToken,amount:clearancePermit.amount,
             payload:clearancePermit.payload,snapshotHash:clearancePermit.snapshotHash}} : {}) },
       });

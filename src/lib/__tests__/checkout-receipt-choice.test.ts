@@ -106,6 +106,77 @@ function checkout(print: boolean, method = "cash", shiftBranch = "branch", overr
   return hook;
 }
 describe("per-bill receipt choice", () => {
+  it("finishes the original accepted payment once after a lost response even if its approval has expired", async () => {
+    const gate = vi.fn().mockReturnValue(true);
+    const hook = checkout(true, "cash", "branch", { validateCouponBeforeCommit: gate });
+    const recover = vi.fn();
+    mocks.record.mockImplementationOnce(async (input, _member, _verify, retain) => {
+      const sale = {...input, id: input.clientTxnId, receiptNo: "BILL-1", createdAt: "2026-12-10T23:59:00Z"};
+      recover.mockResolvedValue(sale);
+      retain(recover);
+      throw new Error("The response was lost after the payment was saved");
+    });
+    await hook.completeSale();
+    gate.mockReturnValue(false);
+    await hook.completeSale();
+    expect(recover).toHaveBeenCalledOnce();
+    expect(mocks.record).toHaveBeenCalledOnce();
+    expect(mocks.print).toHaveBeenCalledOnce();
+    expect(mocks.reset).toHaveBeenCalledOnce();
+  });
+  it("keeps a receipt lookup bound to the original cashier for the same reserved bill", async () => {
+    let cashier = "Original Cashier";
+    const recover = vi.fn().mockResolvedValue(null);
+    const hook = checkout(false, "cash", "branch", {getActiveCashier: () => cashier});
+    mocks.record.mockImplementationOnce(async (_input, _member, _verify, retain) => {
+      retain(recover);
+      throw new Error("Response lost");
+    });
+    await hook.completeSale();
+    cashier = "Next Cashier";
+    await hook.completeSale();
+    expect(recover).not.toHaveBeenCalled();
+    expect(mocks.record).toHaveBeenCalledOnce();
+    cashier = "Original Cashier";
+    await hook.completeSale();
+    expect(recover).toHaveBeenCalledOnce();
+  });
+  it("preserves an edited ticket when the original charge is confirmed", async () => {
+    let tendered = "10";
+    const hook = checkout(false, "cash", "branch", { getTendered: () => tendered });
+    const recover = vi.fn();
+    mocks.record.mockImplementationOnce(async (input, _member, _verify, retain) => {
+      recover.mockResolvedValue({...input, id: input.clientTxnId, receiptNo: "BILL-1"});
+      retain(recover);
+      throw new Error("Response lost");
+    });
+    await hook.completeSale();
+    tendered = "20";
+    await hook.completeSale();
+    await hook.completeSale();
+    expect(mocks.record).toHaveBeenCalledOnce();
+    expect(recover).toHaveBeenCalledOnce();
+    expect(mocks.reset).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith("Bill BILL-1 was paid. Start a new bill for the changed ticket.");
+  });
+  it("keeps an edited cart intact while checking an uncertain receipt; a missing receipt requires a fresh Pay", async () => {
+    let tendered = "10";
+    const hook = checkout(false, "cash", "branch", { getTendered: () => tendered });
+    const recover = vi.fn().mockResolvedValue(null);
+    mocks.record.mockImplementationOnce(async (_input, _member, _verify, retain) => {
+      retain(recover);
+      throw new Error("Connection lost");
+    });
+    await hook.completeSale();
+    tendered = "20";
+    await hook.completeSale();
+    expect(mocks.record).toHaveBeenCalledOnce();
+    expect(mocks.reset).not.toHaveBeenCalled();
+    expect(recover).toHaveBeenCalledOnce();
+    await hook.completeSale();
+    expect(mocks.record).toHaveBeenCalledTimes(2);
+    expect(mocks.record.mock.calls[1][0].paid).toBe(20);
+  });
   it("refuses a branch change during permission approval before payment or draft flush", async () => {
     let branch = "branch";
     const hook = checkout(true, "cash", "branch", {

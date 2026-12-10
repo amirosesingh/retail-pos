@@ -20,6 +20,9 @@ module.exports = async function run({
   for (const name of [
     "stores",
     "settings_scoped",
+    "settings_overrides",
+    "settings_locks",
+    "bookings",
     "products",
     "promotions",
     "pos_settings",
@@ -253,17 +256,15 @@ module.exports = async function run({
     .request()
     .input("product", product)
     .query("UPDATE dbo.products SET selling_price=0.05 WHERE id=@product;");
-  await pool
-    .request()
-    .input(
-      "rounding",
-      JSON.stringify({
-        rounding: { enabled: true, unit: 0.1, direction: "down", appliesTo: "cash" },
-      }),
-    )
-    .query(
-      "INSERT dbo.pos_settings(id,time_zone,integration_settings,enable_tax) VALUES(1,'Asia/Brunei',@rounding,0);",
-    );
+  await pool.request().input("branch", branchId)
+    .query(`INSERT dbo.pos_settings(id,time_zone,integration_settings,enable_tax) VALUES(1,'Asia/Brunei',N'{}',0);
+      INSERT dbo.settings_scoped(scope,scope_id,[key],value) VALUES
+        (N'GLOBAL',N'',N'pos_field:integration_settings',N'{"rounding":{"enabled":false,"unit":0.1,"appliesTo":"cash"}}');
+      INSERT dbo.settings_overrides(scope,scope_id,section,patch) VALUES
+        (N'CLUSTER',N'west',N'rounding',N'{"integrations":{"rounding":{"direction":"down"}}}'),
+        (N'BRANCH',@branch,N'rounding',N'{"integrations":{"rounding":{"enabled":true}}}'),
+        (N'TERMINAL',N'terminal-a',N'rounding',N'{"integrations":{"rounding":{"enabled":false}}}'),
+        (N'BRANCH',N'unrelated',N'rounding',N'{"integrations":{"rounding":{"enabled":false}}}');`);
   const small = receipt(0.04);
   Object.assign(small.operations[0].rows[0], {
     total_amount: 0,
@@ -273,7 +274,78 @@ module.exports = async function run({
   small.operations = small.operations.filter((op) => op.table !== "payment_transactions");
   assert((await aggregate.commit("sale", small)).ok);
   assert.deepEqual(await counts(), [5, 5, 4, 5]);
-  console.log("PASS native fixed price and automatic cash rounding to zero");
+  console.log(
+    "PASS native fixed price and branch cash rounding to zero, inheriting the cluster direction and global unit",
+  );
+
+  await pool.request().input("product", product).input("branch", branchId).query(`
+    UPDATE dbo.products SET selling_price=100 WHERE id=@product;
+    INSERT dbo.settings_scoped(scope,scope_id,[key],value) VALUES
+      (N'GLOBAL',N'',N'pos_field:enable_tax',N'true'),(N'GLOBAL',N'',N'pos_field:tax_percentage',N'5');
+    INSERT dbo.settings_overrides(scope,scope_id,section,patch) VALUES
+      (N'CLUSTER',N'west',N'tax',N'{"tax":{"rate":10,"mode":"inclusive"}}'),
+      (N'BRANCH',@branch,N'tax',N'{"tax":{"rate":15}}');`);
+  const taxed = receipt(80);
+  Object.assign(taxed.operations[0].rows[0], { tax_amount: 10.43 });
+  assert((await aggregate.commit("sale", taxed)).ok);
+  await pool
+    .request()
+    .query("INSERT dbo.settings_locks(section,locked) VALUES(N'tax',1),(N'rounding',1);");
+  const locked = receipt(80);
+  Object.assign(locked.operations[0].rows[0], { tax_amount: 4, total_amount: 84, paid_amount: 84 });
+  locked.operations[2].rows[0].amount = 84;
+  assert((await aggregate.commit("sale", locked)).ok);
+  assert.deepEqual(await counts(), [7, 7, 6, 7]);
+  console.log(
+    "PASS native branch tax inherits the cluster mode and the global section lock restores the global field values",
+  );
+
+  const booked = receipt(80);
+  const bookedSale = booked.operations[0].rows[0],
+    bookedItem = booked.operations[1].rows[0];
+  bookedItem.coupon_code = "ITEM-CODE";
+  bookedItem.coupon_discount = 1;
+  bookedSale.discount_amount = 1;
+  bookedSale.total_amount = 79;
+  const bookingId = randomUUID();
+  await pool
+    .request()
+    .input("id", bookingId)
+    .input("branch", branchId)
+    .input(
+      "lines",
+      JSON.stringify([
+        {
+          productId: product,
+          price: 80,
+          qty: 1,
+          discount: 0,
+          couponCode: "ITEM-CODE",
+          couponDiscount: 1,
+        },
+      ]),
+    )
+    .query(
+      "INSERT dbo.bookings(id,store_id,lines,subtotal,discount,tax,total) VALUES(@id,@branch,@lines,80,1,0,79)",
+    );
+  const bookingScope = { ...booked, bookingHandover: { booking: { match: { id: bookingId } } } };
+  const transaction = new (manager.sql().Transaction)(pool);
+  await transaction.begin(manager.sql().ISOLATION_LEVEL.SERIALIZABLE);
+  try {
+    assert.equal(await verify(transaction, booked.operations, bookingScope), null);
+    bookedItem.coupon_code = "OTHER-CODE";
+    await assert.rejects(verify(transaction, booked.operations, bookingScope), {
+      code: "ECLEARANCE_APPROVAL",
+    });
+    bookedItem.coupon_code = "ITEM-CODE";
+    bookedItem.branch_id = "unrelated";
+    await assert.rejects(verify(transaction, booked.operations, bookingScope), {
+      code: "ECLEARANCE_APPROVAL",
+    });
+  } finally {
+    await transaction.rollback();
+  }
+  console.log("PASS original booking coupon accepted and changed coupon or branch refused");
   console.log(
     "PASS native SQL sale transaction: below and at limit, coupon above limit refused atomically, manager PIN accepted for exact bill, changed bill refused, retry without duplicate payment",
   );
