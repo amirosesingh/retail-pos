@@ -62,7 +62,8 @@ export type CheckoutDeps = {
   getAuthorization?: () => { requestId: string | null; approvedBy?: string | null } | null;
 
   /** Recheck time-sensitive coupon eligibility immediately before saving. */
-  validateCouponBeforeCommit?: () => boolean;
+  validateCouponBeforeCommit?: (booking?: boolean) => boolean | Promise<boolean>;
+  verifyClearance?: (billNo: string, terms: string) => Promise<boolean>;
 
   // Cart / ticket
   getLines: () => CartLine[];
@@ -148,9 +149,9 @@ export function useCheckout(deps: CheckoutDeps) {
    * this setting; keeping the same rate on the sale makes receipts, returns
    * and historical reports agree even when a product has an old legacy rate.
    */
-  const linesWithEffectiveTax = (lines: CartLine[]) => {
+  const linesWithEffectiveTax = (lines: CartLine[], includeChoice = false) => {
     const taxRate = state.settings.tax.enabled ? state.settings.tax.rate / 100 : 0;
-    return lines.map(({ itemSaleBasePrice: _draftPrice, ...line }) => ({ ...line, taxRate }));
+    return lines.map(({ itemSaleBasePrice: _draftPrice, clearanceChoice, ...line }) => ({ ...line, ...(includeChoice && clearanceChoice ? {clearanceChoice} : {}), taxRate }));
   };
 
   /**
@@ -182,7 +183,7 @@ export function useCheckout(deps: CheckoutDeps) {
   }
 
   async function bookAndPayLater(timingOverride?: "now") {
-    if (deps.validateCouponBeforeCommit?.() === false) return;
+    if ((await deps.validateCouponBeforeCommit?.()) === false) return;
     const context = contextOf(deps);
     const activeShift = deps.getActiveShift();
     const currentStore = deps.getCurrentStore();
@@ -372,7 +373,7 @@ export function useCheckout(deps: CheckoutDeps) {
       };
       const draftBillNo = await flushTicketDrafts();
       if (!stillCurrent(context)) return;
-      if (deps.validateCouponBeforeCommit?.() === false) return;
+      if ((await deps.validateCouponBeforeCommit?.(true)) === false || !stillCurrent(context)) return;
       booking = await createBooking({ ...newBooking, draftBillNo: draftBillNo || deps.getBillNo() });
     } catch (e) {
       toast.error("Booking was not saved", {
@@ -436,7 +437,7 @@ export function useCheckout(deps: CheckoutDeps) {
   }
 
   async function completeSale() {
-    if (deps.validateCouponBeforeCommit?.() === false) return;
+    if ((await deps.validateCouponBeforeCommit?.()) === false) return;
     if (inFlight.current) return;
     inFlight.current = true;
     try {
@@ -452,7 +453,7 @@ export function useCheckout(deps: CheckoutDeps) {
     const activeShift = deps.getActiveShift();
     const currentStore = deps.getCurrentStore();
     const activeCashier = deps.getActiveCashier();
-    const lines = linesWithEffectiveTax(deps.getLines());
+    const lines = linesWithEffectiveTax(deps.getLines(), true);
     const totals = deps.getTotals();
     const member = deps.getMember();
     const memberId = deps.getMemberId();
@@ -591,7 +592,7 @@ export function useCheckout(deps: CheckoutDeps) {
         attemptId.current = crypto.randomUUID();
         attemptTicket.current = ticket;
       }
-      if (deps.validateCouponBeforeCommit?.() === false) return;
+      if ((await deps.validateCouponBeforeCommit?.()) === false || !stillCurrent(context)) return;
       sale = await recordSale(
         {
           storeId: currentStore.id,
@@ -639,6 +640,7 @@ export function useCheckout(deps: CheckoutDeps) {
             : {}),
         },
         member,
+        deps.verifyClearance,
       );
     } catch (e) {
       const failure = e as {

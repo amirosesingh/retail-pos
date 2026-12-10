@@ -868,7 +868,7 @@ that device builds require. The guard lives in
   and business-time schedule together. Apply a branch campaign only to that
   branch and a cluster campaign only to its member branches. Recheck the scope,
   permission, item membership and previous revision on save.
-- Apply the automatic price from the inclusive start until the exclusive end.
+- Apply the campaign terms from the inclusive start until the exclusive end.
   An offline till follows the most recent synchronized schedule and receives
   manual pauses on reconnect. Keep existing item-sale rules and receipt prices.
   Configuration changes create no financial or stock movement. Checkout records
@@ -877,3 +877,8 @@ that device builds require. The guard lives in
   barcodes in the selected location, preserve identifier text and existing
   selections, and show invalid or ambiguous workbook cells before adding items.
   Save the reviewed selection through the existing authorized campaign writer.
+- Apply fixed discounts on scan and preserve the advertised price ceiling.
+  For an up-to campaign, start at zero and show both the limit and the cashier’s
+  selected percentage. Count item discounts and each item's share of bill
+  discounts, including coupons, against its ordinary pre-tax price. Require
+  approval for the exact bill above the limit. Exclude payment rounding.

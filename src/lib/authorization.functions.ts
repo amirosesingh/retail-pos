@@ -62,6 +62,8 @@ const pinInput = caller.extend({
 });
 
 const snapshotLine = z.object({
+  couponDiscount: z.number().finite().optional(),
+  discountType: z.enum(["amount", "percent"]).optional(),
   sku: z.string().max(60).default(""),
   name: z.string().max(160).default(""),
   qty: z.number().finite(),
@@ -72,6 +74,9 @@ const snapshotLine = z.object({
 });
 
 const snapshotInput = z.object({
+  cartDiscount: z.number().finite().optional(),
+  cartDiscountType: z.enum(["amount", "percent"]).optional(),
+  promoDiscount: z.number().finite().optional(),
   ticketId: z.string().max(80).default(""),
   capturedAt: z.string().max(40).default(""),
   storeId: z.string().max(64).default(""),
@@ -621,6 +626,11 @@ export const submitAuthorizationRequest = createServerFn({ method: "POST" })
               error: "An item approval must match one exact item on that bill",
             };
           }
+        } else if (data.payload["discount_scope"] === "clearance") {
+          const { clearanceApprovalPercent } = await import("../../electron/shared/clearance-approval.mjs");
+          const amount = clearanceApprovalPercent(data.snapshot, data.payload["clearance_terms"]);
+          if (amount === null || data.requestedAmount !== amount || data.payload["requested_discounts"] !== undefined)
+            return { ok: false as const, error: "Clearance approval must match the exact item prices and discounts on this bill." };
         } else if (data.payload["discount_scope"] === "ticket") {
           const discounts = ticketDiscounts(data.payload);
           if (!discounts.length || discounts.some((entry) => {
@@ -1010,6 +1020,8 @@ export const decideAuthorizationRequest = createServerFn({ method: "POST" })
         : data.approve
         ? (data.approvedAmount ?? existing.requestedAmount ?? null)
         : existing.requestedAmount;
+      if (data.approve && existing.payload["discount_scope"] === "clearance" && requestedDecisionAmount !== existing.requestedAmount)
+        return { ok: false as const, error: "Approve or reject the exact clearance bill. The cashier can change it and request approval again." };
       if(data.approve&&existing.actionKey==="sponsorship"&&requestedDecisionAmount!==existing.requestedAmount) return {ok:false as const,error:"Sponsorship approval must cover the complete requested document value"};
       if (!routed) {
         return { ok: false as const, error: "This request was not routed to you" };

@@ -137,6 +137,13 @@ describe("per-bill receipt choice", () => {
     expect(mocks.drawer).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("another branch"));
   });
+  it("keeps the sale unpaid if clearance permission becomes invalid during checkout", async () => {
+    const validate = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await checkout(false,"cash","branch",{validateCouponBeforeCommit:validate}).completeSale();
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.drawer).not.toHaveBeenCalled();
+  });
   it("skips printing while preserving the committed cash sale and drawer pulse", async () => {
     await checkout(false).completeSale();
     expect(mocks.record).toHaveBeenCalledOnce();

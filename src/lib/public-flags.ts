@@ -13,7 +13,7 @@ import { platformName } from "@/platform-config/platform";
 export const MEMBER_FLAG = "member_domain_enabled";
 export const REDEEM_FLAG = "redeem_domain_enabled";
 
-export const CLEARANCE_CLIENTS_READY = "clearance_campaign_clients_ready";
+export const CLEARANCE_CLIENTS_READY = "clearance_pricing_modes_clients_ready";
 export const ITEM_SALE_CLIENTS_READY = "item_sale_clients_ready";
 export async function requireItemSaleClientsReady() {
   const rows = await routedQuery("public_flags", { columns: "key,enabled", match: { key: ITEM_SALE_CLIENTS_READY }, limit: 1 });

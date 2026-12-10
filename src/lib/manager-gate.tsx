@@ -150,6 +150,11 @@ export function ManagerGateProvider({
       const mode = rule?.mode ?? "none";
 
       // 1 · this branch does not gate the action
+      const clearance = request.action === "discount_over_limit" && request.payload?.discount_scope === "clearance";
+      if (clearance && (!rule?.isEnabled || mode === "none")) {
+        toast.error("Enable over-limit discount approval for this branch or reduce the discount.");
+        return { ok: false, grantToken: null };
+      }
       if (mode === "none") return { ok: true, grantToken: null };
 
       const signedInRole = session?.user
@@ -166,7 +171,7 @@ export function ManagerGateProvider({
       // A configured administrator approver is already the highest authority
       // at this boundary. The server repeats this check before the mutation.
       if (
-        canBypassAuthorization(
+        !clearance && canBypassAuthorization(
           rule,
           signedInWho,
           request.requestedAmount,

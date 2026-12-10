@@ -1,5 +1,5 @@
 import { useCampaignTime } from "@/lib/use-campaign-time";
-import { itemSaleOffers, itemSalePrice } from "@/lib/item-sales";
+import { itemSaleOffers, itemSalePrice, upToOffer } from "@/lib/item-sales";
 import { formatDateTime as posCampaignDate, posDayKey as offerDayKey } from "@/lib/time-zone";
 import { canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -301,7 +301,7 @@ function Inventory() {
       if (!searchingBothViews && branchInventoryArchived(p, state.currentStoreId) !== showArchived) return false;
       const offer = saleOffers.get(p.id);
       if (saleOnly && !offer) return false;
-      const sellingPrice = offer ? itemSalePrice(p.price, offer.value!) : p.price;
+      const sellingPrice = offer && !upToOffer(offer) ? itemSalePrice(p.price, offer.value!) : p.price;
       const margin = inventoryUnitMargin(p, state.settings.integrations.totalUnitCost, sellingPrice);
       if (catFilter !== "all" && p.category !== catFilter) return false;
       if (groupFilter !== "all" && (p.group ?? "") !== groupFilter) return false;
@@ -1297,7 +1297,7 @@ function Inventory() {
             <TableBody>
               {pageRows.map((p) => {
                 const offer = saleOffers.get(p.id);
-                const sellingPrice = offer ? itemSalePrice(p.price, offer.value!) : p.price;
+                const sellingPrice = offer && !upToOffer(offer) ? itemSalePrice(p.price, offer.value!) : p.price;
                 const margin = inventoryUnitMargin(p, state.settings.integrations.totalUnitCost, sellingPrice);
                 return <TableRow key={p.id} data-expanded={expandedProducts.includes(p.id)}>
                   <TableCell className="inventory-selection">
@@ -1335,8 +1335,8 @@ function Inventory() {
                   </TableCell>}
                   <TableCell className="numeric text-right">
                     {offer ? <details>
-                      <summary className="cursor-pointer text-primary">On sale · {money(sellingPrice)}</summary>
-                      <span>{offer.name} · {offer.value}% off {money(p.price)}
+                      <summary className="cursor-pointer text-primary">{upToOffer(offer) ? `Up to ${offer.value}% off` : `On sale · ${money(sellingPrice)}`}</summary>
+                      <span>{offer.name} · {upToOffer(offer) ? "Up to " : ""}{offer.value}% off {money(p.price)}
                         {offer.saleCampaign?.endsAt && ` · ends ${posCampaignDate(offer.saleCampaign.endsAt)}`}
                         {offer.endDate && ` · through ${offer.endDate}`}</span>
                     </details> : money(p.price)}

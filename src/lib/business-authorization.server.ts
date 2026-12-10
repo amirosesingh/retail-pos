@@ -22,10 +22,13 @@ export async function checkBusinessAuthorization(
   },
 ): Promise<BusinessAuthorizationResult> {
   const rule = resolveRules(await loadRuleRows(data.storeId), data.storeId)[data.actionKey];
-  if (!rule?.isEnabled || rule.mode === "none") return { ok: true as const, required: false };
+  const clearance = data.actionKey === "discount_over_limit" && data.payload.discount_scope === "clearance";
+  if (!rule?.isEnabled || rule.mode === "none") return clearance
+    ? { ok: false, error: "Enable over-limit discount approval for this branch or reduce the discount." }
+    : { ok: true as const, required: false };
   if (requiresAuthorizationAmount(data.actionKey) && data.requestedAmount == null)
     return { ok: false as const, error: "The value being authorized is required" };
-  if (canBypassAuthorization(rule, { userId: who.id, role: who.role }, data.requestedAmount))
+  if (!clearance && canBypassAuthorization(rule, { userId: who.id, role: who.role }, data.requestedAmount))
     return { ok: true as const, required: false, bypassedBy: who.id };
 
   const { verifyOverrideGrant } = await import("./pos-rules.server");

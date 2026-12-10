@@ -1,4 +1,6 @@
-import { CLEARANCE_BUCKET, clearanceFromBuckets, campaignPromotion, type ClearanceEdit } from "./clearance-campaign";
+import { CLEARANCE_BUCKETS, clearanceFromBuckets, campaignPromotion, type ClearanceEdit } from "./clearance-campaign";
+import { clearanceAtSale, itemSaleOffers } from "./item-sales";
+import { posDayKey } from "./time-zone";
 import { saveClearanceOnline } from "./clearance-client";
 import { preserveSessionDrafts } from "./session-draft";
 import { effectiveOperatingShiftSharing, operatingShiftAllowed, readShiftSharing, subscribeShiftSharing } from './shift-sharing-policy';
@@ -353,6 +355,7 @@ type Ctx = {
   recordSale: (
     sale: Omit<Sale, "id" | "receiptNo" | "createdAt"> & { receiptNo?: string },
     memberSnapshot?: Member | null,
+    verifyClearance?: (billNo: string, terms: string) => Promise<boolean>,
   ) => Promise<Sale>;
   correctSale: (previous: Sale, corrected: Sale, reason: string, clientKey: string) => Promise<Sale>;
   refundSale: (
@@ -1665,7 +1668,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     const off=subscribeSettingsRefresh(async ()=>{
       const version=campaignWriteVersion.current;
       const {routedQuery}=await import("@/core/api/db-query");
-      const rows=await routedQuery("settings_scoped",{columns:"scope,scope_id,key,value",match:{key:CLEARANCE_BUCKET}});
+      const rows=await routedQuery("settings_scoped",{columns:"scope,scope_id,key,value",in:{column:"key",values:CLEARANCE_BUCKETS}});
       const campaigns=clearanceFromBuckets(rows);
       setState(current=>{
         if(cancelled || epoch!==sessionEpoch() || version!==campaignWriteVersion.current) return current;
@@ -2124,6 +2127,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     async (
       input: Omit<Sale, "id" | "receiptNo" | "createdAt"> & { receiptNo?: string },
       memberSnapshot?: Member | null,
+      verifyClearance?: (billNo: string, terms: string) => Promise<boolean>,
       persistBooking?: (sale: Sale, products: Product[], member: Member | null) => Promise<BookingHandoverReceipt>,
     ) => {
       const snapshot = stateRef.current;
@@ -2181,7 +2185,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         storeAddress: input.storeAddress ?? store?.address ?? "",
         // Stamp the cost price of every line at the moment of sale so margin
         // reports stay accurate when prices change later.
-        lines: input.lines.map((l) => ({
+        lines: input.lines.map(({clearanceChoice: _choice, ...l}) => ({
           ...l,
           cost: l.cost ?? snapshot.products.find((p) => p.id === l.productId)?.cost ?? 0,
         })),
@@ -2236,6 +2240,11 @@ export function PosProvider({ children }: { children: ReactNode }) {
                 return sale;
               }
             } else {
+              const live = stateRef.current;
+              const offers = itemSaleOffers(live.promotions, posDayKey(), live.stores.find(s => s.id === branchId)?.groupId, branchId);
+              const review = clearanceAtSale(input, offers, live.products);
+              if (review.breaches.length && !(await verifyClearance?.(sale.receiptNo, JSON.stringify(review.terms))))
+                throw new Error("A current manager approval for this exact clearance bill is required.");
               await db.commitSale(sale, touchedProducts, updatedMember);
             }
             break;
@@ -2751,7 +2760,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         cashier: current.cashier,
         bookingRef: current.ref,
         clientTxnId: clientPaymentId ?? crypto.randomUUID(),
-      }, undefined, async (prepared, products, member) => {
+      }, undefined, undefined, async (prepared, products, member) => {
         handover.receipt = await commitBookingHandover(id, amount, prepared, products, member);
         return handover.receipt;
       });

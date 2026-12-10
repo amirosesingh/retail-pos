@@ -1,4 +1,4 @@
-import { CLEARANCE_BUCKET, clearanceFromBuckets } from "@/lib/clearance-campaign";
+import { CLEARANCE_BUCKETS, clearanceFromBuckets } from "@/lib/clearance-campaign";
 import { productReadColumns, canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { readShiftSharing } from '@/lib/shift-sharing-policy';
 import { createProductProjectionReader, VERIFIED_RECEIVING_CATALOGUE } from "@/lib/product-projection";
@@ -1483,7 +1483,7 @@ export async function loadCloudState(
       .order("updated_at", { ascending: false }).order("id").range(from, to)),
 
     readAllPages<Row>((from,to,count) => authenticatedClient.from("settings_scoped")
-      .select("scope,scope_id,key,value", count ? {count:"exact"} : {}).eq("key",CLEARANCE_BUCKET)
+      .select("scope,scope_id,key,value", count ? {count:"exact"} : {}).in("key",CLEARANCE_BUCKETS)
       .order("scope").order("scope_id").range(from,to)),
     // Publish the small identity row as soon as it answers; the catalogue can
     // take many pages, and the shell should not show a placeholder meanwhile.

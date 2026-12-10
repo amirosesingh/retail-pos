@@ -28,7 +28,7 @@ export const saveClearance = createServerFn({ method: "POST" })
       )
         throw new Error("You can manage clearance only in your assigned branch.");
     }
-    const result = await serviceRest("rpc/pos_save_clearance_campaign_v1", {
+    const result = await serviceRest("rpc/pos_save_clearance_campaign_v2", {
       method: "POST",
       body: JSON.stringify({
         p_id: data.edit.id,

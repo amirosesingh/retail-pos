@@ -34,6 +34,11 @@ function input(value) {
   const payload = value.payload ?? {};
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || Object.values(payload).some(v => (typeof v === "number" && !Number.isFinite(v)) || (v !== null && !["string", "number", "boolean"].includes(typeof v)))) refuse("Invalid approval context.");
   const payloadKeys = new Set(["bill_no", "transaction", "discount_scope", "requested_discounts", "approval_location"]);
+  if (payload.discount_scope === "clearance") {
+    payloadKeys.delete("requested_discounts");
+    payloadKeys.add("clearance_terms");
+    payloadKeys.add("coupon_code");
+  }
   if (Object.keys(payload).some(key => !payloadKeys.has(key))) refuse("This discount approval contains unrelated context.");
   return { requestId, actionKey: value.actionKey, branchId: recordId(text(value.branchId, 128, "branch")), registeredTerminalId: recordId(text(value.registeredTerminalId, 128, "registered terminal")),
     username: value.username.trim(), credential: text(value.credential, 32, "approval credential"),
@@ -113,9 +118,10 @@ class OfflineApprovalService {
     const shared = await authority; scope.assertCurrent();
     const ticket = await ticketPolicy; scope.assertCurrent();
     const { payload } = request;
-    if (payload.discount_scope !== "ticket") refuse("This native approval requires the complete ticket discount review.");
-    const discounts = shared.ticketDiscounts(payload);
-    const requiredPercent = ticket.nativeTicketDiscountPercent(request.snapshot, discounts);
+    if (!["ticket", "clearance"].includes(payload.discount_scope)) refuse("This native approval requires the complete ticket discount review.");
+    const requiredPercent = payload.discount_scope === "clearance"
+      ? (await import("./shared/clearance-approval.mjs")).clearanceApprovalPercent(request.snapshot, payload.clearance_terms)
+      : ticket.nativeTicketDiscountPercent(request.snapshot, shared.ticketDiscounts(payload));
     if (requiredPercent === null || request.requestedAmount !== requiredPercent) refuse("Discounts must match the complete, exact bill and its coupon amounts.");
     request.snapshot = ticket.normalizeSnapshot(request.snapshot); scope.assertCurrent();
     const { snapshot } = request;

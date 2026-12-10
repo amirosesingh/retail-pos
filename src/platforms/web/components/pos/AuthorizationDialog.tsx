@@ -131,7 +131,7 @@ export function AuthorizationDialog({
     }
     const identity = approvalIdentity(tokenOnly, authorizerId, prompt.selfAuthorizer?.id);
     const expectedId = identity.authorizerId;
-    if (prompt.actionKey === "discount_over_limit" && prompt.payload?.["discount_scope"] === "ticket" && hasNativeOfflineDiscountCapability()) {
+    if (prompt.actionKey === "discount_over_limit" && (prompt.payload?.["discount_scope"] === "ticket" || prompt.payload?.discount_scope === "clearance") && hasNativeOfflineDiscountCapability()) {
       if (nativeRequest.current?.prompt !== prompt) nativeRequest.current = { prompt, id: newId() };
       const result = await authorizeOfflineDiscount({
         requestId: nativeRequest.current.id, actionKey: "discount_over_limit", branchId: prompt.storeId ?? "",
@@ -146,6 +146,10 @@ export function AuthorizationDialog({
       toast.success(`Approved offline by ${result.authorizer.name}`);
       onFinish({ kind: "approved", grantToken: "", by: result.authorizer.name, authorizer: result.authorizer, offline: true });
       return true;
+    }
+    if (prompt.payload?.discount_scope === "clearance") {
+      toast.error("Reconnect for clearance approval or use an updated Windows till with offline approvals enabled.");
+      return false;
     }
     const result = await verifyLocalApprovalPin(expectedId, pin);
     if (currentPrompt.current !== prompt) return false;
