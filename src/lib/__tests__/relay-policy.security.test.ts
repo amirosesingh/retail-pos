@@ -22,6 +22,24 @@ const admin: RelayScope = { ...cashier, role: "admin", roleSlug: "admin", isSupe
 beforeEach(() => restMock.mockReset());
 
 describe('stable relay account identity',()=>{
+ it("checks a second request while the first lookup for the same account is still pending", async () => {
+  let endFirstRequest!: (reason: Error) => void;
+  restMock.mockImplementationOnce(() => new Promise<Response>((_resolve, reject) => { endFirstRequest = reject; }))
+    .mockResolvedValueOnce(Response.json([{ user_id: "cashier-current", store_id: "A", role: "staff", is_active: true,
+      permissions: { can_process_sale: false } }]));
+
+  const caller = { kind: "staff" as const, label: "Cashier", storeId: "A", staffUserId: "cashier-current" };
+  const first = resolveRelayScope(caller);
+  const second = resolveRelayScope(caller);
+  try {
+    expect(restMock).toHaveBeenCalledTimes(2);
+    await expect(second).resolves.toMatchObject({ storeId: "A", permissions: { can_process_sale: false } });
+  } finally {
+    endFirstRequest(new Error("Request ended"));
+    await Promise.allSettled([first, second]);
+  }
+ });
+
  it('uses only the fresh database UUID, ignoring a supplied identity alias',async()=>{
   const stable='00000000-0000-4000-8000-000000000011';
   restMock.mockResolvedValue({ok:true,json:async()=>[{id:stable,user_id:'cashier-current',store_id:'A',role:'staff',role_slug:'cashier',is_active:true,permissions:{can_process_sale:true}}]});
