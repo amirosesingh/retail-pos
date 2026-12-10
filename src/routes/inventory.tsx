@@ -1268,8 +1268,7 @@ function Inventory() {
               scope={user?.staffId ?? ""} />
           </DialogContent>
         </Dialog>
-        <InventoryCatalogueStatus ready={inventoryReady} loadPhase={loadPhase} cards
-          activeCount={branchCounts.active} archivedCount={archivedCount} />
+        <InventoryCatalogueStatus ready={inventoryReady} loadPhase={loadPhase} activeCount={branchCounts.active} archivedCount={archivedCount} />
         <div className="rounded-lg border border-border bg-card" style={{ marginTop: "1.75rem" }}>
           <Table key={tableFilterVersion} tableId="routes/inventory#1" className="inventory-products" columnControls layoutControls controlsTarget={columnControlsTarget} onColumnFiltersChange={setColumnFilters}>
             <TableHeader>
