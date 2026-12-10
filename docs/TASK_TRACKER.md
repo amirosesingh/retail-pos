@@ -11480,3 +11480,5 @@ Verified mixed-basket pricing, return values and scoped promotion sync in dispos
 ## 10 December 2026 — Fixed and up-to clearance at checkout
 
 Show the eligible offer on the cart item. Fixed applies the published rate. Up to starts at zero and lets the cashier choose the percentage. Require approval for a reduction beyond the campaign ceiling, including item and bill coupons. Use the pre-tax, pre-rounding price and preserve all existing branch, approval and checkout permissions. Verify legacy campaigns, scope, expiry, held carts, mixed bills, offline pricing and actual tender rounding. Shared Beta campaign activation remains under operator control.
+
+10 December review of #534: a one-cent bill coupon could disappear from the per-item approval check. The calculator now allocates the full pre-tax bill in cents. Before activating clearance, add and verify independent clearance enforcement in the hosted and Windows sale transactions. The current register-side check and offline approval audit precede those transactions. Verify approved and declined sales, the retained receipt and the offline journal on Beta.

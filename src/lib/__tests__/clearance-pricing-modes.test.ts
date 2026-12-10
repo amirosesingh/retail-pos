@@ -96,6 +96,35 @@ it.each([
     ).toHaveLength(expected === null ? 0 : 1);
   },
 );
+it.each(["fixed", "up_to"] as const)(
+  "counts a one-cent bill coupon once across multiple %s items at the limit",
+  (mode) => {
+    const active = offers(mode, 20);
+    for (const count of [2, 3, 4, 25]) {
+      const lines = priceItemSales(
+        Array.from({ length: count }, () => chosen(20)),
+        active,
+      );
+      const terms = clearanceTerms(lines, active);
+      expect(clearanceBreaches(bill(lines), terms)).toEqual([]);
+      const snapshot = bill(lines, 0.01);
+      expect(clearanceBreaches(snapshot, terms)).toHaveLength(1);
+      expect(clearanceApprovalPercent(snapshot, JSON.stringify(terms))).toBe(20.01);
+    }
+  },
+);
+it("checks the item that actually receives the residual cent on a mixed bill", () => {
+  const active = offers("fixed", 20);
+  const ordinary = { ...item, productId: "other", price: 80 };
+  for (const eligibleFirst of [true, false]) {
+    const lines = priceItemSales(eligibleFirst ? [item, ordinary] : [ordinary, item], active);
+    const terms = clearanceTerms(lines, active);
+    const snapshot = bill(lines, 0.01);
+    expect(clearanceBreaches(snapshot, terms)).toEqual(
+      eligibleFirst ? [] : [{ index: 1, limit: 20, percent: 20.01 }],
+    );
+  }
+});
 it("allocates a bill coupon across eligible and ordinary items, and shows the affected item", () => {
   const active = offers("fixed", 20);
   const lines = priceItemSales([item, { ...item, productId: "other", price: 20 }], active);
