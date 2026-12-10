@@ -2,6 +2,17 @@ import type { Promotion, Store } from "@/core/types/pos-types";
 import { sameRecordId } from "./sale-identity";
 import { z } from "zod";
 
+export type ClearanceSaleChoice = {index:number; campaignId:string; revision:string; percent:number};
+
+/** Sent only to the authoritative sale writer. Never persist credentials with a sale or outbox. */
+export type ClearanceCommitPermit = {
+  auditId?: string;
+  grantToken?: string;
+  payload: Record<string, string | number | boolean | null>;
+  snapshotHash: string;
+  amount:number;
+  auth?: {accessToken?:string; cashierToken?:string; sessionToken?:string};
+};
 export const CLEARANCE_ITEM_LIMIT = 1000;
 export const CLEARANCE_BUCKET = "clearance_campaigns_v1";
 export const UP_TO_BUCKET = "clearance_campaigns_up_to_v1";

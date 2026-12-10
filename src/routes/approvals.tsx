@@ -1036,11 +1036,15 @@ function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: read
                     {l.sku ? (
                       <span className="block text-[10px] text-muted-foreground">{l.sku}</span>
                     ) : null}
+                    {l.variantCode ? <span className="block text-xs">{l.variantCode}</span> : null}
                     {l.priceOverridden ? " · price changed" : ""}
                   </td>
                   <td data-label="Quantity" className="px-3 py-1 text-right">{l.qty}</td>
                   <td data-label="Unit price" className="px-3 py-1 text-right">{money(l.unitPrice)}</td>
-                  <td data-label="Discount" className="px-3 py-1 text-right">{money(l.discount)}</td>
+                  <td data-label="Discount" className="px-3 py-1 text-right">
+                    {l.discountType === "percent" ? `${l.discount}%` : money(l.discount)}
+                    {l.couponDiscount ? <span className="block text-xs">{l.couponCode || "Coupon"} {money(l.couponDiscount)}</span> : null}
+                  </td>
                   <td data-label="Total" className="px-3 py-1 text-right">{money(l.lineTotal)}</td>
                 </tr>
               ))

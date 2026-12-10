@@ -44,7 +44,7 @@ const saveRuleInput = caller.extend({
   expectedVersion: z.number().int().nonnegative().default(0),
 });
 
-const pinInput = caller.extend({
+const pinInputBase = caller.extend({
   actionKey: z.string().min(1).max(64),
   authorizerId: z.string().max(64).default(""),
   selfAuthorization: z.boolean().default(false),
@@ -62,6 +62,8 @@ const pinInput = caller.extend({
 });
 
 const snapshotLine = z.object({
+  variantCode: z.string().max(160).optional(),
+  couponCode: z.string().max(160).optional(),
   couponDiscount: z.number().finite().optional(),
   discountType: z.enum(["amount", "percent"]).optional(),
   sku: z.string().max(60).default(""),
@@ -105,6 +107,8 @@ const snapshotInput = z.object({
     })
     .nullish(),
 });
+
+const pinInput = pinInputBase.extend({ snapshot: snapshotInput.optional() });
 
 const submitInput = caller.extend({
   /** Stable across a lost response and the offline fallback. */
@@ -523,6 +527,12 @@ export const authorizeWithPin = createServerFn({ method: "POST" })
         error: `Requested value is ${data.requestedAmount}. This approver's effective maximum is ${authority.effectiveMaximum}. Higher authority is required.`,
       };
     }
+    let clearanceProof;
+    if (data.actionKey === "discount_over_limit" && auditContext.discount_scope === "clearance") {
+      const { makeClearanceProof } = await import("./clearance-proof.server");
+      try { clearanceProof = makeClearanceProof(data.snapshot, auditContext, data.requestedAmount, who.id, storeId); }
+      catch { return {ok:false as const,error:"Review the current clearance bill before approving."}; }
+    }
     await throttleReset(key);
     const logged = await writeLog({
       actionKey: data.actionKey,
@@ -558,6 +568,7 @@ export const authorizeWithPin = createServerFn({ method: "POST" })
         modeUsed: data.selfAuthorization ? "self_pin" : "pin",
         storeId,
         binding: data.binding,
+        ...(clearanceProof ? {clearanceProof} : {}),
         approvedAmount: data.requestedAmount ?? null,
         credentialMethod,
       }),
@@ -605,7 +616,7 @@ export const submitAuthorizationRequest = createServerFn({ method: "POST" })
         return { ok: false as const, error: "A reason is required for this request" };
       }
       const { normalizeSnapshot, snapshotFingerprint } = await import("./ticket-snapshot");
-      const snapshot = data.snapshot ? normalizeSnapshot(data.snapshot) : null;
+      const snapshot = data.snapshot ? normalizeSnapshot(data.snapshot, data.payload.discount_scope === "clearance") : null;
       if (data.actionKey === "discount_over_limit") {
         const billNo = snapshot?.billNo ?? "";
         if (!billNo || snapshot?.ticketId !== billNo || data.payload["bill_no"] !== billNo) {
@@ -695,6 +706,12 @@ export const submitAuthorizationRequest = createServerFn({ method: "POST" })
         ruleScopeType: rule.scopeType,
         ruleScopeId: rule.scopeId,
       };
+      let reviewedPayload = data.payload;
+      if (data.actionKey === "discount_over_limit" && data.payload.discount_scope === "clearance") {
+        const { makeClearanceProof } = await import("./clearance-proof.server");
+        const proof = makeClearanceProof(data.snapshot, data.payload, data.requestedAmount, who.id, storeId);
+        reviewedPayload = {...data.payload, clearance_receipt_digest:proof.digest};
+      }
       const created = await createRequest({
         id: data.requestId,
         actionKey: data.actionKey,
@@ -703,7 +720,7 @@ export const submitAuthorizationRequest = createServerFn({ method: "POST" })
         storeId,
         terminalId: data.terminalId ?? "",
         reason: data.reason,
-        payload: data.payload,
+        payload: reviewedPayload,
         ttlHours: rule.approvalTimeoutMinutes / 60,
         requestedAmount: data.requestedAmount ?? snapshot?.requestedValue ?? null,
         requesterDirectLimit: await loadRequesterDirectLimit(data.actionKey, storeId),
@@ -1088,6 +1105,11 @@ export const decideAuthorizationRequest = createServerFn({ method: "POST" })
           requestedDecisionAmount,
           existing.requesterDirectLimit,
         ) && canAuthorizeEscalated(currentRule, { userId: who.id, role: who.role }, existing.createdAt);
+      let clearanceDecision;
+      if (data.approve && existing.actionKey === "discount_over_limit" && existing.payload.discount_scope === "clearance") {
+        const { makeClearanceProof } = await import("./clearance-proof.server");
+        clearanceDecision = makeClearanceProof(existing.snapshot, existing.payload, approvedAmount, existing.requestedBy, existing.storeId);
+      }
       const updated = await decideRequest({
         id: data.id,
         approve: data.approve,
@@ -1097,6 +1119,7 @@ export const decideAuthorizationRequest = createServerFn({ method: "POST" })
         approvedAmount,
         approvedPayload: data.approve
           ? { ...existing.payload, approved_amount: approvedAmount,
+              ...(clearanceDecision ? {clearance_receipt_digest: clearanceDecision.digest} : {}),
               ...(requestedDiscounts.length ? {approved_discounts: JSON.stringify(approvedDiscounts)} : {}) }
           : {},
       });
@@ -1207,12 +1230,20 @@ export const claimAuthorizationRequest = createServerFn({ method: "POST" })
           error: "The ticket has changed since it was approved — send it again",
         };
       }
+      let clearanceProof;
+      if (request.actionKey === "discount_over_limit" && request.payload.discount_scope === "clearance") {
+        const { makeClearanceProof } = await import("./clearance-proof.server");
+        clearanceProof = makeClearanceProof(request.snapshot, request.payload, request.approvedAmount, who.id, request.storeId);
+        if (request.approvedPayload.clearance_receipt_digest !== clearanceProof.digest)
+          return { ok: false as const, error: "Request approval again for the current clearance bill." };
+      }
       const grantToken = signOverrideGrant({
         action: request.actionKey,
         approvedBy: request.decidedBy ?? "approval",
         role: "approval",
         storeId: request.storeId,
         binding: authorizationBinding(request.payload, request.snapshotHash),
+        ...(clearanceProof ? {clearanceProof} : {}),
         requestId: request.id,
         approvedAmount: request.approvedAmount ?? request.requestedAmount ?? null,
       });

@@ -74,7 +74,7 @@ export type GateResult = {
   /** Set when the action was queued instead of run. */
   pendingRequestId?: string;
   /** Locally verified identity when the terminal is offline. */
-  offlineApproval?: { id: string; name: string; role: string };
+  offlineApproval?: { id: string; name: string; role: string; auditId?: string };
 };
 
 type Ctx = { authorize: (request: GateRequest) => Promise<GateResult>; rules: RuleMap };

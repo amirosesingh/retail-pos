@@ -13,7 +13,8 @@ const { ChangeReader } = require("../electron/sync/change-reader.cjs");
 const { PullWorker } = require("../electron/sync/pull-worker.cjs");
 const { PushWorker } = require("../electron/sync/push-worker.cjs");
 const binary = process.argv[2] === "--run-bin2";
-assert.deepEqual(process.argv.slice(2), [binary ? "--run-bin2" : "--run"]);
+const clearance=process.argv[2]==="--run-clearance";
+assert.deepEqual(process.argv.slice(2), [binary ? "--run-bin2" : clearance ? "--run-clearance" : "--run"]);
 const branchId = "abcdefab-1234-4234-8234-abcdefabcdef";
 const suffix = randomUUID().replaceAll("-", ""), owner = randomUUID();
 const instance = `CodexApproval_${suffix}`, database = `ApprovalFixture_${suffix}`;
@@ -53,6 +54,11 @@ const pass = text => { count++; console.log(`PASS ${text}`); };
   const captureScope = () => { const expected = epoch; return { branchId, terminalId: "terminal-a", requester, requesterId, epoch, assertCurrent: () => { assert.equal(epoch, expected, "Native fixture scope changed"); } }; };
   let verifications = 0;
   const service = () => new OfflineApprovalService({ captureScope, store, verify: async (username, pin, scope) => { verifications++; return verifySyncedApprovalPin(pool, username, pin, scope.branchId); } });
+  if(clearance){
+    await guardTarget();
+    await require("./fixtures/clearance-sale-sqlserver.cjs")({manager,registry,operations,store,service:service(),captureScope,credential,branchId});
+    return;
+  }
   const make = () => { const bill = `F-${randomUUID().replaceAll("-", "")}`; return { requestId: randomUUID(), actionKey: "discount_over_limit", registeredTerminalId: "terminal-a", branchId, username: "fixture-manager", credential, reason: "Synthetic manager review", requestedAmount: 20,
     snapshot: { ticketId: bill, billNo: bill, storeId: branchId, terminalId: "display-only", lines: [{ sku: "S1", qty: 1, unitPrice: 20, discount: 0, discountType: "amount", couponDiscount: 0, lineTotal: 20 }], subtotal: 20, discount: 4, tax: 0, serviceCharge: 0, total: 16, cartDiscount: 20, cartDiscountType: "percent", promoDiscount: 0 },
     payload: { bill_no: bill, discount_scope: "ticket", requested_discounts: JSON.stringify([{ index: -1, productId: "", name: "Bill", qty: 1, price: 0, type: "percent", value: 20, base: 20, requiresApproval: true }]) } }; };

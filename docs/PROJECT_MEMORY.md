@@ -2430,3 +2430,5 @@ An authorized marketer selects multiple catalogue products and a dated percentag
 Clearance policy (10 December 2026): authorize a fixed published rate or a cashier-selected rate up to the configured cap. Count coupons and manual discounts toward the cap before payment rounding. Keep existing campaigns fixed.
 
 The main Inventory product table uses the compact Total products, Active and Archived summary. The separate Verify catalogue totals action retains its location selector and its database results.
+
+The shared Beta Inventory compact totals and branch verification dialog were checked on Beta Demo Shop after #540. Draft #534 requires exact-bill approval at both authoritative writers. A passing register simulation alone is insufficient. Retain the ordinary checkout routes for sales outside active clearance campaigns.

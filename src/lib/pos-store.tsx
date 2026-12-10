@@ -355,7 +355,7 @@ type Ctx = {
   recordSale: (
     sale: Omit<Sale, "id" | "receiptNo" | "createdAt"> & { receiptNo?: string },
     memberSnapshot?: Member | null,
-    verifyClearance?: (billNo: string, terms: string) => Promise<boolean>,
+    verifyClearance?: (billNo: string, terms: string) => Promise<false | import("@/lib/clearance-campaign").ClearanceCommitPermit>,
   ) => Promise<Sale>;
   correctSale: (previous: Sale, corrected: Sale, reason: string, clientKey: string) => Promise<Sale>;
   refundSale: (
@@ -2127,7 +2127,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     async (
       input: Omit<Sale, "id" | "receiptNo" | "createdAt"> & { receiptNo?: string },
       memberSnapshot?: Member | null,
-      verifyClearance?: (billNo: string, terms: string) => Promise<boolean>,
+      verifyClearance?: (billNo: string, terms: string) => Promise<false | import("@/lib/clearance-campaign").ClearanceCommitPermit>,
       persistBooking?: (sale: Sale, products: Product[], member: Member | null) => Promise<BookingHandoverReceipt>,
     ) => {
       const snapshot = stateRef.current;
@@ -2243,9 +2243,11 @@ export function PosProvider({ children }: { children: ReactNode }) {
               const live = stateRef.current;
               const offers = itemSaleOffers(live.promotions, posDayKey(), live.stores.find(s => s.id === branchId)?.groupId, branchId);
               const review = clearanceAtSale(input, offers, live.products);
-              if (review.breaches.length && !(await verifyClearance?.(sale.receiptNo, JSON.stringify(review.terms))))
+              const permit = review.breaches.length ? await verifyClearance?.(sale.receiptNo, JSON.stringify(review.terms)) : undefined;
+              if (review.breaches.length && !permit)
                 throw new Error("A current manager approval for this exact clearance bill is required.");
-              await db.commitSale(sale, touchedProducts, updatedMember);
+              const choices=input.lines.flatMap((line,index)=>line.clearanceChoice ? [{index,...line.clearanceChoice}] : []);
+              await db.commitSale(sale, touchedProducts, updatedMember, undefined, permit || undefined, choices);
             }
             break;
           } catch (error) {

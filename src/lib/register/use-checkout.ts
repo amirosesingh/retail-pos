@@ -63,7 +63,7 @@ export type CheckoutDeps = {
 
   /** Recheck time-sensitive coupon eligibility immediately before saving. */
   validateCouponBeforeCommit?: (booking?: boolean) => boolean | Promise<boolean>;
-  verifyClearance?: (billNo: string, terms: string) => Promise<boolean>;
+  verifyClearance?: (billNo: string, terms: string) => Promise<false | import("@/lib/clearance-campaign").ClearanceCommitPermit>;
 
   // Cart / ticket
   getLines: () => CartLine[];

@@ -179,7 +179,9 @@ class OperationsRepository {
     const transaction = new sql.Transaction(this.pool());
     await transaction.begin(sql.ISOLATION_LEVEL?.SERIALIZABLE);
     let affected = 0;
+    let clearanceFence;
     const finalize = () => {
+      clearanceFence?.();
       // No await may separate this Main-only epoch check from commit().
       if (beforeFinalize?.()?.then) throw new Error("The final transaction guard must be synchronous.");
     };
@@ -191,6 +193,7 @@ class OperationsRepository {
         await transaction.commit();
         return {ok:true,context:String(context ?? "").slice(0,160),affected:0,replayed:true};
       }
+      if(scope.verifyClearanceCheckout) clearanceFence=await scope.verifyClearanceCheckout(transaction,ops,scope);
       const history=this.stockHistory?await this.stockHistory.begin(transaction,ops,{
         operationId:require('node:crypto').randomUUID(),branchId:scope.branchId,terminalId:scope.terminalId,
         actorId:scope.activityOperator?.subject,kind:scope.productWriteKind??'general',

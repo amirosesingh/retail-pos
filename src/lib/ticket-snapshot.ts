@@ -19,9 +19,11 @@ export type SnapshotLine = {
   unitPrice: number;
   discount: number;
   lineTotal: number;
-  /** Raw native approval evidence; omitted from the normalized audit snapshot. */
+  /** Exact pricing fields retained for a clearance manager decision. */
   discountType?: "amount" | "percent";
   couponDiscount?: number;
+  couponCode?: string;
+  variantCode?: string;
   /** true when the price was typed at the till rather than taken from the catalogue */
   priceOverridden?: boolean;
 };
@@ -111,7 +113,7 @@ export function maskSnapshotEmail(value: unknown): string {
 }
 
 /** Coerce anything into a snapshot the approver can read and the server can compare. */
-export function normalizeSnapshot(input: unknown): TicketSnapshot | null {
+export function normalizeSnapshot(input: unknown, clearance = false): TicketSnapshot | null {
   if (!input || typeof input !== "object") return null;
   const row = input as Record<string, unknown>;
   const rawLines = Array.isArray(row["lines"]) ? (row["lines"] as unknown[]) : [];
@@ -124,6 +126,10 @@ export function normalizeSnapshot(input: unknown): TicketSnapshot | null {
       unitPrice: num(line["unitPrice"]),
       discount: num(line["discount"]),
       lineTotal: num(line["lineTotal"]),
+      ...(clearance && (line.discountType === "amount" || line.discountType === "percent") ? { discountType: line.discountType } : {}),
+      ...(clearance && typeof line.couponDiscount === "number" && Number.isFinite(line.couponDiscount) ? { couponDiscount: line.couponDiscount } : {}),
+      ...(clearance && line.couponCode ? { couponCode: text(line.couponCode, 160) } : {}),
+      ...(clearance && line.variantCode ? { variantCode: text(line.variantCode, 160) } : {}),
       ...(line["priceOverridden"] === true ? { priceOverridden: true } : {}),
     };
   });
@@ -141,6 +147,9 @@ export function normalizeSnapshot(input: unknown): TicketSnapshot | null {
     tax: num(row["tax"]),
     serviceCharge: num(row["serviceCharge"]),
     total: num(row["total"]),
+    ...(clearance && (row.cartDiscountType === "amount" || row.cartDiscountType === "percent") ? { cartDiscountType: row.cartDiscountType } : {}),
+    ...(clearance && typeof row.cartDiscount === "number" && Number.isFinite(row.cartDiscount) ? { cartDiscount: row.cartDiscount } : {}),
+    ...(clearance && typeof row.promoDiscount === "number" && Number.isFinite(row.promoDiscount) ? { promoDiscount: row.promoDiscount } : {}),
     ...(row["requestedValue"] === undefined || row["requestedValue"] === null
       ? {}
       : { requestedValue: num(row["requestedValue"]) }),

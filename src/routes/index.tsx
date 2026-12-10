@@ -256,7 +256,7 @@ function Register() {
   >(null);
   const appliedApprovalRef = useRef<AppliedApproval | null>(null);
   const clearancePermit = useRef<{ payload: AuthPayload; snapshotHash: string; actor: string; branch: string;
-    amount: number; token: string | null; expires: number } | null>(null);
+    amount: number; token: string | null; expires: number; auditId?:string } | null>(null);
   const revokeApprovalDiscountRef = useRef<(approval: AppliedApproval) => void>(() => undefined);
   const [appliedApproval, setAppliedApproval] = useState<AppliedApproval | null>(null);
   const clearAppliedApproval = useCallback(() => {
@@ -346,10 +346,10 @@ function Register() {
         : {}),
     };
     const clearance = request.action === "discount_over_limit" && payload.discount_scope === "clearance";
-    const bindClearance = (token: string | null, expires: number) => {
+    const bindClearance = (token: string | null, expires: number, auditId?: string) => {
       if (clearance && snapshot && request.requestedAmount != null) clearancePermit.current = {
         payload, snapshotHash: snapshotFingerprint(snapshot), actor: user?.staffId ?? activeCashier,
-        branch: currentStore.id, amount: request.requestedAmount, token, expires,
+        branch: currentStore.id, amount: request.requestedAmount, token, expires, auditId,
       };
     };
     const verifyGrant = async (grantToken: string | null) => {
@@ -466,7 +466,7 @@ function Register() {
         appliedApprovalRef.current = applied;
         setAppliedApproval(applied);
       }
-      bindClearance(null, Date.now() + 5 * 60_000);
+      bindClearance(null, Date.now() + 5 * 60_000, res.offlineApproval.auditId);
       return `offline-pin:${res.offlineApproval.id}`;
     }
     // A gate that is switched off returns ok with no token — still a "go".
@@ -1210,6 +1210,8 @@ function Register() {
             discount: l.discount ?? 0,
             discountType: l.discountType ?? "amount",
             couponDiscount: l.couponDiscount ?? 0,
+            couponCode: l.couponCode ?? "",
+            variantCode: l.variantCode ?? "",
             lineTotal: r2(l.price * l.qty - Math.sign(l.qty) * lineDiscountTotal(l)),
             priceOverridden: !!l.priceOverridden,
           })),
@@ -1393,13 +1395,18 @@ function Register() {
         ? {
             requestId: appliedApprovalRef.current.requestId,
             approvedBy:
-              appliedApprovalRef.current.approvedByName ?? appliedApprovalRef.current.approvedBy,
+              appliedApprovalRef.current.approvedPayload.discount_scope === "clearance"
+                ? appliedApprovalRef.current.approvedBy
+                : appliedApprovalRef.current.approvedByName ?? appliedApprovalRef.current.approvedBy,
           }
         : null,
     validateCouponBeforeCommit: booking => booking ? verifiedCheckout() : validateCouponBeforeCommit() && latestCheckoutCheck.current(),
     verifyClearance: async (receiptNo, terms) => {
       const permit = currentPermit();
-      return !!permit && permit.payload.bill_no === receiptNo && permit.payload.clearance_terms === terms && await verifiedCheckout();
+      if (!permit || permit.payload.bill_no !== receiptNo || permit.payload.clearance_terms !== terms || !await verifiedCheckout()) return false;
+      return {payload:permit.payload, snapshotHash:permit.snapshotHash, amount:permit.amount,
+        ...(permit.auditId ? {auditId:permit.auditId} : {}),
+        ...(permit.token ? {grantToken:permit.token, auth:await getPosCallerAuth()} : {})};
     },
     getLines: () => lines,
     getTotals: () => totals,

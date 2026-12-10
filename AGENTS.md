@@ -882,3 +882,10 @@ that device builds require. The guard lives in
   selected percentage. Count item discounts and each item's share of bill
   discounts, including coupons, against its ordinary pre-tax price. Require
   approval for the exact bill above the limit. Exclude payment rounding.
+- Require the authoritative web and Windows sale writers to evaluate the bill
+  against current scoped campaigns and catalogue prices. Bind manager approval
+  to the cashier, branch, reserved bill, campaign revisions, discounts, coupons
+  and selected rates. Keep variants and coupons in parked clearance requests.
+  Recheck authority and expiry at the first commit and record the manager.
+  An exact retry must preserve the original receipt, payment and stock effects.
+  Apply automatic payment rounding at settlement.

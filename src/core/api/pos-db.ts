@@ -2355,7 +2355,7 @@ async function runBatchLive(context: string, ops: SyncOp[], report?: (completed:
  * action — nothing moves on while the data is still only in memory.
  */
 export type StockArrival = Readonly<{ effectiveAt: string; reason: string }>;
-type CommitOptions = { requireLocalAggregate?: boolean; stockArrival?: StockArrival };
+type CommitOptions = { requireLocalAggregate?: boolean; stockArrival?: StockArrival; clearanceChoices?: import("@/lib/clearance-campaign").ClearanceSaleChoice[]; clearancePermit?: import("@/lib/clearance-campaign").ClearanceCommitPermit };
 
 export function commitOps(
   context: string,
@@ -2378,7 +2378,7 @@ async function commitOpsInternal(
   ops: SyncOp[],
   report: ((completed: number, total: number | null) => void) | undefined,
   refundGrant: string | null | undefined,
-  { requireLocalAggregate, stockArrival }: CommitOptions,
+  { requireLocalAggregate, stockArrival, clearancePermit, clearanceChoices }: CommitOptions,
 ): Promise<CommitTarget> {
   if (!ops.length) return noteCommitTarget("cloud");
   // A packaged or browser till may carry an encrypted tenant override. Never
@@ -2476,6 +2476,8 @@ async function commitOpsInternal(
                 branchId: branchId || undefined,
                 operations: ops,
                 ...(stockArrival ? { stockArrival } : {}),
+                ...(clearancePermit ? {clearancePermit} : {}),
+                ...(clearanceChoices?.length ? {clearanceChoices} : {}),
               })
             : await local.writeBatch(context, ops);
       if (!stored.ok) {
@@ -3040,6 +3042,8 @@ export const db = {
     products: Product[],
     member: Member | null,
     bookingOperations?: SyncOp[],
+    clearancePermit?: import("@/lib/clearance-campaign").ClearanceCommitPermit,
+    clearanceChoices?: import("@/lib/clearance-campaign").ClearanceSaleChoice[],
   ): Promise<CommitTarget> {
     // A retry may find the header already committed. Reuse its real id and
     // reconcile every required child rather than mistaking a partial sale for completion.
@@ -3104,11 +3108,13 @@ export const db = {
         kind: "rpc",
         table: "sales",
         fn: "pos_sale_commit",
-        args: saleArgs,
+        args: { ...saleArgs, ...(clearanceChoices?.length ? {_clearance_choices:clearanceChoices} : {}),
+          ...(clearancePermit ? {_clearance:{grantToken:clearancePermit.grantToken,amount:clearancePermit.amount,
+            payload:clearancePermit.payload,snapshotHash:clearancePermit.snapshotHash}} : {}) },
       });
       return noteCommitTarget("cloud");
     }
-    return commitOps("Saving sale", ops);
+    return commitOps("Saving sale", ops, undefined, {clearancePermit,clearanceChoices, requireLocalAggregate:!!clearancePermit || !!clearanceChoices?.length});
   },
 
   async saleAttemptId(clientTxnId: string): Promise<string | null> {
