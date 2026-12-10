@@ -11476,3 +11476,9 @@ PR #514 remains a separate work item.
 An authorized marketer selects multiple catalogue products and a dated percentage offer. Inventory shows the active offer and checkout applies it to qualifying items. Preserve branch eligibility, manual approval rules, historic receipts and the existing sale/stock transaction. Offer maintenance changes pricing configuration only. Verify mixed baskets, expiry, competing offers, refunds and existing clients before rollout.
 
 Verified mixed-basket pricing, return values and scoped promotion sync in disposable tests. The Marketing selection form passed in Chrome at 390 and 1280 pixels. Offer authoring requires a one-time administrator confirmation that the selling fleet supports selected-item sales. A disposable SQL Server check saved the rule without a stock movement, then saved the discounted receipt and payment through the native repositories. Reconnect and exact retry preserved one stock deduction and the pending journal. Installed device and hosted Beta acceptance remain pending.
+
+## Inventory totals and Beta reconciliation
+
+The owner requested the earlier Inventory interface for Total products, Active and Archived. Restore the compact summary above the product table and retain the separate location count tool, branch visibility, archived search, and sale filtering. Reconcile the four conflicts with the current Production baseline on a Beta integration branch. Verify both branch histories, catalogue and checkout behavior, and the narrow and wide layouts before proposing promotion.
+
+The reconciled branch passed TypeScript, schema and sync checks, both eight-scenario catalogue policy suites, and 9,199 Vitest tests (11 skipped). Local Chrome previews at 390 and 1280 pixels showed 3 total, 2 active and 1 archived, switched between active and archived inventory, and opened Verify catalogue totals. Hosted and installed-device acceptance are separate.

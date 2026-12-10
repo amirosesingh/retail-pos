@@ -53,6 +53,7 @@ describe("inventory catalogue table totals", () => {
     expect(source.indexOf('aria-label="Advanced product filters"')).toBeLessThan(totals);
     expect(totals).toBeLessThan(table);
     expect(source.slice(totals, table)).not.toContain("<TablePagination");
+    expect(source.slice(totals, source.indexOf("/>", totals))).not.toMatch(/\bcards\b/);
     expect(source.match(/<InventoryCatalogueStatus/g)).toHaveLength(1);
     expect(source).toContain("branchInventoryCounts(catalogProducts, currentStore.id)");
     expect(source).toContain("activeCount={branchCounts.active} archivedCount={archivedCount}");
