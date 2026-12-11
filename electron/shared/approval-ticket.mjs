@@ -7,6 +7,16 @@ import { ticketDiscountApprovalPercent } from "./approval-authority.mjs";
  * Audit normalization below deliberately keeps its existing byte semantics.
  */
 export function nativeTicketDiscountPercent(snapshot, entries) {
+    if (!Array.isArray(entries) || !entries.length) return null;
+    return checkedManualPercent(snapshot, entries);
+}
+
+// For clearance, manual amounts are derived from the entire raw bill.
+export function snapshotManualDiscountPercent(snapshot) {
+    return checkedManualPercent(snapshot, null);
+}
+
+function checkedManualPercent(snapshot, entries) {
     if (!snapshot || !Array.isArray(snapshot.lines) || !snapshot.lines.length ||
         ![snapshot.cartDiscount, snapshot.promoDiscount].every(Number.isFinite) ||
         snapshot.cartDiscount < 0 || snapshot.promoDiscount < 0 ||
@@ -36,6 +46,7 @@ export function nativeTicketDiscountPercent(snapshot, entries) {
     if (snapshot.subtotal !== subtotal || snapshot.discount !== r2(lineDiscount + billDiscount)) return null;
     if (snapshot.cartDiscount > 0) expected.push({ index: -1, productId: "", qty: 1, price: 0,
         type: snapshot.cartDiscountType, value: snapshot.cartDiscount, base: Math.max(0, base) });
+    if (entries === null) return ticketDiscountApprovalPercent(expected);
     if (!expected.length || expected.length !== entries.length || new Set(entries.map(entry => entry.index)).size !== entries.length) return null;
     if (expected.some(wanted => {
         const actual = entries.find(entry => entry.index === wanted.index);

@@ -319,6 +319,31 @@ describe("checkout commit", () => {
     expect(opsSent().some(op => op.table === "products")).toBe(false);
   });
 
+  it("reconciles a lost clearance response using only the exact original graph without retaining credentials", async () => {
+    const relay = vi.spyOn(await import("@/core/api/sync-relay"), "relayOp");
+    try {
+      const original = sale({id: crypto.randomUUID(), createdAt: "2026-12-10T23:59:00Z"});
+      let reconcile!: () => Promise<boolean>;
+      live.mockRejectedValueOnce(new Error("Receipt response was lost"));
+      const permit = {grantToken: "limited-grant", amount: 21, snapshotHash: "h", payload: {discount_scope:"clearance"}};
+      await expect(db.commitSale(original, [], null, undefined, permit, [], check => { reconcile = check; })).rejects.toThrow(/lost/);
+      const sent = structuredClone(live.mock.calls[0][1].args);
+      delete sent._clearance;
+      original.createdAt = new Date().toISOString();
+      original.lines[0].price = 99;
+      relay.mockResolvedValueOnce({ok:true, data:{id:original.id}});
+      await expect(reconcile()).resolves.toBe(true);
+      expect(relay).toHaveBeenCalledWith({
+        kind:"rpc", table:"sales", fn:"pos_sale_commit", args:{...sent, _clearance_replay_only:true},
+      });
+      relay.mockResolvedValueOnce({ok:false, code:"CLEARANCE_NO_RECEIPT"});
+      await expect(reconcile()).resolves.toBe(false);
+      relay.mockResolvedValueOnce({ok:true});
+      await expect(reconcile()).rejects.toThrow(/could not be confirmed/);
+      expect(live).toHaveBeenCalledOnce();
+    } finally { relay.mockRestore(); }
+  });
+
   it.each([1, 0, -1])("local checkout preserves hidden catalogue fields with %i units left and no archive rights", async remaining => {
     platform.offlineFirst = true;
     setPreferredDatabaseMode("local");

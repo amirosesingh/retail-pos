@@ -263,6 +263,12 @@ function captureOfflineApprovalScope(permission = "can_process_sale") {
     const assertCurrent = () => { if (databaseManager.pool !== pool || stamp() !== expected) throw Object.assign(new Error("The signed-in operator or terminal changed. Request approval again."), { code: "EAPPROVAL_CONTEXT" }); };
     return { branchId: localBranchId(), terminalId: recordId(terminal.tokenId), requester: identity.canonicalSubject ?? identity.subject, requesterId: recordId(identity.authorId), epoch, assertCurrent };
 }
+const {createClearanceCheckout,saleWrites:hasClearanceSaleWrites}=require("./clearance-checkout.cjs");
+const verifyClearanceCheckout=createClearanceCheckout({
+  manager:databaseManager,store:new OfflineApprovalStore(databaseManager,operationsRepository),
+  captureScope:()=>captureOfflineApprovalScope(),
+  verifyHosted:require("./clearance-hosted-authority.cjs").createHostedClearanceVerifier({backend:()=>authorizationServerUrl(),terminal:()=>terminalStore.read()})
+});
 const offlineApprovalService = new OfflineApprovalService({
   captureScope: () => captureOfflineApprovalScope(),
   verify: (username, pin, scope) => verifySyncedApprovalPin(databaseManager.pool, username, pin, scope.branchId,
@@ -2635,7 +2641,7 @@ function registerIpc() {
   ipcMain.handle("database:schema-status", () => databaseService.schemaStatus());
   ipcMain.handle("database:backup", (_e, file) => guard.guarded(() => backupService.backup(guard.filePath(file,{name:"backup file",extension:"bak"}))));
   ipcMain.handle("database:restore", (_e, file) => guard.guarded(async () => { const result=await backupService.restore(guard.filePath(file,{name:"backup file",extension:"bak"})); if(result.ok)await databaseService.restore(); return result; }));
-  ipcMain.handle("business:write-batch", (_e, context, ops) => guard.guarded(async() => { const terminal=terminalStore.read()??{};const branchId=localBranchId();const identity=adminSession.identity();if(identity?.source==="pos")adminSession.touch();const operations=stampVerifiedBranchOperations(guard.writeOps(ops,{max:200}),branchId);const result=await operationsRepository.apply(guard.text(context,{name:"operation context",max:160}),operations,{branchId,terminalId:terminal.tokenId??terminal.terminalId,permissions:identity?.permissions??{},...aggregatePolicy("general",operations,identity)});publishBusinessChange({kind:"general",branchId,tables:[...new Set(operations.map(operation=>operation.table))],changes:operations.flatMap(op=>(op.rows??[op.match??{}]).map(row=>({table:op.table,entityId:op.table==="product_barcodes"?row.product_id:row.id??null})))});scheduleLocalChanges(operations);return result;}));
+  ipcMain.handle("business:write-batch", (_e, context, ops) => guard.guarded(async() => { const terminal=terminalStore.read()??{};const branchId=localBranchId();const identity=adminSession.identity();if(identity?.source==="pos")adminSession.touch();const operations=stampVerifiedBranchOperations(guard.writeOps(ops,{max:200}),branchId);const result=await operationsRepository.apply(guard.text(context,{name:"operation context",max:160}),operations,{branchId,terminalId:terminal.tokenId??terminal.terminalId,permissions:identity?.permissions??{},...aggregatePolicy("general",operations,identity),...(hasClearanceSaleWrites(operations)?{verifyClearanceCheckout}:{})});publishBusinessChange({kind:"general",branchId,tables:[...new Set(operations.map(operation=>operation.table))],changes:operations.flatMap(op=>(op.rows??[op.match??{}]).map(row=>({table:op.table,entityId:op.table==="product_barcodes"?row.product_id:row.id??null})))});scheduleLocalChanges(operations);return result;}));
   ipcMain.handle("business:save-authorization-rule", (_e, value) => guard.guarded(async () => {
     const identity = adminSession.identity();
     if (!identity || !adminSession.hasPosAuthority() || !adminSession.hasPermission("can_access_pos_settings"))
@@ -2713,6 +2719,7 @@ function registerIpc() {
         managementDevice:isManagementDevice(),
         permissions:adminSession.identity()?.permissions??{},
         ...aggregatePolicy(aggregate.kind,operations,adminSession.identity()),
+        ...(hasClearanceSaleWrites(operations) ? {verifyClearanceCheckout} : {}),
         // Automatic sale/payment accrual is governed by the aggregate itself.
         // Direct member administration uses the generic aggregate and must
         // enforce the same add/points permissions as the central relay.

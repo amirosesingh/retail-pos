@@ -2427,4 +2427,8 @@ the owner's existing sections and has a byte-verified prior copy.
 
 An authorized marketer selects multiple catalogue products and a dated percentage offer. Inventory shows the active offer and checkout applies it to qualifying items. Preserve branch eligibility, manual approval rules, historic receipts and the existing sale/stock transaction. Offer maintenance changes pricing configuration only. Verify mixed baskets, expiry, competing offers, refunds and existing clients before rollout.
 
+Clearance policy (10 December 2026): authorize a fixed published rate or a cashier-selected rate up to the configured cap. Count coupons and manual discounts toward the cap before payment rounding. Keep existing campaigns fixed.
+
 The main Inventory product table uses the compact Total products, Active and Archived summary. The separate Verify catalogue totals action retains its location selector and its database results.
+
+The shared Beta Inventory compact totals and branch verification dialog were checked on Beta Demo Shop after #540. Draft #534 requires exact-bill approval at both authoritative writers. A passing register simulation alone is insufficient. Retain the ordinary checkout routes for sales outside active clearance campaigns. A web cashier who loses the payment response can check the original submitted receipt in the open register. After a reload, use Sales history to confirm payment. The hosted and Windows transaction paths were exercised with disposable databases. Shared Beta and installed-device acceptance require their own evidence.

@@ -557,7 +557,9 @@ function ApprovalsPage() {
                                 }
                               />
                             </div>
-                            {ticketDiscounts(row.payload).length > 0 ? (
+                            {row.payload.discount_scope === "clearance" ? (
+                              <p className="self-center text-sm">Approve this bill as shown, or decline so the cashier can change the discounts.</p>
+                            ) : ticketDiscounts(row.payload).length > 0 ? (
                               <div className="space-y-2">
                                 <p className="text-xs font-semibold">Discounts on this bill</p>
                                 {ticketDiscounts(row.payload).map((entry) => (
@@ -767,6 +769,9 @@ function ApprovalAmountReview({
   }
   if (typeof row.payload["requested_discounts"] === "string") {
     return <ApprovalDiscountReview payload={row.payload} approvedPayload={row.approvedPayload} />;
+  }
+  if (row.payload.discount_scope === "clearance") {
+    return <p className="text-sm">Requested discount including coupons: {approvalValue(row.requestedAmount, row.valueUnit)}</p>;
   }
   const typed = draft.trim() === "" ? null : Number(draft);
   const entered =
@@ -1031,11 +1036,15 @@ function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: read
                     {l.sku ? (
                       <span className="block text-[10px] text-muted-foreground">{l.sku}</span>
                     ) : null}
+                    {l.variantCode ? <span className="block text-xs">{l.variantCode}</span> : null}
                     {l.priceOverridden ? " · price changed" : ""}
                   </td>
                   <td data-label="Quantity" className="px-3 py-1 text-right">{l.qty}</td>
                   <td data-label="Unit price" className="px-3 py-1 text-right">{money(l.unitPrice)}</td>
-                  <td data-label="Discount" className="px-3 py-1 text-right">{money(l.discount)}</td>
+                  <td data-label="Discount" className="px-3 py-1 text-right">
+                    {l.discountType === "percent" ? `${l.discount}%` : money(l.discount)}
+                    {l.couponDiscount ? <span className="block text-xs">{l.couponCode || "Coupon"} {money(l.couponDiscount)}</span> : null}
+                  </td>
                   <td data-label="Total" className="px-3 py-1 text-right">{money(l.lineTotal)}</td>
                 </tr>
               ))

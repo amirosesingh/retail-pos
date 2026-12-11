@@ -1,4 +1,4 @@
-import { CLEARANCE_BUCKET, clearanceFromBuckets } from "@/lib/clearance-campaign";
+import { CLEARANCE_BUCKETS, clearanceFromBuckets } from "@/lib/clearance-campaign";
 import { productReadColumns, canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { readShiftSharing } from '@/lib/shift-sharing-policy';
 import { createProductProjectionReader, VERIFIED_RECEIVING_CATALOGUE } from "@/lib/product-projection";
@@ -1483,7 +1483,7 @@ export async function loadCloudState(
       .order("updated_at", { ascending: false }).order("id").range(from, to)),
 
     readAllPages<Row>((from,to,count) => authenticatedClient.from("settings_scoped")
-      .select("scope,scope_id,key,value", count ? {count:"exact"} : {}).eq("key",CLEARANCE_BUCKET)
+      .select("scope,scope_id,key,value", count ? {count:"exact"} : {}).in("key",CLEARANCE_BUCKETS)
       .order("scope").order("scope_id").range(from,to)),
     // Publish the small identity row as soon as it answers; the catalogue can
     // take many pages, and the shell should not show a placeholder meanwhile.
@@ -2355,7 +2355,7 @@ async function runBatchLive(context: string, ops: SyncOp[], report?: (completed:
  * action — nothing moves on while the data is still only in memory.
  */
 export type StockArrival = Readonly<{ effectiveAt: string; reason: string }>;
-type CommitOptions = { requireLocalAggregate?: boolean; stockArrival?: StockArrival };
+type CommitOptions = { requireLocalAggregate?: boolean; stockArrival?: StockArrival; clearanceChoices?: import("@/lib/clearance-campaign").ClearanceSaleChoice[]; clearancePermit?: import("@/lib/clearance-campaign").ClearanceCommitPermit };
 
 export function commitOps(
   context: string,
@@ -2378,7 +2378,7 @@ async function commitOpsInternal(
   ops: SyncOp[],
   report: ((completed: number, total: number | null) => void) | undefined,
   refundGrant: string | null | undefined,
-  { requireLocalAggregate, stockArrival }: CommitOptions,
+  { requireLocalAggregate, stockArrival, clearancePermit, clearanceChoices }: CommitOptions,
 ): Promise<CommitTarget> {
   if (!ops.length) return noteCommitTarget("cloud");
   // A packaged or browser till may carry an encrypted tenant override. Never
@@ -2476,6 +2476,8 @@ async function commitOpsInternal(
                 branchId: branchId || undefined,
                 operations: ops,
                 ...(stockArrival ? { stockArrival } : {}),
+                ...(clearancePermit ? {clearancePermit} : {}),
+                ...(clearanceChoices?.length ? {clearanceChoices} : {}),
               })
             : await local.writeBatch(context, ops);
       if (!stored.ok) {
@@ -3040,6 +3042,9 @@ export const db = {
     products: Product[],
     member: Member | null,
     bookingOperations?: SyncOp[],
+    clearancePermit?: import("@/lib/clearance-campaign").ClearanceCommitPermit,
+    clearanceChoices?: import("@/lib/clearance-campaign").ClearanceSaleChoice[],
+    retainReceiptCheck?: (check: () => Promise<boolean>) => void,
   ): Promise<CommitTarget> {
     // A retry may find the header already committed. Reuse its real id and
     // reconcile every required child rather than mistaking a partial sale for completion.
@@ -3100,15 +3105,33 @@ export const db = {
       // archive status; checkout must not rewrite catalogue fields afterward.
       // Such a second write can fail on a cashier's inventory permissions even
       // though the financial transaction has already succeeded.
+      const graph = {...saleArgs, ...((retainReceiptCheck || clearanceChoices?.length)
+        ? {_clearance_choices: clearanceChoices ?? []} : {})};
+      // Both the first submission and its receipt lookup use the same detached
+      // values. Credentials belong only to the first request.
+      const original = retainReceiptCheck ? structuredClone(graph) : graph;
+      if (retainReceiptCheck) {
+        retainReceiptCheck(async () => {
+          const response = await relayOp({ kind: "rpc", table: "sales", fn: "pos_sale_commit",
+            args: { ...original, _clearance_replay_only: true } });
+          if (!response.ok && response.code === "CLEARANCE_NO_RECEIPT") return false;
+          const id = (response.data as {id?: unknown} | null)?.id;
+          if (!response.ok || typeof id !== "string" || id.toLowerCase() !== String(original._sale.id).toLowerCase())
+            throw new Error(response.error || "The original clearance receipt could not be confirmed.");
+          return true;
+        });
+      }
       await runOpLive("Saving sale", {
         kind: "rpc",
         table: "sales",
         fn: "pos_sale_commit",
-        args: saleArgs,
+        args: { ...original,
+          ...(clearancePermit ? {_clearance:{grantToken:clearancePermit.grantToken,amount:clearancePermit.amount,
+            payload:clearancePermit.payload,snapshotHash:clearancePermit.snapshotHash}} : {}) },
       });
       return noteCommitTarget("cloud");
     }
-    return commitOps("Saving sale", ops);
+    return commitOps("Saving sale", ops, undefined, {clearancePermit,clearanceChoices, requireLocalAggregate:!!clearancePermit || !!clearanceChoices?.length});
   },
 
   async saleAttemptId(clientTxnId: string): Promise<string | null> {

@@ -124,6 +124,30 @@ it("saves one scoped record, retries without rewriting, moves both items, and re
       { ...cluster, revision: moved.revision },
     );
     expect(clearanceFromBuckets(await rows()).find((r) => r.id === id(3))?.active).toBe(false);
+    const modes = readFileSync("supabase/migrations/20261210010000_clearance_pricing_modes.sql","utf8");
+    await db.exec("reset role");
+    const schema = readFileSync("supabase/schema.sql", "utf8").replaceAll("\r\n", "\n");
+    for (const relation of ["sales", "sale_items", "payment_transactions"]) {
+      const start = schema.indexOf("CREATE TABLE IF NOT EXISTS public." + relation + " (");
+      await db.exec(schema.slice(start, schema.indexOf("\n);", start) + 3));
+    }
+    await db.exec(modes);
+    await db.exec("set role service_role");
+    const saveMode = (mode: string,revision: string,previous: string) => db.query(
+      "select pos_save_clearance_campaign_v2($1,$2,$3,$4,$5)",[id(7),{...branch,revision:previous},branch,{...sibling,mode,revision},id(9)]);
+    await db.exec("update products set is_archived=false");
+    await expect(saveMode("up_to",id(11),id(8))).rejects.toThrow(/device compatibility/);
+    await db.exec("insert into public_flags values ('clearance_pricing_modes_clients_ready',true)");
+    await saveMode("up_to",id(11),id(8));
+    const changed = await rows();
+    expect(clearanceFromBuckets(changed).filter(r=>r.id===id(7)).map(r=>r.saleCampaign?.mode)).toEqual(["up_to"]);
+    expect(clearanceFromBuckets(changed.filter(r=>r.key===CLEARANCE_BUCKET)).some(r=>r.id===id(7))).toBe(false);
+    await saveMode("up_to",id(11),id(8));
+    expect(await rows()).toEqual(changed);
+    await expect(save(branch,sibling,{...branch,revision:id(11)},id(7))).rejects.toThrow(/Update this device/);
+    await expect(saveMode("fixed",id(12),id(8))).rejects.toThrow(/changed/);
+    await saveMode("fixed",id(12),id(11));
+    expect(clearanceFromBuckets(await rows()).find(r=>r.id===id(7))?.saleCampaign?.mode).toBe("fixed");
     await db.exec("set role authenticated");
     await expect(save(branch, value)).rejects.toThrow(/permission denied/);
     await expect(db.exec("delete from settings_scoped")).rejects.toThrow(

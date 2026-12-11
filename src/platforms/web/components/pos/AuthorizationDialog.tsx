@@ -80,7 +80,7 @@ export type PromptOutcome =
       kind: "approved";
       grantToken: string;
       by: string;
-      authorizer: { id: string; name: string; role: string };
+      authorizer: { id: string; name: string; role: string; auditId?: string };
       offline?: boolean;
     }
   | { kind: "submitted"; requestId: string }
@@ -131,7 +131,7 @@ export function AuthorizationDialog({
     }
     const identity = approvalIdentity(tokenOnly, authorizerId, prompt.selfAuthorizer?.id);
     const expectedId = identity.authorizerId;
-    if (prompt.actionKey === "discount_over_limit" && prompt.payload?.["discount_scope"] === "ticket" && hasNativeOfflineDiscountCapability()) {
+    if (prompt.actionKey === "discount_over_limit" && (prompt.payload?.["discount_scope"] === "ticket" || prompt.payload?.discount_scope === "clearance") && hasNativeOfflineDiscountCapability()) {
       if (nativeRequest.current?.prompt !== prompt) nativeRequest.current = { prompt, id: newId() };
       const result = await authorizeOfflineDiscount({
         requestId: nativeRequest.current.id, actionKey: "discount_over_limit", branchId: prompt.storeId ?? "",
@@ -144,8 +144,12 @@ export function AuthorizationDialog({
         return false;
       }
       toast.success(`Approved offline by ${result.authorizer.name}`);
-      onFinish({ kind: "approved", grantToken: "", by: result.authorizer.name, authorizer: result.authorizer, offline: true });
+      onFinish({ kind: "approved", grantToken: "", by: result.authorizer.name, authorizer: {...result.authorizer,auditId:result.auditId}, offline: true });
       return true;
+    }
+    if (prompt.payload?.discount_scope === "clearance") {
+      toast.error("Reconnect for clearance approval or use an updated Windows till with offline approvals enabled.");
+      return false;
     }
     const result = await verifyLocalApprovalPin(expectedId, pin);
     if (currentPrompt.current !== prompt) return false;
@@ -245,7 +249,7 @@ export function AuthorizationDialog({
    */
   async function parkRequest(id: string, message: string) {
     const createdAt = new Date().toISOString();
-    const snapshot = prompt?.snapshot ? normalizeSnapshot(prompt.snapshot) : null;
+    const snapshot = prompt?.snapshot ? normalizeSnapshot(prompt.snapshot, prompt.payload?.discount_scope === "clearance") : null;
     const parked = await parkGovernanceRow("authorization_requests", {
       id,
       action_key: prompt?.actionKey ?? "",
@@ -314,6 +318,7 @@ export function AuthorizationDialog({
           ...approvalIdentity(tokenOnly, authorizerId, prompt.selfAuthorizer?.id),
           pin,
           binding: prompt.binding,
+          ...(prompt.payload?.discount_scope === "clearance" && prompt.snapshot ? { snapshot: prompt.snapshot } : {}),
           auditContext: { ...prompt.payload, ticket_reference: prompt.snapshot?.billNo || prompt.payload?.["bill_no"] || prompt.payload?.["transaction"] || null },
           ...(prompt.storeId ? { storeId: prompt.storeId } : {}),
           ...(prompt.terminalId ? { terminalId: prompt.terminalId } : {}),

@@ -32,13 +32,20 @@ vi.mock("../authorization.server", () => ({
   getRequest: async () => state.request,
   loadRuleRows: async () => [state.rule],
   hasRequestAudit: async () => true,
+  hasApprovalAudit: async () => true,
+  consumeRequest: async () => true,
   decideRequest: state.decide,
   saveRuleRow: state.save,
   writeLog: state.audit,
 }));
 vi.mock("../activity-events.server", () => ({ writeActivityEvent: vi.fn() }));
 vi.mock("../record-edits.server", () => ({ releaseDecidedHold: vi.fn(async () => undefined) }));
-import { decideAuthorizationRequest, saveAuthorizationRule } from "../authorization.functions";
+vi.mock("../pos-rules.server", () => ({
+  loadRulesResult: async () => ({source:"database",rules:{max_cashier_discount_percent:30}}),
+  signOverrideGrant: (grant: unknown) => JSON.stringify(grant),
+}));
+import { normalizeSnapshot } from "../ticket-snapshot";
+import { claimAuthorizationRequest, decideAuthorizationRequest, saveAuthorizationRule } from "../authorization.functions";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const sessionToken = "verified-session-token";
@@ -150,6 +157,28 @@ it.each([true, false])(
     expect(state.decide).not.toHaveBeenCalled();
   },
 );
+it("checks the manager-reviewed parked bill at decision and claim", async () => {
+  state.scope.permissions.can_give_discount = true;
+  state.rule = {...state.rule, actionKey: "discount_over_limit", allowedUserIds: ["chosen"]};
+  const terms = [{index:0,sku:"sku",base:100,limit:20,campaign:"sale",revision:"rev"}];
+  const ticket = {billNo:"C1",ticketId:"C1",storeId:"a",subtotal:80,discount:1,tax:0,total:79,
+    cartDiscount:0,cartDiscountType:"amount",promoDiscount:1,
+    lines:[{sku:"sku",qty:1,unitPrice:80,discount:0,discountType:"amount",couponDiscount:0,lineTotal:80,variantCode:"blue"}]};
+  const payload = {bill_no:"C1",discount_scope:"clearance",coupon_code:"SAVE",clearance_terms:JSON.stringify(terms)};
+  Object.assign(state.request, {actionKey:"discount_over_limit",payload,requestedAmount:21,requesterDirectLimit:30,
+    snapshot:normalizeSnapshot(ticket,true),snapshotHash:"current"});
+  const response = await decide();
+  expect(response, JSON.stringify(response)).toMatchObject({ok:true});
+  const decision = state.decide.mock.calls[0]![0];
+  expect(decision.approvedPayload.clearance_receipt_digest).toMatch(/^[a-f0-9]{64}$/);
+  Object.assign(state.request,{status:"approved",decidedBy:"chosen",approvedAmount:21,approvedPayload:decision.approvedPayload});
+  state.scope.staffUserId="requester";
+  const claim = () => claimAuthorizationRequest({data:{sessionToken,id,snapshotHash:"current"}});
+  expect(await claim()).toMatchObject({ok:true,status:"approved"});
+  state.request.snapshot=normalizeSnapshot({...ticket,lines:[{...ticket.lines[0],variantCode:"red"}]},true);
+  expect(await claim()).toMatchObject({ok:false,error:expect.stringMatching(/again/)});
+});
+
 it("saves a named-only sponsorship rule without adding roles or escalation", async () => {
   state.scope.role = state.scope.roleSlug = "admin";
   const result = await saveAuthorizationRule({
