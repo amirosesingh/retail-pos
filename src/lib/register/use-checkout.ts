@@ -1,3 +1,4 @@
+import { sessionEpoch } from "../session-epoch";
 import { sameBranchId } from "../branch-id";
 import { posDateTimeToIso, formatDate as systemDate } from "../time-zone";
 import { canOpenDrawer } from "@/lib/receipt-printer";
@@ -62,7 +63,8 @@ export type CheckoutDeps = {
   getAuthorization?: () => { requestId: string | null; approvedBy?: string | null } | null;
 
   /** Recheck time-sensitive coupon eligibility immediately before saving. */
-  validateCouponBeforeCommit?: () => boolean;
+  validateCouponBeforeCommit?: (booking?: boolean) => boolean | Promise<boolean>;
+  verifyClearance?: (billNo: string, terms: string) => Promise<false | import("@/lib/clearance-campaign").ClearanceCommitPermit>;
 
   // Cart / ticket
   getLines: () => CartLine[];
@@ -131,12 +133,28 @@ export function useCheckout(deps: CheckoutDeps) {
    * fast second tap on Pay could otherwise start a second bill.
    */
   const inFlight = useRef(false);
-  const contextOf = (current: CheckoutDeps) => JSON.stringify({
-    branch: current.getCurrentStore().id, shift: current.getActiveShift()?.id ?? null,
-    cashier: current.getActiveCashier(), lines: current.getLines(), totals: current.getTotals(),
-    member: current.getMemberId(), exchange: current.getExchangeRef(), coupon: current.getCoupon(),
-    voucher: current.getVoucherToken(), authorization: current.getAuthorization?.() ?? null,
-  });
+  const pendingReceipts = useRef(new Map<string, {
+    owner: string;
+    billNo: string | null;
+    intent: string;
+    recover: () => Promise<Sale | null>;
+    finish: (sale: Sale) => Promise<void>;
+    confirmed?: Sale;
+  }>());
+  const receiptOwner = (current: CheckoutDeps) => JSON.stringify([
+    sessionEpoch(), current.getCurrentStore().id, current.getActiveShift()?.id, current.getActiveCashier(),
+  ]);
+  const receiptScope = (current: CheckoutDeps) => JSON.stringify([receiptOwner(current), current.getBillNo()]);
+  const paymentIntent = (current: CheckoutDeps) => JSON.stringify([
+    current.getLines(), current.getTotals(), current.getMemberId(), current.getCoupon(),
+    current.getExchangeRef(), current.getVoucherToken(), current.getPointsEarned(),
+    current.getMethod(), current.getTenders(), current.getTendered(), current.getTransferRef(),
+    current.getBankName(), current.getCardAccountId?.(), current.getTenderRef(), current.getTenderRefNote(),
+  ]);
+  const contextOf = (current: CheckoutDeps) => JSON.stringify([
+    sessionEpoch(), current.getCurrentStore().id, current.getActiveShift()?.id,
+    current.getActiveCashier(), paymentIntent(current), current.getAuthorization?.() ?? null,
+  ]);
   const stillCurrent = (context: string) => {
     if (context === contextOf(latestDeps.current)) return true;
     toast.error("The branch, shift or ticket changed while this action was being authorized. Review the current ticket and try again.");
@@ -148,9 +166,9 @@ export function useCheckout(deps: CheckoutDeps) {
    * this setting; keeping the same rate on the sale makes receipts, returns
    * and historical reports agree even when a product has an old legacy rate.
    */
-  const linesWithEffectiveTax = (lines: CartLine[]) => {
+  const linesWithEffectiveTax = (lines: CartLine[], includeChoice = false) => {
     const taxRate = state.settings.tax.enabled ? state.settings.tax.rate / 100 : 0;
-    return lines.map(({ itemSaleBasePrice: _draftPrice, ...line }) => ({ ...line, taxRate }));
+    return lines.map(({ itemSaleBasePrice: _draftPrice, clearanceChoice, ...line }) => ({ ...line, ...(includeChoice && clearanceChoice ? {clearanceChoice} : {}), taxRate }));
   };
 
   /**
@@ -182,7 +200,7 @@ export function useCheckout(deps: CheckoutDeps) {
   }
 
   async function bookAndPayLater(timingOverride?: "now") {
-    if (deps.validateCouponBeforeCommit?.() === false) return;
+    if ((await deps.validateCouponBeforeCommit?.()) === false) return;
     const context = contextOf(deps);
     const activeShift = deps.getActiveShift();
     const currentStore = deps.getCurrentStore();
@@ -372,7 +390,7 @@ export function useCheckout(deps: CheckoutDeps) {
       };
       const draftBillNo = await flushTicketDrafts();
       if (!stillCurrent(context)) return;
-      if (deps.validateCouponBeforeCommit?.() === false) return;
+      if ((await deps.validateCouponBeforeCommit?.(true)) === false || !stillCurrent(context)) return;
       booking = await createBooking({ ...newBooking, draftBillNo: draftBillNo || deps.getBillNo() });
     } catch (e) {
       toast.error("Booking was not saved", {
@@ -436,10 +454,44 @@ export function useCheckout(deps: CheckoutDeps) {
   }
 
   async function completeSale() {
-    if (deps.validateCouponBeforeCommit?.() === false) return;
     if (inFlight.current) return;
     inFlight.current = true;
     try {
+      const scope = receiptScope(latestDeps.current);
+      // Draft flushing can reserve a bill before React shows its number.
+      // Match that reserved number on a later tap, without exposing a receipt
+      // in a different session, branch or shift.
+      const billNo = latestDeps.current.getBillNo();
+      const pendingKey = pendingReceipts.current.has(scope) ? scope :
+        [...pendingReceipts.current].find(([, entry]) => billNo && entry.billNo === billNo)?.[0];
+      const pending = pendingKey === undefined ? undefined : pendingReceipts.current.get(pendingKey);
+      if (pending && pendingKey !== undefined) {
+        if (pending.owner !== receiptOwner(latestDeps.current)) {
+          toast.error("Return to the original cashier, branch and shift to confirm this ticket.");
+          return;
+        }
+        setSaving(true);
+        try {
+          const sale = pending.confirmed ?? await pending.recover();
+          if (scope !== receiptScope(latestDeps.current)) return;
+          if (!sale) {
+            pendingReceipts.current.delete(pendingKey);
+            toast.warning("No saved payment was found. Review the bill and press Pay to submit it.");
+          } else if (pending.intent !== paymentIntent(latestDeps.current)) {
+            pending.confirmed = sale;
+            toast.warning(`Bill ${sale.receiptNo} was paid. Start a new bill for the changed ticket.`);
+          } else {
+            pendingReceipts.current.delete(pendingKey);
+            await pending.finish(sale);
+          }
+        } catch (error) {
+          notifyError(error, "Confirming the original payment");
+        } finally {
+          setSaving(false);
+        }
+        return;
+      }
+      if ((await deps.validateCouponBeforeCommit?.()) === false) return;
       await runCompleteSale();
     } finally {
       inFlight.current = false;
@@ -452,7 +504,7 @@ export function useCheckout(deps: CheckoutDeps) {
     const activeShift = deps.getActiveShift();
     const currentStore = deps.getCurrentStore();
     const activeCashier = deps.getActiveCashier();
-    const lines = linesWithEffectiveTax(deps.getLines());
+    const lines = linesWithEffectiveTax(deps.getLines(), true);
     const totals = deps.getTotals();
     const member = deps.getMember();
     const memberId = deps.getMemberId();
@@ -582,16 +634,21 @@ export function useCheckout(deps: CheckoutDeps) {
     const headline = payments.reduce((a, p) => (p.amount > a.amount ? p : a), payments[0]!).method;
     rememberBanks(payments.map((p) => p.bankName ?? ""));
     let sale: Sale;
+    let submittedScope: string | undefined;
     try {
       setSaving(true);
       billNo = (await flushTicketDrafts()) || billNo;
       if (!stillCurrent(context)) return;
-      const ticket = JSON.stringify([currentStore.id, activeCashier, billNo]);
+      const ticket = JSON.stringify([receiptOwner(deps), billNo]);
       if (!attemptId.current || attemptTicket.current !== ticket) {
         attemptId.current = crypto.randomUUID();
         attemptTicket.current = ticket;
       }
-      if (deps.validateCouponBeforeCommit?.() === false) return;
+      if ((await deps.validateCouponBeforeCommit?.()) === false || !stillCurrent(context)) return;
+      const scope = receiptScope(latestDeps.current);
+      submittedScope = scope;
+      const owner = receiptOwner(latestDeps.current);
+      const intent = paymentIntent(latestDeps.current);
       sale = await recordSale(
         {
           storeId: currentStore.id,
@@ -639,7 +696,19 @@ export function useCheckout(deps: CheckoutDeps) {
             : {}),
         },
         member,
+        deps.verifyClearance,
+        recover => pendingReceipts.current.set(scope, {owner, billNo, intent, recover, finish: finishSale}),
       );
+      const pending = pendingReceipts.current.get(scope);
+      if (pending) {
+        pending.confirmed = sale;
+        if (scope !== receiptScope(latestDeps.current)) return;
+        if (intent !== paymentIntent(latestDeps.current)) {
+          toast.warning(`Bill ${sale.receiptNo} was paid. Start a new bill for the changed ticket.`);
+          return;
+        }
+        pendingReceipts.current.delete(scope);
+      }
     } catch (e) {
       const failure = e as {
         code?: string;
@@ -656,6 +725,12 @@ export function useCheckout(deps: CheckoutDeps) {
         table: failure.table ?? undefined,
         sqlNumber: failure.sqlNumber ?? undefined,
       });
+      if (submittedScope && pendingReceipts.current.has(submittedScope)) {
+        toast.warning("The original payment needs confirmation", {
+          description: "Press Pay again to check its receipt before taking another payment.",
+        });
+        return;
+      }
       // The sale header may already be committed even though a later step
       // failed. Never tell the cashier "nothing was stored" in that case —
       // it invites a second collection of the same payment.
@@ -681,109 +756,113 @@ export function useCheckout(deps: CheckoutDeps) {
     } finally {
       setSaving(false);
     }
-    attemptId.current = null;
-    attemptTicket.current = null;
+    await finishSale(sale);
 
-    // From this point the SQL transaction is complete. Restore a usable till
-    // before starting printer, drawer, messaging or audit side effects: none
-    // of those integrations may strand the cashier on a completed ticket.
-    setLastSale(sale);
-    if (sale.change > 0 && (sale.method === "cash" || sale.payments?.some(payment => payment.method === "cash"))) {
-      setChangeSale(sale);
-    }
-    const customerNumber = member?.phone ?? "";
-    deps.setWaNumber(customerNumber);
-    let paidDisplay: DisplaySnapshot | null = null;
-    try {
-      paidDisplay = {
-        ...deps.cartSnapshot(),
-        mode: "paid",
-        ...displayRounding({total: sale.total, adjustment: sale.roundingAdjustment ?? 0}, roundingCfg),
-        paid: sale.paid,
-        change: sale.change,
-        reference: sale.receiptNo,
-        method: sale.method,
-        transferRef: sale.transferRef ?? "",
-      };
-    } catch {
-      // The customer display is optional; sale completion is not.
-    }
-    deps.resetCart();
-    deps.setMemberId(null);
-    deps.resetTender();
-    toast.success(
-      exchangeRef
-        ? `Exchange ${sale.receiptNo} completed against ${exchangeRef}`
-        : `Sale ${sale.receiptNo} completed`,
-    );
+    async function finishSale(sale: Sale) {
+      attemptId.current = null;
+      attemptTicket.current = null;
 
-    if (coupon) {
+      // From this point the SQL transaction is complete. Restore a usable till
+      // before starting printer, drawer, messaging or audit side effects: none
+      // of those integrations may strand the cashier on a completed ticket.
+      setLastSale(sale);
+      if (sale.change > 0 && (sale.method === "cash" || sale.payments?.some(payment => payment.method === "cash"))) {
+        setChangeSale(sale);
+      }
+      const customerNumber = member?.phone ?? "";
+      deps.setWaNumber(customerNumber);
+      let paidDisplay: DisplaySnapshot | null = null;
       try {
-        logger.log("promotion", "Coupon redeemed on a bill", "register", {
-          receiptNo: sale.receiptNo,
-          coupon: coupon.code,
-          promotionId: coupon.promoId,
-          scope: coupon.scope,
-          product: coupon.productName ?? null,
-          discountValue: coupon.discount,
-          billTotal: sale.total,
+        paidDisplay = {
+          ...deps.cartSnapshot(),
+          mode: "paid",
+          ...displayRounding({total: sale.total, adjustment: sale.roundingAdjustment ?? 0}, roundingCfg),
+          paid: sale.paid,
+          change: sale.change,
+          reference: sale.receiptNo,
+          method: sale.method,
+          transferRef: sale.transferRef ?? "",
+        };
+      } catch {
+        // The customer display is optional; sale completion is not.
+      }
+      deps.resetCart();
+      deps.setMemberId(null);
+      deps.resetTender();
+      toast.success(
+        exchangeRef
+          ? `Exchange ${sale.receiptNo} completed against ${exchangeRef}`
+          : `Sale ${sale.receiptNo} completed`,
+      );
+
+      if (coupon) {
+        try {
+          logger.log("promotion", "Coupon redeemed on a bill", "register", {
+            receiptNo: sale.receiptNo,
+            coupon: coupon.code,
+            promotionId: coupon.promoId,
+            scope: coupon.scope,
+            product: coupon.productName ?? null,
+            discountValue: coupon.discount,
+            billTotal: sale.total,
+            storeId: sale.storeId,
+          });
+        } catch {
+          /* audit recovery must not break a completed checkout */
+        }
+      }
+      if (canOpenDrawer() && payments.some((p) => p.method === "cash")) {
+        try {
+          openCashDrawer();
+        } catch (error) {
+          notifyError(error, "Sale saved, but the drawer did not open");
+        }
+      }
+      if (voucherToken) {
+        void redeemVoucher({
+          token: voucherToken,
+          saleId: sale.receiptNo,
           storeId: sale.storeId,
-        });
-      } catch {
-        /* audit recovery must not break a completed checkout */
+          staff: activeCashier,
+        }).catch((e: unknown) => notifyError(e, "Could not lock the voucher"));
+        deps.setVoucherToken(null);
       }
-    }
-    if (canOpenDrawer() && payments.some((p) => p.method === "cash")) {
-      try {
-        openCashDrawer();
-      } catch (error) {
-        notifyError(error, "Sale saved, but the drawer did not open");
+      if (splitting || payments.some((p) => p.bankName)) {
+        try {
+          logger.log("sale", "Split payment recorded", "register", {
+            receiptNo: sale.receiptNo,
+            total: sale.total,
+            tenders: paymentsLabel(payments),
+            storeId: sale.storeId,
+          });
+        } catch {
+          /* audit recovery must not break a completed checkout */
+        }
       }
-    }
-    if (voucherToken) {
-      void redeemVoucher({
-        token: voucherToken,
-        saleId: sale.receiptNo,
-        storeId: sale.storeId,
-        staff: activeCashier,
-      }).catch((e: unknown) => notifyError(e, "Could not lock the voucher"));
-      deps.setVoucherToken(null);
-    }
-    if (splitting || payments.some((p) => p.bankName)) {
-      try {
-        logger.log("sale", "Split payment recorded", "register", {
-          receiptNo: sale.receiptNo,
-          total: sale.total,
-          tenders: paymentsLabel(payments),
-          storeId: sale.storeId,
-        });
-      } catch {
-        /* audit recovery must not break a completed checkout */
+      if (method === "bank_transfer") {
+        try {
+          logger.log("sale", "Bank transfer payment recorded", "register", {
+            receiptNo: sale.receiptNo,
+            total: sale.total,
+            transferRef: sale.transferRef,
+            bank: state.settings.payment.bankName,
+          });
+        } catch {
+          /* audit recovery must not break a completed checkout */
+        }
       }
-    }
-    if (method === "bank_transfer") {
-      try {
-        logger.log("sale", "Bank transfer payment recorded", "register", {
-          receiptNo: sale.receiptNo,
-          total: sale.total,
-          transferRef: sale.transferRef,
-          bank: state.settings.payment.bankName,
-        });
-      } catch {
-        /* audit recovery must not break a completed checkout */
+      if (printReceipt) {
+        try {
+          printSaleReceipt(sale, member, "sale");
+        } catch (error) {
+          notifyError(error, "Sale saved, but printing failed");
+        }
       }
-    }
-    if (printReceipt) {
-      try {
-        printSaleReceipt(sale, member, "sale");
-      } catch (error) {
-        notifyError(error, "Sale saved, but printing failed");
+      if (wa.enabled && wa.autoSendOnSale && customerNumber) {
+        void sendSaleOnWhatsApp(sale, customerNumber);
       }
+      if (paidDisplay) publishDisplay(paidDisplay);
     }
-    if (wa.enabled && wa.autoSendOnSale && customerNumber) {
-      void sendSaleOnWhatsApp(sale, customerNumber);
-    }
-    if (paidDisplay) publishDisplay(paidDisplay);
 
   }
 

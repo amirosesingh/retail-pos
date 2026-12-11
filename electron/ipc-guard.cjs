@@ -137,7 +137,7 @@ function aggregate(value) {
   // those rows before they can reach SQL Server, so validate this envelope
   // explicitly and leave every nested write to `writeOps()` below.
   const input = plainObject(value, { name: "business aggregate" });
-  const allowed = new Set(["kind", "operationId", "branchId", "operations", "stockArrival"]);
+  const allowed = new Set(["kind", "operationId", "branchId", "operations", "stockArrival", "clearancePermit", "clearanceChoices"]);
   const fields = Object.keys(input);
   if (fields.length > allowed.size || fields.some((field) => !allowed.has(field)))
     throw new BadArg("The business aggregate contains an unexpected setting.");
@@ -159,6 +159,31 @@ function aggregate(value) {
     ].includes(kind)
   )
     throw new BadArg("Unsupported aggregate kind.");
+  let clearanceChoices;
+  if(input.clearanceChoices!==undefined){
+    if(kind!=="sale" || !Array.isArray(input.clearanceChoices) || input.clearanceChoices.length>300) throw new BadArg("Invalid clearance choices.");
+    clearanceChoices=input.clearanceChoices.map(item=>{
+      const row=plainObject(item,{name:"clearance choice"});
+      if(!Number.isInteger(row.index)||row.index<0||row.index>=300||!Number.isFinite(row.percent)||row.percent<0||row.percent>100) throw new BadArg("Invalid clearance percentage.");
+      return {index:row.index,percent:row.percent,campaignId:uuid(row.campaignId,{name:"campaign"}),revision:uuid(row.revision,{name:"campaign revision"})};
+    });
+  }
+  let clearancePermit;
+  if (input.clearancePermit !== undefined) {
+    const grant=plainObject(input.clearancePermit,{name:"clearance approval"});
+    if (kind!=="sale" || JSON.stringify(grant).length>180000 || !Number.isFinite(grant.amount) || grant.amount<=0 || grant.amount>100)
+      throw new BadArg("Invalid clearance approval.");
+    const payload=plainObject(grant.payload,{name:"clearance ticket"});
+    if(payload.discount_scope!=="clearance" || typeof payload.clearance_terms!=="string" || typeof payload.bill_no!=="string")
+      throw new BadArg("A complete clearance ticket is required.");
+    clearancePermit={payload,snapshotHash:text(grant.snapshotHash,{name:"ticket fingerprint",max:80}),amount:grant.amount};
+    if(grant.auditId) clearancePermit.auditId=uuid(grant.auditId,{name:"local clearance approval"});
+    else {
+      clearancePermit.grantToken=text(grant.grantToken,{name:"manager clearance approval",max:8000});
+      const auth=plainObject(grant.auth,{name:"operator session"});
+      clearancePermit.auth=Object.fromEntries(["accessToken","cashierToken","sessionToken"].filter(key=>auth[key]).map(key=>[key,text(auth[key],{name:"operator session",max:4000})]));
+    }
+  }
   let stockArrival;
   if (input.stockArrival !== undefined) {
     if (kind !== "receiving") throw new BadArg("An arrival time belongs only to receiving stock.");
@@ -174,6 +199,8 @@ function aggregate(value) {
     branchId:
       input.branchId === undefined ? undefined : text(input.branchId, { name: "branch", max: 128 }),
     operations: writeOps(input.operations, { max: 200 }),
+    ...(clearancePermit ? {clearancePermit} : {}),
+    ...(clearanceChoices ? {clearanceChoices} : {}),
     ...(stockArrival ? { stockArrival } : {}),
   };
 }

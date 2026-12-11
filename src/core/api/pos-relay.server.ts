@@ -538,27 +538,41 @@ export async function runRelayRpc(
         error: "You can only sell for your own branch.",
       };
     }
+    const reviewedSale = async () => {
+      try {
+        const {commitReviewedClearanceSale} = await import("@/lib/clearance-checkout.server");
+        return await commitReviewedClearanceSale(op.args,scope,serviceRest);
+      } catch(error) {
+        return {ok:false,code:"CLEARANCE_CHECKOUT",error:error instanceof Error?error.message:"The clearance sale could not be verified."};
+      }
+    };
+    if(op.args._clearance_replay_only === true || op.args._clearance || op.args._clearance_choices) return reviewedSale();
+    const saleResult=async(response:Response)=>{
+      if(response.ok) return {ok:true};
+      const error=(await response.text()).slice(0,400);
+      if(error.includes("CLEARANCE_REVIEW_REQUIRED")) return reviewedSale();
+      return {ok:false,error};
+    };
     if (scope.staffUserId) {
       const guarded = await shiftSharingRpc('pos_checkout_sale_for_terminal', {
         method: 'POST', body: JSON.stringify({ p_terminal: scope.terminalId ?? null, p_actor: scope.staffUserId,
           _sale: op.args._sale, _items: op.args._items ?? [], _payments: op.args._payments ?? [],
           _movements: op.args._movements ?? [], _member: op.args._member ?? null, _exchange_bill: op.args._exchange_bill ?? null }),
       });
-      if (guarded?.ok) return { ok: true };
-      if (guarded) return { ok: false, error: (await guarded.text()).slice(0, 400) };
+      if (guarded) return saleResult(guarded);
     }
     if(scope.appUserId){
       const {financialLiveAdapterReady}=await import('@/lib/financial-live-readiness.server');
       if(await financialLiveAdapterReady()){
         const res=await serviceRest('rpc/pos_live_financial_sale',{method:'POST',body:JSON.stringify({p_author:scope.appUserId,p_branch:storeId,p_terminal:scope.terminalId??null,p_sale:op.args._sale,p_items:op.args._items??[],p_payments:op.args._payments??[],p_movements:op.args._movements??[],p_member:op.args._member??null,p_exchange_bill:op.args._exchange_bill??null})});
-        return res.ok?{ok:true}:{ok:false,error:(await res.text()).slice(0,400)};
+        return saleResult(res);
       }
     }
     const res = await serviceRest("rpc/pos_sale_commit", {
       method: "POST",
       body: JSON.stringify(op.args),
     });
-    return res.ok ? { ok: true } : { ok: false, error: (await res.text()).slice(0, 400) };
+    return saleResult(res);
   }
   if (op.fn === "shift_cash_count_submit") {
     if (

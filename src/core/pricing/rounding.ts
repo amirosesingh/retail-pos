@@ -5,12 +5,11 @@
  * tax. Line items and tax are never touched: `cartTotals()` stays the single
  * calculation path and this runs on the number it produces.
  */
+import { settleRoundedTotal, roundConfiguredTotal } from "../../../electron/shared/rounding.mjs";
 import type { Payment, PaymentMethod, RoundingSettings } from "@/core/types/pos-types";
 
 export const ROUNDING_UNITS = [1, 0.5, 0.1, 0.05, 0.01] as const;
 
-const r2 = (n: number) => Math.round(n * 100) / 100;
-const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 export type RoundingResult = {
   /** The total the customer actually pays. */
@@ -29,12 +28,7 @@ export function roundTotal(
   unit: number,
   direction: RoundingSettings["direction"],
 ): RoundingResult {
-  if (!unit || unit <= 0 || !Number.isFinite(total)) return { total: r2(total), adjustment: 0 };
-  const steps = total / unit;
-  const stepped =
-    direction === "up" ? Math.ceil(r4(steps)) : direction === "down" ? Math.floor(r4(steps)) : Math.round(r4(steps));
-  const rounded = r2(stepped * unit);
-  return { total: rounded, adjustment: r2(rounded - r2(total)) };
+  return roundConfiguredTotal(total, unit, direction);
 }
 
 /** Defaults + coercion for the stored settings block. */
@@ -59,10 +53,7 @@ export function applyRounding(
   raw: Partial<RoundingSettings> | undefined,
   method: PaymentMethod | null | undefined,
 ): RoundingResult {
-  const cfg = roundingOf(raw);
-  if (!cfg.enabled) return { total: r2(total), adjustment: 0 };
-  if (cfg.appliesTo === "cash" && method !== "cash") return { total: r2(total), adjustment: 0 };
-  return roundTotal(total, cfg.unit, cfg.direction);
+  return settleRoundedTotal(total, roundingOf(raw), method);
 }
 
 /**

@@ -550,6 +550,8 @@ export type PosBridge = {
     branchId?: string;
     operations: SyncOp[];
     /** Optional original arrival; current receiving permission/capability required in Main. */
+    clearanceChoices?: import("@/lib/clearance-campaign").ClearanceSaleChoice[];
+    clearancePermit?: import("@/lib/clearance-campaign").ClearanceCommitPermit;
     stockArrival?: {effectiveAt:string;reason:string};
   }) => Promise<{ ok: boolean; replayed?: boolean; operationId?: string; error?: string; code?: string; stage?: string | null; table?: string | null; sqlNumber?: number | null; sqlDetail?: string | null }>;
   connect: (

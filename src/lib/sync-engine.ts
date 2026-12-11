@@ -253,7 +253,7 @@ export async function runOpLive(context: string, op: SyncOp): Promise<void> {
   // already have a branch-scoped server relay, so avoid a guaranteed 403/401
   // direct attempt before using it.
   if (
-    (op.table === "stores" ||
+    ((op.kind === "rpc" && op.fn === "pos_sale_commit" && (op.args._clearance || op.args._clearance_choices)) || op.table === "stores" ||
       op.table === "shifts" ||
       op.table === "shift_sessions" ||
       op.table === "shift_notifications" ||
