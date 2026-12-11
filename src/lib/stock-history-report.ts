@@ -34,6 +34,7 @@ export type StockHistoryPage={
  timeZone:string;
  branchId:string;
  baselineAt?:string|null;
+ openingBasis?:"physical_count"|"system_snapshot";
  readAt?:string;
  coverageThroughTicks?:string|null;
  /** Last supported central-ledger admission cutoff, when recorded stock is available. */
@@ -75,9 +76,20 @@ export type StockRolloutEnrollment={branchId:string;status:'enrolled'}|
  {branchId:string;status:'waiting';reasons:string[]};
 
 export function stockHistoryOpeningCutoff(page: StockHistoryPage | null | undefined): string | null {
- if (page?.status !== 'incomplete' || !page.baselineAt || page.baselineAt === page.cutoff ||
+ if (!page?.baselineAt || (page.baselineAt === page.cutoff && !page.period)) return null;
+ if (page.status === 'complete') return page.baselineAt;
+ if ((page.status !== 'incomplete' && page.status !== 'unsupported') ||
      !page.reasons.length || page.reasons.some(reason => reason !== 'BEFORE_BASELINE' && reason !== 'INCOMPLETE_MOVEMENTS')) return null;
  return page.baselineAt;
+}
+
+export function openingBalanceDescription(page: StockHistoryPage | null): string | null {
+ if (!page || page.period || page.baselineAt !== page.cutoff) return null;
+ if (isRecordedStockOpening(page)) return 'System opening balance. Awaiting a verified physical count.';
+ if (page.status !== 'complete') return null;
+ if (page.openingBasis === 'physical_count') return 'Opening balance verified by physical count.';
+ if (page.openingBasis === 'system_snapshot') return 'Opening balance from branch inventory. A physical count has not been confirmed for this opening.';
+ return 'Saved opening balance. The source of verification is unavailable.';
 }
 
 /** Each candidate must be read again from the authorized source before display. */

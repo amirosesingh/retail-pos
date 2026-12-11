@@ -560,7 +560,8 @@ function Inventory() {
                 )}
                 <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
                   <DialogHeader>
-                    <DialogTitle>{draft?.name ? "Edit product" : "New product"}</DialogTitle>
+                    <DialogTitle>{draftIsExisting ? "Edit product" : "New product"}</DialogTitle>
+                    {!draftIsExisting && <p className="text-sm text-muted-foreground">New products start with 0 units. Receive stock or post an authorized adjustment to change the balance.</p>}
                   </DialogHeader>
                   {draft && (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -775,7 +775,7 @@ it("opens audited retired stock once with exact active fences and independent re
     [key, actor, terminal, beta, pair.publicKey.export({ type: "spki", format: "der" }).toString("base64url")]);
   await fixture.db.exec("ALTER TABLE public.products ADD COLUMN IF NOT EXISTS is_archived boolean DEFAULT false");
   await fixture.db.query("UPDATE public.products SET is_archived=true WHERE id=$1", [zeroProduct]);
-  const oldEffect = await fixture.sourceOperation({ includeAdjustmentReceipt: true });
+  const oldEffect = await fixture.sourceOperation({ quantity: "-5", includeAdjustmentReceipt: true });
   await oldEffect.upload();
   await fixture.db.exec("SET CONSTRAINTS private.stock_history_effect_source_link, private.stock_history_receipt_effect_link IMMEDIATE");
   expect(await preview()).toMatchObject({ reasons: ["UNVALIDATED_STOCK_EFFECTS"] });
@@ -860,13 +860,13 @@ it("opens audited retired stock once with exact active fences and independent re
   const seal = (lines: string[][]) => scalar<{ evidenceHash: string }>(
     "SELECT public.pos_stock_history_seal_stocktake($1,$2,'A',$3,$4,$5,$6,'{}')",
     [admin, terminal, id, opened.rosterHash, opened.cutoff, JSON.stringify(lines)]);
-  await denied(() => seal([[fixture.product, "7"]]), "STOCKTAKE_ROSTER_INCOMPLETE");
-  await denied(() => seal([[fixture.product, "7"], [zeroProduct, "1"]]), "STOCKTAKE_QUANTITIES_UNRECONCILED");
-  expect(await fixture.stock()).toBe("7");
+  await denied(() => seal([[fixture.product, "5"]]), "STOCKTAKE_ROSTER_INCOMPLETE");
+  await denied(() => seal([[fixture.product, "5"], [zeroProduct, "1"]]), "STOCKTAKE_QUANTITIES_UNRECONCILED");
+  expect(await fixture.stock()).toBe("5");
   expect(await receipts()).toBe(originalReceiptCount);
   expect(await counts()).toEqual([0, 0, 0]);
-  const sealed = await seal([[fixture.product, "7"], [zeroProduct, "0"]]);
-  expect(await seal([[zeroProduct, "0"], [fixture.product, "7"]])).toEqual(sealed);
+  const sealed = await seal([[fixture.product, "5"], [zeroProduct, "0"]]);
+  expect(await seal([[zeroProduct, "0"], [fixture.product, "5"]])).toEqual(sealed);
   expect(await status(reviewer)).toMatchObject({ state: "awaiting_review", canReview: true, canCount: false,
     retiredApprovalHash: approval.retiredApprovalHash });
   expect(await scalar("SELECT public.pos_stock_history_load_stocktake_lease($1,$2,$3,$4,$5,$6,'confirm')",
@@ -895,7 +895,8 @@ it("opens audited retired stock once with exact active fences and independent re
   expect(await scalar("SELECT quantity::text FROM public.stock_history_openings WHERE baseline_id=$1 AND product_id=$2", [id, zeroProduct])).toBe("0");
   expect(await scalar("SELECT count(*) FROM public.terminal_tokens WHERE id::uuid=ANY($1::uuid[]) AND status='revoked'", [old])).toBe(2);
   expect(await scalar("SELECT count(*) FROM public.stock_history_movements")).toBe(0);
-  expect(await fixture.stock()).toBe("7");
+  expect(await fixture.stock()).toBe("5");
+  expect(await scalar("SELECT quantity::text FROM public.stock_history_openings WHERE baseline_id=$1 AND product_id=$2", [id, fixture.product])).toBe("5");
   expect(await receipts()).toBe(originalReceiptCount);
   const earlier = await scalar<string>("SELECT private.stock_history_cutover_utc($1::timestamptz-interval '1 second')", [opened.cutoff]);
   expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, earlier]))
@@ -922,7 +923,7 @@ it("opens audited retired stock once with exact active fences and independent re
     [admin, branch === "A" ? terminal : null, beta, branch, at, revision ?? null, start ?? null]);
   const confirmedReport = await automaticReport(confirmedAt);
   expect(confirmedReport).toMatchObject({ status: "complete", cutoff: confirmedAt, rows: expect.arrayContaining([
-    expect.objectContaining({ productId: fixture.product, quantity: "7" }),
+    expect.objectContaining({ productId: fixture.product, quantity: "5" }),
     expect.objectContaining({ productId: zeroProduct, quantity: "0" }),
   ]) });
   expect(await automaticReport(earlier)).toBeNull();
@@ -938,7 +939,7 @@ it("opens audited retired stock once with exact active fences and independent re
 
   const late = await fixture.sourceOperation({ includeAdjustmentReceipt: true });
   await late.upload();
-  expect(await fixture.stock()).toBe("4");
+  expect(await fixture.stock()).toBe("2");
   expect(await automaticReport(confirmedAt)).toBeNull();
   expect(await scalar("SELECT public.pos_stock_history_page($1,$2,'A',$3,'UTC',NULL,100,NULL,false,NULL)", [admin, terminal, await dbTime()]))
     .toMatchObject({ status: "incomplete", reasons: expect.arrayContaining(["UNVALIDATED_STOCK_EFFECTS"]), rows: [] });
@@ -962,11 +963,11 @@ it("opens audited retired stock once with exact active fences and independent re
   await scalar("SELECT public.pos_stock_history_automation_tick($1)", [beta]);
   const beforeMovement = await automaticReport(confirmedAt);
   expect(beforeMovement).toMatchObject({ status: "complete", rows: expect.arrayContaining([
-    expect.objectContaining({ productId: fixture.product, quantity: "7" }),
+    expect.objectContaining({ productId: fixture.product, quantity: "5" }),
   ]) });
   for (const cutoff of [acceptedAt, laterAt]) {
     expect(await automaticReport(cutoff)).toMatchObject({ status: "complete", cutoff, rows: expect.arrayContaining([
-      expect.objectContaining({ productId: fixture.product, quantity: "4" }),
+      expect.objectContaining({ productId: fixture.product, quantity: "2" }),
       expect.objectContaining({ productId: zeroProduct, quantity: "0" }),
     ]) });
   }

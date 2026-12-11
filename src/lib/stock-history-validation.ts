@@ -24,6 +24,7 @@ const responseSchema=z.object({
  baselineAt:exactInstant.nullable().optional(),readAt:exactInstant.optional(),coverageThroughTicks:z.string().regex(/^-?\d{1,20}$/).nullable().optional(),
  recordedThrough:exactInstant.optional(),
  recordedOpeningAt:exactInstant.optional(),
+ openingBasis:z.enum(["physical_count","system_snapshot"]).optional(),
  sourceRevision:z.string().min(1).max(512).nullable().optional(),pendingCount:z.string().regex(/^\d{1,20}$/).optional(),restatable:z.literal(true).optional(),
  valuationReadFailed:z.literal(true).optional(),
  period:z.object({start:exactInstant,endExclusive:exactInstant,through:exactInstant,fullDay:z.boolean()}).optional(),
@@ -52,6 +53,8 @@ export function checkedStockHistoryPage(input:unknown,branchId?:string):StockHis
     throw new Error('The inventory movements do not reconcile to stock available at the selected time.');
   }else if(terms.some(value=>value!==undefined))throw new Error('The inventory movement period could not be verified.');
  }
+ if(page.openingBasis && (page.status!=='complete'||page.period||page.baselineAt!==page.cutoff))
+  throw new Error('The opening evidence does not belong to this report cutoff.');
  if(page.period&&(page.period.through!==page.cutoff||stockInstant(page.period.start)>stockInstant(page.cutoff)||stockInstant(page.cutoff)>=stockInstant(page.period.endExclusive)||
   page.period.fullDay!==(stockInstant(page.cutoff)===stockInstant(page.period.endExclusive)-1n)))throw new Error('The stock report period changed unexpectedly.');
  if(page.next&&(!page.rows.length||page.next.toLowerCase()!==page.rows.at(-1)!.productId.toLowerCase()))throw new Error('The stock report cursor could not be verified.');

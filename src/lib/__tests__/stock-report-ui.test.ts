@@ -1,13 +1,45 @@
 import {readFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
 import {stockReportDisplayGrade} from '@/platforms/web/components/pos/StockReport';
-import {stockHistoryVerificationCandidates,type StockHistoryPage} from '../stock-history-report';
+import {openingBalanceDescription,stockHistoryOpeningCutoff,stockHistoryVerificationCandidates,type StockHistoryPage} from '../stock-history-report';
+import {withSavedOpeningBasis} from '../stock-history.server';
 import {stockInstant} from '../stock-as-of';
 
 const page=():StockHistoryPage=>({status:'complete',reasons:[],cutoff:'2026-11-06T00:00:00.1234567Z',timeZone:'Asia/Brunei',branchId:'a',
  baselineAt:'2026-11-01T00:00:00.0000000Z',readAt:'2026-11-07T00:00:00.0000000Z',sourceRevision:'fixture',pendingCount:'0',
  rows:[{productId:'11111111-1111-4111-8111-111111111111',locationId:'a',name:'Original archive',sku:'0001',barcode:'00001',quantity:'9007199254740993',negative:false}],next:null});
 const provisional=():StockHistoryPage=>({...page(),status:'incomplete',reasons:['WRITER_COVERAGE_PENDING'],coverage:{acceptedLedger:'complete',writers:'pending',balanceGrade:'recorded_provisional',timeGrade:'author_entered'}});
+
+describe('opening balances',()=>{
+ it('binds hosted count evidence to the authorized baseline, branch and cutoff',async()=>{
+  const baseline='3ccc9f35-c69a-4286-aa53-ddec984825c2';
+  const initial=page();
+  const saved={...initial,cutoff:initial.baselineAt!,sourceRevision:'stock-history.v1:a:0:1:'+baseline+':capture'};
+  const evidence={id:baseline,store_id:'a',cutoff_at_raw:saved.cutoff,verification_state:'verified',opening_kind:'physical_count'};
+  const read=(rows:unknown[])=>async(path:string)=>{
+   expect(new URL(path,'https://test.invalid').searchParams.get('id')).toBe('eq.'+baseline);
+   return Response.json(rows);
+  };
+  expect((await withSavedOpeningBasis(saved,read([evidence]))).openingBasis).toBe('physical_count');
+  for(const invalid of [[],[{...evidence,store_id:'b'}],[{...evidence,id:'other'}],[{...evidence,cutoff_at_raw:initial.cutoff}],
+    [{...evidence,verification_state:'unverified'}],[evidence,evidence]]){
+   expect(await withSavedOpeningBasis(saved,read(invalid))).toEqual(saved);
+  }
+  expect(await withSavedOpeningBasis(saved,async()=>{throw new Error('offline');})).toEqual(saved);
+  expect(await withSavedOpeningBasis(initial,async()=>{throw new Error('unexpected read');})).toEqual(initial);
+ });
+ it('labels only the source of an exact opening and preserves a recorded zero',()=>{
+  const snapshot=page();
+  const saved={...snapshot,cutoff:snapshot.baselineAt!,rows:[{...snapshot.rows[0]!,quantity:'0',negative:false}]};
+  expect(openingBalanceDescription({...saved,openingBasis:'physical_count'})).toContain('verified by physical count');
+  expect(openingBalanceDescription({...saved,openingBasis:'system_snapshot'})).toContain('physical count has not been confirmed');
+  expect(openingBalanceDescription(saved)).toContain('source of verification is unavailable');
+  expect(openingBalanceDescription({...snapshot,openingBasis:'physical_count'})).toBeNull();
+  expect(stockHistoryOpeningCutoff(saved)).toBeNull();
+  expect(stockHistoryOpeningCutoff(snapshot)).toBe(snapshot.baselineAt);
+  expect(stockHistoryOpeningCutoff({...snapshot,status:'unavailable'})).toBeNull();
+ });
+});
 
 describe('Earlier coverage exact-time candidates',()=>{
  it('preserves the final 100ns digit and tries the verified opening if the later bound no longer holds',()=>{

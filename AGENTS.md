@@ -442,6 +442,12 @@
 
 ### Stock Report integrity and the first Beta stocktake
 
+- A catalogue-only creation starts at zero. For an existing branch, display its
+  saved opening quantities at the recorded cutoff. Recording or verifying an
+  opening must never post a receipt or apply those quantities again. Mark an
+  opening as physically verified only from the published, independently
+  reviewed physical count for that same branch and cutoff.
+
 - Extend the existing Inventory Reports route and use the current authorized
   inventory, stock-history and movement sources. Report queries, refresh,
   filters and tab changes must leave inventory, sync cursors, terminal setup

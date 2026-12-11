@@ -170,6 +170,22 @@ export async function recordStockRolloutOpening(proof:CallerProof,branch:string)
  return result;
 }
 
+// The authorized report revision identifies the immutable baseline used for these rows.
+export async function withSavedOpeningBasis(page: StockHistoryPage, read: (path: string, init: RequestInit) => Promise<Response>): Promise<StockHistoryPage> {
+ if (page.status !== 'complete' || page.period || page.baselineAt !== page.cutoff) return page;
+ const prefix = 'stock-history.v1:' + page.branchId + ':';
+ if (!page.sourceRevision?.startsWith(prefix)) return page;
+ const [cursor, generation, id] = page.sourceRevision.slice(prefix.length).split(':');
+ const baseline = z.string().uuid().safeParse(id);
+ if (!baseline.success || !/^\d+$/.test(cursor) || !/^\d+$/.test(generation)) return page;
+ const params = new URLSearchParams({id: 'eq.' + baseline.data, select: 'id,store_id,cutoff_at_raw,verification_state,opening_kind', limit: '1'});
+ const response = await read('stock_history_baselines?' + params, {redirect:'error', signal:AbortSignal.timeout(3000)}).catch(() => null);
+ if (!response?.ok) return page;
+ const basis = z.tuple([z.object({id:z.literal(baseline.data), store_id:z.literal(page.branchId), cutoff_at_raw:z.literal(page.cutoff),
+  verification_state:z.literal('verified'), opening_kind:z.enum(['physical_count','system_snapshot'])})]).safeParse(await response.json().catch(() => null));
+ return basis.success ? {...page, openingBasis:basis.data[0].opening_kind} : page;
+}
+
 /** A report read only; the service key never accepts a renderer ledger write. */
 export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryRequest):Promise<StockHistoryPage>{
  const request=stockHistoryRequestSchema.parse(input);
@@ -296,7 +312,7 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
   if(response.status===401||response.status===403||error?.code==='42501')throw new Error('Your current account or terminal is not allowed to read this stock report.');
   throw new Error(response.status>=500?'The company database did not answer the stock report. Try again shortly.':'The stock-history database structure or report needs review.');
  }
- const page=checkedStockHistoryPage(await response.json(),branchId);
+ let page=checkedStockHistoryPage(await response.json(),branchId);
  if(request.verificationDate){
   if(page.timeZone!==request.timeZone||stockDateTimeInput(new Date(page.cutoff),request.timeZone).slice(0,10)!==request.verificationDate)
    throw new Error('The verification returned an unexpected business date.');
@@ -314,6 +330,7 @@ export async function readStockHistoryPage(proof:CallerProof,input:StockHistoryR
     page.reasons.includes('INCOMPLETE_MOVEMENTS')&&page.reasons.every(reason=>
      ['INCOMPLETE_MOVEMENTS','CLOCK_UNVERIFIED','BASELINE_PREHISTORY_CHANGED'].includes(reason)))
   return await readRecorded(page.cutoff)??page;
+ page=await withSavedOpeningBasis(page,serviceRest);
  if(!request.valuation||page.status!=='complete'||page.baselineAt!==page.cutoff||!page.rows.length)return page;
  const rpcCosts='pos_stock_history_opening_costs';
  const productIds=new Set(page.rows.map(row=>row.productId));
