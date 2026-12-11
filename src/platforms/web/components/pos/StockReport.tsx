@@ -21,7 +21,7 @@ import { exportStockHistoryCsv, exportStockHistoryXlsx, stockHistoryForExport } 
 import { syncState } from "@/lib/sync-status";
 import { currentPlatform } from "@/platform-config/features";
 import { stockDateTimeInput, stockEndOfDay, stockTimeChoices, type StockTimeChoice } from "@/lib/stock-history-selection";
-import { STOCK_AUTOMATION_ACCEPTANCE_REVISION, isRecordedStockOpening, stockHistoryExplanation, stockHistoryOpeningCutoff, type StockHistoryPage, type StockHistoryRequest, type StockHistoryRow } from "@/lib/stock-history-report";
+import { STOCK_AUTOMATION_ACCEPTANCE_REVISION, isRecordedStockOpening, openingBalanceDescription, stockHistoryExplanation, stockHistoryOpeningCutoff, type StockHistoryPage, type StockHistoryRequest, type StockHistoryRow } from "@/lib/stock-history-report";
 import { stockReportDay } from "../../../../../electron/shared/stock-report-day.mjs";
 import { canonicalStockInstant, stockInstant } from "@/lib/stock-as-of";
 import { STOCK_ACTIVITY_BALANCE_PAGE_SIZE } from "@/lib/stock-activity-balances";
@@ -98,9 +98,10 @@ type AsOfBalance = StockActivityProduct & Pick<StockHistoryRow, "openingQuantity
 };
 type AsOfEvidenceScope = { identity: string; cutoff: string; branchId: string; zeroOnly: boolean; format: Intl.DateTimeFormat };
 
-function AsOfBalanceTable({ rows, verified, period, paginate, empty, checkingProduct, checkProduct, evidenceScope }: {
+function AsOfBalanceTable({ rows, verified, opening, period, paginate, empty, checkingProduct, checkProduct, evidenceScope }: {
   rows: AsOfBalance[];
   verified: boolean;
+  opening: boolean;
   period: boolean;
   paginate: boolean;
   empty: string;
@@ -133,7 +134,7 @@ function AsOfBalanceTable({ rows, verified, period, paginate, empty, checkingPro
             <TableHead className="text-right">Stock in</TableHead>
             <TableHead className="text-right">Stock out</TableHead>
           </>}
-          <TableHead className="text-right">{period ? "Closing stock" : "Stock quantity"}</TableHead>
+          <TableHead className="text-right">{period ? "Closing stock" : opening ? "Opening balance" : "Stock quantity"}</TableHead>
         </TableRow></TableHeader>
         <TableBody>{visible.length ? visible.map(row => <TableRow key={row.productId}>
           <TableCell className="min-w-36 whitespace-normal break-words">{row.name}</TableCell>
@@ -208,6 +209,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
   const active = activityIdentity === identity;
   const shownBusy = active && busy, shownExporting = active && exporting, shownError = active ? error : "";
   const grade = stockReportDisplayGrade(visiblePage);
+  const openingDescription = openingBalanceDescription(visiblePage);
   const openingCutoff = stockHistoryOpeningCutoff(visiblePage);
   const availableAfterOpening = visibleRequest?.periodStart && visiblePage?.baselineAt &&
     visiblePage.reasons.includes("BEFORE_BASELINE") && stockInstant(visiblePage.cutoff) >= stockInstant(visiblePage.baselineAt);
@@ -533,17 +535,16 @@ export function StockReport({ branchId, branchName, initialView = "current", his
       </div>}
       {visiblePage.coverage?.timeGrade === "recorded" && simpleHistory && grade === "verified" &&
         <p className="text-xs text-muted-foreground">Movements are counted when the central stock ledger recorded them.</p>}
+      {openingDescription && <p className="text-sm font-medium" role="status">{openingDescription}</p>}
+      {openingCutoff && !mayValue && !unresolvedShift && <Button type="button" size="sm" variant="outline" disabled={shownBusy || shownExporting}
+        onClick={() => { setShowPeriod(false); void read({ cutoff: openingCutoff, timeZone, branchId }); }}>View balances at saved opening time</Button>}
       {simpleHistory ? <>
-        {grade === "verified" && visiblePage.baselineAt === visiblePage.cutoff &&
-          <p className="text-sm font-medium">Verified opening balances</p>}
         {grade !== "verified" && <p className="text-sm text-muted-foreground" role="status">
           {isRecordedStockOpening(visiblePage) ? stockHistoryExplanation("OPENING_OBSERVED") : grade === "provisional" ? "Recorded balances may change when outstanding stock movements arrive."
             : unresolvedShift || !historicalCutoff ? asOfCoverageMessage
               : before.loading || after.loading ? "Checking recorded stock balances…"
                 : `${asOfCoverageMessage} Recorded quantities include confirmed zeros. Unavailable means there is no confirmed balance for the selected time.`}
         </p>}
-        {openingCutoff && !unresolvedShift && <Button type="button" size="sm" variant="outline" disabled={shownBusy || shownExporting}
-          onClick={() => void read({ cutoff: openingCutoff, timeZone, branchId })}>View balances at saved opening time</Button>}
         {visiblePage.recordedOpeningAt && visiblePage.recordedOpeningAt !== visiblePage.cutoff && !unresolvedShift &&
           <Button type="button" size="sm" variant="outline" disabled={shownBusy || shownExporting}
             onClick={() => void read({ cutoff: visiblePage.recordedOpeningAt!, timeZone, branchId })}>View recorded opening</Button>}
@@ -554,7 +555,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
           evidenceScope={grade === "unavailable" && activityBranch && activityCutoff ? {
             identity: activityScope, branchId: activityBranch, cutoff: activityCutoff, zeroOnly, format: activityFormat,
           } : undefined}
-          verified={grade === "verified"} period={Boolean(visiblePage.period && grade !== "unavailable")} paginate={grade === "unavailable"}
+          verified={grade === "verified"} opening={Boolean(openingDescription)} period={Boolean(visiblePage.period && grade !== "unavailable")} paginate={grade === "unavailable"}
           checkingProduct={itemBefore.loading || itemAfter.loading ? activityProduct : undefined}
           checkProduct={grade === "unavailable" && activityBranch && activityCutoff ? selectActivityProduct : undefined}
           empty={searchText ? "No matching products." : zeroOnly ? "No products with a known zero balance on this page." : "No stock balances are available for this time."} />
@@ -568,7 +569,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
       </> : <>
       {grade === "unavailable" && !unresolvedShift && <StockRecordedBalances rows={balances.filter(matchesSearch)} zeroOnly={zeroOnly} selected={activityProduct}
         selectProduct={selectActivityProduct} format={activityFormat} />}
-      {grade !== "unavailable" && <><div className="overflow-x-auto rounded-md border"><Table aria-label="Stock at selected time" data-stock-report-print-table={grade === "verified" && visibleRows?.length ? true : undefined}><TableHeader><TableRow><TableHead>Product</TableHead><TableHead>SKU / barcode</TableHead>{visiblePage.period && <TableHead className="text-right">Opening stock</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock in</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock out</TableHead>}<TableHead className="text-right">{visiblePage.period ? "Closing stock" : "Stock available"}</TableHead>{mayValue && <><TableHead className="text-right">Dated unit cost</TableHead><TableHead className="text-right">Stock value at cost</TableHead></>}<TableHead>Last recorded change</TableHead><TableHead>Balance status</TableHead></TableRow></TableHeader><TableBody>
+      {grade !== "unavailable" && <><div className="overflow-x-auto rounded-md border"><Table aria-label="Stock at selected time" data-stock-report-print-table={grade === "verified" && visibleRows?.length ? true : undefined}><TableHeader><TableRow><TableHead>Product</TableHead><TableHead>SKU / barcode</TableHead>{visiblePage.period && <TableHead className="text-right">Opening stock</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock in</TableHead>}{visiblePage.period && <TableHead className="text-right">Stock out</TableHead>}<TableHead className="text-right">{visiblePage.period ? "Closing stock" : openingDescription ? "Opening balance" : "Stock available"}</TableHead>{mayValue && <><TableHead className="text-right">Dated unit cost</TableHead><TableHead className="text-right">Stock value at cost</TableHead></>}<TableHead>Last recorded change</TableHead><TableHead>Balance status</TableHead></TableRow></TableHeader><TableBody>
         {visibleRows?.length ? visibleRows.map(row => <TableRow key={row.productId}>
           <TableCell className="min-w-40 max-w-80 whitespace-normal break-words"><span>{row.name}</span>
             {canOpenMovements && <Button variant="link" size="sm" className="block h-auto px-0 py-1" disabled={shownBusy || shownExporting}
@@ -631,7 +632,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
         <summary className="cursor-pointer font-medium text-foreground">Report coverage details</summary>
         <div className="mt-2 space-y-1 break-words">
           {!unresolvedShift && <p>{grade === "provisional" ? "Recorded cutoff" : "Exact cutoff"}: {visiblePage.cutoff} · {visiblePage.timeZone}</p>}
-          {visiblePage.baselineAt && <p>Verified opening: {visiblePage.baselineAt}</p>}
+          {visiblePage.baselineAt && <p>Saved opening: {visiblePage.baselineAt}</p>}
           {visiblePage.period && <p>Inventory changes from {visiblePage.period.start} through the selected time (inclusive).</p>}
           {visiblePage.coverage?.timeGrade === "recorded" && <p>Movements are counted when the central stock ledger recorded them.</p>}
           {visiblePage.coverage && visiblePage.coverage.timeGrade !== "recorded" && <p>Movement times include authorized arrival-time entries.</p>}

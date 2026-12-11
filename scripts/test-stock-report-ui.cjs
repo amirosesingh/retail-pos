@@ -93,8 +93,8 @@ function response(r){const cutoff=r.closedShiftId?'2026-11-05T13:00:00.1234567Z'
  if(model.savedOpening){
   const baselineAt='2026-11-05T03:35:00.3858070Z';
   if(cutoff!==baselineAt)return {...base,baselineAt,status:'incomplete',reasons:['INCOMPLETE_MOVEMENTS'],rows:[]};
-  return {...base,baselineAt,status:'complete',rows:[
-   {...row(first,false),name:'Stocked at opening',quantity:'7'},
+  return {...base,baselineAt,status:'complete',openingBasis:'physical_count',rows:[
+   {...row(first,false),name:'Stocked at opening',quantity:'5'},
    {...row(second,false),name:'Zero at opening',quantity:'0'},
   ].slice(0,r.limit??2)};
  }
@@ -615,9 +615,10 @@ window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEff
    await page.getByLabel('Stock report date',{exact:true}).fill('2026-11-05');
    await page.getByRole('button',{name:'Generate Report',exact:true}).click();
    await page.getByRole('button',{name:'View balances at saved opening time'}).click();
-   await page.getByText('Verified opening balances',{exact:true}).waitFor();
+   await page.getByText('Opening balance verified by physical count.',{exact:true}).waitFor();
    const table=page.getByRole('table',{name:'Stock at selected time'});
-   await table.getByRole('row',{name:/Stocked at opening/}).getByText('7',{exact:true}).waitFor();
+   await table.getByText('Opening balance',{exact:true}).waitFor();
+   await table.getByRole('row',{name:/Stocked at opening/}).getByText('5',{exact:true}).waitFor();
    await table.getByRole('row',{name:/Zero at opening/}).getByText('0',{exact:true}).waitFor();
    const baseline='2026-11-05T03:35:00.3858070Z';
    assert.equal(await page.evaluate(()=>window.fixture.calls.at(-1).cutoff),baseline);

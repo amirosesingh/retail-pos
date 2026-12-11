@@ -289,7 +289,7 @@ class StockHistoryStore{
      CONVERT(nvarchar(30),TRY_CONVERT(decimal(20,0),JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.automationThrough'))) automation_through,
      JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.projectOrigin') download_project,
      JSON_VALUE(h.terminal_watermarks,'$.stockHistoryDownload.terminalId') download_terminal,
-     b.cutoff_at_raw,CONVERT(nvarchar(30),b.cutoff_ticks) cutoff_ticks,b.captured_at_raw,CONVERT(nvarchar(30),b.source_cursor) source_cursor,b.expected_pairs,b.verification_state,
+     b.cutoff_at_raw,CONVERT(nvarchar(30),b.cutoff_ticks) cutoff_ticks,b.captured_at_raw,CONVERT(nvarchar(30),b.source_cursor) source_cursor,b.expected_pairs,b.verification_state,b.opening_kind,
      CONVERT(nvarchar(40),SYSUTCDATETIME(),127)+N'Z' read_at,
      (SELECT COUNT_BIG(*) FROM dbo.stock_history_movements m WITH(HOLDLOCK,NOWAIT)
       WHERE m.store_id=h.store_id AND CONVERT(varbinary(max),m.store_id)=CONVERT(varbinary(max),h.store_id)
@@ -367,6 +367,8 @@ class StockHistoryStore{
    const rows=JSON.parse(wire.rows_json);
    if(!Array.isArray(rows)||rows.length>limit)contract.fail();
    return{status:recorded&&!verifiedRecorded?'incomplete':'complete',reasons:recorded&&!verifiedRecorded?['WRITER_COVERAGE_UNKNOWN']:[],cutoff,timeZone:zone,branchId:branch,baselineAt:meta.cutoff_at_raw,
+    ...(!period&&meta.cutoff_ticks===cutoffTicks&&['physical_count','system_snapshot'].includes(meta.opening_kind)
+     ?{openingBasis:meta.opening_kind}:{}),
     readAt:contract.canonicalInstant(readAt),sourceRevision:revision,pendingCount:'0',restatable:true,
     ...(recorded||quiet?{coverageThroughTicks:String(through),coverage:{acceptedLedger:'complete',writers:verifiedRecorded?'confirmed':'unknown',
      balanceGrade:verifiedRecorded?'verified':'recorded_provisional',timeGrade:'recorded'}}:{}),

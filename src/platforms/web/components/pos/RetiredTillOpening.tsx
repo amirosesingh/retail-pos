@@ -61,7 +61,7 @@ function IndependentReview({ scope, timeZone, disabled, perform, onAccepted, onR
     setReview(await reviewRetiredOpening(scope.branchId, scope.stocktakeId));
   })}>Read sealed count</Button>;
   return <div className="space-y-3">
-    <p>Review the sealed quantities, the cutoff at <StocktakeTime instant={review.cutoff} timeZone={timeZone} /> and the held registrations above.</p>
+    <p>Review the sealed quantities, the cutoff at <StocktakeTime instant={review.cutoff} timeZone={timeZone} /> and the held registrations above. Publishing records these quantities as the opening balance. Stock on hand stays the same.</p>
     <div className="max-h-96 overflow-y-auto">
       <table className="w-full text-left">
         <thead><tr><th scope="col">Product</th><th scope="col" className="text-right">Counted quantity</th></tr></thead>
