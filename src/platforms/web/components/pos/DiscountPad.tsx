@@ -24,6 +24,7 @@ export function DiscountPad({
   value,
   type,
   max,
+  percentOnly = false,
   onApply,
 }: {
   open: boolean;
@@ -33,6 +34,7 @@ export function DiscountPad({
   type: DiscountType;
   /** Most money this discount may take off, so a total never goes negative. */
   max?: number;
+  percentOnly?: boolean;
   onApply: (value: number, type: DiscountType) => void;
 }) {
   const [entry, setEntry] = useState(value ? String(value) : "");
@@ -68,7 +70,7 @@ export function DiscountPad({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
 
-        <div className="flex overflow-hidden rounded-md border border-border">
+        {!percentOnly && <div className="flex overflow-hidden rounded-md border border-border">
           {(
             [
               { t: "percent" as const, label: "Percent", icon: Percent },
@@ -87,7 +89,7 @@ export function DiscountPad({
               <o.icon className="size-3.5" /> {o.label}
             </button>
           ))}
-        </div>
+        </div>}
 
         <div className="numeric rounded-md border border-border bg-surface-2 px-3 py-3 text-right text-2xl font-semibold">
           {entry || "0"}

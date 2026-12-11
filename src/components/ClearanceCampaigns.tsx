@@ -29,6 +29,7 @@ function editFor(rule: Promotion): ClearanceEdit {
     target: { scope, scopeId },
     value: {
       name: rule.name,
+      mode: rule.saleCampaign?.mode ?? "fixed",
       active: rule.active,
       percent: rule.value!,
       productIds,
@@ -133,6 +134,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                 name: "",
                 active: flags.clearanceReady,
                 percent: 10,
+                mode: "fixed",
                 productIds: [],
                 startsAt: null,
                 endsAt: null,
@@ -170,7 +172,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                 {rule.name}
               </button>
               <div className="text-sm">
-                {rule.value}% off · {c.productIds.length} items ·{" "}
+                {c.mode === "up_to" ? "Up to " : ""}{rule.value}% off · {c.productIds.length} items ·{" "}
                 {c.scope === "BRANCH" ? "Branch" : "Cluster"} · {locationName(c.scope, c.scopeId)}
               </div>
               <div className="text-xs text-muted-foreground">
@@ -208,8 +210,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
       })}
       {!flags.clearanceReady && (
         <div className="text-sm text-muted-foreground">
-          You can save paused campaigns. Activation requires all selling devices to support grouped
-          clearance.
+          You can save paused campaigns. Activation requires all selling devices to support fixed and up-to clearance with approvals.
           {isAdmin && (
             <Button
               variant="outline"
@@ -218,7 +219,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
               onClick={async () => {
                 if (
                   !window.confirm(
-                    "Have all selling devices been updated and verified to support grouped clearance with branch and cluster schedules?",
+                    "Have all selling devices been updated and verified to support fixed and up-to clearance with coupon and discount approvals?",
                   )
                 )
                   return;
@@ -281,7 +282,15 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                   />
                 </label>
                 <label className="block">
-                  Discount (%)
+                  Discount mode
+                  <select className="block w-full rounded border bg-background p-2" value={draft.value.mode ?? "fixed"}
+                    onChange={e => setValue({mode: e.target.value === "up_to" ? "up_to" : "fixed"})}>
+                    <option value="fixed">Fixed discount</option>
+                    <option value="up_to">Up to (cashier chooses)</option>
+                  </select>
+                </label>
+                <label className="block">
+                  {draft.value.mode === "up_to" ? "Maximum discount (%)" : "Discount (%)"}
                   <Input
                     type="number"
                     required

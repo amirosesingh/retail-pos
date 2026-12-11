@@ -19,6 +19,8 @@ function fixture(saved: Record<string, unknown>) {
     localBranchId: () => 'A', recordId: (value: string) => value.toLowerCase(),
     adminSession: { branchId: () => 'A', touch() {}, identity: () => ({ level: 'admin', permissions: { can_process_sale: true } }) },
     stampVerifiedBranchOperations: (operations: unknown) => operations,
+    hasClearanceSaleWrites: require('../../../electron/clearance-checkout.cjs').saleWrites,
+    verifyClearanceCheckout: vi.fn(),
     aggregatePolicy: () => ({ enforcePermissions: true }),
     aggregateRepository: { commit }, publishBusinessChange() {}, scheduleLocalChanges() {}, recordFault() {},
   };

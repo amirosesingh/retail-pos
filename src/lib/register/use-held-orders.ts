@@ -477,6 +477,7 @@ export function removeApprovedDiscount(
 ): ApprovalDiscountState {
   if (grant.actionKey !== "discount_over_limit") return state;
   const payload = grant.approvedPayload;
+  if (payload.discount_scope === "clearance") return state;
   if (payload["discount_scope"] === "ticket") {
     const discounts = ticketDiscounts(payload);
     return { ...state,
@@ -529,6 +530,7 @@ export function applyApprovedDiscount(order: HeldOrder, grant: ClaimedGrant) {
   if (grant.actionKey !== "discount_over_limit" || grant.approvedAmount === null) return fallback;
 
   const payload = grant.approvedPayload;
+  if (payload.discount_scope === "clearance") return fallback;
   const approvedBillNo = String(payload["bill_no"] ?? "");
   if (!order.billNo || approvedBillNo !== order.billNo) return fallback;
   if (payload["discount_scope"] === "ticket") {

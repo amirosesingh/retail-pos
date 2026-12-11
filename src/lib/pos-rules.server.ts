@@ -32,6 +32,7 @@ export type OverrideGrant = {
   approvedByName?: string;
   role: string;
   modeUsed?: "pin" | "self_pin" | "request" | "admin_auto" | "offline_pin" | "offline_self_pin";
+  clearanceProof?: { actor: string; digest: string };
   /** Included by new PIN/TOTP grants; never guessed when verifying old grants. */
   credentialMethod?: "pin" | "totp";
   storeId: string;

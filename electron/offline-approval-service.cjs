@@ -34,6 +34,11 @@ function input(value) {
   const payload = value.payload ?? {};
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || Object.values(payload).some(v => (typeof v === "number" && !Number.isFinite(v)) || (v !== null && !["string", "number", "boolean"].includes(typeof v)))) refuse("Invalid approval context.");
   const payloadKeys = new Set(["bill_no", "transaction", "discount_scope", "requested_discounts", "approval_location"]);
+  if (payload.discount_scope === "clearance") {
+    payloadKeys.delete("requested_discounts");
+    payloadKeys.add("clearance_terms");
+    payloadKeys.add("coupon_code");
+  }
   if (Object.keys(payload).some(key => !payloadKeys.has(key))) refuse("This discount approval contains unrelated context.");
   return { requestId, actionKey: value.actionKey, branchId: recordId(text(value.branchId, 128, "branch")), registeredTerminalId: recordId(text(value.registeredTerminalId, 128, "registered terminal")),
     username: value.username.trim(), credential: text(value.credential, 32, "approval credential"),
@@ -113,10 +118,17 @@ class OfflineApprovalService {
     const shared = await authority; scope.assertCurrent();
     const ticket = await ticketPolicy; scope.assertCurrent();
     const { payload } = request;
-    if (payload.discount_scope !== "ticket") refuse("This native approval requires the complete ticket discount review.");
-    const discounts = shared.ticketDiscounts(payload);
-    const requiredPercent = ticket.nativeTicketDiscountPercent(request.snapshot, discounts);
+    if (!["ticket", "clearance"].includes(payload.discount_scope)) refuse("This native approval requires the complete ticket discount review.");
+    const requiredPercent = payload.discount_scope === "clearance"
+      ? (await import("./shared/clearance-approval.mjs")).clearanceApprovalPercent(request.snapshot, payload.clearance_terms)
+      : ticket.nativeTicketDiscountPercent(request.snapshot, shared.ticketDiscounts(payload));
     if (requiredPercent === null || request.requestedAmount !== requiredPercent) refuse("Discounts must match the complete, exact bill and its coupon amounts.");
+    let clearanceDigest;
+    if (payload.discount_scope === "clearance") {
+      const {reviewedClearanceBill,clearanceMaterial}=await import("./shared/clearance-receipt.mjs");
+      const bill=reviewedClearanceBill(request.snapshot,payload.coupon_code);
+      clearanceDigest=require("node:crypto").createHash("sha256").update(clearanceMaterial(bill,JSON.parse(payload.clearance_terms))).digest("hex");
+    }
     request.snapshot = ticket.normalizeSnapshot(request.snapshot); scope.assertCurrent();
     const { snapshot } = request;
     if (snapshot.ticketId !== snapshot.billNo || payload.bill_no !== snapshot.billNo) refuse("A discount approval must match one reserved bill number.");
@@ -139,6 +151,7 @@ class OfflineApprovalService {
         store_id: scope.branchId, terminal_id: scope.terminalId, outcome: "approved", created_at: new Date(this.now()).toISOString(),
         detail: { reason: request.reason, offline: true, credential_method: verified.credentialMethod ?? "pin", approved_by_name: actor.full_name || actor.user_id,
           ticket_reference: request.snapshot.billNo, native_approval: { version: 1, contextHash, policyHash, requester: scope.requester, requesterId: scope.requesterId, authorizer: String(actor.id).toLowerCase() },
+          ...(clearanceDigest ? {clearance_digest:clearanceDigest} : {}),
           requested_amount: request.requestedAmount, snapshot: request.snapshot, context: request.payload } };
       for (const [id, value] of this.pending) if (value.expires <= this.now()) this.pending.delete(id);
       if (this.pending.size >= 100) refuse("Finish an existing approval before starting another.", "EAPPROVAL_BUSY");
@@ -174,8 +187,8 @@ class OfflineApprovalStore {
     const people = result.recordsets.slice(2).flat();
     return { rules: result.recordsets[0] ?? [], settings: result.recordsets[1] ?? [], actor: people.find(row => String(row.id).toLowerCase() === String(authorizerId).toLowerCase()), requester: people.find(row => String(row.id).toLowerCase() === String(scope.requesterId).toLowerCase()) };
   }
-  async readPrior(id) {
-    const result = await this.request().input("id", id).query(`SELECT ${AUDIT_COLUMNS.map(name => `a.[${name}]`).join(",")},r.note,r.operation_type FROM dbo.authorization_log a JOIN dbo.local_operation_receipts r ON r.operation_id=a.id WHERE a.id=TRY_CONVERT(uniqueidentifier,@id);`);
+  async readPrior(id, tx) {
+    const result = await this.request(tx).input("id", id).query(`SELECT ${AUDIT_COLUMNS.map(name => `a.[${name}]`).join(",")},r.note,r.operation_type FROM dbo.authorization_log a JOIN dbo.local_operation_receipts r ON r.operation_id=a.id WHERE a.id=TRY_CONVERT(uniqueidentifier,@id);`);
     const row = result.recordset?.[0]; if (!row) return null;
     if (row.operation_type !== "offline_approval_v1") refuse("This approval identity was already used.", "EIDEMPOTENCY");
     const { note, operation_type, ...business } = row; business.detail = json(business.detail); business.id = String(business.id).toLowerCase(); business.created_at = new Date(business.created_at).toISOString();

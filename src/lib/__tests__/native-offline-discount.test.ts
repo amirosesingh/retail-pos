@@ -36,6 +36,15 @@ describe("Main-owned offline discount approval", () => {
     expect(f.saved().row).toMatchObject({ requested_by: "cashier", authorized_by: "manager", terminal_id: "terminal-a", store_id: "branch-a", outcome: "approved" });
     expect(JSON.stringify(f.saved())).not.toContain("fixture-approval-pin");
   });
+  it("uses the actual pre-rounding coupon total for a clearance bill and saves the manager audit", async () => {
+    const f = fixture(), base = request();
+    const clearance = {...base, requestedAmount: 36, payload: { discount_scope: "clearance", bill_no:"B-1", coupon_code:"WINTER",
+      clearance_terms: JSON.stringify([{index:0,sku:"SKU-1",base:25,limit:20,campaign:"campaign",revision:"r1"}]) },
+      snapshot:{...base.snapshot,cartDiscount:0,promoDiscount:4}};
+    await expect(f.service.authorize({...clearance,requestedAmount:35})).rejects.toThrow(/exact bill/);
+    await expect(f.service.authorize(clearance)).resolves.toMatchObject({ok:true});
+    expect(f.saved().row.detail.context.coupon_code).toBe("WINTER");
+  });
   it("retries an identical lost acknowledgement with the frozen audit without consuming credentials twice", async () => {
     const f = fixture(); await f.service.authorize(request()); const before = structuredClone(f.saved());
     expect(await f.service.authorize(request())).toMatchObject({ ok: true, replayed: true }); expect(f.verify).toHaveBeenCalledTimes(1); expect(f.saved()).toEqual(before);

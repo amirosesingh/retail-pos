@@ -627,7 +627,7 @@ export function markTicketDiscountApprovals(entries: TicketDiscount[], percentLi
 export function authorizationBinding(payload: AuthPayload = {}, snapshotHash = ""): string {
   const material =
     JSON.stringify(
-      Object.fromEntries(Object.entries(payload).sort(([a], [b]) => a.localeCompare(b))),
+      Object.fromEntries(Object.entries(payload).filter(([key]) => payload.discount_scope !== "clearance" || key !== "clearance_receipt_digest").sort(([a], [b]) => a.localeCompare(b))),
     ) + `|${snapshotHash}`;
   let hash = 0x811c9dc5;
   for (let i = 0; i < material.length; i += 1) {
@@ -720,7 +720,7 @@ export function normalizeRequest(input: unknown): AuthorizationRequest {
         : "number") as AuthorizationRequest["valueUnit"],
     approvedAmount: numberOrNull(row["approved_amount"]),
     approvedPayload: (row["approved_payload"] as AuthPayload) ?? {},
-    snapshot: normalizeSnapshotRow(row["bill_snapshot"]),
+    snapshot: normalizeSnapshotRow(row["bill_snapshot"], (row["payload"] as AuthPayload | undefined)?.discount_scope === "clearance"),
     snapshotHash: String(row["snapshot_hash"] ?? ""),
     heldOrderId: (row["held_order_id"] as string) ?? null,
     consumedAt: (row["consumed_at"] as string) ?? null,
@@ -807,10 +807,10 @@ export function canViewAuthorizationRequest(
 }
 
 /** An empty jsonb column means "no ticket was attached", not an empty ticket. */
-function normalizeSnapshotRow(raw: unknown): TicketSnapshot | null {
+function normalizeSnapshotRow(raw: unknown, clearance: boolean): TicketSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
   if (Object.keys(raw as Record<string, unknown>).length === 0) return null;
-  return normalizeSnapshot(raw);
+  return normalizeSnapshot(raw, clearance);
 }
 
 /** The value that applies once a request is decided: the granted one wins. */

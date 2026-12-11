@@ -2,14 +2,28 @@ import type { Promotion, Store } from "@/core/types/pos-types";
 import { sameRecordId } from "./sale-identity";
 import { z } from "zod";
 
+export type ClearanceSaleChoice = {index:number; campaignId:string; revision:string; percent:number};
+
+/** Sent only to the authoritative sale writer. Never persist credentials with a sale or outbox. */
+export type ClearanceCommitPermit = {
+  auditId?: string;
+  grantToken?: string;
+  payload: Record<string, string | number | boolean | null>;
+  snapshotHash: string;
+  amount:number;
+  auth?: {accessToken?:string; cashierToken?:string; sessionToken?:string};
+};
 export const CLEARANCE_ITEM_LIMIT = 1000;
 export const CLEARANCE_BUCKET = "clearance_campaigns_v1";
+export const UP_TO_BUCKET = "clearance_campaigns_up_to_v1";
+export const CLEARANCE_BUCKETS = [CLEARANCE_BUCKET, UP_TO_BUCKET];
 export const clearanceScope = z.object({
   scope: z.enum(["BRANCH", "CLUSTER"]),
   scopeId: z.string().min(1).max(80),
 });
 export const clearanceValue = z
   .object({
+    mode: z.enum(["fixed", "up_to"]).optional(),
     name: z.string().trim().min(1).max(120),
     active: z.boolean(),
     percent: z.number().positive().max(100),
@@ -41,7 +55,7 @@ export const clearanceEdit = z
 export type ClearanceEdit = z.infer<typeof clearanceEdit>;
 export type ClearanceScope = z.infer<typeof clearanceScope>;
 export type ClearanceCampaign = ClearanceScope &
-  Pick<ClearanceEdit["value"], "productIds" | "startsAt" | "endsAt" | "revision">;
+  Pick<ClearanceEdit["value"], "productIds" | "startsAt" | "endsAt" | "revision" | "mode">;
 
 export function appliesAt(scope: ClearanceScope, branch?: string | null, cluster?: string | null) {
   const target = scope.scope === "BRANCH" ? branch : cluster;
@@ -75,12 +89,12 @@ export function campaignPromotion(
 }
 export function clearanceFromBuckets(rows: Record<string, unknown>[]): Promotion[] {
   return rows.flatMap((row) => {
-    if (row.key !== CLEARANCE_BUCKET) return [];
+    if (row.key !== CLEARANCE_BUCKET && row.key !== UP_TO_BUCKET) return [];
     const scope = clearanceScope.parse({ scope: row.scope, scopeId: row.scope_id });
     const value = typeof row.value === "string" ? JSON.parse(row.value) : row.value;
     const campaigns = z.record(z.string().uuid(), clearanceValue).parse(value);
     return Object.entries(campaigns).map(([id, campaign]) =>
-      campaignPromotion(id, scope, campaign),
+      campaignPromotion(id, scope, { ...campaign, mode: row.key === UP_TO_BUCKET ? "up_to" : "fixed" }),
     );
   });
 }

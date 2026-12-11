@@ -211,7 +211,7 @@ class AggregateRepository {
     }
     const operationId = aggregate?.operationId || stableUuid({ kind, operations });
     if (!/^[0-9a-f-]{36}$/i.test(operationId)) throw new Error("A stable aggregate UUID is required.");
-    const payloadHash = createHash("sha256").update(JSON.stringify(canonical({ kind, operations,...(stockArrival?{stockArrival}:{}) }))).digest("hex");
+    const payloadHash = createHash("sha256").update(JSON.stringify(canonical({ kind, operations,...(stockArrival?{stockArrival}:{}),...(aggregate.clearanceChoices?.length?{clearanceChoices:aggregate.clearanceChoices}:{}) }))).digest("hex");
     const financialStore=this.financialOperations?.enabled===true?this.financialOperations:null;
     const financialContext=financialStore?await financialStore.prepareContext({branchId:aggregate.branchId,terminalId:aggregate.terminalId,operationId,kind}):null;
     const saleOutbox = kind === "sale" ? this.saleOutbox : null;
@@ -289,6 +289,10 @@ class AggregateRepository {
           const token=await financialStore.captureMutation(transaction,{branchId:aggregate.branchId,terminalId:aggregate.terminalId,shiftId:shiftId||null,operationId,action,preparedContext:financialContext,saleIds:[...sales]});financialTokens.push(token);
         }
       }
+      // An explicit booking handover has already passed its own locked sale and
+      // booking validation. Ordinary receipts use locally verified clearance policy.
+      const clearanceFence = aggregate.verifyClearanceCheckout
+        ? await aggregate.verifyClearanceCheckout(transaction,operations,aggregate) : null;
       // Keep the existing shift/financial-head lock order before product locks.
       stage = "stock adjustment preimage";
       const adjustmentPlan = adjustmentScope ? await prepareStockAdjustment(sql, transaction, operations, adjustmentScope) : null;
@@ -438,11 +442,12 @@ class AggregateRepository {
       });
       if(financialStore)for(const token of [...financialTokens,...openingTokens.values()])financialStore.assertCurrent(transaction,token);
       cashAuthor?.assertCurrent();
+      clearanceFence?.();
       await transaction.commit();
       return { ok: true, operationId, replayed: false, affected };
     } catch (error) {
       const rolledBack = await Promise.resolve(transaction.rollback()).then(() => true, () => false);
-      if (rolledBack && ["EBOOKING_CHANGED", "EBOOKING_HANDOVER_SYNC_UNAVAILABLE", "EBOOKING_PRIOR_PENDING",
+      if (rolledBack && ["ECLEARANCE_APPROVAL", "EAPPROVAL_POLICY", "EAPPROVAL_CONTEXT", "EBOOKING_CHANGED", "EBOOKING_HANDOVER_SYNC_UNAVAILABLE", "EBOOKING_PRIOR_PENDING",
         "EBOOKING_UPLOAD_STORAGE", "EBOOKING_UPLOAD_UNVERIFIED"].includes(error?.code)) throw error;
       if (rolledBack && saleOutbox?.installedHandoff && (error?.code === "ESALE_CASH_LEGACY_ONLY" ||
           (stage === "sale event capture" && error?.code === "ESALE_EVENT_UNVERIFIED")))

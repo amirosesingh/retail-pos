@@ -180,6 +180,8 @@ export type CartLine = {
   credit?: boolean;
   /** Undiscounted unit price on a projected clearance line, retained in editable drafts. */
   itemSaleBasePrice?: number;
+  /** Cashier's selection for this exact up-to offer on an editable ticket. */
+  clearanceChoice?: { campaignId: string; revision: string; percent: number };
   /** free-of-charge promo line, priced at 0 */
   foc?: boolean;
   /** promotion that generated this line */
