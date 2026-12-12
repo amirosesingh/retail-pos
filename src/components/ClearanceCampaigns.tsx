@@ -477,7 +477,9 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                     for (const p of items) if (p.discount !== undefined) rates[p.id] = p.discount;
                     setImportedNames((old) => ({
                       ...old,
-                      ...Object.fromEntries(items.map((p) => [p.id, p.name])),
+                      ...Object.fromEntries(
+                        items.map((p) => [p.id, [p.name, p.barcode].filter(Boolean).join(" · ")]),
+                      ),
                     }));
                     setValue({
                       productIds: ids,

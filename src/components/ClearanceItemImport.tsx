@@ -187,7 +187,7 @@ export function ClearanceItemImport({ target, selected, limits, onAdd, onPending
                       <ul aria-label="Matched items" className="max-h-36 overflow-auto">
                         {review.additions.map((p) => (
                           <li key={p.id}>
-                            {p.name}{" "}
+                            {p.name} {p.barcode && <small> · {p.barcode}</small>}
                             {p.discount !== undefined && <small> · Up to {p.discount}%</small>}
                           </li>
                         ))}

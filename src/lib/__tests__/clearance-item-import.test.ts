@@ -45,7 +45,7 @@ describe("clearance Excel import", () => {
     expect(
       reviewClearanceList(list, [tea, mug], [tea.id, mug.id], { [tea.id]: 30, [mug.id]: 40 })
         .additions,
-    ).toEqual([{ id: mug.id, name: "Mug", discount: 50 }]);
+    ).toEqual([{ id: mug.id, name: "Mug", barcode: "00030", discount: 50 }]);
   });
   it("preserves legacy SKUs and padded numeric barcodes and reports source rows", async () => {
     const book = workbook([["Barcode", "SKU"], [25, null], [], ["BAD", "SKU"], ["AMB"], ["NONE"]]);

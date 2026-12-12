@@ -141,7 +141,7 @@ export function clearanceProbes(list: ClearanceList) {
     return probe;
   });
 }
-export type ImportedItem = { id: string; name: string; discount?: number };
+export type ImportedItem = { id: string; name: string; barcode?: string; discount?: number };
 export function reviewClearanceList(
   list: ClearanceList,
   matches: ImportMatch[],
@@ -184,7 +184,12 @@ export function reviewClearanceList(
       skipped++;
       continue;
     }
-    items.set(id, { id, name: match.name, discount: row.discount });
+    items.set(id, {
+      id,
+      name: match.name,
+      barcode: row.codes.find((c) => c.field === "Barcode")?.value,
+      discount: row.discount,
+    });
   }
   const additions = [...items.values()].filter(
     (item) =>
