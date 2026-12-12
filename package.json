@@ -162,7 +162,7 @@
     "vitest": "^5.1.0",
     "wrangler": "^4.147.0"
   },
-  "version": "1.4.92",
+  "version": "1.4.93",
   "build": {
     "appId": "app.lovable.pos",
     "productName": "Retail",
