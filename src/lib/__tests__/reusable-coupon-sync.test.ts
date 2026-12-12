@@ -1,3 +1,4 @@
+import { giftFields, readGiftFields } from "../promotion-gifts";
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -61,4 +62,18 @@ it("preserves selected product, percentage and cluster through promotion upload 
   const query = "select promo_type, code_cluster_id, foc_product_id, discount_percent::int as percent from pos_sync_bootstrap_scoped($1) where id=$2";
   expect((await db.query(query, ["A", selected])).rows).toEqual([{ promo_type: "item_sale", code_cluster_id: "sports", foc_product_id: productId, percent: 40 }]);
   expect((await db.query(query, ["B", selected])).rows).toEqual([]);
+});
+
+it("retains item gift quantities, condition and branch scope on sync", async () => {
+  const id = crypto.randomUUID(), free = crypto.randomUUID();
+  const buy = { productId: crypto.randomUUID(), quantity: 3, repeat: true };
+  await db.query("insert into products values($1,'A'),($2,'A')",[free,buy.productId]);
+  const gift = giftFields({id, name:"Buy three", type:"foc", active:true, focQty:2, focProductId:free, focPurchase:buy});
+  const row = { id, title:"Gift", foc_product_id:free, ...gift, is_active:true, row_version:1 };
+  await db.query("select sync_apply_promotions($1::jsonb)", [JSON.stringify([row])]);
+  const query="select promo_type, tier_rates from pos_sync_bootstrap_scoped($1) where id=$2";
+  const result=await db.query<{promo_type:string;tier_rates:unknown}>(query,["A",id]);
+  expect(result.rows[0].promo_type).toBe("foc_offer");
+  expect(readGiftFields(result.rows[0].tier_rates)).toMatchObject({focQty:2, focPurchase:buy});
+  expect((await db.query(query,["B",id])).rows).toEqual([]);
 });

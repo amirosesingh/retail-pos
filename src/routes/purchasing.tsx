@@ -30,6 +30,7 @@ import {
 } from "@/lib/record-edit-flow";
 import { notifyError } from "@/lib/notify";
 import * as XLSX from "xlsx";
+import { formatImportTemplate } from "@/lib/import-template-format";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import {
   db,
@@ -679,12 +680,13 @@ function Purchasing() {
       ["8901234567890", "Sample item", 7.9, 4.5, "General", "pcs", 12, 0, 0],
     ]);
     const book = XLSX.utils.book_new();
+    formatImportTemplate(sheet);
     XLSX.utils.book_append_sheet(book, sheet, "Receiving");
     XLSX.utils.book_append_sheet(
       book,
       XLSX.utils.aoa_to_sheet([
         ["Field", "Required", "What to enter"],
-        ["barcode", "Yes", "Unique barcode or SKU"],
+        ["barcode", "Yes", "Enter the exact barcode or SKU. The entry cells are formatted as Text to preserve leading zeros."],
         ["name", "Yes", "Product name"],
         ["price", "Yes", "Selling price greater than zero"],
         ["cost", "No", "Cost price; blank becomes 0"],

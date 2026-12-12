@@ -10,7 +10,7 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 vi.mock("../privileged-caller.server", () => ({ requireCallerScope: deps.caller }));
 vi.mock("@/core/api/pos-relay.server", () => ({ serviceRest: deps.rest }));
-import { saveClearance } from "../clearance.functions";
+import { lookupClearanceItems, saveClearance } from "../clearance.functions";
 const id = "10000000-0000-4000-8000-000000000001";
 const branch = { scope: "BRANCH" as const, scopeId: "A" };
 const input = {
@@ -67,4 +67,24 @@ it("allows unbound supervisors to choose a cluster and preserves service failure
   await expect(
     saveClearance({ data: { edit: { ...input, target: { scope: "CLUSTER", scopeId: "west" } } } }),
   ).rejects.toThrow("Campaign changed.");
+});
+
+it("uses the manager's authorized location for catalogue lookup and rejects incomplete results", async () => {
+  const req = { data: { target: branch, rows: [{ barcode: "00025", name: "Tea" }] } };
+  await expect(
+    lookupClearanceItems({ data: { ...req.data, target: { scope: "BRANCH", scopeId: "B" } } }),
+  ).rejects.toThrow(/assigned branch/);
+  expect(deps.rest).not.toHaveBeenCalled();
+  deps.rest.mockResolvedValueOnce(Response.json([{ status: "matched", id, name: "Tea" }]));
+  deps.rest.mockResolvedValueOnce(Response.json([{ id, barcode: "001", sku: "TEA" }]));
+  await expect(lookupClearanceItems(req)).resolves.toEqual({
+    matches: [{ status: "matched", id, name: "Tea", barcode: "001", sku: "TEA" }],
+  });
+  expect(JSON.parse(deps.rest.mock.calls[0][1].body)).toEqual({
+    p_scope: "BRANCH",
+    p_scope_id: "A",
+    p_rows: req.data.rows,
+  });
+  deps.rest.mockResolvedValueOnce(Response.json([]));
+  await expect(lookupClearanceItems(req)).rejects.toThrow();
 });

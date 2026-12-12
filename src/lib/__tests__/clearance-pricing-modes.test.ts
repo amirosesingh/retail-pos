@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ClearanceCartOffer } from "@/platforms/web/components/pos/ClearanceCartOffer";
 import { expect, it } from "vitest";
 import { applyRounding } from "@/core/pricing/rounding";
 import type { CartLine, Promotion } from "@/core/types/pos-types";
@@ -74,6 +77,25 @@ it("applies fixed prices, clamps upward overrides, and gives a discretionary cas
   const previous = priceItemSales([chosen(10)], upTo);
   expect(priceItemSales(previous, offers("up_to", 35, "new"))[0]).toMatchObject({ price: 100 });
   expect(priceItemSales(previous, new Map())).toEqual([item]);
+});
+it("shows each scanned item's approval limit and chosen percentage on its cart control", () => {
+  const rule = offers("up_to", 90).get("sku")!;
+  const scoped = itemSaleOffers([{
+    ...rule,
+    saleCampaign: {
+      ...rule.saleCampaign!, mode: "item_limits", productIds: ["tea", "mug"],
+      itemLimits: { tea: 30, mug: 50 },
+    },
+  }], "2026-12-10", "west", "A");
+  const lines = priceItemSales([
+    { ...item, productId: "tea", name: "Tea" },
+    { ...chosen(25), productId: "mug", name: "Mug" },
+  ], scoped);
+  const labels = lines.map(line => renderToStaticMarkup(createElement(ClearanceCartOffer, {
+    line, offer: scoped.get(line.productId)!, onChoose: () => {},
+  })));
+  expect(labels[0]).toContain("Choose clearance discount for Tea, up to 30% without approval, 0% chosen");
+  expect(labels[1]).toContain("Choose clearance discount for Mug, up to 50% without approval, 25% chosen");
 });
 it.each([
   [0, 0, 0, null],
@@ -177,4 +199,25 @@ it("uses the advertised unit-price precision even when rounding the payment down
   expect(
     clearanceApprovalPercent(bill(above), JSON.stringify(clearanceTerms(above, optional))),
   ).toBe(43);
+});
+
+it("checks gift items on clearance consistently at the register and sale commit", () => {
+  const active = offers("up_to", 30);
+  const products = [{ id: "sku", price: 100 }] as Parameters<typeof clearanceAtSale>[2];
+  const gift: Promotion = {
+    type: "foc", id: "gift", name: "Gift", active: true, focProductId: "sku",
+    focPurchase: { productId: "paid", quantity: 2, repeat: false }, focQty: 1,
+  };
+  const lines = [
+    { ...item, productId: "paid", qty: 2 },
+    { ...item, price: 0, foc: true, promoId: "gift" },
+  ];
+  const sale = { lines, subtotal: 200, discount: 0 };
+  const terms = clearanceTerms(lines, active, [gift], products);
+  const review = clearanceAtSale(sale, active, products, [gift]);
+  expect(review.terms).toEqual(terms);
+  expect(review.breaches).toEqual([{ index: 1, limit: 30, percent: 100 }]);
+  const singleSpend = { ...gift, focPurchase: undefined, minBill: 50 };
+  expect(clearanceAtSale(sale,active,products,[singleSpend]).terms).toEqual([]);
+  expect(clearanceTerms(lines,active,[singleSpend],products)).toEqual([]);
 });

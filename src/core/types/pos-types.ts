@@ -1283,6 +1283,10 @@ export type Promotion = {
   focProductId?: string;
   /** foc: how many units */
   focQty?: number;
+  /** Require a paid quantity of one product to earn the gift. */
+  focPurchase?: { productId: string; quantity: number; repeat: boolean };
+  /** An unreadable offer must stay inactive until repaired. */
+  focInvalid?: boolean;
   /** birthday + threshold: discount value */
   value?: number;
   /** how `value` is read (threshold rules only; birthday is always percent) */

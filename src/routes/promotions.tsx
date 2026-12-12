@@ -1,12 +1,13 @@
 import { useCampaignTime } from "@/lib/use-campaign-time";
 import { ClearanceCampaigns } from "@/components/ClearanceCampaigns";
 import { useMembershipTiers } from "@/lib/membership-tiers";
-import { Table } from "@/components/ui/table";
-import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { CampaignListRow } from "@/components/CampaignListRow";
+import { usePromotionRuleFields } from "@/components/PromotionRuleFields";
+import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { keepExistingMarketingOption, marketingSelectionError } from "@/lib/marketing-catalogue";
-import { Crown, Gift, Pencil, Percent, Plus, Sparkles, Trash2, Trophy } from "lucide-react";
+import { Crown, Gift, Percent, TicketPercent, Sparkles, Trash2, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import { notifyError } from "@/lib/notify";
 import { ThemedSelect } from "@/platforms/web/components/pos/ThemedSelect";
@@ -14,16 +15,12 @@ import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import "@/components/marketing-campaign.css";
+import { PromotionGiftEditor } from "@/components/PromotionGiftEditor";
+import type { ClearanceEdit } from "@/lib/clearance-campaign";
+import { useVisibility } from "@/lib/ui-visibility";
 import { money, usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import { ITEM_SALE_CLIENTS_READY, setPublicFlag, usePublicFlags } from "@/lib/public-flags";
@@ -69,7 +66,6 @@ const typeIcon: Record<PromoType, typeof Percent> = {
   code: Percent,
 };
 
-
 const blank = (): Promotion => ({
   id: crypto.randomUUID(),
   name: "",
@@ -83,22 +79,56 @@ const blank = (): Promotion => ({
   tierRates: { Bronze: 5, Silver: 10, Gold: 15 },
 });
 
+const shortcuts = [
+  ["foc", "Buy & get free", "Choose the item and quantities", true],
+  ["foc", "Spend & get free", "Gift with a minimum bill", false],
+  ["threshold", "Bill discount", "Percentage or fixed amount"],
+  ["birthday", "Birthday discount", "Member’s birthday month"],
+  ["tier", "Tier discounts", "Set a rate for each tier"],
+  ["points", "Point rules", "Points per dollar spent"],
+] as const;
+
 function Promotions() {
+  const { visibleRoute } = useVisibility();
+  const [clearance, setClearance] = useState<ClearanceEdit | null>(null);
+  const workspace = useRef<HTMLDivElement>(null);
   const tiers = useMembershipTiers();
-  const TIERS: MemberTier[] = [...new Set([...(tiers.data ?? []).map(tier => tier.name), "Bronze", "Silver", "Gold"])];
-  const { state, currentStore, saveItemSales, upsertPromotion, removePromotion, togglePromotion } = usePos();
+  const TIERS: MemberTier[] = [
+    ...new Set([...(tiers.data ?? []).map((tier) => tier.name), "Bronze", "Silver", "Gold"]),
+  ];
+  const { state, currentStore, saveItemSales, upsertPromotion, removePromotion, togglePromotion } =
+    usePos();
   const { can, isAdmin, canSwitchStores, terminalStoreId, user } = useAuth();
   const { flags, ready: flagsReady } = usePublicFlags();
   const [confirmingDevices, setConfirmingDevices] = useState(false);
   const [draft, setDraft] = useState<Promotion | null>(null);
-  const [draftContext,setDraftContext]=useState<{branch:string;original?:Promotion}>({branch:state.currentStoreId});
-  const catalogueProducts=useMemo(()=>{
-    const visible=createCatalogueVisibility(state.settings,state.stores,state.transfers);
-    return state.products.filter(product=>product.archived!==true&&visible(product,state.currentStoreId));
-  },[state.settings,state.stores,state.transfers,state.products,state.currentStoreId]);
+  const editorId = clearance?.id ?? draft?.id;
+  const fields = usePromotionRuleFields();
+  const [chooseType, setChooseType] = useState(false);
+  const pointsLink = useLocation({ select: (location) => location.hash === "points" });
+  useEffect(() => {
+    if (editorId) {
+      setChooseType(false);
+      workspace.current?.scrollIntoView({ block: "start" });
+    } else if (pointsLink) setChooseType(true);
+  }, [editorId, pointsLink]);
+  useEffect(() => {
+    if (chooseType && pointsLink)
+      document.getElementById("points")?.scrollIntoView({ block: "center" });
+  }, [chooseType, pointsLink]);
+  const [draftContext, setDraftContext] = useState<{ branch: string; original?: Promotion }>({
+    branch: state.currentStoreId,
+  });
+  const catalogueProducts = useMemo(() => {
+    const visible = createCatalogueVisibility(state.settings, state.stores, state.transfers);
+    return state.products.filter(
+      (product) => product.archived !== true && visible(product, state.currentStoreId),
+    );
+  }, [state.settings, state.stores, state.transfers, state.products, state.currentStoreId]);
   const [itemSelection, setItemSelection] = useState<Record<string, string>>({});
   const [itemQuery, setItemQuery] = useState("");
   const [saving, setSaving] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const savingRef = useRef(false);
   const openDraft = (value: Promotion, original?: Promotion) => {
     setDraftContext({ branch: state.currentStoreId, original });
@@ -108,28 +138,91 @@ function Promotions() {
   };
   const matches = useMemo(() => {
     const query = itemQuery.trim().toLowerCase();
-    return catalogueProducts.filter(p => [p.name, p.sku, p.barcode].some(field => field?.toLowerCase().includes(query))).slice(0, 100);
+    return catalogueProducts
+      .filter((p) =>
+        [p.name, p.sku, p.barcode].some((field) => field?.toLowerCase().includes(query)),
+      )
+      .slice(0, 100);
   }, [catalogueProducts, itemQuery]);
 
   // Reusable codes are managed in Coupon Campaigns, not duplicated here.
-  const catalogueIds = useMemo(() => new Set(catalogueProducts.map(p => p.id)), [catalogueProducts]);
-  const rules = state.promotions.filter(p => p.type !== "code" && (p.type !== "item_sale" ||
-    (p.saleProductId && catalogueIds.has(p.saleProductId) && (!p.codeClusterId || p.codeClusterId === currentStore.groupId))));
+  const catalogueIds = useMemo(
+    () => new Set(catalogueProducts.map((p) => p.id)),
+    [catalogueProducts],
+  );
+  const rules = state.promotions.filter(
+    (p) =>
+      p.type !== "code" &&
+      (p.type !== "item_sale" ||
+        (p.saleProductId &&
+          catalogueIds.has(p.saleProductId) &&
+          (!p.codeClusterId || p.codeClusterId === currentStore.groupId))),
+  );
 
   const ownBranch = terminalStoreId || user?.storeId || state.currentStoreId;
-  const campaigns = state.promotions.filter(rule => rule.saleCampaign && (canSwitchStores ||
-    (rule.saleCampaign.scope === "BRANCH" && rule.saleCampaign.scopeId === ownBranch)));
+  const campaigns = state.promotions.filter(
+    (rule) =>
+      rule.saleCampaign &&
+      (canSwitchStores ||
+        (rule.saleCampaign.scope === "BRANCH" && rule.saleCampaign.scopeId === ownBranch)),
+  );
   const allRules = [...rules, ...campaigns];
-  const now = useCampaignTime(state.promotions);
+  const now = useCampaignTime(state.promotions, { includeRuleDates: true });
+
+  const deleteRule = async (rule: Promotion) => {
+    if (savingRef.current || !window.confirm("Delete promotion “" + rule.name + "”?")) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await removePromotion(rule.id);
+      toast.success("Promotion removed");
+      setDraft(null);
+    } catch (error) {
+      notifyError(error, "Removing promotion");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  const removeButton = (rule: Promotion) => (
+    <Button
+      type="button"
+      variant="ghost"
+      className="mr-auto text-destructive"
+      aria-label={"Delete " + (rule.name || "promotion")}
+      disabled={saving || updating}
+      onClick={() => void deleteRule(rule)}
+    >
+      <Trash2 className="size-4" /> Delete rule
+    </Button>
+  );
 
   function summary(p: Promotion) {
     switch (p.type) {
       case "item_sale":
-        return `${p.value}% off · ${catalogueProducts.find(product => product.id === p.saleProductId)?.name ?? "Catalogue item"}`;
+        return `${p.value}% off · ${catalogueProducts.find((product) => product.id === p.saleProductId)?.name ?? "Catalogue item"}`;
       case "points":
         return `${p.pointsPerDollar ?? 1} pt per $1 spent`;
       case "foc": {
-        const product = state.products.find((x) => x.id === p.focProductId);
+        if (p.focInvalid) return "Invalid gift settings. Review this offer before use.";
+        const product = catalogueProducts.find((x) => x.id === p.focProductId);
+        if (p.focPurchase) {
+          const buy = p.focPurchase;
+          const trigger = catalogueProducts.find((x) => x.id === buy.productId);
+          return (
+            "Buy " +
+            buy.quantity +
+            " × " +
+            (trigger?.name ?? "Catalogue item") +
+            " → " +
+            p.focQty +
+            " × " +
+            (product?.name ?? "Catalogue item") +
+            " free · " +
+            (buy.repeat ? "Every set" : "Once per bill")
+          );
+        }
         return `Spend ${money(p.minBill ?? 0)} → free ${p.focQty ?? 1} × ${product?.name ?? "—"}`;
       }
       case "birthday":
@@ -151,8 +244,8 @@ function Promotions() {
         <div className="p-6">
           <h1 className="text-2xl font-semibold">Promotions & discounts</h1>
           <p className="mt-2 text-sm text-muted-foreground page-description">
-            You do not have permission to manage promotion rules. Active offers are applied automatically
-            on your register.
+            You do not have permission to manage promotion rules. Active offers are applied
+            automatically on your register.
           </p>
         </div>
       </AppShell>
@@ -161,134 +254,138 @@ function Promotions() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold">Promotions & discounts</h1>
-            <p className="text-sm text-muted-foreground page-description">
-              {allRules.filter((p) => isLive(p, new Date(now))).length} live · {allRules.length} rules configured
-            </p>
-          </div>
-          <Button onClick={() => openDraft(blank())}>
-            <Plus className="size-4" /> Add promotion / rule
-          </Button>
-        </header>
-
-        <ClearanceCampaigns rules={campaigns} now={now} />
-
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <Table tableId="routes/promotions.native#1" clientDataControls={false} className="w-full text-sm">
-            <thead className="bg-surface-2 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2">Rule</th>
-                <th className="px-3 py-2">Type</th>
-                <th className="px-3 py-2">Configuration</th>
-                <th className="px-3 py-2">Window</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rules.map((p) => {
-                const Icon = typeIcon[p.type] ?? Percent;
-                const live = isLive(p);
-                return (
-                  <tr key={p.id} className="align-middle">
-                    <td className="px-3 py-2">
+      <div ref={workspace} className="campaign-workspace w-full space-y-4">
+        {!editorId && (
+          <header className="campaign-actions">
+            <div className="space-y-1">
+              <p className="text-sm text-muted-foreground">Marketing</p>
+              <h1>Promotions & discounts</h1>
+              <p className="text-sm text-muted-foreground">
+                {allRules.filter((p) => isLive(p, new Date(now))).length} live · {allRules.length}{" "}
+                configured
+              </p>
+            </div>
+            {visibleRoute("/coupons") && (
+              <Button asChild variant="outline">
+                <Link to="/coupons">
+                  <TicketPercent className="size-4" />
+                  Coupon campaigns
+                </Link>
+              </Button>
+            )}
+          </header>
+        )}
+        {!draft && (
+          <ClearanceCampaigns
+            rules={campaigns}
+            now={now}
+            draft={clearance}
+            setDraft={setClearance}
+          />
+        )}
+        {!editorId && (
+          <section className="campaign-card space-y-3" aria-label="Promotion rules">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2>Promotion rules</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                {!!rules.length && fields.controls}
+                <Button
+                  type="button"
+                  disabled={saving || updating}
+                  aria-expanded={chooseType}
+                  aria-controls="promotion-types"
+                  onClick={() => setChooseType((value) => !value)}
+                >
+                  {chooseType ? "Close choices" : "Create new promotion rule"}
+                </Button>
+              </div>
+            </div>
+            <div id="promotion-types" hidden={!chooseType}>
+              {chooseType && (
+                <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+                  {shortcuts.map(([type, title, help, itemGift]) => {
+                    const Icon = typeIcon[type];
+                    return (
                       <button
-                        className="font-medium hover:text-primary"
-                        onClick={() => openDraft(p,p)}
+                        type="button"
+                        id={type === "points" ? "points" : undefined}
+                        key={title}
+                        className="flex min-w-0 items-start gap-3 rounded-lg border p-3 text-left hover:bg-muted focus-visible:ring-2"
+                        onClick={() =>
+                          openDraft({
+                            ...blank(),
+                            type,
+                            ...(type === "foc" ? { active: false } : {}),
+                            ...(itemGift
+                              ? {
+                                  minBill: 0,
+                                  focPurchase: { productId: "", quantity: 2, repeat: false },
+                                }
+                              : {}),
+                          })
+                        }
                       >
-                        {p.name || "Untitled rule"}
+                        <Icon className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                        <span>
+                          <span className="block text-sm font-semibold">{title}</span>
+                          <span className="block text-xs text-muted-foreground">{help}</span>
+                        </span>
                       </button>
-                    </td>
-                    <td className="px-3 py-2">
-                      <span className="flex items-center gap-2 text-muted-foreground">
-                        <Icon className="size-4" /> {typeLabel[p.type]}
-                      </span>
-                    </td>
-                    <td className="numeric px-3 py-2 text-xs">{summary(p)}</td>
-                    <td className="numeric px-3 py-2 text-xs text-muted-foreground">
-                      {p.startDate || "—"} → {p.endDate || "—"}
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="flex items-center gap-2">
-                        <Switch
-                          checked={p.active}
-                          onCheckedChange={(v) => {
-                            void togglePromotion(p.id, v).catch((error) =>
-                              notifyError(error, "Updating promotion"),
-                            );
-                          }}
-                          aria-label={`Toggle ${p.name}`}
-                        />
-                        <Badge
-                          variant="outline"
-                          className={
-                            live
-                              ? "border-success/40 bg-success/10 text-success"
-                              : "text-muted-foreground"
-                          }
-                        >
-                          {p.active ? (live ? "Active" : "Out of window") : "Inactive"}
-                        </Badge>
-                      </div>
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Edit ${p.name || "promotion"}`}
-                        title="Edit promotion"
-                        onClick={() => openDraft(p, p)}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Delete ${p.name || "promotion"}`}
-                        title="Delete promotion"
-                        onClick={async () => {
-                          try {
-                            await removePromotion(p.id);
-                            toast.success("Promotion removed");
-                          } catch (error) {
-                            notifyError(error, "Removing promotion");
-                          }
-                        }}
-                      >
-                        <Trash2 className="size-4 text-destructive" />
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })}
-              {!rules.length && (
-                <tr>
-                  <td colSpan={6} className="px-3 py-10 text-center text-muted-foreground">
-                    No other promotion rules.
-                  </td>
-                </tr>
+                    );
+                  })}
+                </div>
               )}
-            </tbody>
-          </Table>
-        </div>
-      </div>
-
-      <Dialog open={!!draft} onOpenChange={(o) => !o && !saving && setDraft(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{draft?.name ? "Edit promotion" : "Add promotion / rule"}</DialogTitle>
-          </DialogHeader>
-          {draft && (
-            <div className="grid grid-cols-2 gap-3">
+            </div>
+            {rules.map((p) => (
+              <CampaignListRow
+                key={p.id}
+                rule={p}
+                now={now}
+                busy={saving || updating}
+                details={[fields.type && typeLabel[p.type], fields.configuration && summary(p)]
+                  .filter(Boolean)
+                  .join(" · ")}
+                showDates={fields.dates}
+                showStatus={fields.status}
+                invalidAction={p.focInvalid ? removeButton(p) : undefined}
+                onEdit={() => openDraft(p, p)}
+                onToggle={async (active) => {
+                  setUpdating(true);
+                  try {
+                    await togglePromotion(p.id, active);
+                  } catch (error) {
+                    notifyError(error, "Updating promotion");
+                  } finally {
+                    setUpdating(false);
+                  }
+                }}
+              />
+            ))}
+          </section>
+        )}
+        {draft && (
+          <>
+            <header className="space-y-2">
+              <button
+                className="text-sm text-muted-foreground hover:underline"
+                type="button"
+                disabled={saving}
+                onClick={() => setDraft(null)}
+              >
+                ← All promotions
+              </button>
+              <h1>
+                {draftContext.original ? "Edit" : "New"} {typeLabel[draft.type]}
+              </h1>
+            </header>
+            <fieldset disabled={saving} className="campaign-card grid grid-cols-2 gap-4">
               <div className="col-span-2 space-y-1">
                 <Label className="text-xs text-muted-foreground">Rule name</Label>
                 <Input
                   value={draft.name}
                   onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                  placeholder="Double points weekend"
+                  aria-label="Rule name"
+                  placeholder="Name this offer"
                 />
               </div>
               <div className="col-span-2 space-y-1">
@@ -296,11 +393,32 @@ function Promotions() {
                 <ThemedSelect
                   ariaLabel="Promo type"
                   value={draft.type}
-                  onChange={(v) => setDraft({ ...draft, type: v as PromoType, ...(v === "item_sale" ? { valueType: "percent" as const } : {}) })}
-                  options={(Object.keys(typeLabel) as PromoType[]).filter((t) => t !== "code" && (t !== "item_sale" || !!draftContext.original) && (!draftContext.original || (t === "item_sale") === (draftContext.original.type === "item_sale"))).map((t) => ({
-                    value: t,
-                    label: typeLabel[t],
-                  }))}
+                  onChange={(v) => {
+                    if (v === draft.type) return;
+                    const { id, name, partner, startDate, endDate, active } = draft;
+                    setDraft({
+                      ...blank(),
+                      id,
+                      name,
+                      partner,
+                      startDate,
+                      endDate,
+                      active: v === "foc" ? false : active,
+                      type: v as PromoType,
+                    });
+                  }}
+                  options={(Object.keys(typeLabel) as PromoType[])
+                    .filter(
+                      (t) =>
+                        t !== "code" &&
+                        (t !== "item_sale" || !!draftContext.original) &&
+                        (!draftContext.original ||
+                          (t === "item_sale") === (draftContext.original.type === "item_sale")),
+                    )
+                    .map((t) => ({
+                      value: t,
+                      label: typeLabel[t],
+                    }))}
                 />
               </div>
 
@@ -319,53 +437,114 @@ function Promotions() {
                 </p>
               </div>
 
-              {draft.type === "item_sale" && <fieldset disabled={saving} className="col-span-2 space-y-3">
-                {!flags.itemSaleClientsReady && <div className="rounded-lg border p-3 text-sm">
-                  <p>Before the first selected-item sale, update every web, Windows and mobile selling device, including offline tills. Older versions charge the regular price and may fail to display Marketing.</p>
-                  {isAdmin ? <Button type="button" variant="outline" className="mt-2" disabled={!flagsReady || confirmingDevices} onClick={async () => {
-                    setConfirmingDevices(true);
-                    try {
-                      await setPublicFlag(ITEM_SALE_CLIENTS_READY, true);
-                      toast.success("Device compatibility confirmed");
-                    } catch (error) { notifyError(error, "Confirming device compatibility"); }
-                    finally { setConfirmingDevices(false); }
-                  }}>I confirm all selling devices support selected-item sales</Button> : <p className="mt-2">An administrator can confirm the devices here.</p>}
-                </div>}
-                <label className="block text-sm">Percent off
-                  <Input type="number" min="0.01" max="100" step="0.01" value={draft.value ?? ""}
-                    onChange={e => {
-                      const percent = e.currentTarget.valueAsNumber;
-                      setDraft({ ...draft, value: Number.isFinite(percent) ? percent : undefined, valueType: "percent" });
-                    }} />
-                </label>
-                <p className="text-xs text-muted-foreground">{currentStore.groupId ? "Applies at branches in this cluster that carry the selected items." : "Applies wherever the selected catalogue items are sold."} Cashiers receive the sale price automatically.</p>
-                <label className="block text-sm">Products ({Object.keys(itemSelection).length} selected)
-                  <Input placeholder="Search name, SKU or barcode" value={itemQuery} onChange={e => setItemQuery(e.target.value)} />
-                </label>
-                <div className="max-h-48 overflow-y-auto rounded-md border p-2">
-                  {matches.map(product => <label key={product.id} className="flex items-center gap-2 py-1 text-sm">
-                    <Checkbox checked={!!itemSelection[product.id]}
-                      disabled={!!draftContext.original && !!draft.saleProductId && draft.saleProductId !== product.id}
-                      onCheckedChange={checked => {
-                        const id = draftContext.original?.id ?? crypto.randomUUID();
-                        setItemSelection(prior => {
-                          const next = { ...prior };
-                          if (checked === true) next[product.id] = prior[product.id] ?? id;
-                          else delete next[product.id];
-                          return next;
+              {draft.type === "item_sale" && (
+                <fieldset disabled={saving} className="col-span-2 space-y-3">
+                  {!flags.itemSaleClientsReady && (
+                    <div className="rounded-lg border p-3 text-sm">
+                      <p>
+                        Before the first selected-item sale, update every web, Windows and mobile
+                        selling device, including offline tills. Older versions charge the regular
+                        price and may fail to display Marketing.
+                      </p>
+                      {isAdmin ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="mt-2"
+                          disabled={!flagsReady || confirmingDevices}
+                          onClick={async () => {
+                            setConfirmingDevices(true);
+                            try {
+                              await setPublicFlag(ITEM_SALE_CLIENTS_READY, true);
+                              toast.success("Device compatibility confirmed");
+                            } catch (error) {
+                              notifyError(error, "Confirming device compatibility");
+                            } finally {
+                              setConfirmingDevices(false);
+                            }
+                          }}
+                        >
+                          I confirm all selling devices support selected-item sales
+                        </Button>
+                      ) : (
+                        <p className="mt-2">An administrator can confirm the devices here.</p>
+                      )}
+                    </div>
+                  )}
+                  <label className="block text-sm">
+                    Percent off
+                    <Input
+                      type="number"
+                      min="0.01"
+                      max="100"
+                      step="0.01"
+                      value={draft.value ?? ""}
+                      onChange={(e) => {
+                        const percent = e.currentTarget.valueAsNumber;
+                        setDraft({
+                          ...draft,
+                          value: Number.isFinite(percent) ? percent : undefined,
+                          valueType: "percent",
                         });
-                      }} />{product.name} · {product.sku}
-                  </label>)}
-                  {!matches.length && <p className="text-sm">No matching products.</p>}
-                </div>
-                {matches.length === 100 && <p className="text-xs">Showing the first 100 matches. Search to narrow the list.</p>}
-              </fieldset>}
+                      }}
+                    />
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    {currentStore.groupId
+                      ? "Applies at branches in this cluster that carry the selected items."
+                      : "Applies wherever the selected catalogue items are sold."}{" "}
+                    Cashiers receive the sale price automatically.
+                  </p>
+                  <label className="block text-sm">
+                    Products ({Object.keys(itemSelection).length} selected)
+                    <Input
+                      placeholder="Search name, SKU or barcode"
+                      value={itemQuery}
+                      onChange={(e) => setItemQuery(e.target.value)}
+                    />
+                  </label>
+                  <div className="max-h-48 overflow-y-auto rounded-md border p-2">
+                    {matches.map((product) => (
+                      <label key={product.id} className="flex items-center gap-2 py-1 text-sm">
+                        <Checkbox
+                          checked={!!itemSelection[product.id]}
+                          disabled={
+                            !!draftContext.original &&
+                            !!draft.saleProductId &&
+                            draft.saleProductId !== product.id
+                          }
+                          onCheckedChange={(checked) => {
+                            const id = draftContext.original?.id ?? crypto.randomUUID();
+                            setItemSelection((prior) => {
+                              const next = { ...prior };
+                              if (checked === true) next[product.id] = prior[product.id] ?? id;
+                              else delete next[product.id];
+                              return next;
+                            });
+                          }}
+                        />
+                        {product.name} · {product.sku}
+                      </label>
+                    ))}
+                    {!matches.length && <p className="text-sm">No matching products.</p>}
+                  </div>
+                  {matches.length === 100 && (
+                    <p className="text-xs">
+                      Showing the first 100 matches. Search to narrow the list.
+                    </p>
+                  )}
+                </fieldset>
+              )}
 
               {draft.type === "points" && (
                 <div className="col-span-2 space-y-1">
                   <Label className="text-xs text-muted-foreground">Points per $1 spent</Label>
                   <Input
                     className="numeric"
+                    type="number"
+                    min="0"
+                    step="any"
+                    aria-label="Points per dollar"
                     value={draft.pointsPerDollar ?? 1}
                     onChange={(e) =>
                       setDraft({ ...draft, pointsPerDollar: Number(e.target.value) || 0 })
@@ -378,39 +557,13 @@ function Promotions() {
               )}
 
               {draft.type === "foc" && (
-                <>
-                  <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">Minimum bill</Label>
-                    <Input
-                      className="numeric"
-                      value={draft.minBill ?? 0}
-                      onChange={(e) => setDraft({ ...draft, minBill: Number(e.target.value) || 0 })}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">Free quantity</Label>
-                    <Input
-                      className="numeric"
-                      value={draft.focQty ?? 1}
-                      onChange={(e) => setDraft({ ...draft, focQty: Number(e.target.value) || 1 })}
-                    />
-                  </div>
-                  <div className="col-span-2 space-y-1">
-                    <Label className="text-xs text-muted-foreground">Free product</Label>
-                    <ThemedSelect
-                      ariaLabel="Free product"
-                      placeholder="Select a product…"
-                      value={draft.focProductId ?? ""}
-                      onChange={(v) => setDraft({ ...draft, focProductId: v })}
-                      options={keepExistingMarketingOption(catalogueProducts.map((p) => ({
-                        value: p.id,
-                        label: `${p.name} · ${money(p.price)}`,
-                      })),draft.focProductId,draftContext.original?.type==="foc"?draftContext.original.focProductId:undefined,"product")}
-                    />
-                  </div>
-                </>
+                <PromotionGiftEditor
+                  rule={draft}
+                  original={draftContext.original}
+                  catalogue={catalogueProducts}
+                  onChange={setDraft}
+                />
               )}
-
               {draft.type === "tier" && (
                 <div className="col-span-2 space-y-2">
                   <Label className="text-xs text-muted-foreground">
@@ -422,6 +575,10 @@ function Promotions() {
                         <Label className="text-[11px] text-muted-foreground">{t}</Label>
                         <Input
                           className="numeric"
+                          type="number"
+                          min="0"
+                          step="any"
+                          aria-label={t + " discount percent"}
                           value={draft.tierRates?.[t] ?? 0}
                           onChange={(e) =>
                             setDraft({
@@ -447,6 +604,10 @@ function Promotions() {
                   <Label className="text-xs text-muted-foreground">Discount percent</Label>
                   <Input
                     className="numeric"
+                    type="number"
+                    min="0"
+                    step="any"
+                    aria-label="Discount percent"
                     value={draft.value ?? 0}
                     onChange={(e) =>
                       setDraft({
@@ -468,6 +629,9 @@ function Promotions() {
                     <Label className="text-xs text-muted-foreground">Minimum bill</Label>
                     <Input
                       className="numeric"
+                      type="number"
+                      min="0"
+                      step="any"
                       value={draft.minBill ?? 0}
                       onChange={(e) => setDraft({ ...draft, minBill: Number(e.target.value) || 0 })}
                     />
@@ -477,6 +641,10 @@ function Promotions() {
                     <div className="flex items-center gap-1">
                       <Input
                         className="numeric"
+                        type="number"
+                        min="0"
+                        step="any"
+                        aria-label="Discount value"
                         value={draft.value ?? 0}
                         onChange={(e) => setDraft({ ...draft, value: Number(e.target.value) || 0 })}
                       />
@@ -504,6 +672,7 @@ function Promotions() {
                 <Label className="text-xs text-muted-foreground">Start date (optional)</Label>
                 <Input
                   type="date"
+                  aria-label="Start date"
                   value={draft.startDate ?? ""}
                   onChange={(e) => setDraft({ ...draft, startDate: e.target.value })}
                 />
@@ -512,6 +681,7 @@ function Promotions() {
                 <Label className="text-xs text-muted-foreground">End date (optional)</Label>
                 <Input
                   type="date"
+                  aria-label="End date"
                   value={draft.endDate ?? ""}
                   onChange={(e) => setDraft({ ...draft, endDate: e.target.value })}
                 />
@@ -519,65 +689,160 @@ function Promotions() {
               <div className="col-span-2 flex items-center justify-between rounded-md border border-border px-3 py-2">
                 <span className="text-sm">Active</span>
                 <Switch
+                  aria-label="Active"
                   checked={draft.active}
                   onCheckedChange={(v) => setDraft({ ...draft, active: v })}
                 />
               </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button disabled={saving || (draft?.type === "item_sale" && !flags.itemSaleClientsReady)}
-              onClick={async () => {
-                if (!draft || savingRef.current) return;
-                if (!draft.name.trim()) {
-                  toast.error("Rule name is required");
-                  return;
-                }
-                if (draft.type === "foc" && !draft.focProductId) {
-                  toast.error("Select the free product for this rule");
-                  return;
-                }
-                if(draft.type==="foc") {
-                  const error=marketingSelectionError({kind:"product",value:draft.focProductId},
-                    draftContext.original?.type==="foc"?{kind:"product",value:draftContext.original.focProductId}:undefined,
-                    catalogueProducts,draftContext.branch,state.currentStoreId);
-                  if(error) {toast.error(error);return;}
-                }
-                if (draft.type === "item_sale") {
-                  if (!draft.value || !Number.isFinite(draft.value) || draft.value <= 0 || draft.value > 100) return void toast.error("Enter a percentage above zero and up to 100.");
-                  if (draft.startDate && draft.endDate && draft.startDate > draft.endDate) return void toast.error("End date must be on or after the start date.");
-                  const ids = Object.keys(itemSelection);
-                  if (!ids.length || ids.some(id => !catalogueIds.has(id)) || state.currentStoreId !== draftContext.branch) return void toast.error("Select products from the current branch catalogue.");
-                }
-                savingRef.current = true;
-                setSaving(true);
-                try {
-                  if (draft.type === "item_sale") {
-                    const target = await saveItemSales(Object.entries(itemSelection).map(([saleProductId, id]) => ({
-                      id, saleProductId, name: draft.name.trim(), type: "item_sale", active: draft.active,
-                      valueType: "percent", value: draft.value, startDate: draft.startDate, endDate: draft.endDate,
-                      codeClusterId: draftContext.original ? draftContext.original.codeClusterId : currentStore.groupId || null,
-                      partner: draft.partner,
-                    })));
-                    toast.success(target === "cloud" ? "Item sale saved" : "Item sale saved locally · upload pending");
-                  } else {
-                    await upsertPromotion(draft);
-                    toast.success("Promotion saved");
+            </fieldset>
+            <div className="flex flex-wrap justify-end gap-3">
+              {draftContext.original && removeButton(draftContext.original)}
+              <Button variant="outline" disabled={saving} onClick={() => setDraft(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={saving || (draft?.type === "item_sale" && !flags.itemSaleClientsReady)}
+                onClick={async () => {
+                  if (!draft || savingRef.current) return;
+                  if (!draft.name.trim()) {
+                    toast.error("Rule name is required");
+                    return;
                   }
-                  setDraft(null);
-                } catch (e) {
-                  notifyError(e, "Saving the promotion");
-                } finally {
-                  savingRef.current = false;
-                  setSaving(false);
-                }
-              }}
-            >
-              Save promotion
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+                  if (draft.startDate && draft.endDate && draft.startDate > draft.endDate)
+                    return void toast.error("End date must be on or after the start date.");
+                  if (
+                    (draft.type === "threshold" || draft.type === "birthday") &&
+                    (!draft.value ||
+                      !Number.isFinite(draft.value) ||
+                      draft.value <= 0 ||
+                      ((draft.type === "birthday" || draft.valueType === "percent") &&
+                        draft.value > 100))
+                  )
+                    return void toast.error(
+                      "Enter a positive discount. Percentages cannot exceed 100%.",
+                    );
+                  if (
+                    (draft.type === "threshold" || (draft.type === "foc" && !draft.focPurchase)) &&
+                    (!Number.isFinite(draft.minBill) || draft.minBill! < 0)
+                  )
+                    return void toast.error("Enter a minimum bill of zero or more.");
+                  if (
+                    draft.type === "tier" &&
+                    Object.values(draft.tierRates ?? {}).some(
+                      (n) => !Number.isFinite(n) || n < 0 || n > 100,
+                    )
+                  )
+                    return void toast.error("Enter tier percentages between 0 and 100.");
+                  if (
+                    draft.type === "points" &&
+                    (!Number.isFinite(draft.pointsPerDollar) || draft.pointsPerDollar! < 0)
+                  )
+                    return void toast.error("Enter a valid points rate.");
+                  if (draft.type === "foc" && !draft.focProductId) {
+                    toast.error("Select the free product for this rule");
+                    return;
+                  }
+                  if (draft.type === "foc") {
+                    const buy = draft.focPurchase;
+                    if (
+                      [draft.focQty, ...(buy ? [buy.quantity] : [])].some(
+                        (n) => !n || !Number.isSafeInteger(n) || n < 1 || n > 2147483647,
+                      )
+                    )
+                      return void toast.error(
+                        "Enter whole buy and free quantities of at least one.",
+                      );
+                    if (buy) {
+                      const triggerError = marketingSelectionError(
+                        { kind: "product", value: buy.productId },
+                        draftContext.original?.focPurchase
+                          ? { kind: "product", value: draftContext.original.focPurchase.productId }
+                          : undefined,
+                        catalogueProducts,
+                        draftContext.branch,
+                        state.currentStoreId,
+                      );
+                      if (triggerError) return void toast.error(triggerError);
+                    }
+                    const error = marketingSelectionError(
+                      { kind: "product", value: draft.focProductId },
+                      draftContext.original?.type === "foc"
+                        ? { kind: "product", value: draftContext.original.focProductId }
+                        : undefined,
+                      catalogueProducts,
+                      draftContext.branch,
+                      state.currentStoreId,
+                    );
+                    if (error) {
+                      toast.error(error);
+                      return;
+                    }
+                  }
+                  if (draft.type === "item_sale") {
+                    if (
+                      !draft.value ||
+                      !Number.isFinite(draft.value) ||
+                      draft.value <= 0 ||
+                      draft.value > 100
+                    )
+                      return void toast.error("Enter a percentage above zero and up to 100.");
+                    const ids = Object.keys(itemSelection);
+                    if (
+                      !ids.length ||
+                      ids.some((id) => !catalogueIds.has(id)) ||
+                      state.currentStoreId !== draftContext.branch
+                    )
+                      return void toast.error("Select products from the current branch catalogue.");
+                  }
+                  savingRef.current = true;
+                  setSaving(true);
+                  try {
+                    if (draft.type === "item_sale") {
+                      const target = await saveItemSales(
+                        Object.entries(itemSelection).map(([saleProductId, id]) => ({
+                          id,
+                          saleProductId,
+                          name: draft.name.trim(),
+                          type: "item_sale",
+                          active: draft.active,
+                          valueType: "percent",
+                          value: draft.value,
+                          startDate: draft.startDate,
+                          endDate: draft.endDate,
+                          codeClusterId: draftContext.original
+                            ? draftContext.original.codeClusterId
+                            : currentStore.groupId || null,
+                          partner: draft.partner,
+                        })),
+                      );
+                      toast.success(
+                        target === "cloud"
+                          ? "Item sale saved"
+                          : "Item sale saved locally · upload pending",
+                      );
+                    } else {
+                      const target = await upsertPromotion({ ...draft, name: draft.name.trim() });
+                      toast.success(
+                        target === "cloud"
+                          ? "Promotion saved"
+                          : "Promotion saved locally · upload pending",
+                      );
+                    }
+                    setDraft(null);
+                  } catch (e) {
+                    notifyError(e, "Saving the promotion");
+                  } finally {
+                    savingRef.current = false;
+                    setSaving(false);
+                  }
+                }}
+              >
+                Save promotion
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
     </AppShell>
   );
 }

@@ -1,3 +1,5 @@
+import { selectImportWorksheet, type ChooseWorksheet } from "@/lib/import-worksheet-selection";
+
 export type ImportFileProgress = { percent: number; label: string };
 
 type WorkerMessage =
@@ -11,7 +13,7 @@ type WorkerMessage =
 export async function parseProductImportFile(
   file: File,
   onProgress?: (progress: ImportFileProgress) => void,
-  chooseWorksheet?: (names: string[]) => Promise<string | null>,
+  chooseWorksheet?: ChooseWorksheet,
 ): Promise<Record<string, unknown>[]> {
   const buffer = await file.arrayBuffer();
   return new Promise((resolve, reject) => {
@@ -25,9 +27,7 @@ export async function parseProductImportFile(
       if (message.type === "sheets") {
         void (async () => {
           try {
-            const name = chooseWorksheet ? await chooseWorksheet(message.names) : message.names[0];
-            if (!name) throw new DOMException("Worksheet selection cancelled", "AbortError");
-            if (!message.names.includes(name)) throw new Error("Choose a worksheet from this workbook");
+            const name = await selectImportWorksheet(message.names, chooseWorksheet);
             worker.postMessage({ sheetName: name });
           } catch (error) { worker.terminate(); reject(error); }
         })();

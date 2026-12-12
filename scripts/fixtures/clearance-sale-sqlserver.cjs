@@ -345,6 +345,43 @@ module.exports = async function run({
   } finally {
     await transaction.rollback();
   }
+  const mug = randomUUID();
+  const newRule = {
+    [campaign]: {
+      active: true,
+      percent: 10,
+      revision,
+      productIds: [product, mug],
+      itemLimits: { [product]: 30, [mug]: 50 },
+    },
+  };
+  await pool
+    .request()
+    .input("mug", mug)
+    .input("branch", branchId)
+    .input("limits", JSON.stringify(newRule))
+    .query(
+      "INSERT dbo.products(id,selling_price,stock_by_store,stock_quantity,owner_store_id) VALUES(@mug,100,N'{}',10,@branch); UPDATE dbo.settings_scoped SET [key]='clearance_campaigns_item_limits_v1',value=@limits WHERE [key]='clearance_campaigns_v1'; DELETE FROM dbo.settings_scoped WHERE [key] LIKE 'pos_field:%'; DELETE FROM dbo.settings_overrides; UPDATE dbo.pos_settings SET enable_tax=0,integration_settings=N'{}';",
+    );
+  await pool
+    .request()
+    .input("p", product)
+    .query("UPDATE dbo.products SET selling_price=100 WHERE id=@p");
+  function cappedReceipt(unit, id) {
+    const op = receipt(unit);
+    op.operations.find((o) => o.table === "sale_items").rows[0].product_id = id;
+    return op;
+  }
+  for (const [id, allowed] of [
+    [product, 70],
+    [mug, 50],
+  ]) {
+    assert((await aggregate.commit("sale", cappedReceipt(allowed, id))).ok);
+    await assert.rejects(aggregate.commit("sale", cappedReceipt(allowed - 1, id)), {
+      code: "ECLEARANCE_APPROVAL",
+    });
+  }
+  console.log("PASS native checkout enforces individual 30 and 50 percent limits");
   console.log("PASS original booking coupon accepted and changed coupon or branch refused");
   console.log(
     "PASS native SQL sale transaction: below and at limit, coupon above limit refused atomically, manager PIN accepted for exact bill, changed bill refused, retry without duplicate payment",

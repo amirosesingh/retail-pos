@@ -879,6 +879,17 @@ that device builds require. The guard lives in
   manual pauses on reconnect. Keep existing item-sale rules and receipt prices.
   Configuration changes create no financial or stock movement. Checkout records
   the actual net sale and its ordinary stock movement once.
+- Resolve clearance workbook rows against the authorized branch or cluster catalogue
+  in bounded batches. The single Items sheet uses Barcode, Product name and Discount.
+  Preserve leading zeros and Excel percent formats. Review missing, ambiguous,
+  mismatched and conflicting rows before updating the draft. Treat each imported
+  percentage as that item's up-to limit in the register and both sale writers.
+  Show a shared discount field only for fixed and uniform up-to campaigns. In per-item
+  mode require an explicit limit for each selected item and display that limit on scan.
+  Ask which worksheet to import when the file has multiple tabs. Preserve exact prices,
+  padded identifiers and source cell addresses through preview. Join wrapped words in names,
+  headers and descriptive fields on one line. Flag split identifiers or digits at their source cell.
+  Keep older templates readable and require compatible tills before enabling item limits.
 - Import clearance item lists into the campaign draft. Match exact SKUs or
   barcodes in the selected location, preserve identifier text and existing
   selections, and show invalid or ambiguous workbook cells before adding items.
@@ -895,3 +906,11 @@ that device builds require. The guard lives in
   Recheck authority and expiry at the first commit and record the manager.
   An exact retry must preserve the original receipt, payment and stock effects.
   Apply automatic payment rounding at settlement.
+
+## Marketing gifts
+
+- Count paid qualifying quantities only. Apply the configured free quantity once
+  per bill or per complete set as chosen. Keep the gift separate from paid scans,
+  including when both products are the same. Recompute or remove it when the
+  qualifying purchase changes. Preserve the selected products, quantities and
+  repeat rule on reload. The cashier preview never posts a sale or stock movement.

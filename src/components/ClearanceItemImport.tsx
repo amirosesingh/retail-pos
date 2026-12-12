@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Product } from "@/core/types/pos-types";
+import type { ClearanceScope, ImportMatch } from "@/lib/clearance-campaign";
+import { lookupClearanceBatch } from "@/lib/clearance-client";
 import {
   CLEARANCE_FILE_LIMIT,
   readClearanceList,
   reviewClearanceList,
   type ClearanceList,
+  type ImportedItem,
+  clearanceProbes,
 } from "@/lib/clearance-item-import";
 import { isMobileShell } from "@/platform-config/features";
 import templateUrl from "@/assets/clearance-items.xlsx?url&inline";
+import { useImportWorksheet } from "@/platforms/web/components/pos/use-import-worksheet";
+import { ClearanceItemTable } from "./ClearanceItemTable";
 import { Button } from "./ui/button";
 
 const filename = "clearance-items.xlsx";
@@ -32,23 +37,29 @@ async function saveNativeTemplate() {
 }
 
 type Props = {
-  eligible: Product[];
+  target: ClearanceScope;
+  limits?: Record<string, number>;
   selected: string[];
-  onAdd: (ids: string[]) => void;
+  onAdd: (items: ImportedItem[]) => void;
   onPending: (pending: boolean) => void;
 };
 
-export function ClearanceItemImport({ eligible, selected, onAdd, onPending }: Props) {
+export function ClearanceItemImport({ target, selected, limits, onAdd, onPending }: Props) {
+  const { chooseWorksheet, worksheetDialog } = useImportWorksheet(true);
   const input = useRef<HTMLInputElement>(null);
   const sequence = useRef(0);
-  const [list, setList] = useState<ClearanceList | null>(null);
+  const [list, setList] = useState<{ sheet: ClearanceList; matches: ImportMatch[] } | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [limit, setLimit] = useState(20);
   const review = useMemo(
-    () => list && reviewClearanceList(list, eligible, selected),
-    [list, eligible, selected],
+    () =>
+      list &&
+      (list.sheet.errors.length
+        ? { errors: list.sheet.errors, additions: [], skipped: 0 }
+        : reviewClearanceList(list.sheet, list.matches, selected, limits)),
+    [list, selected, limits],
   );
   useEffect(
     () => () => {
@@ -75,57 +86,76 @@ export function ClearanceItemImport({ eligible, selected, onAdd, onPending }: Pr
     try {
       if (!/\.xlsx$/i.test(file.name) || file.size > CLEARANCE_FILE_LIMIT)
         throw new Error("Choose an Excel .xlsx workbook up to 5 MB.");
-      const parsed = await readClearanceList(await file.arrayBuffer());
-      if (sequence.current === request) setList(parsed);
+      const parsed = await readClearanceList(await file.arrayBuffer(), (names) =>
+        sequence.current === request ? chooseWorksheet(names) : Promise.resolve(null),
+      );
+      if (sequence.current !== request) return;
+      const matches: ImportMatch[] = [];
+      const probes = clearanceProbes(parsed);
+      if (!parsed.errors.length)
+        for (let start = 0; start < probes.length; start += 128) {
+          if (sequence.current !== request) return;
+          matches.push(...(await lookupClearanceBatch(target, probes.slice(start, start + 128))));
+        }
+      if (sequence.current === request) setList({ sheet: parsed, matches });
     } catch (e) {
-      if (sequence.current === request)
-        setError(e instanceof Error ? e.message : "Unable to read this workbook.");
+      if (sequence.current !== request) return;
+      if (e instanceof Error && e.name === "AbortError") {
+        clear();
+        return;
+      }
+      setError(e instanceof Error ? e.message : "Unable to read this workbook.");
     } finally {
       if (sequence.current === request) setLoading(false);
     }
   }
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        {isMobileShell() ? (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={async () => {
-              try {
-                setMessage(await saveNativeTemplate());
-              } catch {
-                setMessage("Could not save the Excel template to Documents.");
-              }
-            }}
-          >
-            Download Excel template
-          </Button>
-        ) : (
-          <Button asChild variant="outline">
-            <a href={templateUrl} download={filename}>
+      {worksheetDialog}
+      <div className="campaign-actions">
+        <h2>Campaign items</h2>
+        <div className="flex flex-wrap gap-2">
+          {isMobileShell() ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  setMessage(await saveNativeTemplate());
+                } catch {
+                  setMessage("Could not save the Excel template to Documents.");
+                }
+              }}
+            >
               Download Excel template
-            </a>
+            </Button>
+          ) : (
+            <Button asChild variant="outline">
+              <a href={templateUrl} download={filename}>
+                Download Excel template
+              </a>
+            </Button>
+          )}
+          <Button type="button" onClick={() => input.current?.click()}>
+            Import Excel
           </Button>
-        )}
-        <Button type="button" variant="outline" onClick={() => input.current?.click()}>
-          Import Excel
-        </Button>
-        <input
-          hidden
-          ref={input}
-          type="file"
-          accept=".xlsx"
-          aria-label="Clearance item workbook"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void read(file);
-          }}
-        />
+          <input
+            hidden
+            ref={input}
+            type="file"
+            accept=".xlsx"
+            aria-label="Clearance item workbook"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void read(file);
+            }}
+          />
+        </div>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Enter one SKU or barcode per row. Matches use the selected location.
+      <p className="text-sm text-muted-foreground">
+        Use Barcode, Product name and Discount. Each percentage sets the approval limit for that
+        item in the selected catalogue.
       </p>
       {message && (
         <p role="status" className="text-sm">
@@ -134,8 +164,16 @@ export function ClearanceItemImport({ eligible, selected, onAdd, onPending }: Pr
       )}
       {(loading || error || review) && (
         <div className="space-y-2 rounded border p-2 text-sm" aria-label="Excel import review">
-          {loading && <p role="status">Reading workbook…</p>}
+          {loading && <p role="status">Reading workbook and checking the selected catalogue…</p>}
           {error && <p role="alert">{error}</p>}
+          {list && (
+            <p>
+              Worksheet <strong>{list.sheet.sheetName}</strong> · {list.sheet.rows.length} item rows
+            </p>
+          )}
+          {!!list?.sheet.extraColumns?.length && (
+            <p>Additional columns excluded from import: {list.sheet.extraColumns.join(", ")}.</p>
+          )}
           {review && (
             <>
               {review.errors.length ? (
@@ -163,29 +201,32 @@ export function ClearanceItemImport({ eligible, selected, onAdd, onPending }: Pr
               ) : (
                 <>
                   <p role="status">
-                    {review.additions.length} to add · {review.skipped} already selected or repeated
+                    {review.additions.length} to add or update · {review.skipped} already selected
+                    or repeated
                   </p>
                   {review.additions.length > 0 && (
                     <>
-                      <ul aria-label="Matched items" className="max-h-36 overflow-auto">
-                        {review.additions.map((p) => (
-                          <li key={p.id}>
-                            {p.name} {p.sku && <small>{p.sku}</small>}
-                          </li>
-                        ))}
-                      </ul>
+                      <ClearanceItemTable
+                        label="Matched items"
+                        items={review.additions}
+                        discount={
+                          review.additions.some((p) => p.discount !== undefined)
+                            ? (item) => (item.discount === undefined ? "—" : item.discount + "%")
+                            : undefined
+                        }
+                      />
                       <Button
                         type="button"
                         size="sm"
                         onClick={() => {
-                          onAdd(review.additions.map((p) => p.id));
+                          onAdd(review.additions);
                           clear();
                           setMessage(
                             "Added " + review.additions.length + " to the campaign selection.",
                           );
                         }}
                       >
-                        Add {review.additions.length}{" "}
+                        Apply {review.additions.length}{" "}
                         {review.additions.length === 1 ? "item" : "items"}
                       </Button>
                     </>

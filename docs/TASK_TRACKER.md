@@ -11492,3 +11492,19 @@ The reconciled branch passed TypeScript, schema and sync checks, both eight-scen
 PR #540 merged into Beta at 2574dfce. On Beta Demo Shop, hosted Inventory showed 3 total products, 2 active and 1 archived. The archive view and central database verification dialog matched. For draft #534, the disposable Windows SQL Server sale writer accepted within-limit sales, refused a coupon above the cap before persisting the receipt, stock or payment, accepted a verified manager PIN for that exact bill, and preserved stock and tender effects on replay. Fixed pricing and cash rounding to zero passed. The follow-up hosted guard and Windows tests are recorded below.
 
 The reviewed web sale writer and the Windows local SQL Server writer both refused a sale one percentage point over the cap when a coupon was added. With an exact manager approval, each saved one sale and payment. A retry preserved the receipt and stock movement. The hosted database tests also covered a revoked cashier, a revoked manager, campaign edits during checkout and pre-existing bookings. Scoped tax and cash rounding to zero passed on Windows. Desktop and phone-sized previews showed the fixed price and the cashier-selected rate. Shared Beta schema application, hosted cashier acceptance and installed-till acceptance are separate rollout steps.
+
+## 12 December 2026 — Clearance item selection and Excel imports
+
+Use a campaign-wide rate only for fixed or uniform up-to clearance. Show each item’s approval limit on scan. Keep catalogue suggestions behind search, show five rows at a time and align barcode, product name, SKU and item rate. Verify removing and adding items, per-item imports and mixed-rate carts. Check that current Excel templates preserve identifiers and row-specific error messages across catalogue, receiving, transfer and stock count. Track deployed and installed acceptance separately in the Beta PR.
+
+For Excel files with several worksheets, the operator chooses a tab before preview. Review reports the selected clearance sheet, populated item rows, unused columns and invalid cell addresses. Prices retain their underlying decimal values and zero-padded barcodes remain searchable.
+
+## 12 December 2026 — Marketing campaign workspace
+
+Use the full-page clearance preview as the pattern for Promotions & Discounts. Show existing campaigns, schedules, status, an editable product table, Excel review and a cashier preview that counts coupons. Keep all existing rule types and permitted coupon navigation accessible. Support both spend-based free items and buying a specified product to get the same or another item free. Retain the free quantity after reload. Check edits, pause, cancellation, permissions, catalogue scope, same-product scans, removal of qualifying purchases, stock limits, and desktop and phone layouts. Track live Beta and installed acceptance separately.
+
+For item-based gifts, let staff choose both quantities, the qualifying product and the free product. Show the actual gift count for an example purchase. Default to one award per bill and allow a repeat for each complete set. Verify buy two get one, buy three get two, partial sets, same-item gifts and multiple sets.
+
+### 12 December — Promotion rules list
+
+Replace the separate always-open promotion type gallery and six-column rule table with the same single-column list used by clearance campaigns. When empty, show a direct Create new promotion rule action. Keep all six creation paths, the Point Rules shortcut, item and offer details, date windows, status, pause/resume, editing, and confirmed removal accessible. Respect staff visibility restrictions and personal field choices. Verify empty, populated, scheduled, ended, paused, and denied states on desktop and phone. Keep this display change separate from checkout, persistence and campaign activation. Track deployed and installed verification separately in the Beta PR.

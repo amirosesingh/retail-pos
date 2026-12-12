@@ -135,6 +135,7 @@ beforeAll(async () => {
   const couponGuard = schema.match(/DO \$sale_guard\$[\s\S]*?END \$sale_guard\$;/)![0];
   await db.exec(couponGuard);
   await db.exec(migration);
+  await db.exec(read("supabase/migrations/20261212030934_clearance_item_limits.sql"));
   await db.exec("SET ROLE service_role");
   await db.query(
     "INSERT INTO products(id,name,barcode,selling_price,stock_by_store) VALUES ($1,'Tea','T',100,'{\"A\":10}'),($2,'Mug','M',100,'{\"A\":10}')",
@@ -255,9 +256,10 @@ const effects = async (id: string) =>
   (SELECT count(*) FROM payment_transactions WHERE sale_id=$1),(SELECT (stock_by_store->>'A')::integer FROM products WHERE id=$2))`,
     [id, sku],
   );
-function approval(b: Bill) {
+function approval(b: Bill, limit = 20, campaignId = campaign) {
   const h = b._sale;
-  const terms = [{ index: 0, sku, base: 100, limit: 20, campaign, revision }];
+  const terms = [{ index: 0, sku, base: 100, limit, campaign: campaignId, revision }];
+  const amount = 100 - h.total_amount;
   const payload = {
     bill_no: h.bill_number,
     discount_scope: "clearance",
@@ -268,10 +270,10 @@ function approval(b: Bill) {
     ticketId: h.bill_number,
     billNo: h.bill_number,
     storeId: "A",
-    subtotal: 80,
+    subtotal: h.subtotal_amount,
     discount: 1,
     tax: 0,
-    total: 79,
+    total: h.total_amount,
     cartDiscount: 0,
     cartDiscountType: "amount",
     promoDiscount: 1,
@@ -279,11 +281,11 @@ function approval(b: Bill) {
       {
         sku,
         qty: 1,
-        unitPrice: 80,
+        unitPrice: b._items[0].unit_price,
         discount: 0,
         discountType: "amount",
         couponDiscount: 0,
-        lineTotal: 80,
+        lineTotal: b._items[0].unit_price,
       },
     ],
   };
@@ -295,11 +297,11 @@ function approval(b: Bill) {
     role: "manager",
     modeUsed: "pin",
     credentialMethod: "pin",
-    approvedAmount: 21,
+    approvedAmount: amount,
     binding: authorizationBinding(payload, snapshotHash),
-    clearanceProof: makeClearanceProof(snapshot, payload, 21, "cashier", "A"),
+    clearanceProof: makeClearanceProof(snapshot, payload, amount, "cashier", "A"),
   });
-  return { payload, grantToken, amount: 21, snapshotHash };
+  return { payload, grantToken, amount, snapshotHash };
 }
 it("preserves ordinary checkout and atomically enforces the campaign on the real web sale writer", async () => {
   const normal = sale(97, 0, ordinary);
@@ -433,6 +435,7 @@ it("requires current staff authority and checks the original graph before confir
   await db.exec("RESET ROLE");
   try {
     await db.exec(migration);
+    await db.exec(read("supabase/migrations/20261212030934_clearance_item_limits.sql"));
   } finally {
     await db.exec("SET ROLE service_role");
   }
@@ -463,4 +466,49 @@ it("retains the clearance payment and allows the authorized tender correction wo
   expect(await scalar("SELECT method FROM payment_transactions WHERE sale_id=$1", [id])).toBe(
     "card",
   );
+});
+
+it("charges a mixed 30/50 campaign at both caps and rejects either item over its cap", async () => {
+  const key = "clearance_campaigns_item_limits_v1",
+    tierId = randomUUID();
+  await db.exec("SET pos.clearance_writer='campaign'");
+  await db.query(
+    "INSERT INTO settings_scoped(scope,scope_id,key,value) VALUES ('BRANCH','A',$1,$2)",
+    [
+      key,
+      {
+        [tierId]: {
+          ...rule,
+          percent: 10,
+          productIds: [sku, ordinary],
+          itemLimits: { [sku]: 30, [ordinary]: 50 },
+        },
+      },
+    ],
+  );
+  await db.exec("SET pos.clearance_writer=''");
+  try {
+    function mixed(tea: number, mug: number) {
+      const b = sale(tea + mug),
+        other = sale(mug, 0, ordinary);
+      b._items[0].unit_price = tea;
+      b._items.push({ ...other._items[0], sale_id: b._sale.id, product_name: "Mug" });
+      b._movements.push({ ...other._movements[0], reference: b._sale.bill_number });
+      return b;
+    }
+    for (const rejected of [mixed(69, 50), mixed(70, 49), sale(70, 1)]) {
+      await expect(commit(rejected)).rejects.toThrow(/Manager approval/);
+      expect(((await effects(rejected._sale.id)) as number[]).slice(0, 3)).toEqual([0, 0, 0]);
+    }
+    const couponBill = sale(70, 1);
+    await expect(commit(couponBill,approval(couponBill,30,tierId))).resolves.toEqual({ok:true});
+    const allowed = mixed(70, 50);
+    await expect(commit(allowed)).resolves.toEqual({ ok: true });
+    await expect(commit(allowed)).resolves.toEqual({ ok: true });
+    expect(((await effects(allowed._sale.id)) as number[]).slice(0, 3)).toEqual([1, 2, 1]);
+  } finally {
+    await db.exec("SET pos.clearance_writer='campaign'");
+    await db.query("DELETE FROM settings_scoped WHERE key=$1", [key]);
+    await db.exec("SET pos.clearance_writer=''");
+  }
 });

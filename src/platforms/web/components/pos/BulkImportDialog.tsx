@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
+import { formatImportTemplate } from "@/lib/import-template-format";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -68,15 +69,16 @@ const sourceBarcode = (row: Record<string, unknown>) => {
   return ["barcode", "sku", "code"].map(key => String(fields.get(key) ?? "").trim()).find(Boolean) ?? "";
 };
 
-function templateSheet(quantityRequired: boolean) {
+function templateSheet(quantityRequired: boolean, prepareEntryRows: boolean) {
   const stockColumn = IMPORT_HEADERS.indexOf("stock_quantity");
   const sampleRows = quantityRequired ? TEMPLATE_ROWS : TEMPLATE_ROWS.map(row => row.map((value,index) => index === stockColumn ? 0 : value));
   const ws = XLSX.utils.aoa_to_sheet([[...IMPORT_HEADERS], ...sampleRows]);
+  formatImportTemplate(ws, prepareEntryRows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Products");
   const instructions = XLSX.utils.aoa_to_sheet([
     ["Field", "Required", "What to enter"],
-    ["barcode", "Yes", "Unique barcode or SKU"],
+    ["barcode", "Yes", "Enter the exact barcode or SKU. The entry cells are formatted as Text to preserve leading zeros."],
     ["name", "Yes", "Product name"],
     ["price", "Yes", "Selling price greater than zero"],
     ["cost", "No", "Cost price; blank becomes 0"],
@@ -140,7 +142,7 @@ export function BulkImportDialog({
 
   function downloadTemplate(kind: "xlsx" | "csv") {
     const templateMode = mode === "inventory" ? "inventory" : mode;
-    XLSX.writeFile(templateSheet(mode !== "inventory"), `${templateMode}-import-template.${kind}`, {
+    XLSX.writeFile(templateSheet(mode !== "inventory", kind === "xlsx"), `${templateMode}-import-template.${kind}`, {
       bookType: kind,
     });
   }

@@ -33,7 +33,7 @@ async function pricingContext(sql, transaction, branch, terminal, items, scopedS
   const result = await request.input("branch", branch).input("terminal", terminal).query(`
     DECLARE @clusterId nvarchar(450)=(SELECT group_id FROM dbo.stores WITH(HOLDLOCK) WHERE ${scopeMatch("id", "@branch")});
     SELECT @clusterId AS group_id;
-    SELECT [key],value FROM dbo.settings_scoped WITH(HOLDLOCK) WHERE [key] IN('clearance_campaigns_v1','clearance_campaigns_up_to_v1')
+    SELECT [key],value FROM dbo.settings_scoped WITH(HOLDLOCK) WHERE [key] IN('clearance_campaigns_v1','clearance_campaigns_up_to_v1','clearance_campaigns_item_limits_v1')
       AND ((UPPER(scope)='BRANCH' AND ${scopeMatch("scope_id", "@branch")}) OR (UPPER(scope)='CLUSTER' AND ${scopeMatch("scope_id", "@clusterId")}));`);
   const cluster = result.recordsets[0][0]?.group_id,
     campaigns = result.recordsets[1];

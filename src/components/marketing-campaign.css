@@ -1,0 +1,103 @@
+.campaign-workspace {
+  --primary: #23583f;
+  --primary-foreground: #fff;
+  --ring: #508164;
+  max-width: 65rem;
+  margin-inline: auto;
+  padding: 1.25rem 1rem 3rem;
+}
+.campaign-workspace h1 {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+  font-weight: 700;
+}
+.campaign-workspace h2 {
+  font-size: 1.125rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.campaign-workspace .campaign-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  padding: clamp(0.85rem, 2vw, 1.375rem);
+  min-width: 0;
+}
+.campaign-workspace :is(fieldset, label, .campaign-card > *) {
+  min-width: 0;
+}
+.campaign-workspace label {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.campaign-workspace label > :is(input, select) {
+  margin-top: 0.3rem;
+}
+.campaign-workspace :is(input, select) {
+  font-weight: 400;
+}
+.campaign-workspace select {
+  display: block;
+  min-height: 2.4rem;
+  width: 100%;
+  border-radius: 0.5rem;
+  border: 1px solid var(--input);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  padding-inline: 0.625rem;
+}
+.campaign-workspace summary {
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 0.875rem;
+}
+.campaign-result {
+  font-size: 0.875rem;
+  border-inline-start: 3px solid #508164;
+  background: color-mix(in srgb, #508164 10%, var(--card));
+  padding: 0.65rem 0.85rem;
+  overflow-wrap: anywhere;
+}
+.campaign-warning {
+  border-color: #b87329;
+  background: color-mix(in srgb, #b87329 13%, var(--card));
+}
+.campaign-workspace .campaign-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+@media (min-width: 640px) {
+  .campaign-workspace {
+    padding: 1.75rem 1.5rem 3rem;
+  }
+  .campaign-workspace .campaign-items :is(td, th) {
+    padding: 0.6rem;
+  }
+  .campaign-workspace .campaign-items td {
+    font-size: 0.875rem;
+  }
+  .campaign-workspace .campaign-items th:nth-child(2) {
+    width: 36%;
+  }
+  .campaign-workspace .campaign-items th:nth-child(4):not(:last-child) {
+    width: 7rem;
+  }
+  .campaign-workspace .campaign-items th:has(.sr-only) {
+    width: 3.5rem;
+  }
+}
+@media (max-width: 639px) {
+  .campaign-workspace input[type="datetime-local"] {
+    min-width: 0;
+  }
+  .campaign-workspace .campaign-actions button {
+    white-space: normal;
+    height: auto;
+    min-height: 2.4rem;
+  }
+}
