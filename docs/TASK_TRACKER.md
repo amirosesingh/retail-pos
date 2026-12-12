@@ -11518,3 +11518,7 @@ Match Inventory for the selected branch or cluster even at zero or negative stoc
 A Production comparison found that Inventory also recognizes items with verified posted receipts. Include the same evidence for clearance search, workbook matching and saving. Test branch, cluster, unrelated locations, missing acceptance, deleted products and unchanged stock. Keep the shared checkout and sync catalogue rules intact. Track separate database approvals, Beta acceptance and release evidence in the follow-up PR.
 
 The archived Excel check also found stored names with embedded line breaks. Compare workbook and catalogue names using the same single-line format. Keep meaningful name mismatches and collisions visible. Test all archived products with both barcode and product name before release. Verify the revised file against the approved digest before each deployment. Compare all 2,292 items through the Excel import workflow in bounded batches and confirm that product and stock records are unchanged.
+
+### 12 December — Marketing menu and theme
+
+Remove only the redundant Point Rules entry in Marketing. Retain Promotions & Discounts and Coupon Campaigns, the Point rules option inside Promotions and the existing anchor. Keep management and visibility permissions unchanged. Check that campaign buttons and highlights use personal appearance settings and test all seven palettes.

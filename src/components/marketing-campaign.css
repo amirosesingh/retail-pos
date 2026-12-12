@@ -1,7 +1,4 @@
 .campaign-workspace {
-  --primary: #23583f;
-  --primary-foreground: #fff;
-  --ring: #508164;
   max-width: 65rem;
   margin-inline: auto;
   padding: 1.25rem 1rem 3rem;
@@ -55,14 +52,14 @@
 }
 .campaign-result {
   font-size: 0.875rem;
-  border-inline-start: 3px solid #508164;
-  background: color-mix(in srgb, #508164 10%, var(--card));
+  border-inline-start: 3px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
   padding: 0.65rem 0.85rem;
   overflow-wrap: anywhere;
 }
 .campaign-warning {
-  border-color: #b87329;
-  background: color-mix(in srgb, #b87329 13%, var(--card));
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 13%, var(--card));
 }
 .campaign-workspace .campaign-actions {
   display: flex;

@@ -2446,3 +2446,5 @@ Clearance catalogue membership is independent of quantity. Show matching archive
 For clearance, match Inventory's verified purchase receipts at the actual receiving branch and its cluster. A purchase reference or a zero balance alone does not establish membership. Keep ordinary checkout and native replication rules separate.
 
 Clearance Excel matching compares wrapped names in the same single-line form as the workbook reader. Preserve stored names and reject different names or ambiguous matches. Verify the full Inventory catalogue, including archived items, before promoting this change.
+
+Marketing has two menu destinations. Keep Point rules within Promotions. Use the user's theme for campaign controls and preserve the warning color for attention states.
