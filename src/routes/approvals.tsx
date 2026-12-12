@@ -1,3 +1,4 @@
+import { useAuth } from "@/lib/pos-auth";
 import { ApprovalHistoryDialog } from "@/platforms/web/components/pos/ApprovalHistoryDialog";
 import { Table } from "@/components/ui/table";
 import { reconcileLiveRows } from "@/lib/live-state";
@@ -47,7 +48,7 @@ import { previewBillAfterDiscount } from "@/lib/ticket-snapshot";
 import { formatMoney } from "@/lib/currency";
 
 export const Route = createFileRoute("/approvals")({
-  component: ApprovalsPage,
+  component: ScopedApprovals,
   head: () => ({
     meta: [
       { title: "Approvals · Till" },
@@ -142,6 +143,15 @@ const ago = (iso: string) => {
   return hrs < 24 ? `${hrs} h ago` : `${Math.round(hrs / 24)} d ago`;
 };
 
+function ScopedApprovals() {
+  const { user, isAdmin } = useAuth();
+  const pos = usePosOptional();
+  // Discard prior rows and open decisions before painting a different staff or store scope.
+  if (!user) return null;
+  const scope = JSON.stringify([user.staffId, isAdmin, user.metaRole, user.permissions, pos?.currentStore?.id]);
+  return <ApprovalsPage key={scope} />;
+}
+
 function ApprovalsPage() {
   const pos = usePosOptional();
   const storeId = pos?.currentStore?.id ?? "";
@@ -190,7 +200,7 @@ function ApprovalsPage() {
       if (res.ok) {
         loadedScope.current = scope;
         setRows(previous => reconcileLiveRows(previous, Array.isArray(res.requests) ? res.requests as AuthorizationRequest[] : []));
-      } else setRows([]);
+      } else { setRows([]); setHistoryOpen(false); }
       const nextMe = res.ok ? (res.me ?? null) : null;
       setMe(nextMe);
       setNamedWakeProject(res.ok ? res.namedWakeProject : undefined);
@@ -207,6 +217,10 @@ function ApprovalsPage() {
       }
     } catch (e) {
       if (sequence !== loadSequence.current) return;
+      setRows([]);
+      setMe(null);
+      setHasMore(false);
+      // The separately authorized local history remains usable during a queue network failure.
       setError((e as Error).message);
     }
     if (sequence === loadSequence.current) setLoading(false);
@@ -315,7 +329,7 @@ function ApprovalsPage() {
 
   return (
     <AppShell>
-      <ApprovalHistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} storeId={storeId} stores={pos?.state.stores ?? []} allBranches={allBranches && me?.canAccessAllBranches === true} />
+      <ApprovalHistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} storeId={me?.branchId || storeId} stores={pos?.state.stores ?? []} allBranches={allBranches && me?.canAccessAllBranches === true} />
       <div className="pos-page-container">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -400,7 +414,7 @@ function ApprovalsPage() {
                       </CardTitle>
                       <p className="text-xs text-muted-foreground">
                         {approvalReference(row)} · {row.requestedByName || "Staff member"} ·{" "}
-                        {approvalBranchLabel(row.storeId, pos?.stores ?? [])}{" "}
+                        {approvalBranchLabel(row.storeId, pos?.state.stores ?? [])}{" "}
                         · {ago(row.createdAt)}
                       </p>
                       {decisionText && <p className="mt-2 break-words text-sm font-medium [overflow-wrap:anywhere]">{decisionText}</p>}

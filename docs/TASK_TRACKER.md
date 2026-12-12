@@ -11477,6 +11477,10 @@ An authorized marketer selects multiple catalogue products and a dated percentag
 
 Verified mixed-basket pricing, return values and scoped promotion sync in disposable tests. The Marketing selection form passed in Chrome at 390 and 1280 pixels. Offer authoring requires a one-time administrator confirmation that the selling fleet supports selected-item sales. A disposable SQL Server check saved the rule without a stock movement, then saved the discounted receipt and payment through the native repositories. Reconnect and exact retry preserved one stock deduction and the pending journal. Installed device and hosted Beta acceptance remain pending.
 
+### 12 December — Approval history by reviewer
+
+The owner wants completed history restricted to the signed-in reviewer’s own decisions. Admins can review all decisions within their allowed branches. Identify the shop and reviewer on each record. Keep pending routes, branch restrictions, requester follow-up and claims working. Check the hosted and Windows read paths, pagination and staff changes. No live schema rollout included.
+
 ## 10 December 2026 — Fixed and up-to clearance at checkout
 
 Show the eligible offer on the cart item. Fixed applies the published rate. Up to starts at zero and lets the cashier choose the percentage. Require approval for a reduction beyond the campaign ceiling, including item and bill coupons. Use the pre-tax, pre-rounding price and preserve all existing branch, approval and checkout permissions. Verify legacy campaigns, scope, expiry, held carts, mixed bills, offline pricing and actual tender rounding. Shared Beta campaign activation remains under operator control.

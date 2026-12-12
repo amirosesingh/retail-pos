@@ -10,14 +10,21 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { routedQuery } from "@/core/api/db-query";
+import { routedQueryWithSource } from "@/core/api/db-query";
+import { effectiveDatabaseMode } from "@/core/local-db/db-mode";
+import { isManagementDevice } from "@/lib/management-device";
+import { getPosCallerAuth } from "@/lib/pos-caller-auth";
+import { listApprovalHistory } from "@/lib/authorization-client";
+import { useAuth } from "@/lib/pos-auth";
 import { nextCursor, type Cursor } from "@/lib/keyset";
 import { approvalHistorySummary } from "@/lib/approval-history";
 import { formatDateTime } from "@/lib/time-zone";
 import { AUTH_ACTION_LABEL } from "@/lib/authorization";
 import { branchDisplayName } from "@/lib/human-readable";
 const SIZE = 25;
-type Row = Record<string, unknown>;
+type Row = ReturnType<typeof approvalHistorySummary> & {
+  id: string; store_id: string; action_key: string; created_at: string;
+};
 export function ApprovalHistoryDialog({
   open,
   onOpenChange,
@@ -31,6 +38,10 @@ export function ApprovalHistoryDialog({
   allBranches: boolean;
   stores: readonly { id: string; name: string }[];
 }) {
+  const { user, isAdmin } = useAuth();
+  const local = effectiveDatabaseMode() === "local" && !isManagementDevice();
+  const identity = JSON.stringify([user?.staffId, isAdmin, local, storeId, allBranches, user?.permissions]);
+  const [loaded, setLoaded] = useState("");
   const generation = useRef(0);
   const [rows, setRows] = useState<Row[]>([]);
   const [cursor, setCursor] = useState<Cursor>(null);
@@ -40,7 +51,15 @@ export function ApprovalHistoryDialog({
   const [revision, setRevision] = useState(0);
   async function read(position: Cursor) {
     if (!allBranches && !storeId) throw new Error("Select a branch to view approval history.");
-    return routedQuery("authorization_log", {
+    if (!user?.staffId) throw new Error("Sign in to view approvals.");
+    if (!local) {
+      const page = await listApprovalHistory({ data: { ...await getPosCallerAuth(), storeId, allBranches, cursor: position } });
+      if (page.reviewer !== user.staffId || page.admin !== isAdmin || !Array.isArray(page.rows)) {
+        throw new Error("Approval access changed. Sign in again to refresh your history.");
+      }
+      return page.rows;
+    }
+    const result = await routedQueryWithSource("authorization_log", {
       columns:
         "id,action_key,mode_used,authorized_by,authorizer_role,store_id,terminal_id,outcome,detail,created_at",
       match: { outcome: "approved", ...(!allBranches ? { store_id: storeId } : {}) },
@@ -50,6 +69,12 @@ export function ApprovalHistoryDialog({
         ? { cursor: { column: "created_at", value: position.ts, id: position.id } }
         : {}),
     });
+    if (result.source !== "local") throw new Error("Local approval history is unavailable.");
+    if (!isAdmin && result.rows.some(row => row.authorized_by !== user.staffId)) throw new Error("Approval access changed. Refresh your history.");
+    return result.rows.map(row => ({
+      id: String(row.id), created_at: String(row.created_at), action_key: String(row.action_key),
+      store_id: String(row.store_id), ...approvalHistorySummary(row),
+    }));
   }
   useEffect(() => {
     const current = ++generation.current;
@@ -63,6 +88,7 @@ export function ApprovalHistoryDialog({
     void read(null)
       .then((page) => {
         if (!live) return;
+        setLoaded(identity);
         setRows(page);
         setCursor(nextCursor(page, "created_at", SIZE));
         setMore(page.length === SIZE);
@@ -79,7 +105,7 @@ export function ApprovalHistoryDialog({
     };
     // read is intentionally captured for this exact branch/open revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, storeId, allBranches, revision]);
+  }, [open, identity, revision]);
   async function older() {
     if (busy || !cursor) return;
     const current = generation.current;
@@ -95,6 +121,7 @@ export function ApprovalHistoryDialog({
       setError("");
     } catch (e) {
       if (current !== generation.current) return;
+      setRows([]); setMore(false);
       setError(e instanceof Error ? e.message : "Could not load older approvals");
     } finally {
       if (current === generation.current) setBusy(false);
@@ -108,8 +135,7 @@ export function ApprovalHistoryDialog({
         </DialogHeader>
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">
-            Completed PIN, soft-token and request approvals. Offline Windows records sync when
-            connected.
+            {isAdmin ? "Approvals across your permitted shops" : "Only bills you approved"} · {local ? "This till" : "Online history"}
           </p>
           <Button
             variant="outline"
@@ -128,23 +154,24 @@ export function ApprovalHistoryDialog({
         <Table>
           <TableHeader>
             <TableRow>
-              {["When / ticket", "Approval", "Action / branch"].map((title) => (
+              {["Bill or ticket", "Shop", "Approved by", "Action"].map((title) => (
                 <TableHead key={title}>{title}</TableHead>
               ))}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((row) => {
-              const summary = approvalHistorySummary(row);
+            {loaded === identity && rows.map((row) => {
               return (
                 <TableRow key={String(row.id)}>
                   <TableCell>
-                    {formatDateTime(new Date(String(row.created_at)))}
-                    <div className="text-xs text-muted-foreground">{summary.reference}</div>
+                    <strong>{row.reference}</strong>
+                    <div className="text-xs text-muted-foreground">{formatDateTime(new Date(row.created_at))}</div>
                   </TableCell>
+                  <TableCell>{row.store_id ? branchDisplayName(stores, row.store_id) : "All branches"}</TableCell>
                   <TableCell>
-                    {summary.label}
-                    {summary.offline && (
+                    {row.name}
+                    <div className="text-xs text-muted-foreground">{row.method}</div>
+                    {row.offline && (
                       <Badge variant="outline" className="ml-2">
                         Offline
                       </Badge>
@@ -153,25 +180,20 @@ export function ApprovalHistoryDialog({
                   <TableCell>
                     {AUTH_ACTION_LABEL[String(row.action_key)] ??
                       String(row.action_key).replaceAll("_", " ")}
-                    <div className="text-xs text-muted-foreground">
-                      {row.store_id
-                        ? branchDisplayName(stores, String(row.store_id))
-                        : "All branches"}
-                    </div>
                   </TableCell>
                 </TableRow>
               );
             })}
-            {!rows.length && (
+            {!error && (!rows.length || loaded !== identity) && (
               <TableRow>
-                <TableCell colSpan={3} className="text-center text-muted-foreground">
+                <TableCell colSpan={4} className="text-center text-muted-foreground">
                   {busy ? "Loading…" : "No completed approvals in this scope."}
                 </TableCell>
               </TableRow>
             )}
           </TableBody>
         </Table>
-        {more && (
+        {more && loaded === identity && (
           <Button variant="outline" disabled={busy} onClick={() => void older()}>
             Load older approvals
           </Button>

@@ -29,6 +29,18 @@ async function readRows(path: string, signal?: AbortSignal): Promise<Row[]> {
   return (await res.json()) as Row[];
 }
 
+export async function readApprovalLog(store: string | null, reviewer: string | null,
+  cursor?: { ts: string; id: string } | null) {
+  const query = new URLSearchParams({
+    select: "id,action_key,mode_used,authorized_by,store_id,outcome,detail,created_at",
+    outcome: "eq.approved", order: "created_at.desc,id.desc", limit: "25",
+  });
+  if (store !== null) query.set("store_id", "eq." + store);
+  if (reviewer !== null) query.set("authorized_by", "eq." + reviewer);
+  if (cursor) query.set("or", `(created_at.lt.${cursor.ts},and(created_at.eq.${cursor.ts},id.lt.${cursor.id}))`);
+  return readRows("authorization_log?" + query.toString());
+}
+
 // ------------------------------------------------------------------ rules
 
 /** Global rows plus the branch's own rows. */
