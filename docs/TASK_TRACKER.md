@@ -11498,3 +11498,9 @@ The reviewed web sale writer and the Windows local SQL Server writer both refuse
 Use a campaign-wide rate only for fixed or uniform up-to clearance. Show each item’s approval limit on scan. Keep catalogue suggestions behind search, show five rows at a time and align barcode, product name, SKU and item rate. Verify removing and adding items, per-item imports and mixed-rate carts. Check that current Excel templates preserve identifiers and row-specific error messages across catalogue, receiving, transfer and stock count. Track deployed and installed acceptance separately in the Beta PR.
 
 For Excel files with several worksheets, the operator chooses a tab before preview. Review reports the selected clearance sheet, populated item rows, unused columns and invalid cell addresses. Prices retain their underlying decimal values and zero-padded barcodes remain searchable.
+
+## 12 December 2026 — Marketing campaign workspace
+
+Use the full-page clearance preview as the pattern for Promotions & Discounts. Show existing campaigns, schedules, status, an editable product table, Excel review and a cashier preview that counts coupons. Keep all existing rule types and permitted coupon navigation accessible. Support both spend-based free items and buying a specified product to get the same or another item free. Retain the free quantity after reload. Check edits, pause, cancellation, permissions, catalogue scope, same-product scans, removal of qualifying purchases, stock limits, and desktop and phone layouts. Track live Beta and installed acceptance separately.
+
+For item-based gifts, let staff choose both quantities, the qualifying product and the free product. Show the actual gift count for an example purchase. Default to one award per bill and allow a repeat for each complete set. Verify buy two get one, buy three get two, partial sets, same-item gifts and multiple sets.

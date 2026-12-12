@@ -141,6 +141,7 @@ import {
   cancelAuthorizationRequest,
   verifyBusinessAuthorization,
 } from "@/lib/authorization-client";
+import { giftMatches, reconcileGift } from "@/lib/promotion-gifts";
 import { evaluatePromotions, focLine } from "@/lib/pos-promotions";
 
 import { openCashDrawer, printSaleReceipt, saleReceiptPreview } from "@/lib/pos-print";
@@ -665,11 +666,25 @@ function Register() {
     const currentOffers = itemSaleOffers(latest.rules, offerDayKey(), latest.cluster, latest.branch);
     const changed = priceItemSales(rawCartLines, currentOffers).some((line, index) =>
       line.price !== pricedLines[index].price || line.promoId !== pricedLines[index].promoId);
-    const revised = JSON.stringify(clearanceTerms(pricedLines, currentOffers)) !== JSON.stringify(clearanceTerms(pricedLines, itemOffers));
+    const revised = JSON.stringify(clearanceTerms(pricedLines, currentOffers, latest.rules, visibleProducts)) !== JSON.stringify(clearanceTerms(pricedLines, itemOffers, state.promotions, visibleProducts));
     if (latest.branch !== currentStore.id || changed || revised || offerDayKey() !== tradingDay) {
       setLines(current => [...current]);
       toast.info("Sale prices may have changed. Review the current ticket before charging.");
       return false;
+    }
+    const currentGift = evaluatePromotions({ promotions: latest.rules, products: visibleProducts, lines, base: promoBase, member }).foc;
+    if (!giftMatches(lines, currentGift ? focLine(currentGift.promo, currentGift.product, currentGift.qty) : null)) {
+      setLines(current => [...current]);
+      toast.info("The free item changed. Review this ticket before charging.");
+      return false;
+    }
+    if (currentGift) {
+      const product = currentGift.product;
+      const requested = lines.reduce((n, line) => n + (!line.credit && line.productId === product.id && line.qty > 0 ? line.qty : 0), 0);
+      if (exceedsAvailableStock(availableAt(product, currentStore.id, state.bookings), requested, rules.prevent_negative_stock_sale)) {
+        toast.error("Insufficient stock for " + product.name + " including the free quantity. Review the ticket.");
+        return false;
+      }
     }
     if (!coupon?.reusable) return true;
     const fresh = projectReusableCoupon(pricedLines, coupon, state.promotions, new Date(), currentStore.groupId);
@@ -681,7 +696,7 @@ function Register() {
   };
 
   const clearanceReview = () => {
-    const terms = clearanceTerms(lines, itemOffers);
+    const terms = clearanceTerms(lines, itemOffers, state.promotions, visibleProducts);
     const snapshot = ticketSnapshot.current();
     const breaches = terms.length ? clearanceBreaches(snapshot, terms) : [];
     const serialized = JSON.stringify(terms);
@@ -1000,7 +1015,8 @@ function Register() {
   const promoBase = r2(preTotals.subtotal - preTotals.lineDiscount);
   const promo = evaluatePromotions({
     promotions: state.promotions,
-    products: state.products,
+    products: visibleProducts,
+    lines,
     base: promoBase,
     member,
   });
@@ -1041,22 +1057,16 @@ function Register() {
   const pointsEarned = member ? Math.max(0, Math.round(totals.total * promo.pointsRate)) : 0;
 
   // Keep the qualifying FOC freebie in sync with the open ticket.
-  const focId = promo.foc ? `${promo.foc.promo.id}:${promo.foc.product.id}:${promo.foc.qty}` : "";
-  const hasFoc = lines.some((l) => l.foc);
+  const gift = promo.foc ? focLine(promo.foc.promo, promo.foc.product, promo.foc.qty) : null;
+  const giftIsCurrent = giftMatches(lines, gift);
   // The desktop close button warns when a ticket is still open.
   useEffect(() => {
     setTicketDirty(lines.length > 0);
     return () => setTicketDirty(false);
   }, [lines.length]);
   useEffect(() => {
-    if (focId && !hasFoc) {
-      const [, productId, qty] = focId.split(":");
-      const rule = state.promotions.find((p) => p.id === focId.split(":")[0]);
-      const product = productsById.get(productId);
-      if (rule && product) setLines((ls) => [...ls, focLine(rule, product, Number(qty))]);
-    }
-    if (!focId && hasFoc) setLines((ls) => ls.filter((l) => !l.foc));
-  }, [focId, hasFoc, state.promotions, productsById, setLines]);
+    if (!giftIsCurrent) setLines(current => reconcileGift(current, gift));
+  }, [gift, giftIsCurrent, setLines]);
   // Total rounding: display and tender validation use the same rounded figure
   // the checkout charges and stores.
   const rounding = applyRounding(totals.total, state.settings.integrations.rounding, roundingPaymentMethod(method, tenders));
@@ -1149,7 +1159,8 @@ function Register() {
       const nextPreTotals = cartTotals(nextLines, 0, "amount", taxSettings);
       const nextPromo = evaluatePromotions({
         promotions: state.promotions,
-        products: state.products,
+        products: visibleProducts,
+        lines: nextLines,
         base: r2(nextPreTotals.subtotal - nextPreTotals.lineDiscount),
         member,
       });
@@ -2358,6 +2369,7 @@ function Register() {
                     {taxSettings.enabled ? ` · tax ${taxSettings.rate}%` : ""}
                   </p>
                 </div>
+                {l.foc && !l.credit ? <span className="numeric text-sm">Qty {l.qty}</span> :
                 <div className="flex shrink-0 items-center gap-1">
                   <Button
                     size="icon"
@@ -2376,7 +2388,7 @@ function Register() {
                   >
                     <Plus className="size-3" />
                   </Button>
-                </div>
+                </div>}
                 <span
                   className={`numeric col-span-2 shrink-0 text-right text-sm font-semibold sm:col-span-1 sm:w-24 ${l.credit ? "text-accent" : ""}`}
                 >

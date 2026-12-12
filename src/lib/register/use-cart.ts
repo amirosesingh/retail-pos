@@ -102,11 +102,11 @@ export function useCart(deps: CartDeps) {
     setLines((ls) => {
       const variantCode = variant?.code;
       const found = ls.find(
-        (l) => l.productId === productId && l.variantCode === variantCode && !l.credit,
+        (l) => l.productId === productId && l.variantCode === variantCode && !l.credit && !l.foc,
       );
       if (found)
         return ls.map((l) =>
-          l.productId === productId && l.variantCode === variantCode && !l.credit
+          l.productId === productId && l.variantCode === variantCode && !l.credit && !l.foc
             ? { ...l, qty: l.qty + 1 }
             : l,
         );
@@ -130,6 +130,7 @@ export function useCart(deps: CartDeps) {
 
   async function setQty(index: number, delta: number) {
     const line = lines[index];
+    if (line?.foc && !line.credit) return;
     if (line && !line.credit && delta > 0) {
       const product = deps.products.find(p => p.id === line.productId);
       const requested = lines.filter(l => l.productId === line.productId && !l.credit).reduce((sum, l) => sum + l.qty, 0) + delta;
@@ -160,7 +161,7 @@ export function useCart(deps: CartDeps) {
         storeId: deps.currentStore.id,
       });
     }
-    if (removes && lines.length === 1) {
+    if (removes && lines.every((row,i) => i === index || (row.foc && !row.credit))) {
       if (!(await deps.requirePermission("can_void_cart"))) return;
       try { await flushTicketDrafts("cancel"); }
       catch { toast.error("The draft could not be cancelled. Your item is still in the cart."); return; }
@@ -169,16 +170,17 @@ export function useCart(deps: CartDeps) {
       const next = ls
         .map((l, i) => (i === index ? { ...l, qty: l.credit ? l.qty - delta : l.qty + delta } : l))
         .filter((l) => (l.credit ? l.qty < 0 : l.qty > 0));
-      if (!next.length) {
+      if (next.every(row => row.foc && !row.credit)) {
         setBillNo(null);
         void flushTicketDrafts("release");
+        return [];
       }
       return next;
     });
   }
 
   function patchLine(index: number, patch: Partial<CartLine>) {
-    setLines((ls) => ls.map((l, i) => (i === index ? { ...l, ...patch } : l)));
+    setLines((ls) => ls.map((l, i) => (i === index && (!l.foc || l.credit) ? { ...l, ...patch } : l)));
   }
 
   function resetCart(reason: "completed" | "voided" | "cleared" | "held" = "completed") {

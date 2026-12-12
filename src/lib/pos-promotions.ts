@@ -1,3 +1,5 @@
+import { giftCount, paidQuantity } from "./promotion-gifts";
+import { sameRecordId } from "./sale-identity";
 import { withinCampaign } from "./clearance-campaign";
 import type { CartLine, Member, Product, Promotion } from "@/core/types/pos-types";
 import { r2 } from "@/core/types/pos-types";
@@ -48,12 +50,14 @@ export function evaluatePromotions({
   promotions,
   products,
   base,
+  lines = [],
   member,
   now = new Date(),
 }: {
   promotions: Promotion[];
   products: Product[];
   base: number;
+  lines?: readonly CartLine[];
   member: Member | null;
   now?: Date;
 }): PromoEvaluation {
@@ -120,20 +124,30 @@ export function evaluatePromotions({
   }
 
   let foc: PromoEvaluation["foc"] = null;
-  const focRule = live
-    .filter((p) => p.type === "foc" && base >= (p.minBill ?? 0) && p.focProductId)
-    .sort((a, b) => (b.minBill ?? 0) - (a.minBill ?? 0))[0];
-  if (focRule) {
-    const product = products.find((p) => p.id === focRule.focProductId);
-    if (product) {
-      const qty = Math.max(1, focRule.focQty ?? 1);
-      foc = { promo: focRule, product, qty };
-      applied.push({
-        id: focRule.id,
-        name: focRule.name,
-        detail: `Free ${qty} × ${product.name} over $${focRule.minBill ?? 0}`,
-      });
-    }
+  const giftRules = live
+    .filter((rule) => rule.type === "foc" && rule.focProductId && !rule.focInvalid)
+    .sort(
+      (a, b) =>
+        Number(!!b.focPurchase) - Number(!!a.focPurchase) ||
+        (b.focPurchase?.quantity ?? b.minBill ?? 0) - (a.focPurchase?.quantity ?? a.minBill ?? 0) ||
+        a.id.localeCompare(b.id),
+    );
+  for (const rule of giftRules) {
+    const buy = rule.focPurchase;
+    if (base <= 0 || (!buy && base < (rule.minBill ?? 0))) continue;
+    const qty = giftCount(rule, buy ? paidQuantity(lines, buy.productId) : 0);
+    if (!qty) continue;
+    const product = products.find((p) => !p.archived && sameRecordId(p.id, rule.focProductId!));
+    if (!product) continue;
+    foc = { promo: rule, product, qty };
+    applied.push({
+      id: rule.id,
+      name: rule.name,
+      detail: buy
+        ? "Free " + qty + " × " + product.name
+        : "Free " + qty + " × " + product.name + " over $" + (rule.minBill ?? 0),
+    });
+    break;
   }
 
   return { promoDiscount: r2(Math.min(promoDiscount, base)), applied, pointsRate, foc };
@@ -145,6 +159,7 @@ export function focLine(promo: Promotion, product: Product, qty: number): CartLi
     productId: product.id,
     name: product.name,
     price: 0,
+    cost: product.cost,
     qty,
     taxRate: 0,
     discount: 0,

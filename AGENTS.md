@@ -906,3 +906,11 @@ that device builds require. The guard lives in
   Recheck authority and expiry at the first commit and record the manager.
   An exact retry must preserve the original receipt, payment and stock effects.
   Apply automatic payment rounding at settlement.
+
+## Marketing gifts
+
+- Count paid qualifying quantities only. Apply the configured free quantity once
+  per bill or per complete set as chosen. Keep the gift separate from paid scans,
+  including when both products are the same. Recompute or remove it when the
+  qualifying purchase changes. Preserve the selected products, quantities and
+  repeat rule on reload. The cashier preview never posts a sale or stock movement.

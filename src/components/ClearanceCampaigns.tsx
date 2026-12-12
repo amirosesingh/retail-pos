@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { ClearanceItemImport } from "./ClearanceItemImport";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -8,7 +8,7 @@ import { lookupClearanceBatch } from "@/lib/clearance-client";
 import { productCodes } from "@/lib/product-lookup";
 import { routedQuery } from "@/core/api/db-query";
 import { Switch } from "./ui/switch";
-import { Dialog, DialogContent, DialogTitle, DialogFooter } from "./ui/dialog";
+import { ClearanceCashierPreview } from "./ClearanceCashierPreview";
 import { usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import { useStoreGroups, selectableGroups, groupName } from "@/lib/store-groups";
@@ -50,13 +50,22 @@ function editFor(rule: Promotion): ClearanceEdit {
   };
 }
 
-export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: number }) {
+export function ClearanceCampaigns({
+  rules,
+  now,
+  draft,
+  setDraft,
+}: {
+  rules: Promotion[];
+  now: number;
+  draft: ClearanceEdit | null;
+  setDraft: Dispatch<SetStateAction<ClearanceEdit | null>>;
+}) {
   const { state, saveClearanceCampaign } = usePos();
   const { isAdmin, canSwitchStores, terminalStoreId, user } = useAuth();
   const groups = useStoreGroups();
   const { flags, ready } = usePublicFlags();
   const [confirmDevices, setConfirmDevices] = useState(false);
-  const [draft, setDraft] = useState<ClearanceEdit | null>(null);
   const [importPending, setImportPending] = useState(false);
   const [importedItems, setImportedItems] = useState<Record<string, ClearanceTableItem>>({});
   const [savedItems, setSavedItems] = useState<Record<string, ClearanceTableItem>>({});
@@ -174,6 +183,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
   }, [missingIds, retry, ownBranch, user?.staffId, target]);
   const open = (value: ClearanceEdit) => {
     setQuery("");
+    setImportPending(false);
     setImportedItems({});
     setSavedItems({});
     setDraft(value);
@@ -248,489 +258,501 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
           );
         }).length
       : 0;
-  return (
-    <section
-      className="space-y-3 rounded-lg border border-border p-4"
-      aria-label="Clearance campaigns"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Clearance campaigns</h2>
-        <Button
-          disabled={busy || !branches.length}
-          onClick={() =>
-            open({
-              id: crypto.randomUUID(),
-              previous: null,
-              target: {
-                scope: "BRANCH",
-                scopeId: branches.find((s) => s.id === ownBranch)?.id ?? branches[0].id,
-              },
-              value: {
-                name: "",
-                active: flags.clearanceReady,
-                percent: 10,
-                mode: "fixed",
-                productIds: [],
-                startsAt: null,
-                endsAt: null,
-                revision: crypto.randomUUID(),
-              },
-            })
-          }
-        >
-          New clearance campaign
-        </Button>
-      </div>
-      {!rules.length && (
-        <p className="text-sm text-muted-foreground">No clearance campaigns in your locations.</p>
-      )}
-      {rules.map((rule) => {
-        const c = rule.saleCampaign!;
-        const status = !rule.active
-          ? "Paused"
-          : c.endsAt && Date.parse(c.endsAt) <= now
-            ? "Ended"
-            : c.startsAt && Date.parse(c.startsAt) > now
-              ? "Scheduled"
-              : "Active";
-        return (
-          <div
-            key={rule.id}
-            className="flex flex-wrap items-center justify-between gap-3 border-t py-3"
-          >
-            <div>
-              <button
-                className="font-medium hover:text-primary"
-                disabled={busy}
-                onClick={() => open(editFor(rule))}
-              >
-                {rule.name}
-              </button>
-              <div className="text-sm">
-                {c.mode === "item_limits"
-                  ? "Per-item limits"
-                  : (c.mode === "up_to" ? "Up to " : "") + rule.value + "% off"}{" "}
-                · {c.productIds.length} items · {c.scope === "BRANCH" ? "Branch" : "Cluster"} ·{" "}
-                {locationName(c.scope, c.scopeId)}
-              </div>
-              <div className="text-xs text-muted-foreground">
-                {c.startsAt ? formatDateTime(c.startsAt) : "Immediate start"} —{" "}
-                {c.endsAt ? formatDateTime(c.endsAt) : "No end time"}
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <span>{status}</span>
-              <Switch
-                checked={rule.active}
-                aria-label={`Enable ${rule.name}`}
-                disabled={busy || (!rule.active && !canEnable(c.mode))}
-                onCheckedChange={(active) => {
-                  let e = uncertainToggle.current;
-                  if (
-                    !e ||
-                    e.id !== rule.id ||
-                    e.previous?.revision !== c.revision ||
-                    e.value.active !== active
-                  ) {
-                    e = editFor(rule);
-                    e.value.active = active;
-                    uncertainToggle.current = e;
-                  }
-                  void save(e, false);
-                }}
-              />
-              <Button variant="outline" disabled={busy} onClick={() => open(editFor(rule))}>
-                Edit
-              </Button>
-            </div>
+  if (!draft)
+    return (
+      <section className="campaign-card space-y-3" aria-label="Clearance campaigns">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2>Clearance campaigns</h2>
+            <p className="text-sm text-muted-foreground">
+              Fixed discounts, cashier limits or a different limit per item.
+            </p>
           </div>
-        );
-      })}
-      {!flags.clearanceReady && (
-        <div className="text-sm text-muted-foreground">
-          You can save paused campaigns. Activation requires all selling devices to support fixed
-          and up-to clearance with approvals.
-          {isAdmin && (
-            <Button
-              variant="outline"
-              className="ml-2"
-              disabled={!ready || confirmDevices}
-              onClick={async () => {
-                if (
-                  !window.confirm(
-                    "Have all selling devices been updated and verified to support fixed and up-to clearance with coupon and discount approvals?",
-                  )
-                )
-                  return;
-                setConfirmDevices(true);
-                try {
-                  await setPublicFlag(CLEARANCE_CLIENTS_READY, true);
-                } catch (e) {
-                  notifyError(e, "Confirming device support");
-                } finally {
-                  setConfirmDevices(false);
-                }
-              }}
-            >
-              Confirm device support
-            </Button>
-          )}
+          <Button
+            disabled={busy || !branches.length}
+            onClick={() =>
+              open({
+                id: crypto.randomUUID(),
+                previous: null,
+                target: {
+                  scope: "BRANCH",
+                  scopeId: branches.find((s) => s.id === ownBranch)?.id ?? branches[0].id,
+                },
+                value: {
+                  name: "",
+                  active: flags.clearanceReady,
+                  percent: 10,
+                  mode: "fixed",
+                  productIds: [],
+                  startsAt: null,
+                  endsAt: null,
+                  revision: crypto.randomUUID(),
+                },
+              })
+            }
+          >
+            New clearance campaign
+          </Button>
         </div>
-      )}
-      {flags.clearanceReady && !flags.itemLimitsReady && (
-        <div className="text-sm text-muted-foreground">
-          Per-item campaigns can be saved paused until all selling devices support individual
-          limits.
-          {isAdmin && (
-            <Button
-              variant="outline"
-              disabled={!ready || confirmDevices}
-              onClick={async () => {
-                if (
-                  !window.confirm(
-                    "Have all selling devices been updated and verified to enforce each item's own clearance limit?",
-                  )
-                )
-                  return;
-                setConfirmDevices(true);
-                try {
-                  await setPublicFlag(ITEM_LIMITS_CLIENTS_READY, true);
-                } catch (e) {
-                  notifyError(e, "Confirming device support");
-                } finally {
-                  setConfirmDevices(false);
-                }
-              }}
+        {!rules.length && (
+          <p className="text-sm text-muted-foreground">No clearance campaigns in your locations.</p>
+        )}
+        {rules.map((rule) => {
+          const c = rule.saleCampaign!;
+          const status = !rule.active
+            ? "Paused"
+            : c.endsAt && Date.parse(c.endsAt) <= now
+              ? "Ended"
+              : c.startsAt && Date.parse(c.startsAt) > now
+                ? "Scheduled"
+                : "Active";
+          return (
+            <div
+              key={rule.id}
+              className="flex flex-wrap items-center justify-between gap-3 border-t py-3"
             >
-              Confirm per-item support
-            </Button>
-          )}
-        </div>
-      )}
-      <Dialog
-        open={!!draft}
-        onOpenChange={(open) => {
-          if (!open && !busy) setDraft(null);
-        }}
-      >
-        <DialogContent
-          className="max-h-[90dvh] max-w-2xl overflow-auto"
-          style={{ width: "min(42rem, calc(100vw - 1rem))" }}
-        >
-          <DialogTitle>
-            {draft?.previous ? "Edit clearance campaign" : "New clearance campaign"}
-          </DialogTitle>
-          {draft && (
-            <form
-              className="space-y-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (importPending || needsLimit) return;
-                const fields = new FormData(e.currentTarget);
-                const instant = (field: "startsAt" | "endsAt") => {
-                  const wallTime = String(fields.get(field) ?? "");
-                  return wallTime ? posDateTimeToIso(wallTime) : null;
-                };
-                try {
-                  const value = {
-                    ...draft.value,
-                    // The stored campaign summary is required by existing readers.
-                    // Only the individual limits authorize per-item discounts.
-                    percent:
-                      draft.value.mode === "item_limits"
-                        ? Math.max(0, ...Object.values(draft.value.itemLimits ?? {}))
-                        : draft.value.percent,
-                    startsAt: instant("startsAt"),
-                    endsAt: instant("endsAt"),
-                  };
-                  void save({ ...draft, value }, true);
-                } catch (error) {
-                  notifyError(error, "Setting schedule");
-                }
-              }}
-            >
-              <fieldset disabled={busy} className="space-y-3">
-                <label className="block">
-                  Campaign name
-                  <Input
-                    required
-                    maxLength={120}
-                    value={draft.value.name}
-                    onChange={(e) => setValue({ name: e.target.value })}
-                  />
-                </label>
-                <label className="block">
-                  Discount mode
-                  <select
-                    className="block w-full rounded border bg-background p-2"
-                    value={draft.value.mode ?? "fixed"}
-                    onChange={(e) => {
-                      const mode = e.target.value as NonNullable<ClearanceEdit["value"]["mode"]>;
-                      if (
-                        draft.value.mode === "item_limits" &&
-                        !window.confirm(
-                          "Replace the individual item limits with one campaign percentage?",
-                        )
-                      )
-                        return;
-                      setValue({
-                        mode,
-                        active: draft.value.active && canEnable(mode),
-                        itemLimits: mode === "item_limits" ? {} : undefined,
-                        ...(draft.value.mode === "item_limits" ? { percent: 0 } : {}),
-                      });
-                    }}
-                  >
-                    <option value="fixed">Fixed discount</option>
-                    <option value="item_limits">Up to a different limit per item</option>
-                    <option value="up_to">Up to (cashier chooses)</option>
-                  </select>
-                </label>
-                {draft.value.mode !== "item_limits" && (
-                  <label className="block">
-                    {draft.value.mode === "up_to" ? "Maximum discount (%)" : "Discount (%)"}
-                    <Input
-                      type="number"
-                      required
-                      min="0.01"
-                      max="100"
-                      step="0.01"
-                      value={draft.value.percent || ""}
-                      onChange={(e) => setValue({ percent: Number(e.target.value) })}
-                    />
-                  </label>
-                )}
-                <div className="grid grid-cols-2 gap-2">
-                  <label>
-                    Apply to
-                    <select
-                      aria-label="Apply to"
-                      className="block w-full rounded border bg-background p-2"
-                      value={draft.target.scope}
-                      onChange={(e) => {
-                        const scope = e.target.value as "BRANCH" | "CLUSTER";
-                        changeLocation(
-                          scope,
-                          scope === "BRANCH"
-                            ? (branches[0]?.id ?? "")
-                            : (selectableGroups(groups)[0]?.id ?? ""),
-                        );
-                      }}
-                    >
-                      <option value="BRANCH">Branch</option>
-                      {canSwitchStores && <option value="CLUSTER">Cluster</option>}
-                    </select>
-                  </label>
-                  <label>
-                    Location
-                    <select
-                      aria-label="Location"
-                      required
-                      className="block w-full rounded border bg-background p-2"
-                      value={draft.target.scopeId}
-                      onChange={(e) => changeLocation(draft.target.scope, e.target.value)}
-                    >
-                      <option value="" disabled>
-                        Select a location
-                      </option>
-                      {(draft.target.scope === "BRANCH" ? branches : selectableGroups(groups)).map(
-                        (s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ),
-                      )}
-                    </select>
-                  </label>
+              <div>
+                <button
+                  className="font-medium hover:text-primary"
+                  disabled={busy}
+                  onClick={() => open(editFor(rule))}
+                >
+                  {rule.name}
+                </button>
+                <div className="text-sm">
+                  {c.mode === "item_limits"
+                    ? "Per-item limits"
+                    : (c.mode === "up_to" ? "Up to " : "") + rule.value + "% off"}{" "}
+                  · {c.productIds.length} items · {c.scope === "BRANCH" ? "Branch" : "Cluster"} ·{" "}
+                  {locationName(c.scope, c.scopeId)}
                 </div>
-                <p className="text-sm">Schedule ({effectiveTimeZone()})</p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {(["startsAt", "endsAt"] as const).map((field) => (
-                    <label key={field}>
-                      {field === "startsAt" ? "Starts (optional)" : "Ends (optional)"}
-                      <Input
-                        type="datetime-local"
-                        name={field}
-                        defaultValue={
-                          draft.value[field] ? posDateTimeInput(draft.value[field]!) : ""
-                        }
-                      />
-                    </label>
-                  ))}
+                <div className="text-xs text-muted-foreground">
+                  {c.startsAt ? formatDateTime(c.startsAt) : "Immediate start"} —{" "}
+                  {c.endsAt ? formatDateTime(c.endsAt) : "No end time"}
                 </div>
-                <ClearanceItemImport
-                  key={JSON.stringify([
-                    draft.id,
-                    draft.target,
-                    user?.staffId,
-                    ownBranch,
-                    canSwitchStores,
-                  ])}
-                  target={draft.target}
-                  limits={draft.value.itemLimits}
-                  selected={draft.value.productIds}
-                  onPending={setImportPending}
-                  onAdd={(items) => {
-                    const ids = [
-                      ...new Set([...draft.value.productIds, ...items.map((p) => p.id)]),
-                    ];
-                    const perItem =
-                      items.some((p) => p.discount !== undefined) ||
-                      draft.value.mode === "item_limits";
-                    const rates = { ...draft.value.itemLimits };
-                    for (const item of items) {
-                      if (item.discount !== undefined) rates[item.id.toLowerCase()] = item.discount;
+              </div>
+              <div className="flex items-center gap-2">
+                <span>{status}</span>
+                <Switch
+                  checked={rule.active}
+                  aria-label={`Enable ${rule.name}`}
+                  disabled={busy || (!rule.active && !canEnable(c.mode))}
+                  onCheckedChange={(active) => {
+                    let e = uncertainToggle.current;
+                    if (
+                      !e ||
+                      e.id !== rule.id ||
+                      e.previous?.revision !== c.revision ||
+                      e.value.active !== active
+                    ) {
+                      e = editFor(rule);
+                      e.value.active = active;
+                      uncertainToggle.current = e;
                     }
-                    setImportedItems((old) => ({
-                      ...old,
-                      ...Object.fromEntries(items.map((p) => [p.id.toLowerCase(), p])),
-                    }));
-                    setValue({
-                      productIds: ids,
-                      ...(perItem
-                        ? {
-                            mode: "item_limits",
-                            itemLimits: rates,
-                            active: draft.value.active && canEnable("item_limits"),
-                          }
-                        : {}),
-                    });
+                    void save(e, false);
                   }}
                 />
+                <Button variant="outline" disabled={busy} onClick={() => open(editFor(rule))}>
+                  Edit
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+        {!flags.clearanceReady && (
+          <div className="text-sm text-muted-foreground">
+            You can save paused campaigns. Activation requires all selling devices to support fixed
+            and up-to clearance with approvals.
+            {isAdmin && (
+              <Button
+                variant="outline"
+                className="ml-2"
+                disabled={!ready || confirmDevices}
+                onClick={async () => {
+                  if (
+                    !window.confirm(
+                      "Have all selling devices been updated and verified to support fixed and up-to clearance with coupon and discount approvals?",
+                    )
+                  )
+                    return;
+                  setConfirmDevices(true);
+                  try {
+                    await setPublicFlag(CLEARANCE_CLIENTS_READY, true);
+                  } catch (e) {
+                    notifyError(e, "Confirming device support");
+                  } finally {
+                    setConfirmDevices(false);
+                  }
+                }}
+              >
+                Confirm device support
+              </Button>
+            )}
+          </div>
+        )}
+        {flags.clearanceReady && !flags.itemLimitsReady && (
+          <div className="text-sm text-muted-foreground">
+            Per-item campaigns can be saved paused until all selling devices support individual
+            limits.
+            {isAdmin && (
+              <Button
+                variant="outline"
+                disabled={!ready || confirmDevices}
+                onClick={async () => {
+                  if (
+                    !window.confirm(
+                      "Have all selling devices been updated and verified to enforce each item's own clearance limit?",
+                    )
+                  )
+                    return;
+                  setConfirmDevices(true);
+                  try {
+                    await setPublicFlag(ITEM_LIMITS_CLIENTS_READY, true);
+                  } catch (e) {
+                    notifyError(e, "Confirming device support");
+                  } finally {
+                    setConfirmDevices(false);
+                  }
+                }}
+              >
+                Confirm per-item support
+              </Button>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  return (
+    <>
+      <header className="space-y-2">
+        <button
+          className="text-sm text-muted-foreground hover:underline"
+          type="button"
+          disabled={busy}
+          onClick={() => setDraft(null)}
+        >
+          ← All promotions
+        </button>
+        <div className="campaign-actions">
+          <h1>{draft.previous ? "Edit clearance campaign" : "New clearance campaign"}</h1>
+          <span className="rounded-full bg-muted px-3 py-1 text-sm">
+            {draft.value.active ? "Enabled" : "Paused"}
+          </span>
+        </div>
+      </header>
+      <form
+        id="clearance-form"
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (importPending || needsLimit || !selected.length) return;
+          const fields = new FormData(e.currentTarget);
+          const instant = (field: "startsAt" | "endsAt") => {
+            const wallTime = String(fields.get(field) ?? "");
+            return wallTime ? posDateTimeToIso(wallTime) : null;
+          };
+          try {
+            const value = {
+              ...draft.value,
+              // The stored campaign summary is required by existing readers.
+              // Only the individual limits authorize per-item discounts.
+              percent:
+                draft.value.mode === "item_limits"
+                  ? Math.max(0, ...Object.values(draft.value.itemLimits ?? {}))
+                  : draft.value.percent,
+              startsAt: instant("startsAt"),
+              endsAt: instant("endsAt"),
+            };
+            void save({ ...draft, value }, true);
+          } catch (error) {
+            notifyError(error, "Setting schedule");
+          }
+        }}
+      >
+        <fieldset disabled={busy} className="space-y-3">
+          <section className="campaign-card space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                Campaign name
+                <Input
+                  required
+                  maxLength={120}
+                  value={draft.value.name}
+                  onChange={(e) => setValue({ name: e.target.value })}
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label>
+                  Apply to
+                  <select
+                    aria-label="Apply to"
+                    className="block w-full rounded border bg-background p-2"
+                    value={draft.target.scope}
+                    onChange={(e) => {
+                      const scope = e.target.value as "BRANCH" | "CLUSTER";
+                      changeLocation(
+                        scope,
+                        scope === "BRANCH"
+                          ? (branches[0]?.id ?? "")
+                          : (selectableGroups(groups)[0]?.id ?? ""),
+                      );
+                    }}
+                  >
+                    <option value="BRANCH">Branch</option>
+                    {canSwitchStores && <option value="CLUSTER">Cluster</option>}
+                  </select>
+                </label>
+                <label>
+                  Location
+                  <select
+                    aria-label="Location"
+                    required
+                    className="block w-full rounded border bg-background p-2"
+                    value={draft.target.scopeId}
+                    onChange={(e) => changeLocation(draft.target.scope, e.target.value)}
+                  >
+                    <option value="" disabled>
+                      Select a location
+                    </option>
+                    {(draft.target.scope === "BRANCH" ? branches : selectableGroups(groups)).map(
+                      (s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                Discount mode
+                <select
+                  className="block w-full rounded border bg-background p-2"
+                  value={draft.value.mode ?? "fixed"}
+                  onChange={(e) => {
+                    const mode = e.target.value as NonNullable<ClearanceEdit["value"]["mode"]>;
+                    if (
+                      draft.value.mode === "item_limits" &&
+                      !window.confirm(
+                        "Replace the individual item limits with one campaign percentage?",
+                      )
+                    )
+                      return;
+                    setValue({
+                      mode,
+                      active: draft.value.active && canEnable(mode),
+                      itemLimits: mode === "item_limits" ? {} : undefined,
+                      ...(draft.value.mode === "item_limits" ? { percent: 0 } : {}),
+                    });
+                  }}
+                >
+                  <option value="fixed">Fixed discount</option>
+                  <option value="item_limits">Up to a different limit per item</option>
+                  <option value="up_to">Up to (cashier chooses)</option>
+                </select>
+              </label>
+              {draft.value.mode !== "item_limits" && (
                 <label className="block">
-                  Search catalogue
+                  {draft.value.mode === "up_to" ? "Maximum discount (%)" : "Discount (%)"}
                   <Input
-                    maxLength={500}
-                    placeholder="Search by barcode, product name or SKU"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    type="number"
+                    required
+                    min="0.01"
+                    max="100"
+                    step="0.01"
+                    value={draft.value.percent || ""}
+                    onChange={(e) => setValue({ percent: Number(e.target.value) })}
                   />
                 </label>
-                {search &&
-                  (matches.length ? (
-                    <ClearanceItemTable
-                      label="Catalogue search results"
-                      items={matches}
-                      action={(item) => (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-8"
-                          aria-label={`Add ${item.name}`}
-                          onClick={() => {
-                            setImportedItems((old) => ({ ...old, [item.id.toLowerCase()]: item }));
-                            toggleItem(item.id);
-                            setQuery("");
-                          }}
-                        >
-                          <Plus aria-hidden="true" className="size-4" />
-                        </Button>
-                      )}
+              )}
+            </div>
+            <details className="space-y-3" open={!!(draft.value.startsAt || draft.value.endsAt)}>
+              <summary>Campaign schedule ({effectiveTimeZone()})</summary>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(["startsAt", "endsAt"] as const).map((field) => (
+                  <label key={field}>
+                    {field === "startsAt" ? "Starts (optional)" : "Ends (optional)"}
+                    <Input
+                      type="datetime-local"
+                      name={field}
+                      defaultValue={draft.value[field] ? posDateTimeInput(draft.value[field]!) : ""}
                     />
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      {lookupResult?.key !== searchKey
-                        ? "Searching the catalogue…"
-                        : lookupResult.error
-                          ? "Catalogue lookup unavailable. Try the search again."
-                          : "No more matching items in this location."}
-                    </p>
-                  ))}
-                <div className="space-y-1">
-                  <h3 className="text-sm font-medium">Selected items ({selected.length})</h3>
-                  {selected.length > 0 && (
-                    <ClearanceItemTable
-                      label="Selected items"
-                      items={selected}
-                      discount={
-                        draft.value.mode === "item_limits"
-                          ? (item) => (
-                              <Input
-                                className="h-8 px-1 text-right"
-                                type="number"
-                                min="0.01"
-                                max="100"
-                                step="0.01"
-                                aria-label={`Maximum discount for ${item.name} (%)`}
-                                required
-                                value={draft.value.itemLimits?.[item.id.toLowerCase()] || ""}
-                                onChange={(e) =>
-                                  setValue({
-                                    itemLimits: {
-                                      ...draft.value.itemLimits,
-                                      [item.id.toLowerCase()]: Number(e.target.value),
-                                    },
-                                  })
-                                }
-                              />
-                            )
-                          : undefined
+                  </label>
+                ))}
+              </div>
+            </details>
+            <label className="flex items-center gap-2">
+              <Switch
+                type="button"
+                aria-label="Campaign enabled"
+                checked={draft.value.active}
+                disabled={!canEnable(draft.value.mode) && !draft.value.active}
+                onCheckedChange={(active) => setValue({ active })}
+              />
+              Campaign enabled
+            </label>
+            <p className="text-xs text-muted-foreground">
+              Changes save online. Offline tills use their last synchronized campaign and follow its
+              saved end time.
+            </p>
+          </section>
+          <section className="campaign-card campaign-items space-y-3">
+            <ClearanceItemImport
+              key={JSON.stringify([
+                draft.id,
+                draft.target,
+                user?.staffId,
+                ownBranch,
+                canSwitchStores,
+              ])}
+              target={draft.target}
+              limits={draft.value.itemLimits}
+              selected={draft.value.productIds}
+              onPending={setImportPending}
+              onAdd={(items) => {
+                const ids = [...new Set([...draft.value.productIds, ...items.map((p) => p.id)])];
+                const perItem =
+                  items.some((p) => p.discount !== undefined) || draft.value.mode === "item_limits";
+                const rates = { ...draft.value.itemLimits };
+                for (const item of items) {
+                  if (item.discount !== undefined) rates[item.id.toLowerCase()] = item.discount;
+                }
+                setImportedItems((old) => ({
+                  ...old,
+                  ...Object.fromEntries(items.map((p) => [p.id.toLowerCase(), p])),
+                }));
+                setValue({
+                  productIds: ids,
+                  ...(perItem
+                    ? {
+                        mode: "item_limits",
+                        itemLimits: rates,
+                        active: draft.value.active && canEnable("item_limits"),
                       }
-                      action={(item) => (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-8"
-                          aria-label={`Remove ${item.name}`}
-                          onClick={() => toggleItem(item.id)}
-                        >
-                          <X aria-hidden="true" className="size-4" />
-                        </Button>
-                      )}
-                    />
+                    : {}),
+                });
+              }}
+            />
+            <label className="block">
+              Search catalogue
+              <Input
+                maxLength={500}
+                placeholder="Search by barcode, product name or SKU"
+                value={query}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.preventDefault();
+                }}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+            {search &&
+              (matches.length ? (
+                <ClearanceItemTable
+                  label="Catalogue search results"
+                  items={matches}
+                  action={(item) => (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8"
+                      aria-label={`Add ${item.name}`}
+                      onClick={() => {
+                        setImportedItems((old) => ({ ...old, [item.id.toLowerCase()]: item }));
+                        toggleItem(item.id);
+                        setQuery("");
+                      }}
+                    >
+                      <Plus aria-hidden="true" className="size-4" />
+                    </Button>
                   )}
-                  {needsLimit > 0 && (
-                    <p role="status" className="text-sm text-muted-foreground">
-                      Enter a limit from 0.01% to 100% for {needsLimit}{" "}
-                      {needsLimit === 1 ? "item" : "items"}.
-                    </p>
-                  )}
-                  {detailsError && (
-                    <p className="text-sm">
-                      Some item details could not be loaded.{" "}
-                      <Button type="button" variant="link" onClick={() => setRetry((n) => n + 1)}>
-                        Retry
-                      </Button>
-                    </p>
-                  )}
-                </div>
-                <label className="flex items-center gap-2">
-                  <Switch
-                    type="button"
-                    aria-label="Campaign enabled"
-                    checked={draft.value.active}
-                    disabled={!canEnable(draft.value.mode) && !draft.value.active}
-                    onCheckedChange={(active) => setValue({ active })}
-                  />
-                  Campaign enabled
-                </label>
-                <p className="text-xs text-muted-foreground">
-                  Changes save online. Offline tills use their last synchronized campaign and follow
-                  its saved end time.
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {lookupResult?.key !== searchKey
+                    ? "Searching the catalogue…"
+                    : lookupResult.error
+                      ? "Catalogue lookup unavailable. Try the search again."
+                      : "No more matching items in this location."}
                 </p>
-              </fieldset>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => setDraft(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={busy || importPending || !!needsLimit || !draft.value.productIds.length}
-                >
-                  {busy ? "Saving…" : "Save campaign"}
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
-    </section>
+              ))}
+            <div className="space-y-1">
+              <h3 className="text-sm font-medium">Selected items ({selected.length})</h3>
+              {selected.length > 0 && (
+                <ClearanceItemTable
+                  label="Selected items"
+                  items={selected}
+                  discount={
+                    draft.value.mode === "item_limits"
+                      ? (item) => (
+                          <Input
+                            className="h-8 px-1 text-right"
+                            type="number"
+                            min="0.01"
+                            max="100"
+                            step="0.01"
+                            aria-label={`Maximum discount for ${item.name} (%)`}
+                            required
+                            value={draft.value.itemLimits?.[item.id.toLowerCase()] || ""}
+                            onChange={(e) =>
+                              setValue({
+                                itemLimits: {
+                                  ...draft.value.itemLimits,
+                                  [item.id.toLowerCase()]: Number(e.target.value),
+                                },
+                              })
+                            }
+                          />
+                        )
+                      : undefined
+                  }
+                  action={(item) => (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8"
+                      aria-label={`Remove ${item.name}`}
+                      onClick={() => toggleItem(item.id)}
+                    >
+                      <X aria-hidden="true" className="size-4" />
+                    </Button>
+                  )}
+                />
+              )}
+              {needsLimit > 0 && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Enter a limit from 0.01% to 100% for {needsLimit}{" "}
+                  {needsLimit === 1 ? "item" : "items"}.
+                </p>
+              )}
+              {detailsError && (
+                <p className="text-sm">
+                  Some item details could not be loaded.{" "}
+                  <Button type="button" variant="link" onClick={() => setRetry((n) => n + 1)}>
+                    Retry
+                  </Button>
+                </p>
+              )}
+            </div>
+          </section>
+        </fieldset>
+      </form>
+      <ClearanceCashierPreview items={selected} value={draft.value} />
+      <div className="flex flex-wrap justify-end gap-3">
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setDraft(null)}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          form="clearance-form"
+          disabled={busy || importPending || !!needsLimit || !draft.value.productIds.length}
+        >
+          {busy ? "Saving…" : "Save campaign"}
+        </Button>
+      </div>
+    </>
   );
 }
