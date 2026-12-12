@@ -141,6 +141,7 @@ async function checkClearanceReceipts(db: PGlite, canonical: string) {
       ADD COLUMN barcode_aliases text[], ADD COLUMN barcode_variants jsonb,
       ADD COLUMN is_archived boolean DEFAULT true;
     UPDATE products SET barcode='00'||right(id::text,1),name='Product '||right(id::text,1);
+    UPDATE products SET name=E'Product  \\r\\n \\n 1' WHERE barcode='001';
     CREATE TABLE settings_scoped(scope text,scope_id text,key text,value jsonb,
       updated_by text,updated_at timestamptz,PRIMARY KEY(scope,scope_id,key));
     CREATE TABLE public_flags(key text, enabled boolean);
@@ -194,6 +195,19 @@ async function checkClearanceReceipts(db: PGlite, canonical: string) {
   await expect(db.query("select * from verified_purchase_catalogue_receipts")).rejects.toThrow(/permission denied/);
   const expected = [productId(1), null, null, null, null, null, productId(7)];
   expect(await probe("BRANCH", "C")).toEqual(expected);
+  const names = async () =>
+    (await db.query<{ results: { status: string }[] }>(
+      "select public.pos_clearance_import_matches_v1('BRANCH','C',$1) results",
+      [JSON.stringify([
+        { barcode: "001", name: "Product 1" },
+        { name: "Product 1" },
+        { name: "PRODUCT\u20281" },
+        { barcode: "001", name: "Product  1" },
+        { barcode: "001", name: "Product 2" },
+        { barcode: "001", name: "Product-1" },
+      ])],
+    )).rows[0].results.map((r) => r.status);
+  expect(await names()).toEqual(["matched", "matched", "matched", "mismatch", "mismatch", "mismatch"]);
   expect(await probe("BRANCH", "E")).toEqual(expected);
   expect(await probe("CLUSTER", "clothes")).toEqual(expected);
   expect(await probe("BRANCH", "A")).toEqual([null, null, null, null, productId(5), null, productId(7)]);
@@ -218,6 +232,9 @@ async function checkClearanceReceipts(db: PGlite, canonical: string) {
   }
   await db.exec("RESET ROLE");
   expect(await snapshot()).toEqual(before);
+  await db.exec("UPDATE products SET name='Product 1' WHERE barcode='007'; SET ROLE service_role");
+  expect((await names()).slice(0, 3)).toEqual(["matched", "ambiguous", "ambiguous"]);
+  await db.exec("RESET ROLE");
   await db.exec("UPDATE purchase_orders SET status='draft' WHERE reference='GRN-1'; SET ROLE service_role");
   expect((await probe("BRANCH", "C"))[0]).toBeNull();
   await expect(save(3, "BRANCH", "C")).rejects.toThrow(/unavailable/);

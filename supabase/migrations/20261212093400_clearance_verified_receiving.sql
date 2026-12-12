@@ -13,6 +13,14 @@ RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS 
       AND btrim(destination.group_id)=btrim(target.group_id)))
 $received$;
 
+-- Match the importer's single-line labels. Trim around line breaks only,
+-- preserving ordinary internal spaces and all punctuation in product names.
+CREATE OR REPLACE FUNCTION private.clearance_item_name(p_name text)
+RETURNS text LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = '' AS $label$
+  SELECT lower(regexp_replace(btrim(p_name, U&'\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF'),
+    U&'[\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF]*[\000D\000A\0085\2028\2029][\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF]*', ' ', 'g'))
+$label$;
+
 CREATE OR REPLACE FUNCTION public.pos_save_clearance_campaign_v3(
   p_id uuid, p_previous jsonb, p_target jsonb, p_value jsonb, p_actor uuid
 ) RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
@@ -119,7 +127,7 @@ BEGIN
   IF locations IS NULL THEN RAISE EXCEPTION 'Clearance: Select an active branch or cluster.'; END IF;
   WITH requested AS MATERIALIZED (
     SELECT ord,lower(btrim(item->>'barcode')) AS barcode,lower(btrim(item->>'sku')) AS sku,
-      lower(btrim(item->>'name')) AS name FROM jsonb_array_elements(p_rows) WITH ORDINALITY r(item,ord)
+      private.clearance_item_name(item->>'name') AS name FROM jsonb_array_elements(p_rows) WITH ORDINALITY r(item,ord)
   ), codes AS MATERIALIZED (
     SELECT DISTINCT barcode FROM requested WHERE barcode IS NOT NULL
   ), hits AS (
@@ -134,9 +142,9 @@ BEGIN
     UNION
     SELECT r.ord,p.id FROM public.products p JOIN requested r ON r.barcode IS NULL AND r.sku=lower(btrim(p.sku))
     UNION
-    SELECT r.ord,p.id FROM public.products p JOIN requested r ON r.barcode IS NULL AND r.sku IS NULL AND r.name=lower(btrim(p.name))
+    SELECT r.ord,p.id FROM public.products p JOIN requested r ON r.barcode IS NULL AND r.sku IS NULL AND r.name=private.clearance_item_name(p.name)
   ), scoped AS MATERIALIZED (
-    SELECT h.ord,p.id,p.name, ((r.name IS NULL OR lower(btrim(p.name))=r.name) AND
+    SELECT h.ord,p.id,p.name, ((r.name IS NULL OR private.clearance_item_name(p.name)=r.name) AND
       (r.sku IS NULL OR lower(btrim(p.sku))=r.sku)) AS agrees
     FROM hits h JOIN public.products p ON p.id=h.id JOIN requested r ON r.ord=h.ord
     WHERE p.deleted_at IS NULL AND (EXISTS (
@@ -153,7 +161,9 @@ BEGIN
   RETURN result;
 END
 $lookup$;
--- Final public-schema privilege hardening for both clearance endpoints and their private helper.
+-- Final public-schema privilege hardening for both clearance endpoints and their private helpers.
+REVOKE ALL ON FUNCTION private.clearance_item_name(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION private.clearance_item_name(text) TO service_role;
 REVOKE ALL ON FUNCTION private.clearance_received_product_ids(text[]) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION private.clearance_received_product_ids(text[]) TO service_role;
 REVOKE ALL ON FUNCTION public.pos_save_clearance_campaign_v3(uuid,jsonb,jsonb,jsonb,uuid) FROM PUBLIC, anon, authenticated;
