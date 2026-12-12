@@ -60,7 +60,35 @@ export const lookupClearanceItems = createServerFn({ method: "POST" })
       .array(importMatch)
       .length(data.rows.length)
       .parse(await res.json());
-    return { matches };
+    const ids = [...new Set(matches.flatMap((m) => (m.status === "matched" ? [m.id] : [])))];
+    if (!ids.length) return { matches };
+    // Only expand product IDs returned by the manager's scoped catalogue lookup.
+    const params = new URLSearchParams({
+      select: "id,barcode,sku",
+      id: "in.(" + ids.join(",") + ")",
+      deleted_at: "is.null",
+    });
+    const result = await serviceRest("products?" + params.toString(), { method: "GET" });
+    if (!result.ok)
+      throw new Error("Could not load the matched barcodes and SKUs. Retry the catalogue lookup.");
+    const rows = z
+      .array(
+        z.object({
+          id: z.string().uuid(),
+          barcode: z.string().nullable(),
+          sku: z.string().nullable(),
+        }),
+      )
+      .parse(await result.json());
+    const codes = new Map(rows.map((row) => [row.id, row]));
+    return {
+      matches: matches.map((m) => {
+        if (m.status !== "matched") return m;
+        const row = codes.get(m.id);
+        if (!row) throw new Error("The matched catalogue changed. Please retry the lookup.");
+        return { ...m, barcode: row.barcode ?? undefined, sku: row.sku ?? undefined };
+      }),
+    };
   });
 export const saveClearance = createServerFn({ method: "POST" })
   .validator((data: unknown) => input.parse(data))

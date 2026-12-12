@@ -792,7 +792,7 @@ export function StockCountDialog({
           <TabsContent value="import" className="space-y-4">
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={() => XLSX.writeFile(stockCountTemplate(), "stock-count-template.xlsx")}>Download Excel template</Button>
-              <Button variant="outline" onClick={() => XLSX.writeFile(stockCountTemplate(), "stock-count-template.csv", { bookType: "csv", sheet: "Stock count" })}>Download CSV template</Button>
+              <Button variant="outline" onClick={() => XLSX.writeFile(stockCountTemplate(false), "stock-count-template.csv", { bookType: "csv", sheet: "Stock count" })}>Download CSV template</Button>
             </div>
             <p className="text-sm text-muted-foreground">Enter either barcode or SKU and a whole counted quantity. Zero is valid; blank counts are rejected. Keep codes formatted as text to preserve leading zeros. Review the imported rows before posting.</p>
             <div

@@ -1,3 +1,4 @@
+import { importCellText } from "./import-cell-text";
 import * as XLSX from "xlsx";
 import { IMPORT_SOURCE_ROW } from "./import-row-source";
 
@@ -35,11 +36,13 @@ export function importWorksheetRows(sheet: XLSX.WorkSheet): Record<string, unkno
   for (const [column, cell] of actual.get(headerRow)!) {
     const address = XLSX.utils.encode_cell({ r: headerRow, c: column });
     if (typeof cell.v !== "string" || cell.f) throw new Error(`Header ${address} must contain a column name.`);
-    const key = headerKey(cell.v);
+    const label = importCellText(cell.v, "label", address);
+    const name = headerKey(label) === "bar_code" ? "barcode" : label;
+    const key = headerKey(name);
     if (key === IMPORT_SOURCE_ROW || key === "__proto__" || key === "constructor" || key === "prototype")
       throw new Error(`Header ${address} uses a reserved column name.`);
     if (seen.has(key)) throw new Error(`Duplicate column "${cell.v.trim()}" at ${seen.get(key)} and ${address}. Keep one column for each field.`);
-    seen.set(key, address); headers.set(column, cell.v.trim());
+    seen.set(key, address); headers.set(column, name);
   }
   const rows: Record<string, unknown>[] = [];
   for (const rowNumber of rowNumbers.slice(1)) {
@@ -52,13 +55,22 @@ export function importWorksheetRows(sheet: XLSX.WorkSheet): Record<string, unkno
       if (cell.t === "e") throw new Error(`Cell ${address} (${name}) contains an Excel error. Correct it before importing.`);
       if (cell.f && cell.v == null) throw new Error(`Cell ${address} (${name}) has no calculated value. Recalculate and save the workbook in Excel before importing.`);
       const key = headerKey(name);
-      if (["barcode", "sku", "code"].includes(key) && typeof cell.v === "number" &&
+      const isCode = ["barcode", "sku", "code"].includes(key);
+      if (typeof cell.v === "string") {
+        row[name] = importCellText(cell.v, isCode ? "code" : numericFields.has(key) ? "number" : "label", address);
+        continue;
+      }
+      if (isCode && typeof cell.v === "number" &&
         (!Number.isSafeInteger(cell.v) || Math.abs(cell.v) >= 1e15))
         throw new Error(`Cell ${address} (${name}) is a numeric code that Excel may have rounded. Enter the original barcode or SKU as Text; missing digits cannot be recovered.`);
       if (numericFields.has(key) && typeof cell.v === "number" && /%/.test(String(cell.z ?? "").replace(/"[^"]*"|\\./g, "")))
         throw new Error(`Cell ${address} (${name}) uses percentage notation. Enter an explicit number (for example 6 for 6% tax) so the amount is not guessed.`);
       // XLSX does not evaluate formulas. A cached value is read as stored.
-      row[name] = cell.v ?? "";
+      const codeMask = String(cell.z ?? "").split(";")[0]!;
+      row[name] = isCode && typeof cell.v === "number" &&
+        cell.v >= 0 && /^0{2,64}$/.test(codeMask)
+        ? String(cell.v).padStart(codeMask.length, "0")
+        : cell.v ?? "";
     }
     for (const group of aliases) {
       const supplied = Object.keys(row).filter(name => group.includes(headerKey(name)) && String(row[name] ?? "").trim() !== "");

@@ -21,7 +21,7 @@ describe("clearance Excel import", () => {
     });
     expect(book.SheetNames).toEqual(["Items"]);
     const s = book.Sheets.Items;
-    expect([s.A1.v, s.B1.v, s.C1.v]).toEqual(["Barcode", "Product name", "Discount"]);
+    expect([s.A1.v, s.B1.v, s.C1.v]).toEqual(["Barcode", "Product name", "Discount (%)"]);
     expect(s.A2.z).toBe("@");
     await expect(readClearanceList(bytes(book))).rejects.toThrow(/at least one/);
     XLSX.utils.sheet_add_aoa(
@@ -63,6 +63,87 @@ describe("clearance Excel import", () => {
       expect.stringMatching(/Row 6.*not found/),
     ]);
     expect(() => reviewClearanceList(list, [], [])).toThrow(/incomplete/);
+  });
+  it("reads spaced headers, positive-section percentage formats and reports note-only rows", async () => {
+    const book = workbook([
+      [],
+      ["Bar Code", "Item_Name", "Discount Percent", "Notes"],
+      [25, "Tea", 0.325],
+      [null, null, null, "internal note"],
+      ["00027", "Mug", 50],
+    ]);
+    const sheet = book.Sheets.List;
+    sheet.A3.z = "00000;[Red]-00000";
+    sheet.C3.z = "0.0 %;[Red]-0.0 %";
+    sheet.C5.z = "#,##0.00";
+    const parsed = await readClearanceList(bytes(book));
+    expect(parsed.errors).toEqual([expect.stringContaining("D4")]);
+    expect(parsed.extraColumns).toEqual(["Notes"]);
+    expect(clearanceProbes(parsed)).toEqual([
+      { barcode: "00025", name: "Tea" },
+      { barcode: "00027", name: "Mug" },
+    ]);
+    expect(parsed.rows.map((row) => [row.number, row.discount])).toEqual([
+      [3, 32.5],
+      [5, 50],
+    ]);
+  });
+  it("matches wrapped product names on the same row and preserves adjacent barcode and decimal rate", async () => {
+    const book = workbook([["Product\nname","Bar\nCode","Discount\n(%)"],["Green\r\n  Tea","00025","30.25\n%"],[],["陶瓷\n茶杯","00027",50]]);
+    const list = await readClearanceList(bytes(book));
+    expect(list.errors).toEqual([]);
+    expect(clearanceProbes(list)).toEqual([{name:"Green Tea",barcode:"00025"},{name:"陶瓷 茶杯",barcode:"00027"}]);
+    expect(list.rows.map(row=>[row.number,row.discount])).toEqual([[2,30.25],[4,50]]);
+  });
+  it("requires a choice even if Items exists and reads only the chosen worksheet", async () => {
+    const book = workbook([["not an item sheet"]]);
+    XLSX.utils.book_append_sheet(
+      book,
+      XLSX.utils.aoa_to_sheet([
+        ["Barcode", "Discount"],
+        ["00022", 10],
+      ]),
+      "Items",
+    );
+    const offers = XLSX.utils.aoa_to_sheet([
+      [],
+      ["Product name", "Barcode", "Discount (%)"],
+      ["Tea", "00025", "30,25%"],
+      [],
+      [],
+      ["Mug", "00027", 50],
+    ]);
+    XLSX.utils.book_append_sheet(book, offers, "Weekend offers");
+    const file = bytes(book);
+    await expect(readClearanceList(file)).rejects.toThrow(/Choose a worksheet/);
+    await expect(readClearanceList(file, async () => null)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    await expect(readClearanceList(file, async () => "Missing")).rejects.toThrow(
+      /from this workbook/,
+    );
+    const list = await readClearanceList(file, async (names) => {
+      expect(names).toEqual(["List", "Items", "Weekend offers"]);
+      return "Weekend offers";
+    });
+    expect(list.errors).toEqual([]);
+    expect(list.sheetName).toBe("Weekend offers");
+    expect(list.rows.map((r) => [r.number, r.discount])).toEqual([
+      [3, 30.25],
+      [6, 50],
+    ]);
+    expect(clearanceProbes(list).map((p) => p.barcode)).toEqual(["00025", "00027"]);
+  });
+  it("reports data in an unheaded column even when the row also contains a valid item", async () => {
+    const parsed = await readClearanceList(
+      bytes(
+        workbook([
+          ["Barcode", null, "Discount"],
+          ["00025", "stray value", 30],
+        ]),
+      ),
+    );
+    expect(parsed.errors).toEqual([expect.stringMatching(/B2.*no header/)]);
   });
   it("checks capacity, duplicate rates, missing discounts and unsafe cells", async () => {
     const book = workbook([

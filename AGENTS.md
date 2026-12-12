@@ -884,6 +884,11 @@ that device builds require. The guard lives in
   Preserve leading zeros and Excel percent formats. Review missing, ambiguous,
   mismatched and conflicting rows before updating the draft. Treat each imported
   percentage as that item's up-to limit in the register and both sale writers.
+  Show a shared discount field only for fixed and uniform up-to campaigns. In per-item
+  mode require an explicit limit for each selected item and display that limit on scan.
+  Ask which worksheet to import when the file has multiple tabs. Preserve exact prices,
+  padded identifiers and source cell addresses through preview. Join wrapped words in names,
+  headers and descriptive fields on one line. Flag split identifiers or digits at their source cell.
   Keep older templates readable and require compatible tills before enabling item limits.
 - Import clearance item lists into the campaign draft. Match exact SKUs or
   barcodes in the selected location, preserve identifier text and existing
