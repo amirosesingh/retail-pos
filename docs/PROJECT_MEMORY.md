@@ -2439,6 +2439,8 @@ The Marketing campaign workspace follows the full-page preview, with real campai
 
 Item-based gifts have configurable buy and free quantities and may award the same product or a different one. Show the operator the difference between a single award and repeating for each full set.
 
+The owner wants Bills & Search History to use all available space for a scrolling list, with responsive receipt review and rounded menus in the selected theme. Keep the existing receipt actions and permission boundaries. Look for avoidable work across the web app and database, including repeated reads, without weakening checks or changing operator configuration.
+
 Promotion rules share the clearance campaign list layout. Start with Create new promotion rule, then choose the offer type. Keep details, dates, status, the on/off switch and Edit together for each rule. Preserve the existing staff and display permissions.
 
 Clearance catalogue membership is independent of quantity. Show matching archived items in the selected catalogue and allow managers to plan clearance for them. Selection and save never unarchive a product, adjust stock or waive checkout restrictions. Continue to exclude deleted and out-of-scope products.
