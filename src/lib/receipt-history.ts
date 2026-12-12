@@ -16,3 +16,19 @@ export function latestReceiptShift(shifts: readonly Shift[], branchId: string): 
   return shifts.filter(shift => sameRecordId(shift.storeId, branchId) && Number.isFinite(Date.parse(shift.openedAt)))
     .reduce<Shift | null>((latest, shift) => !latest || Date.parse(shift.openedAt) > Date.parse(latest.openedAt) ? shift : latest, null);
 }
+
+/** Work on the already authorized period. Never fall back to a different bill on refresh. */
+export function inspectedReceipt(rows: Sale[], selectedId: string | null): Sale | null {
+  return selectedId ? rows.find(s => sameRecordId(s.id, selectedId)) ?? null : null;
+}
+
+export function filterReceipts(rows: Sale[], query: string): Sale[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return rows;
+  return rows.filter(s =>
+    s.receiptNo.toLowerCase().includes(q) ||
+    s.id.toLowerCase() === q || s.clientTxnId?.toLowerCase() === q ||
+    s.cashier.toLowerCase().includes(q) ||
+    s.lines.some(line => line.name.toLowerCase().includes(q)),
+  );
+}

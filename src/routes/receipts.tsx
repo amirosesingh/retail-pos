@@ -2,17 +2,17 @@ import { useReportSales } from "@/lib/use-report-sales";
 import { useViewedBranchShift } from "@/lib/use-viewed-branch-shift";
 import { posDayKey as storeDay } from "@/lib/time-zone";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
-import { branchReceiptHistory, latestReceiptShift, receiptMatchesShift } from "@/lib/receipt-history";
+import { branchReceiptHistory, filterReceipts, inspectedReceipt, latestReceiptShift, receiptMatchesShift } from "@/lib/receipt-history";
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Ban, Gift, Printer, ReceiptText, Search, ScrollText, Wallet, Wrench } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Ban, Printer, ScrollText, Search, Wallet, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { notifyError } from "@/lib/notify";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ReceiptHistoryList } from "@/platforms/web/components/pos/ReceiptHistoryList";
+import { ThemedSelect } from "@/platforms/web/components/pos/ThemedSelect";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -88,10 +88,10 @@ const METHODS: { value: PaymentMethod; label: string }[] = [
   { value: "bank_transfer", label: "Bank transfer" },
 ];
 
-const TEMPLATES: { key: Template; label: string; icon: typeof Printer }[] = [
-  { key: "standard", label: "Standard Customer Receipt", icon: ReceiptText },
-  { key: "gift", label: "Gift Receipt", icon: Gift },
-  { key: "zreport", label: "Z-Report Receipt", icon: ScrollText },
+const TEMPLATES: { value: Template; label: string }[] = [
+  { value: "standard", label: "Standard Customer Receipt" },
+  { value: "gift", label: "Gift Receipt" },
+  { value: "zreport", label: "Z-Report Receipt" },
 ];
 
 function ReceiptVault() {
@@ -141,11 +141,14 @@ function ReceiptVault() {
   const [allPageLoaded, setAllPageLoaded] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [cloudHistory, setCloudHistory] = useState<Set<string>>(() => new Set());
+  const lookupEpoch = useRef(0);
+  const receiptTitle = useRef<HTMLHeadingElement>(null);
   const historyBranch = useRef(currentStore.id);
   historyBranch.current = currentStore.id;
   useEffect(() => {
+    lookupEpoch.current++;
     setOlder([]); setCursor(null); setExhausted(false); setSelectedId(null); setCloudHistory(new Set());
-    setAllPageLoaded(false); setHistoryError("");
+    setAllPageLoaded(false); setHistoryError(""); setCancelOpen(false); setPayOpen(false);
   }, [currentStore.id]);
 
   // Employees only ever see the log of the store they are on duty at.
@@ -156,9 +159,13 @@ function ReceiptVault() {
   const rangeValid = !!fromDate && !!toDate && fromDate <= toDate;
   const periodFrom = scope === "shift" && receiptShift ? storeDay(receiptShift.openedAt) : fromDate;
   const periodTo = scope === "shift" && receiptShift ? storeDay(viewedShift.shift ? new Date() : receiptShift.closedAt || receiptShift.openedAt) : toDate;
-  const rangeHistory = useReportSales(sales, [currentStore.id], periodFrom, periodTo,
+  const storeIds = useMemo(() => [currentStore.id], [currentStore.id]);
+  const rangeHistory = useReportSales(sales, storeIds, periodFrom, periodTo,
     !!currentStore.id && (scope === "range" ? rangeValid : scope === "shift" && !!receiptShift));
-  const periodSales = scope === "all" ? sales : branchReceiptHistory(rangeHistory.sales, [], currentStore.id);
+  const periodSales = useMemo(
+    () => scope === "all" ? sales : branchReceiptHistory(rangeHistory.sales, [], currentStore.id),
+    [scope, sales, rangeHistory.sales, currentStore.id],
+  );
 
   // Fetch a real first page even when this branch has no recent in-memory bills.
   // Further history stays explicitly paged rather than downloading the whole company.
@@ -199,14 +206,15 @@ function ReceiptVault() {
   };
 
   const searchExact = async () => {
-    if (!query.trim()) return;
+    if (findingExact || !query.trim()) return;
     const requestedBranch = currentStore.id;
+    const lookup = ++lookupEpoch.current;
     setFindingExact(true);
     try {
       const found = await findReceiptExact(query, requestedBranch, {
         historyOnly: !isAdmin && !can("can_reprint_bill") && !can("can_process_refund"),
       });
-      if (historyBranch.current !== requestedBranch) return;
+      if (lookup !== lookupEpoch.current || historyBranch.current !== requestedBranch) return;
       if (!found) {
         toast.error("No exact receipt was found for this branch");
         return;
@@ -219,13 +227,13 @@ function ReceiptVault() {
         toast.success("Receipt retrieved from branch history");
       }
     } catch (error) {
-      notifyError(error, "Finding receipt");
+      if (lookup === lookupEpoch.current) notifyError(error, "Finding receipt");
     } finally {
       setFindingExact(false);
     }
   };
 
-  const scoped = periodSales.filter((s) => {
+  const scoped = useMemo(() => periodSales.filter((s) => {
     if (scope === "shift") return receiptMatchesShift(s, receiptShift?.id ?? null);
     if (scope === "range") {
       if (!rangeValid) return false;
@@ -235,20 +243,21 @@ function ReceiptVault() {
       return true;
     }
     return true;
-  });
+  }), [scope, periodSales, receiptShift?.id, rangeValid, fromDate, toDate]);
 
-  const rows = scoped.filter((s) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      s.receiptNo.toLowerCase().includes(q) ||
-      s.id.toLowerCase() === q || s.clientTxnId?.toLowerCase() === q ||
-      s.cashier.toLowerCase().includes(q) ||
-      s.lines.some((l) => l.name.toLowerCase().includes(q))
-    );
-  });
-
-  const selected: Sale | null = rows.find((s) => s.id === selectedId) ?? rows[0] ?? null;
+  const rows = useMemo(() => filterReceipts(scoped, query), [scoped, query]);
+  const selected = inspectedReceipt(scoped, selectedId);
+  const inspect = useCallback((id: string) => {
+    lookupEpoch.current++;
+    setSelectedId(id);
+  }, []);
+  useEffect(() => {
+    if (selectedId && !selected) {
+      setSelectedId(null);
+      setCancelOpen(false);
+      setPayOpen(false);
+    }
+  }, [selectedId, selected]);
   const refundRule = authorizationRules.refund;
   const refundRole = user?.roles.includes("admin") ? "admin" : user?.roles.includes("manager") ? "manager" : user?.metaRole ?? user?.role;
   const mayStartRefund = can("can_process_refund") || (!!refundRule?.isEnabled && (
@@ -494,22 +503,24 @@ function ReceiptVault() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
-        <header className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex h-full min-w-0 flex-col gap-3 p-3 sm:p-5">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-2xl font-semibold">Receipt history log</h1>
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Receipt history log</h1>
             <p className="text-sm text-muted-foreground page-description">
-              Viewing data for {currentStore.name} only · signed in as {user?.name}
+              {currentStore.name} · {user?.name}
             </p>
           </div>
-          <div className="flex min-w-0 flex-wrap gap-2">
+          <div className="min-w-0">
             <AddMissedBillDialog onSaved={result => {
               if (historyBranch.current !== result.storeId) return;
+              lookupEpoch.current++;
               if (result.receiptJson) {
                 const receipt = JSON.parse(result.receiptJson);
                 const sale = rowToSale({ ...receipt.sale, sale_items: receipt.items });
                 setOlder(previous => [sale, ...previous.filter(existing => existing.id !== sale.id)]);
                 setCloudHistory(previous => new Set(previous).add(sale.id));
+                setQuery("");
                 setSelectedId(sale.id);
                 setScope("all");
               } else {
@@ -517,16 +528,23 @@ function ReceiptVault() {
                 toast.info("Use Find exact to load the saved historical bill from cloud history.");
               }
             }} />
-            <div className="relative">
+          </div>
+        </header>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-1 basis-72 gap-2">
+            <div className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => { lookupEpoch.current++; setQuery(e.target.value); }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") void searchExact();
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void searchExact(); }
                 }}
-                placeholder="Receipt no, sale ID or transaction ID"
-                className="w-full pl-9 sm:w-72"
+                type="search"
+                aria-label="Search by receipt number, sale ID, transaction ID, cashier or item"
+                placeholder="Receipt, ID, cashier or item"
+                className="w-full rounded-lg bg-card pl-9"
               />
             </div>
             <Button
@@ -537,11 +555,7 @@ function ReceiptVault() {
               {findingExact ? "Finding…" : "Find exact"}
             </Button>
           </div>
-        </header>
-        {selected && isMissedBillReference(selected.receiptNo) && <p className="rounded-md border px-3 py-2 text-sm text-muted-foreground">Historical sale entered later. Payments were already received; this bill is not part of today's drawer.</p>}
-
-        <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-3">
-          <div className="flex gap-2">
+          <div role="group" aria-label="Receipt period" className="flex max-w-full flex-wrap gap-1 rounded-xl border bg-card p-1">
             {(
               [
                 { id: "shift", label: viewedShift.shift ? "Current shift" : "Latest loaded shift" },
@@ -551,11 +565,12 @@ function ReceiptVault() {
             ).map((s) => (
               <button
                 key={s.id}
-                onClick={() => setScope(s.id)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                aria-pressed={scope === s.id}
+                onClick={() => { lookupEpoch.current++; setScope(s.id); }}
+                className={`rounded-lg border px-2 py-2 text-xs sm:px-3 font-medium transition-colors ${
                   scope === s.id
                     ? "border-primary bg-primary/15 text-primary"
-                    : "border-border text-muted-foreground hover:text-foreground"
+                    : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
                 {s.label}
@@ -564,8 +579,8 @@ function ReceiptVault() {
           </div>
 
           {scope === "range" && (
-            <div className="flex flex-wrap items-end gap-2">
-              <div>
+            <div className="flex w-full flex-wrap items-end gap-2">
+              <div className="min-w-0 max-w-full flex-1 basis-28 sm:max-w-44">
                 <Label htmlFor="from-date" className="text-[11px] uppercase text-muted-foreground">
                   From
                 </Label>
@@ -575,10 +590,10 @@ function ReceiptVault() {
                   value={fromDate}
                   max={toDate || undefined}
                   onChange={(e) => setFromDate(e.target.value)}
-                  className="mt-1 h-9 w-40"
+                  className="mt-1 h-9 w-full min-w-0 rounded-lg bg-card px-2"
                 />
               </div>
-              <div>
+              <div className="min-w-0 max-w-full flex-1 basis-28 sm:max-w-44">
                 <Label htmlFor="to-date" className="text-[11px] uppercase text-muted-foreground">
                   To
                 </Label>
@@ -588,7 +603,7 @@ function ReceiptVault() {
                   value={toDate}
                   min={fromDate || undefined}
                   onChange={(e) => setToDate(e.target.value)}
-                  className="mt-1 h-9 w-40"
+                  className="mt-1 h-9 w-full min-w-0 rounded-lg bg-card px-2"
                 />
               </div>
               <HistoryDateNavigation from={fromDate} to={toDate} onChange={range => {
@@ -598,12 +613,12 @@ function ReceiptVault() {
             </div>
           )}
 
-          <p className="ml-auto text-xs text-muted-foreground">
+          <p className="w-full text-xs text-muted-foreground" role="status">
             {scope === "shift"
               ? !viewedShift.checked ? "Checking this branch's shift…"
                 : receiptShift ? `${viewedShift.shift ? "Open" : "Latest loaded"} shift · ${posDisplayDateTime(receiptShift.openedAt)} · ${rows.length} receipts`
                   : "No shift loaded for this branch. Choose Date range or Branch history."
-              : `${rows.length} receipt${rows.length === 1 ? "" : "s"} shown${scope === "all" && !exhausted ? " · more history available below" : ""}`}
+              : `${rows.length} receipt${rows.length === 1 ? "" : "s"} loaded${scope === "all" && !exhausted ? " · more history available below" : ""}`}
           </p>
         </div>
 
@@ -611,152 +626,119 @@ function ReceiptVault() {
         {scope !== "all" && (rangeHistory.loading || rangeHistory.refreshing) && <p role="status" className="text-sm text-muted-foreground">Loading receipts from this branch's selected period…</p>}
         {(scope === "all" ? historyError : rangeHistory.error) && <p role="alert" className="text-sm text-destructive">{scope === "all" ? historyError : rangeHistory.error}</p>}
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <section className="rounded-lg border border-border bg-card">
-            <ScrollArea className="h-[calc(100vh-220px)]">
-              <ul className="divide-y divide-border">
-                {rows.map((s) => (
-                  <li key={s.id}>
-                    <button
-                      onClick={() => setSelectedId(s.id)}
-                      className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2 ${
-                        selected?.id === s.id ? "bg-surface-2" : ""
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="numeric text-sm font-semibold">{s.correctedAt && <span className="mr-2 text-category-2">Corrected</span>}{s.receiptNo}</p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {posDisplayDateTime(new Date(s.createdAt))} · {s.cashier} · {s.lines.length}{" "}
-                          item{s.lines.length > 1 ? "s" : ""}
-                        </p>
-                      </div>
-                      <Badge variant="outline" className="capitalize">
-                        {s.method}
-                      </Badge>
-                      {cloudHistory.has(s.id) && <Badge variant="secondary">Cloud history</Badge>}
-                      <span className="numeric w-20 text-right text-sm font-semibold">
-                        {money(s.total)}
-                      </span>
-                      {s.refunded && (
-                        <Badge variant="outline" className="border-destructive/50 text-destructive">
-                          refunded
-                        </Badge>
-                      )}
-                    </button>
-                  </li>
-                ))}
-                {!rows.length && (
-                  <li className="py-16 text-center text-sm text-muted-foreground">
-                    {scope === "shift"
-                      ? "No receipts on this branch's selected shift."
-                      : "No receipts match this filter."}
-                  </li>
-                )}
-                {scope === "all" && !exhausted && (
-                  <li className="py-3 text-center">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void loadOlder()}
-                      disabled={loadingOlder}
-                    >
-                      {loadingOlder ? "Loading…" : "Load older receipts"}
-                    </Button>
-                  </li>
-                )}
-              </ul>
-            </ScrollArea>
-          </section>
+        <ReceiptHistoryList
+          key={JSON.stringify([currentStore.id, scope, periodFrom, periodTo, query])}
+          rows={rows}
+          cloudHistory={cloudHistory}
+          onSelect={inspect}
+          hasOlder={scope === "all" && !exhausted}
+          loading={scope === "all" ? loadingOlder : rangeHistory.loading}
+          onLoadOlder={() => void loadOlder()}
+          empty={scope === "shift" && !query.trim()
+            ? "No receipts on this branch's selected shift."
+            : "No receipts match this filter."}
+        />
+      </div>
 
-          <aside className="space-y-3">
-            <div className="grid gap-2">
-              {TEMPLATES.filter(t => t.key !== "zreport" || mayViewShiftReport).map((t) => (
-                <button
-                  key={t.key}
-                  onClick={() => setTemplate(t.key)}
-                  className={`flex items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors ${
-                    template === t.key
-                      ? "border-primary bg-primary/15 text-primary"
-                      : "border-border text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <t.icon className="size-4" />
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {mayPrint && <Button className="w-full" disabled={!selected} onClick={print}>
-              <Printer className="size-4" /> Print this template
-            </Button>}
-
-            <div className="grid gap-2 rounded-lg border border-border bg-card p-3">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Bill corrections
-              </p>
-              {isAdmin && (
-                <>
-                  {retryingCorrectionHold && (
-                    <Button
-                      variant="outline"
-                      className="w-full justify-start border-amber-500/60 text-amber-600"
-                      onClick={() => {
-                        setCancelMode("correct");
-                        setCancelOpen(true);
-                      }}
-                    >
-                      <Wrench className="size-4" /> Retry preparing correction
-                    </Button>
-                  )}
-                  {retryingCorrectionAudit && (
-                    <Button
-                      variant="outline"
-                      className="w-full justify-start border-amber-500/60 text-amber-600"
-                      onClick={() => {
-                        setCancelMode("correct");
-                        setCancelOpen(true);
-                      }}
-                    >
-                      <ScrollText className="size-4" /> Retry saving correction audit
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    className="w-full justify-start"
-                    disabled={!selected || selected.refunded}
-                    onClick={openSaleCorrection}
-                  >
-                    <Wrench className="size-4" /> Correct items or amounts
-                  </Button>
-                  <Button
-                    variant="outline"
-                    className="w-full justify-start"
-                    disabled={!selected}
-                    onClick={() => void openPaymentFix()}
-                  >
-                    <Wallet className="size-4" /> Change payment method
-                  </Button>
-                </>
-              )}
-              {mayStartRefund && <Button
-                variant="outline"
-                className="w-full justify-start text-destructive hover:text-destructive"
-                disabled={!selected || (selected.refunded && !hasUncertainRefundSale?.(selected.id, selected))}
-                onClick={() => void openCancel()}
-              >
-                <Ban className="size-4" />
-                {selected && hasUncertainRefundSale?.(selected.id, selected) ? "Confirm saved cancellation" : selected?.refunded ? "Bill already cancelled" : "Cancel this bill"}
+      <Dialog open={!!selected} onOpenChange={open => {
+        if (!open && !cancelBusy && !cancelOpen && !payOpen) setSelectedId(null);
+      }}>
+        <DialogContent className="max-h-[92dvh] min-w-0 overflow-y-auto rounded-xl sm:max-w-3xl"
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            receiptTitle.current?.focus({ preventScroll: true });
+          }}>
+          <DialogHeader>
+            <DialogTitle ref={receiptTitle} tabIndex={-1} className="outline-none">Receipt {selected?.receiptNo}</DialogTitle>
+            {selected && <p className="text-sm text-muted-foreground">
+              {currentStore.name} · {posDisplayDateTime(new Date(selected.createdAt))} · {selected.cashier} · {money(selected.total)}
+              {selected.refunded && <span className="ml-2 text-destructive">Refunded</span>}
+            </p>}
+          </DialogHeader>
+          {selected && isMissedBillReference(selected.receiptNo) && (
+            <p className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">
+              Historical sale entered later. Payments were already received. This bill is outside today's drawer.
+            </p>
+          )}
+          <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+            <div className="min-w-0 space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="receipt-template">Receipt template</Label>
+                <ThemedSelect id="receipt-template" value={template} className="rounded-lg"
+                  onChange={value => setTemplate(value as Template)}
+                  options={TEMPLATES.filter(t => t.value !== "zreport" || mayViewShiftReport)} />
+              </div>
+              {mayPrint && <Button className="w-full" disabled={!selected} onClick={print}>
+                <Printer className="size-4" /> Print this template
               </Button>}
+
+              {(isAdmin || mayStartRefund) && <div className="grid gap-2 rounded-lg border border-border bg-card p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Bill corrections
+                </p>
+                {isAdmin && (
+                  <>
+                    {retryingCorrectionHold && (
+                      <Button
+                        variant="outline"
+                        className="w-full justify-start border-amber-500/60 text-amber-600"
+                        onClick={() => {
+                          setCancelMode("correct");
+                          setCancelOpen(true);
+                        }}
+                      >
+                        <Wrench className="size-4" /> Retry preparing correction
+                      </Button>
+                    )}
+                    {retryingCorrectionAudit && (
+                      <Button
+                        variant="outline"
+                        className="w-full justify-start border-amber-500/60 text-amber-600"
+                        onClick={() => {
+                          setCancelMode("correct");
+                          setCancelOpen(true);
+                        }}
+                      >
+                        <ScrollText className="size-4" /> Retry saving correction audit
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      className="w-full justify-start"
+                      disabled={!selected || selected.refunded}
+                      onClick={openSaleCorrection}
+                    >
+                      <Wrench className="size-4" /> Correct items or amounts
+                    </Button>
+                    {can("can_edit_tenders") && <Button
+                      variant="outline"
+                      className="w-full justify-start"
+                      disabled={!selected}
+                      onClick={() => void openPaymentFix()}
+                    >
+                      <Wallet className="size-4" /> Change payment method
+                    </Button>}
+                  </>
+                )}
+                {mayStartRefund && <Button
+                  variant="outline"
+                  className="w-full justify-start text-destructive hover:text-destructive"
+                  disabled={!selected || (selected.refunded && !hasUncertainRefundSale?.(selected.id, selected))}
+                  onClick={() => void openCancel()}
+                >
+                  <Ban className="size-4" />
+                  {selected && hasUncertainRefundSale?.(selected.id, selected) ? "Confirm saved cancellation" : selected?.refunded ? "Bill already cancelled" : "Cancel this bill"}
+                </Button>}
+              </div>}
               <RefundApprovalRecovery sale={selected} branchId={currentStore.id} />
             </div>
-
             <div className="overflow-hidden rounded-lg border border-border bg-white">
               {selected && previewHtml ? (
                 <iframe
                   key={`${selected.id}-${template}`}
                   title="Receipt preview"
                   srcDoc={previewHtml}
-                  className="h-[520px] w-full"
+                  className="block h-[clamp(18rem,55dvh,34rem)] w-full"
                 />
               ) : (
                 <p className="p-10 text-center text-sm text-muted-foreground">
@@ -766,11 +748,11 @@ function ReceiptVault() {
                 </p>
               )}
             </div>
-          </aside>
-        </div>
-      </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-      <Dialog open={cancelOpen} onOpenChange={open => { if (!cancelBusy) setCancelOpen(open); }}>
+      <Dialog open={cancelOpen && !!selected} onOpenChange={open => { if (!cancelBusy) setCancelOpen(open); }}>
         <DialogContent className={cancelMode === "correct" ? "max-h-[90dvh] overflow-y-auto sm:max-w-3xl" : undefined}>
           <DialogHeader>
             <DialogTitle>
@@ -797,19 +779,29 @@ function ReceiptVault() {
                   ))}
                 </div>}
               </div>
-              {correctionLines.map((line,index) => <div key={index} className="grid gap-2 rounded-md border p-3 sm:grid-cols-[1fr_80px_100px_110px_auto]">
+              {correctionLines.map((line,index) => <div key={index} className="grid gap-2 rounded-md border p-3 md:grid-cols-[minmax(0,1fr)_80px_100px_140px_auto]">
                 <div><p className="text-sm font-medium">{line.name}</p><p className="text-xs text-muted-foreground">{money(line.price)} each</p></div>
                 <div><Label htmlFor={`correction-qty-${index}`}>Qty</Label><Input id={`correction-qty-${index}`} type="number" min="0.001" step="any" value={line.qty} onChange={event => {
                   const qty = Number(event.target.value);
                   setCorrectionLines(lines => lines.map((item,i) => i === index ? {...item,qty,couponDiscount:item.couponDiscount && item.qty > 0 ? r2(item.couponDiscount / item.qty * qty) : item.couponDiscount} : item));
                 }} /></div>
                 <div><Label htmlFor={`correction-discount-${index}`}>Discount</Label><Input id={`correction-discount-${index}`} type="number" min="0" step="0.01" value={line.discount} onChange={event => setCorrectionLines(lines => lines.map((item,i) => i === index ? {...item,discount:Number(event.target.value)} : item))} /></div>
-                <div><Label htmlFor={`correction-type-${index}`}>Type</Label><select id={`correction-type-${index}`} className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={line.discountType ?? "amount"} onChange={event => setCorrectionLines(lines => lines.map((item,i) => i === index ? {...item,discount:0,discountType:event.target.value as DiscountType} : item))}><option value="percent">Percentage</option><option value="amount">Amount/unit</option></select></div>
+                <div>
+                  <Label htmlFor={`correction-type-${index}`}>Type</Label>
+                  <ThemedSelect id={`correction-type-${index}`} className="rounded-lg" disabled={cancelBusy}
+                    value={line.discountType ?? "amount"}
+                    onChange={value => setCorrectionLines(lines => lines.map((item, i) =>
+                      i === index ? { ...item, discount: 0, discountType: value as DiscountType } : item))}
+                    options={[{ value: "percent", label: "Percentage" }, { value: "amount", label: "Amount/unit" }]} />
+                </div>
                 <Button variant="outline" onClick={() => setCorrectionLines(lines => lines.filter((_,i) => i !== index))}>Remove</Button>
               </div>)}
               <div className="flex flex-wrap items-end gap-2">
                 <div><Label htmlFor="correction-bill-discount">Whole-bill discount</Label><Input id="correction-bill-discount" type="number" min="0" step="0.01" value={correctionDiscount} onChange={event => setCorrectionDiscount(Number(event.target.value))} /></div>
-                <select aria-label="Whole-bill discount type" className="h-9 rounded-md border bg-background px-2 text-sm" value={correctionDiscountType} onChange={event => {setCorrectionDiscountType(event.target.value as DiscountType);setCorrectionDiscount(0);}}><option value="amount">Amount</option><option value="percent">Percentage</option></select>
+                <ThemedSelect ariaLabel="Whole-bill discount type" className="w-36 rounded-lg"
+                  value={correctionDiscountType} disabled={cancelBusy}
+                  onChange={value => { setCorrectionDiscountType(value as DiscountType); setCorrectionDiscount(0); }}
+                  options={[{ value: "amount", label: "Amount" }, { value: "percent", label: "Percentage" }]} />
                 <p className="text-sm font-semibold">Corrected total: {money(selected ? billCorrectionTotals(selected,correctionLines,correctionDiscount,correctionDiscountType).total : 0)}</p>
               </div>
               <p className="text-xs text-muted-foreground">Recorded payment stays {money(selected?.paid ?? 0)}. This correction does not collect or refund money.</p>
@@ -846,7 +838,7 @@ function ReceiptVault() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={payOpen} onOpenChange={setPayOpen}>
+      <Dialog open={payOpen && !!selected} onOpenChange={setPayOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Correct payment on {selected?.receiptNo}</DialogTitle>

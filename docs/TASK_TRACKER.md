@@ -11509,6 +11509,11 @@ For item-based gifts, let staff choose both quantities, the qualifying product a
 
 Replace the separate always-open promotion type gallery and six-column rule table with the same single-column list used by clearance campaigns. When empty, show a direct Create new promotion rule action. Keep all six creation paths, the Point Rules shortcut, item and offer details, date windows, status, pause/resume, editing, and confirmed removal accessible. Respect staff visibility restrictions and personal field choices. Verify empty, populated, scheduled, ended, paused, and denied states on desktop and phone. Keep this display change separate from checkout, persistence and campaign activation. Track deployed and installed verification separately in the Beta PR.
 
+### 12 December — Receipt history and shared performance
+
+- Use the available page for the branch receipt list. Scroll the list independently as bills accumulate, keep search and date filters available and use rounded, themed menus. Retain existing previews, correction, cancellation, reprint and history-only permission rules. Check long histories, narrow screens and navigation with an isolated preview before Beta acceptance.
+- Check shared app and database work beyond Inventory and Approvals. Distinguish local measurements from hosted timings. Keep scope, audit, sync and approval protections unchanged. No live schema changes or deployments approved.
+
 ### 12 December — Missing clearance catalogue items
 
 Match Inventory for the selected branch or cluster even at zero or negative stock. The archived, non-deleted example from Production was visible in Inventory and missing in both clearance search and the hosted matcher. Check manual and Excel selection, save and reopen, archived status, duplicate selection, deleted products and out-of-scope locations. Keep checkout, gift eligibility, stock and archive state unchanged. Track migration, Beta acceptance and Production release separately.
