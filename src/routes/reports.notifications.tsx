@@ -19,7 +19,7 @@ import { TablePagination, usePagination } from "@/platforms/web/components/pos/T
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/pos-auth";
 import { usePos } from "@/lib/pos-store";
-import { humanizeText } from "@/lib/human-readable";
+import { lazyTextHumanizer } from "@/lib/human-readable";
 import {
   EVENT_CATALOG,
   EVENT_LABELS,
@@ -66,6 +66,7 @@ function NotificationsReport() {
     () => ({ stores, products: state.products, members: state.members, sales: state.sales }),
     [stores, state.products, state.members, state.sales],
   );
+  const eventText = useMemo(() => lazyTextHumanizer(refs), [refs]);
   const [rows, setRows] = useState<ActivityEvent[]>([]);
   const [type, setType] = useState("all");
   const [severity, setSeverity] = useState("all");
@@ -240,8 +241,8 @@ function NotificationsReport() {
                     when(row.createdAt),
                     EVENT_LABELS[row.type] ?? row.type,
                     row.severity,
-                    humanizeText(row.title, refs),
-                    humanizeText(row.message ?? "", refs),
+                    eventText(row.title),
+                    eventText(row.message ?? ""),
                     row.actorName || "System",
                     row.terminalName || "",
                     stores.find((store) => store.id === row.storeId)?.name ?? row.storeId,
@@ -305,9 +306,9 @@ function NotificationsReport() {
                       </span>
                     </TableCell>
                     <TableCell className="text-sm">
-                      <p className="font-medium">{humanizeText(r.title, refs)}</p>
+                      <p className="font-medium">{eventText(r.title)}</p>
                       {r.message && (
-                        <p className="text-muted-foreground">{humanizeText(r.message, refs)}</p>
+                        <p className="text-muted-foreground">{eventText(r.message)}</p>
                       )}
                     </TableCell>
                     <TableCell className="text-sm">

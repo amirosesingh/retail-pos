@@ -24,6 +24,12 @@ export function humanizeText(value: string, refs: FriendlyReferences): string {
   return createTextHumanizer(refs)(value);
 }
 
+/** Defer the lookup until a visible field needs it. Keep it within this set of references. */
+export function lazyTextHumanizer(refs: FriendlyReferences): (value: string) => string {
+  let resolve: ((value: string) => string) | undefined;
+  return (value) => (resolve ??= createTextHumanizer(refs))(value);
+}
+
 /** Build the catalogue lookup once for a feed, rather than once per rendered line. */
 export function createTextHumanizer(refs: FriendlyReferences): (value: string) => string {
   const replacements = [

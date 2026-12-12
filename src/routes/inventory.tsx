@@ -52,14 +52,13 @@ import { useVisibility } from "@/lib/ui-visibility";
 import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { clusterAvailableStockLocations } from "@/lib/all-shops-stock";
 import { branchInventoryArchived, branchInventoryCounts } from "@/lib/inventory-branch-view";
-import { currentBranchStockColumnQuantity, inventoryColumnsMatch } from "@/lib/inventory-column-filter";
+import { activeInventoryColumns, currentBranchStockColumnQuantity, inventoryColumnsMatch } from "@/lib/inventory-column-filter";
 import { negativeStockProducts } from "@/lib/inventory-negative-stock";
 import { displayedStockQuantity } from "@/lib/stock-quantity-display";
 import { companyStoreScope } from "@/lib/company-store-scope";
 import { sameBranchId } from "@/lib/branch-id";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { Switch } from "@/components/ui/switch";
-import { BulkImportDialog } from "@/platforms/web/components/pos/BulkImportDialog";
 import { MergeProductsDialog } from "@/platforms/web/components/pos/MergeProductsDialog";
 import { loadProductMergeClient } from "@/lib/stock-history-product-merge-browser";
 import type { StockHistoryProductMergeRequest } from "@/lib/stock-history-product-merge";
@@ -101,6 +100,35 @@ import { InventoryDatabaseCatalogue } from "@/platforms/web/components/pos/Inven
 import { catalogueCountLocations } from "@/lib/inventory-catalogue-locations";
 import { totalUnitCost } from "@/lib/total-unit-cost";
 import { TotalUnitCostDialog } from "@/platforms/web/components/pos/TotalUnitCostDialog";
+
+// The spreadsheet reader is large. Load it only when an authorized operator
+// opens Import, and let a cancelled or failed download be retried from the menu.
+const loadImporter = () => import("@/platforms/web/components/pos/BulkImportDialog");
+
+function InventoryImportDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+  const [module, setModule] = useState<Awaited<ReturnType<typeof loadImporter>> | null>(null);
+  useEffect(() => {
+    let current = true;
+    void loadImporter().then(
+      loaded => { if (current) setModule(loaded); },
+      error => {
+        if (!current) return;
+        onOpenChange(false);
+        notifyError(error, "Loading Excel import");
+      },
+    );
+    return () => { current = false; };
+  }, [onOpenChange]);
+  if (module) return <module.BulkImportDialog open onOpenChange={onOpenChange} />;
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Loading Excel import…</DialogTitle></DialogHeader>
+        <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export const Route = createFileRoute("/inventory")({
   head: () => ({
@@ -194,7 +222,18 @@ function Inventory() {
   const [variantCost, setVariantCost] = useState("");
   const [variantPrice, setVariantPrice] = useState("");
   const [selectedIds, setSelected] = useState<string[]>([]);
-  const selected = useMemo(() => selectedIds.filter(id => state.products.some(product => product.id === id && catalogueVisible(product, state.currentStoreId))), [selectedIds, state.products, catalogueVisible, state.currentStoreId]);
+  const catalogProducts = useMemo(
+    () =>
+      state.products.filter((product) =>
+        catalogueVisible(product, state.currentStoreId),
+      ),
+    [state.products, catalogueVisible, state.currentStoreId],
+  );
+  const selected = useMemo(() => {
+    if (!selectedIds.length) return [];
+    const available = new Set(catalogProducts.map(product => product.id));
+    return selectedIds.filter(id => available.has(id));
+  }, [selectedIds, catalogProducts]);
   useEffect(() => { setSelected([]); }, [state.currentStoreId]);
   const [expandedProducts, setExpandedProducts] = useState<string[]>([]);
   const [importOpen, setImportOpen] = useState(false);
@@ -296,38 +335,44 @@ function Inventory() {
   const searchingBothViews = currentStockColumnQuantity !== null || searchingProducts;
   const rows = useMemo(() => {
     const needle = normaliseProductSearchText(settledQuery);
-    return state.products.filter((p) => {
-      if (!catalogueVisible(p, state.currentStoreId)) return false;
+    const columns = activeInventoryColumns(columnFilters);
+    const searchCodes = needle || skuNeedle || columns.has("Product");
+    const checkMargin = minMargin !== "" || columns.has("Margin");
+    const otherStores = columns.has("Other stores")
+      ? companyStoreScope(stockStores, currentStore.id).filter(store =>
+          !sameBranchId(store.id, currentStore.id) && store.active !== false)
+      : [];
+    return catalogProducts.filter((p) => {
       if (!searchingBothViews && branchInventoryArchived(p, state.currentStoreId) !== showArchived) return false;
       const offer = saleOffers.get(p.id);
       if (saleOnly && !offer) return false;
       const sellingPrice = offer && !upToOffer(offer) ? itemSalePrice(p.price, offer.value!) : p.price;
-      const margin = inventoryUnitMargin(p, state.settings.integrations.totalUnitCost, sellingPrice);
       if (catFilter !== "all" && p.category !== catFilter) return false;
       if (groupFilter !== "all" && (p.group ?? "") !== groupFilter) return false;
       if (subFilter !== "all" && (p.subCategory ?? "") !== subFilter) return false;
-      const codes = productCodes(p);
+      const codes = searchCodes ? productCodes(p) : [];
       if (skuNeedle && !codes.some(code => code.includes(skuNeedle))) return false;
-      const branchStock = stockAt(p, state.currentStoreId);
-      if (Object.values(columnFilters).some(value => value.trim())) {
-      const sources = companyStoreScope(stockStores, currentStore.id).filter(store =>
-        !sameBranchId(store.id, currentStore.id) && store.active !== false && catalogueVisible(p, store.id) && stockAt(p, store.id) > 0);
-      const unitCost = totalUnitCost(p.cost, p.id, state.settings.integrations.totalUnitCost);
-      const columnValues: Record<string, string> = {
-        Product: `${p.name} ${codes.join(" ")}`,
-        Category: p.category,
-        "Sub-category": p.subCategory || "—",
-        "Purchase Cost": `${Number.isFinite(p.cost) ? `${p.cost} ${money(p.cost)}` : "—"} ${needsCostReview(p.cost) ? "Review" : ""}`,
-        "Total Unit Cost": `${unitCost === null ? "—" : `${unitCost} ${money(unitCost)}`} ${state.settings.integrations.totalUnitCost?.overrides?.[p.id] ? "Custom" : "Default"}`,
-        Price: `${sellingPrice} ${money(sellingPrice)}`,
-        Margin: margin === null ? "—" : `${Math.round(margin)}%`,
-        [`Stock · ${currentStore.code}`]: `${branchStock} in stock${branchStock < 0 ? " Negative stock" : ""}`,
-        "Other stores": sources.length ? `Other Sources: ${sources.length} Total Available: ${sources.reduce((sum, store) => sum + stockAt(p, store.id), 0)} ${p.unit ?? "pcs"} ${sources.map(store => `${store.name} ${store.code} ${stockAt(p, store.id)}`).join(" ")}` : "No available sources",
-      };
-      if (!inventoryColumnsMatch(columnValues, columnFilters, {
-        [`Stock · ${currentStore.code}`]: branchStock,
-        "Other stores": displayedStockQuantity(sources.reduce((sum, store) => sum + stockAt(p, store.id), 0)),
-      })) return false;
+      const branchStock = stockFilter !== "all" || columns.size ? stockAt(p, state.currentStoreId) : 0;
+      const margin = checkMargin ? inventoryUnitMargin(p, state.settings.integrations.totalUnitCost, sellingPrice) : null;
+      if (columns.size) {
+        const sources = otherStores.filter(store => catalogueVisible(p, store.id) && stockAt(p, store.id) > 0);
+        const available = sources.reduce((sum, store) => sum + stockAt(p, store.id), 0);
+        const unitCost = columns.has("Total Unit Cost") ? totalUnitCost(p.cost, p.id, state.settings.integrations.totalUnitCost) : null;
+        const columnValues: Record<string, string> = {
+          Product: columns.has("Product") ? `${p.name} ${codes.join(" ")}` : "",
+          Category: p.category,
+          "Sub-category": p.subCategory || "—",
+          "Purchase Cost": columns.has("Purchase Cost") ? `${Number.isFinite(p.cost) ? `${p.cost} ${money(p.cost)}` : "—"} ${needsCostReview(p.cost) ? "Review" : ""}` : "",
+          "Total Unit Cost": columns.has("Total Unit Cost") ? `${unitCost === null ? "—" : `${unitCost} ${money(unitCost)}`} ${state.settings.integrations.totalUnitCost?.overrides?.[p.id] ? "Custom" : "Default"}` : "",
+          Price: columns.has("Price") ? `${sellingPrice} ${money(sellingPrice)}` : "",
+          Margin: margin === null ? "—" : `${Math.round(margin)}%`,
+          [`Stock · ${currentStore.code}`]: `${branchStock} in stock${branchStock < 0 ? " Negative stock" : ""}`,
+          "Other stores": sources.length ? `Other Sources: ${sources.length} Total Available: ${available} ${p.unit ?? "pcs"} ${sources.map(store => `${store.name} ${store.code} ${stockAt(p, store.id)}`).join(" ")}` : "No available sources",
+        };
+        if (!inventoryColumnsMatch(columnValues, columnFilters, {
+          [`Stock · ${currentStore.code}`]: branchStock,
+          "Other stores": displayedStockQuantity(available),
+        })) return false;
       }
       if (stockFilter === "in" && branchStock <= 0) return false;
       if (stockFilter === "out" && branchStock !== 0) return false;
@@ -344,8 +389,8 @@ function Inventory() {
         .join(" ")} ${p.category} ${p.group ?? ""} ${p.subCategory ?? ""}`).includes(needle);
     });
   }, [
-    state.products,
-    state.settings,
+    catalogProducts,
+    state.settings.integrations.totalUnitCost,
     catalogueVisible,
     state.currentStoreId,
     showArchived,
@@ -369,8 +414,8 @@ function Inventory() {
   ]);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
   const selectedProducts = useMemo(
-    () => state.products.filter((p) => selectedSet.has(p.id)),
-    [state.products, selectedSet],
+    () => selectedSet.size ? catalogProducts.filter((p) => selectedSet.has(p.id)) : [],
+    [catalogProducts, selectedSet],
   );
   const pager = usePagination(rows, 25);
   const duplicatePager = usePagination(duplicateRows, 10);
@@ -397,21 +442,19 @@ function Inventory() {
     navigate({ to: "/transfers", search: { items: selected.join(","), kind } });
   }
 
-  const catalogProducts = useMemo(
-    () =>
-      state.products.filter((product) =>
-        catalogueVisible(product, state.currentStoreId),
-      ),
-    [state.products, catalogueVisible, state.currentStoreId],
+  const costReviewCount = useMemo(
+    () => showMoney ? catalogProducts.filter(product =>
+      needsCostReview(product.cost) && branchInventoryArchived(product, currentStore.id) === showArchived).length : 0,
+    [showMoney, catalogProducts, currentStore.id, showArchived],
   );
-  const costReviewCount = catalogProducts.filter(product => branchInventoryArchived(product, currentStore.id) === showArchived && needsCostReview(product.cost)).length;
   const branchCounts = useMemo(() => branchInventoryCounts(catalogProducts, currentStore.id), [catalogProducts, currentStore.id]);
   const lowStockCount = useMemo(() => catalogProducts.filter(product => isLowStock(stockAt(product, currentStore.id), product.reorderLevel)).length, [catalogProducts, currentStore.id]);
   const negativeProducts = useMemo(() => negativeStockProducts(catalogProducts, currentStore.id, catalogueVisible), [catalogProducts, currentStore.id, catalogueVisible]);
   const negativePager = usePagination(negativeProducts, 10);
-  const negativeWarningCount = searchingBothViews
+  const negativeWarningCount = useMemo(() => searchingBothViews
     ? rows.filter(product => stockAt(product, currentStore.id) < 0).length
-    : (showArchived ? branchCounts.negative : 0);
+    : (showArchived ? branchCounts.negative : 0),
+  [searchingBothViews, rows, currentStore.id, showArchived, branchCounts.negative]);
   const metrics = useMemo(
     () => inventoryMetrics(catalogProducts, currentStore.id),
     [catalogProducts, currentStore.id],
@@ -1469,7 +1512,7 @@ function Inventory() {
           />
         </div>
       </div>
-      {canBulk && <BulkImportDialog open={importOpen} onOpenChange={setImportOpen} />}
+      {canBulk && importOpen && <InventoryImportDialog onOpenChange={setImportOpen} />}
       {canMerge && (
         <MergeProductsDialog
           open={mergeOpen}

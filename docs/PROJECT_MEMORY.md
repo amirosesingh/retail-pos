@@ -2435,6 +2435,10 @@ The shared Beta Inventory compact totals and branch verification dialog were che
 
 For per-item clearance, managers enter or import each item's maximum. The campaign editor shows a searchable catalogue and a selected-items table with distinct barcode, name and SKU columns. Cashiers see the applicable maximum and their chosen rate on the cart line.
 
+The owner wants faster web screens and a preview of the new Approvals and Inventory layouts first. Keep full audit evidence available, show each important fact once, distinguish decision from use and follow personal themes. Maintain current branch, staff and approval boundaries.
+
+Keep the existing Inventory and Approvals workflows available through the simpler design. Authorized staff retain purchase cost, total unit cost and margin. Show available stock from eligible locations in the same cluster separately from current stock. Preserve the complete bill, requested and granted amounts, editable item and bill discounts, total or extra controls where applicable and the exact-bill clearance rule.
+
 The Marketing campaign workspace follows the full-page preview, with real campaign settings, selected items, clearance approval preview and save controls. Display the existing promotion types and free-item offers for both minimum spending and qualifying purchases. Continue to use the existing marketing permission and receipt workflow.
 
 Item-based gifts have configurable buy and free quantities and may award the same product or a different one. Show the operator the difference between a single award and repeating for each full set.

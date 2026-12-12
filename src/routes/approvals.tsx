@@ -13,7 +13,7 @@ import { ApprovalDiscountReview } from "@/platforms/web/components/pos/ApprovalD
  * authenticated. Everything decided here is written to the authorisation log.
  */
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Clock3, Eye, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -27,7 +27,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { notifyError } from "@/lib/notify";
 import { usePosOptional } from "@/lib/pos-store";
-import { humanizeText } from "@/lib/human-readable";
+import { lazyTextHumanizer } from "@/lib/human-readable";
 import { getPosCallerAuth } from "@/lib/pos-caller-auth";
 import {
   cancelAuthorizationRequest,
@@ -165,6 +165,12 @@ function ApprovalsPage() {
   const [amountInvalid, setAmountInvalid] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [openRequestId, setOpenRequestId] = useState<string | null>(null);
+  const displayText = useMemo(() => lazyTextHumanizer({
+    stores: pos?.stores,
+    products: pos?.state.products,
+    members: pos?.state.members,
+    sales: pos?.state.sales,
+  }), [pos?.stores, pos?.state.products, pos?.state.members, pos?.state.sales]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const loadSequence = useRef(0);
@@ -383,13 +389,15 @@ function ApprovalsPage() {
         <div role="region" aria-label="Approval requests" tabIndex={rows.length ? 0 : undefined} className="no-scrollbar max-h-[65dvh] space-y-3 overflow-y-auto overscroll-contain scroll-smooth motion-reduce:scroll-auto">
         {rows.map((row) => {
           const mine = !!me && row.requestedBy.toLowerCase() === me.id.toLowerCase();
-          const payload = approvalDisplayFields(row.payload ?? {});
+          const reviewing = openRequestId === row.id;
+          const payload = reviewing ? approvalDisplayFields(row.payload ?? {}) : [];
+          const discounts = reviewing ? ticketDiscounts(row.payload) : [];
           const outcome = approvalOutcome(row);
           const decisionText = approvalDecisionText(row);
           return (
             <div key={row.id}>
               <Dialog
-                open={openRequestId === row.id}
+                open={reviewing}
                 onOpenChange={(open) => setOpenRequestId(open ? row.id : null)}
               >
                 <Card>
@@ -449,7 +457,7 @@ function ApprovalsPage() {
                     </div>
                   </CardContent>
                 </Card>
-                <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+                {reviewing && <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
                   <DialogHeader className="shrink-0 px-5 pb-4 pt-5 pr-12 sm:px-6 sm:pr-12">
                     <DialogTitle>
                       {AUTH_ACTION_LABEL[row.actionKey] ?? row.actionKey} · {row.status}
@@ -508,12 +516,7 @@ function ApprovalsPage() {
                           <div key={k} className="contents">
                             <dt className="text-muted-foreground">{k.replace(/_/g, " ")}</dt>
                             <dd className="min-w-0 break-words font-medium [overflow-wrap:anywhere]">
-                              {humanizeText(String(v), {
-                                stores: pos?.stores,
-                                products: pos?.state.products,
-                                members: pos?.state.members,
-                                sales: pos?.state.sales,
-                              })}
+                              {displayText(String(v))}
                             </dd>
                           </div>
                         ))}
@@ -559,10 +562,10 @@ function ApprovalsPage() {
                             </div>
                             {row.payload.discount_scope === "clearance" ? (
                               <p className="self-center text-sm">Approve this bill as shown, or decline so the cashier can change the discounts.</p>
-                            ) : ticketDiscounts(row.payload).length > 0 ? (
+                            ) : discounts.length > 0 ? (
                               <div className="space-y-2">
                                 <p className="text-xs font-semibold">Discounts on this bill</p>
-                                {ticketDiscounts(row.payload).map((entry) => (
+                                {discounts.map((entry) => (
                                   <div key={entry.index} className="space-y-1">
                                     <Label
                                       htmlFor={`discount-${row.id}-${entry.index}`}
@@ -728,7 +731,7 @@ function ApprovalsPage() {
                       </p>
                     )}
                   </div>
-                </DialogContent>
+                </DialogContent>}
               </Dialog>
             </div>
           );

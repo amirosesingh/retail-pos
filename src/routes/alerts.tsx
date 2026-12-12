@@ -30,7 +30,7 @@ import { useAuth } from "@/lib/pos-auth";
 import { usePos } from "@/lib/pos-store";
 import { cn } from "@/lib/utils";
 import { notifyError } from "@/lib/notify";
-import { friendlyReference, humanizeText } from "@/lib/human-readable";
+import { friendlyReference, lazyTextHumanizer } from "@/lib/human-readable";
 import {
   APP_RESUME_EVENT,
   CONNECTIVITY_RESTORED_EVENT,
@@ -156,7 +156,7 @@ function AlertsHistory() {
     [stores, state.products, state.members, state.sales],
   );
   const branchName = (id: string) => storeNames.get(id) ?? "Unknown branch";
-  const eventText = (value: string) => humanizeText(value, refs);
+  const eventText = useMemo(() => lazyTextHumanizer(refs), [refs]);
   if (!mayViewAudit)
     return (
       <AppShell>
