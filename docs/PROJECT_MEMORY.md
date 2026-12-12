@@ -2443,6 +2443,8 @@ Promotion rules share the clearance campaign list layout. Start with Create new 
 
 Clearance catalogue membership is independent of quantity. Show matching archived items in the selected catalogue and allow managers to plan clearance for them. Selection and save never unarchive a product, adjust stock or waive checkout restrictions. Continue to exclude deleted and out-of-scope products.
 
+The owner wants a higher clearance selection limit. Retain one campaign and one decision per item limit. The 5,000-item proposal must preserve smaller campaigns and avoid unreadable settings on older clients. Track client readiness separately from campaign activation.
+
 For clearance, match Inventory's verified purchase receipts at the actual receiving branch and its cluster. A purchase reference or a zero balance alone does not establish membership. Keep ordinary checkout and native replication rules separate.
 
 Clearance Excel matching compares wrapped names in the same single-line form as the workbook reader. Preserve stored names and reject different names or ambiguous matches. Verify the full Inventory catalogue, including archived items, before promoting this change.

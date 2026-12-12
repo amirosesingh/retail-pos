@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { clearanceBreaches } from "../../electron/shared/clearance-approval.mjs";
 import type { ClearanceEdit } from "@/lib/clearance-campaign";
 import { itemSalePrice } from "@/lib/item-sales";
@@ -12,7 +12,26 @@ export function ClearanceCashierPreview({ items, value }: Props) {
   const [product, setProduct] = useState("");
   const [manual, setManual] = useState("0");
   const [coupon, setCoupon] = useState("0");
-  const item = items.find((p) => p.id === product) ?? items[0];
+  const [query, setQuery] = useState("");
+  const shortlist = useMemo(() => {
+    if (items.length <= 50) return items;
+    const needle = query.trim().toLowerCase();
+    if (!needle) return items.slice(0, 50);
+    // An exact scan must win even if many names or codes contain the same digits.
+    const exact: ClearanceTableItem[] = [];
+    const partial: ClearanceTableItem[] = [];
+    for (const p of items) {
+      const codes = [p.barcode?.toLowerCase(), p.sku?.toLowerCase()];
+      if (codes.includes(needle)) exact.push(p);
+      else if (
+        partial.length < 50 &&
+        (p.name.toLowerCase().includes(needle) || codes.some((code) => code?.includes(needle)))
+      )
+        partial.push(p);
+    }
+    return [...exact, ...partial].slice(0, 50);
+  }, [items, query]);
+  const item = shortlist.find((p) => p.id === product) ?? shortlist[0];
   const limit =
     value.mode === "item_limits" ? value.itemLimits?.[item?.id.toLowerCase()] : value.percent;
   const fixed = value.mode === "fixed";
@@ -63,8 +82,24 @@ export function ClearanceCashierPreview({ items, value }: Props) {
           Try this offer on a $100 item. The coupon uses the original price.
         </p>
       </div>
+      {items.length > 50 && (
+        <label className="block">
+          Find a preview item · first 50 matches
+          <Input
+            type="search"
+            placeholder="Name, barcode or SKU"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setProduct("");
+            }}
+          />
+        </label>
+      )}
       {!item ? (
-        <p className="text-sm">Add an item to check its approval limit.</p>
+        <p className="text-sm">
+          {items.length ? "No matching preview item." : "Add an item to check its approval limit."}
+        </p>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-[2fr_1fr_1fr]">
@@ -75,7 +110,7 @@ export function ClearanceCashierPreview({ items, value }: Props) {
                 value={item.id}
                 onChange={(event) => setProduct(event.target.value)}
               >
-                {items.map((p) => (
+                {shortlist.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} · {p.barcode || p.sku || p.id}
                   </option>
