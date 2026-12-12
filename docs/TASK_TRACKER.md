@@ -11493,6 +11493,10 @@ PR #540 merged into Beta at 2574dfce. On Beta Demo Shop, hosted Inventory showed
 
 The reviewed web sale writer and the Windows local SQL Server writer both refused a sale one percentage point over the cap when a coupon was added. With an exact manager approval, each saved one sale and payment. A retry preserved the receipt and stock movement. The hosted database tests also covered a revoked cashier, a revoked manager, campaign edits during checkout and pre-existing bookings. Scoped tax and cash rounding to zero passed on Windows. Desktop and phone-sized previews showed the fixed price and the cashier-selected rate. Shared Beta schema application, hosted cashier acceptance and installed-till acceptance are separate rollout steps.
 
+### 12 December — Shared sales report reads
+
+Reduce unnecessary records read for each requested business day across receipts, dashboard, shifts and reports. Preserve branch restrictions, time zone, exact filters, pagination and live refresh. Test fractional seconds and time changes. A smaller read does not establish hosted latency or change the database schema.
+
 ## 12 December 2026 — Clearance item selection and Excel imports
 
 Use a campaign-wide rate only for fixed or uniform up-to clearance. Show each item’s approval limit on scan. Keep catalogue suggestions behind search, show five rows at a time and align barcode, product name, SKU and item rate. Verify removing and adding items, per-item imports and mixed-rate carts. Check that current Excel templates preserve identifiers and row-specific error messages across catalogue, receiving, transfer and stock count. Track deployed and installed acceptance separately in the Beta PR.
