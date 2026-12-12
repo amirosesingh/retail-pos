@@ -171,14 +171,14 @@ async function exercise(browser, assets, width, height) {
     console.error(String(e).slice(0, 300));
   });
   await page.route("**/*", (r) =>
-    r.request().url() === "http://inventory.test/"
+    r.request().url() === "https://inventory.test/"
       ? r.fulfill({
           contentType: "text/html",
           body: '<!doctype html><meta name="viewport" content="width=device-width"><div id="root"></div>',
         })
       : r.abort(),
   );
-  await page.goto("http://inventory.test/");
+  await page.goto("https://inventory.test/");
   await page.evaluate(fixture);
   await page.addStyleTag({ content: assets.css });
   await page.addScriptTag({ content: assets.js });
@@ -256,6 +256,14 @@ async function exercise(browser, assets, width, height) {
     await expect(rows.first()).toContainText("Orchid jersey");
     await click("Clear all");
     await page.getByTitle("Show archived").click();
+    const restore = button("Restore shared product status");
+    await expect(restore).toBeVisible();
+    assert.ok(
+      await restore.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
+      ),
+    );
+    await snap("archived");
     await expect(rows).toHaveCount(2);
     await page.getByTitle("Show active").click();
     await expect(rows).toHaveCount(25);
@@ -290,6 +298,11 @@ async function exercise(browser, assets, width, height) {
     await expect(page.getByText(/South/).first()).toBeVisible();
     await expect(page.getByText(/Unrelated/)).toHaveCount(0);
     await page.keyboard.press("Escape");
+    await click("Inventory actions");
+    await page.getByRole("menuitem", { name: "Verify catalogue totals" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Verify catalogue totals");
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await click("Inventory actions");
     const menu = page.getByRole("menu");
     await page.waitForTimeout(260);

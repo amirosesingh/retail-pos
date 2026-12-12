@@ -1227,7 +1227,8 @@ function InventoryPage() {
             <Button variant={activeCount?"secondary":"outline"} aria-label="Advanced product filters" onClick={()=>setAdvanced(true)}><SlidersHorizontal/> Filters{activeCount?` (${activeCount})`:""}</Button>
             <div ref={setColumnControlsTarget} className="inv-view"/>
             {canExport&&<Button variant="outline" aria-label="Export to Excel" disabled={!inventoryReady||pendingSearch} onClick={()=>setExportOpen(true)}><Download/><span className="hidden xl:inline">Export</span> Excel</Button>}
-            <DropdownMenu>
+            {/* Actions can open a modal. Only the destination dialog should lock background clicks. */}
+            <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild><Button variant="outline" aria-label="Inventory actions"><MoreHorizontal/>Actions</Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="inventory-actions-menu max-h-[min(80dvh,var(--radix-dropdown-menu-content-available-height))] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl p-2">
                 {(canBulk||canExport)&&<DropdownMenuLabel>Excel</DropdownMenuLabel>}
@@ -1469,13 +1470,15 @@ function InventoryPage() {
                       <Button
                         size="sm"
                         variant="outline"
+                        aria-label="Restore shared product status"
+                        title="Restore shared product status"
                         onClick={() =>
                           void restoreProducts([p.id]).catch((error) =>
                             notifyError(error, "Restoring product"),
                           )
                         }
                       >
-                        Restore shared product status
+                        Restore globally
                       </Button>
                     )}
                   </TableCell>

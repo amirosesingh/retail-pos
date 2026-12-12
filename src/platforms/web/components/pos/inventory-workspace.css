@@ -167,7 +167,7 @@
 .inventory-results .inventory-actions {
   white-space: nowrap;
 }
-.inventory-results .inventory-actions button {
+.inventory-results .inventory-actions button[data-control-size="icon"] {
   width: 2rem;
   height: 2rem;
 }
@@ -310,6 +310,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 0.15rem;
     border-top: 1px solid var(--border);
     padding-top: 0.35rem;
