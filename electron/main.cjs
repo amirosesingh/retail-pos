@@ -2823,6 +2823,12 @@ function registerIpc() {
     try {
       const safeTable = guard.text(table, { name: "business table", max: 80 });
       if(!databaseManager.isConnected())return{ok:false,code:"EDATABASE_NOT_READY",rows:[],error:"SQL Server setup or connection is not complete yet."};
+      if (safeTable === "authorization_log") {
+        return await require("./approval-history.cjs").readLocalApprovalHistory({
+          manager: databaseManager, session: adminSession, branch: authorizedLocalBranch,
+          options: guard.queryOptions(options), trusted: isStockReportSender(_e) && !isManagementDevice(),
+        });
+      }
       const terminal = terminalStore.read() ?? {};
       const result = await operationsRepository.query(
         authorizedLocalBranch(), safeTable, guard.queryOptions(options),
