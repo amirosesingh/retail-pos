@@ -12,6 +12,9 @@ const order = ["Product", "SKU", "Barcode", "Category", "Sub-category", "Purchas
   "Total Unit Cost", "Price", "Margin", "Profit / unit", "On web", "Stock ·", "Other stores"] as const;
 type Column = typeof order[number];
 const positions = catalogColumnPositions(inventoryTableId, order);
+// Resolve the preview's secondary columns by the same stable identifiers as saved views.
+export const inventoryDefaultHidden = catalogColumnPositions(inventoryTableId,
+  ["Category", "Sub-category", "Purchase Cost", "On web"]);
 const financial = new Set<Column>(["Purchase Cost", "Total Unit Cost", "Profit / unit", "Margin"]);
 
 interface Visibility {

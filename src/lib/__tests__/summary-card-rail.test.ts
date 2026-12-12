@@ -165,7 +165,7 @@ describe("manual summary card rails", () => {
       for (const label of labels) expect(source).toMatch(new RegExp(`<(?:SummaryCardRail|ConfirmedMetricCards) label="${label}"`));
     }
     const inventory = readFileSync("src/routes/inventory.tsx", "utf8");
-    expect(inventory).toContain("<InventorySummaryCards");
+    expect(inventory).toContain("inventoryReady && summaryOpen && <InventoryOverview");
     const shifts = readFileSync("src/routes/shifts.tsx", "utf8");
     expect(shifts.indexOf("</SummaryCardRail>", shifts.indexOf('label="Active shift overview"'))).toBeLessThan(shifts.indexOf("Loading all transactions for this shift"));
   });

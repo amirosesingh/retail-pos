@@ -42,7 +42,7 @@ const RELATED_CONTROLS: Record<string, PermissionKey[]> = {
   register: ["can_access_pos_settings", "can_add_member", "can_add_new_product", "can_edit_product_details", "can_hold_cart", "can_link_product_barcode", "can_manage_bookings", "can_open_shift", "can_reopen_held_order", "can_reprint_bill", "can_view_member_history"],
   receipts: ["can_edit_tenders", "can_shift_report_reprint", "can_process_refund"],
   bookings: ["can_access_pos_settings"],
-  inventory: ["can_adjust_stock", "can_view_sales_reports"],
+  inventory: ["can_adjust_stock", "can_view_sales_reports", "can_create_transfer", "can_export_reports"],
   purchasing: ["can_add_new_product", "can_edit_product_price"],
   "all-shops": ["can_export_reports", "can_view_inventory", "can_view_sales_reports"],
   dashboard: ["can_view_sales_reports"],

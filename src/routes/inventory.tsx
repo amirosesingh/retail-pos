@@ -8,7 +8,7 @@ import { useDebounced } from "@/hooks/use-debounced";
 
 import {
   Archive,
-  MoreHorizontal,
+  MoreHorizontal, Download, FileDown, PanelTopClose, PanelTopOpen, SearchCheck, X, CheckCheck, Boxes, ListChecks, Calculator, Copy, FileUp,
   ArrowLeftRight,
   Combine,
   FileSpreadsheet,
@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -59,6 +59,7 @@ import { companyStoreScope } from "@/lib/company-store-scope";
 import { sameBranchId } from "@/lib/branch-id";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { Switch } from "@/components/ui/switch";
+import { downloadInventoryTemplate } from "@/lib/inventory-import-template";
 import { BulkImportDialog } from "@/platforms/web/components/pos/BulkImportDialog";
 import { MergeProductsDialog } from "@/platforms/web/components/pos/MergeProductsDialog";
 import { loadProductMergeClient } from "@/lib/stock-history-product-merge-browser";
@@ -69,7 +70,7 @@ import { ProductDeleteBlockedDialog } from "@/platforms/web/components/pos/Produ
 import type { BlockedDelete } from "@/lib/product-delete";
 import { ThemedSelect } from "@/platforms/web/components/pos/ThemedSelect";
 import type { ProductExportScope } from "@/lib/product-export";
-import { inventoryHeading, inventoryTableId, inventoryWorkbook, unitProfit, visibleInventoryColumns } from "@/lib/inventory-excel";
+import { inventoryDefaultHidden, inventoryHeading, inventoryTableId, inventoryWorkbook, unitProfit, visibleInventoryColumns } from "@/lib/inventory-excel";
 import { usePersonalAppearance } from "@/lib/personal-appearance";
 import {
   groupList,
@@ -96,7 +97,10 @@ import { nextSku, peekSku, readSkuSettings } from "@/lib/sku";
 import { localTerminalId } from "@/lib/shift-hours";
 import { cn } from "@/lib/utils";
 import { inventoryMetrics, inventoryUnitMargin, isLowStock, needsCostReview } from "@/lib/inventory-metrics";
-import { InventorySummaryCards } from "@/platforms/web/components/pos/InventorySummaryCards";
+import { InventoryOverview } from "@/platforms/web/components/pos/InventoryOverview";
+import { InventoryColumnSearch, InventoryFilterPanel } from "@/platforms/web/components/pos/InventoryFilterPanel";
+import { defaultFilters, filterChips, inRange, matchesOffer, sortInventory, type InventoryFilters, type InventorySort } from "@/lib/inventory-filters";
+import "@/platforms/web/components/pos/inventory-workspace.css";
 import { InventoryCatalogueStatus } from "@/platforms/web/components/pos/InventoryCatalogueStatus";
 import { CatalogueAssignmentDialog } from "@/platforms/web/components/pos/CatalogueAssignmentDialog";
 import { InventoryDatabaseCatalogue } from "@/platforms/web/components/pos/InventoryDatabaseCatalogue";
@@ -147,6 +151,15 @@ const pickerOptions = (names: string[], current?: string) => [
 ];
 
 function Inventory() {
+  const { currentStore, state } = usePos();
+  const { user, terminalUser, isAdmin, terminalStoreId, canSwitchStores } = useAuth();
+  // Remount protected dialogs and saved filters when the account, grants or shop change.
+  const scope = JSON.stringify([user?.role, user?.metaRole, user?.storeId, currentStore.id, currentStore.groupId, terminalStoreId, user?.staffId,
+    terminalUser?.userCode, isAdmin, canSwitchStores, user?.permissions, state.settings.visibility]);
+  return <InventoryPage key={scope} />;
+}
+
+function InventoryPage() {
   const {
     state,
     ready: inventoryReady,
@@ -185,6 +198,8 @@ function Inventory() {
   const canPrice = can("can_edit_product_price");
 
   const canBulk = can("can_bulk_edit_products");
+  const canTransfer = can("can_create_transfer") && user?.permissions?.["page:transfers"] !== false;
+  const canExport = can("can_view_inventory") && can("can_export_reports");
   const canMerge = can("can_merge_products");
   const canEcom = canUseEcommerceDevice() && state.settings.integrations.ecommerceEnabled !== false && canPublish && visible("inventory.ecommerce");
   const canOpenEditor = canCreate || canEditDetails || canPrice || canAdjustStock || canLinkBarcode;
@@ -196,7 +211,18 @@ function Inventory() {
   const [variantCost, setVariantCost] = useState("");
   const [variantPrice, setVariantPrice] = useState("");
   const [selectedIds, setSelected] = useState<string[]>([]);
-  const selected = useMemo(() => selectedIds.filter(id => state.products.some(product => product.id === id && catalogueVisible(product, state.currentStoreId))), [selectedIds, state.products, catalogueVisible, state.currentStoreId]);
+  const catalogProducts = useMemo(
+    () =>
+      state.products.filter((product) =>
+        catalogueVisible(product, state.currentStoreId),
+      ),
+    [state.products, catalogueVisible, state.currentStoreId],
+  );
+  const selected = useMemo(() => {
+    if (!selectedIds.length) return [];
+    const eligible = new Set(catalogProducts.map(p => p.id));
+    return selectedIds.filter(id => eligible.has(id));
+  }, [selectedIds, catalogProducts]);
   useEffect(() => { setSelected([]); }, [state.currentStoreId]);
   const [expandedProducts, setExpandedProducts] = useState<string[]>([]);
   const [importOpen, setImportOpen] = useState(false);
@@ -218,14 +244,16 @@ function Inventory() {
     return () => { live = false; };
   }, [canMerge, mergeActor, mergeOpen, state.currentStoreId]);
   const [exportOpen, setExportOpen] = useState(false);
-  const { profile } = usePersonalAppearance();
+  const { profile, editable } = usePersonalAppearance();
+  const initialHidden = editable ? inventoryDefaultHidden : [];
   const exportView = {
-    showMoney, canEcom, personalHidden: profile.tableViews[inventoryTableId] ?? [],
+    showMoney, canEcom, personalHidden: profile.tableViews[inventoryTableId] ?? initialHidden,
     rules: (state.settings.visibility?.hidden ?? {}) as Record<string, string[]>,
     role: isAdmin ? "admin" : user?.metaRole ?? user?.role ?? null,
     staffId: user?.staffId ?? null, permissions: user?.permissions,
   };
   const exportColumns = visibleInventoryColumns(exportView);
+  const permittedColumns = visibleInventoryColumns({ ...exportView, personalHidden: [] });
   const [unitCostEdit, setUnitCostEdit] = useState<{ ids: string[]; initialTarget: "default" | "selected"; productName?: string } | null>(null);
   const [blocked, setBlocked] = useState<BlockedDelete[]>([]);
   const [deleting, setDeleting] = useState<string[]>([]);
@@ -233,28 +261,40 @@ function Inventory() {
   const [showArchived, setShowArchived] = useState(false);
   const [negativeReviewOpen, setNegativeReviewOpen] = useState(false);
   useEffect(() => { setNegativeReviewOpen(false); }, [currentStore.id]);
-  const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
-  const [tableFilterVersion, setTableFilterVersion] = useState(0);
-  const [catFilter, setCatFilter] = useState("all");
-  const [groupFilter, setGroupFilter] = useState("all");
-  const [subFilter, setSubFilter] = useState("all");
+  const [allProducts, setAllProducts] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(true);
+  const [field, setField] = useState<string | null>(null);
+  const [order, setOrder] = useState<InventorySort | null>(null);
+  const [terms, setColumnFilters] = useState<Record<string, string>>({});
+  const [filters, setFilters] = useState<InventoryFilters>(defaultFilters);
+  const columnKey = JSON.stringify(exportColumns.map(column => inventoryHeading(column, currentStore.code)));
+  const labels = useMemo<string[]>(() => JSON.parse(columnKey), [columnKey]);
+  const columnFilters = useMemo(() => Object.fromEntries(Object.entries(terms).filter(
+    ([label,term]) => labels.includes(label) && term.trim())), [terms, labels]);
+  const sort = order && labels.includes(order.label) ? order : null;
+  const tableFilterVersion = currentStore.id;
+  const stockFilter = filters.stock;
+  const costReviewOnly = showMoney && filters.review;
+  const skuFilter = filters.sku;
+  const otherLocations = useMemo(() => companyStoreScope(stockStores, currentStore.id).filter(store =>
+    !sameBranchId(store.id, currentStore.id) && store.active !== false), [stockStores, currentStore.id]);
+  const chips = filterChips(filters, otherLocations);
   const [bulkCategory, setBulkCategory] = useState("");
   const [advanced, setAdvanced] = useState(false);
   const [columnControlsTarget, setColumnControlsTarget] = useState<HTMLDivElement | null>(null);
-  const [skuFilter, setSkuFilter] = useState("");
-  const [costReviewOnly, setCostReviewOnly] = useState(false);
   const campaignTime = useCampaignTime(state.promotions);
   const day = offerDayKey();
   const saleOffers = useMemo(() => itemSaleOffers(state.promotions, day, currentStore.groupId, currentStore.id, campaignTime), [state.promotions, day, currentStore.groupId, currentStore.id, campaignTime]);
-  const [saleOnly, setSaleOnly] = useState(false);
-  const [stockFilter, setStockFilter] = useState("all");
-  const [minPrice, setMinPrice] = useState("");
-  const [maxPrice, setMaxPrice] = useState("");
-  const [minMargin, setMinMargin] = useState("");
   const [duplicateRows, setDuplicateRows] = useState<DuplicateProductCode[]>([]);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const duplicateAuditDone = useRef(false);
   const draftIsExisting = !!draft && state.products.some((product) => product.id === draft.id);
+  const draftOffer = draft && saleOffers.get(draft.id);
+  const draftPrice = draft && draftOffer && !upToOffer(draftOffer)
+    ? itemSalePrice(draft.price, draftOffer.value!) : draft?.price;
+  const costRules = state.settings.integrations.totalUnitCost;
+  const draftMargin = draft && showMoney ? inventoryUnitMargin(draft, costRules, draftPrice) : null;
+  const draftProfit = draft && showMoney && draftPrice !== undefined ? unitProfit(draft, draftPrice, costRules) : null;
   const canChangeDetails = draftIsExisting ? canEditDetails : canCreate;
 
   const [logTarget, setLogTarget] = useState<Product | null>(null);
@@ -278,24 +318,24 @@ function Inventory() {
 
   const categoryNames = useMemo(() => {
     const names = new Set<string>(topCategories(categories).map((c) => c.name));
-    state.products.forEach((p) => p.category && names.add(p.category));
+    catalogProducts.forEach((p) => p.category && names.add(p.category));
     return offer(names, draft?.category);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [categories, state.products, retired, draft?.category]);
+  }, [categories, catalogProducts, retired, draft?.category]);
 
   const groupNames = useMemo(() => {
     const names = new Set<string>(groupList(categories).map((c) => c.name));
-    state.products.forEach((p) => p.group && names.add(p.group));
+    catalogProducts.forEach((p) => p.group && names.add(p.group));
     return offer(names, draft?.group);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [categories, state.products, retired, draft?.group]);
+  }, [categories, catalogProducts, retired, draft?.group]);
 
   const subNames = useMemo(() => {
     const names = new Set<string>(subCategoryList(categories).map((c) => c.name));
-    state.products.forEach((p) => p.subCategory && names.add(p.subCategory));
+    catalogProducts.forEach((p) => p.subCategory && names.add(p.subCategory));
     return offer(names, draft?.subCategory);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [categories, state.products, retired, draft?.subCategory]);
+  }, [categories, catalogProducts, retired, draft?.subCategory]);
 
   // A big catalogue must not be re-scanned on every keystroke or re-render:
   // the search text settles first, then one pass produces the visible rows.
@@ -306,108 +346,94 @@ function Inventory() {
   const searchingBothViews = currentStockColumnQuantity !== null || searchingProducts;
   const rows = useMemo(() => {
     const needle = normaliseProductSearchText(settledQuery);
-    return state.products.filter((p) => {
-      if (!catalogueVisible(p, state.currentStoreId)) return false;
-      if (!searchingBothViews && branchInventoryArchived(p, state.currentStoreId) !== showArchived) return false;
+    const columns = new Set(Object.keys(columnFilters));
+    const settings = state.settings.integrations.totalUnitCost;
+    const { bounds, categories, groups, subs, location, promotion } = filters;
+    const matchLocations = location === "any" ? otherLocations : otherLocations.filter(s => s.id === location);
+    const needsSources = columns.has("Other stores");
+    const needsCodes = needle || skuNeedle;
+    const match = catalogProducts.filter((p) => {
+      if (!allProducts && !searchingBothViews && branchInventoryArchived(p, state.currentStoreId) !== showArchived) return false;
+      if (categories.length && !categories.includes(p.category)) return false;
+      if (groups.length && !groups.includes(p.group ?? "")) return false;
+      if (subs.length && !subs.includes(p.subCategory ?? "")) return false;
       const offer = saleOffers.get(p.id);
-      if (saleOnly && !offer) return false;
+      if (!matchesOffer(promotion,offer)) return false;
       const sellingPrice = offer && !upToOffer(offer) ? itemSalePrice(p.price, offer.value!) : p.price;
-      const margin = inventoryUnitMargin(p, state.settings.integrations.totalUnitCost, sellingPrice);
-      if (catFilter !== "all" && p.category !== catFilter) return false;
-      if (groupFilter !== "all" && (p.group ?? "") !== groupFilter) return false;
-      if (subFilter !== "all" && (p.subCategory ?? "") !== subFilter) return false;
-      const codes = productCodes(p);
+      if (!inRange(bounds.price,sellingPrice)) return false;
+      const codes = needsCodes ? productCodes(p) : [];
       if (skuNeedle && !codes.some(code => code.includes(skuNeedle))) return false;
-      const branchStock = stockAt(p, state.currentStoreId);
-      if (Object.values(columnFilters).some(value => value.trim())) {
-      const sources = companyStoreScope(stockStores, currentStore.id).filter(store =>
-        !sameBranchId(store.id, currentStore.id) && store.active !== false && catalogueVisible(p, store.id) && stockAt(p, store.id) > 0);
-      const unitCost = totalUnitCost(p.cost, p.id, state.settings.integrations.totalUnitCost);
-      const columnValues: Record<string, string> = {
-        Product: `${p.name} ${codes.join(" ")}`,
-        Category: p.category,
-        "Sub-category": p.subCategory || "—",
-        "Purchase Cost": `${Number.isFinite(p.cost) ? `${p.cost} ${money(p.cost)}` : "—"} ${needsCostReview(p.cost) ? "Review" : ""}`,
-        "Total Unit Cost": `${unitCost === null ? "—" : `${unitCost} ${money(unitCost)}`} ${state.settings.integrations.totalUnitCost?.overrides?.[p.id] ? "Custom" : "Default"}`,
-        Price: `${sellingPrice} ${money(sellingPrice)}`,
-        Margin: margin === null ? "—" : `${Math.round(margin)}%`,
-        [`Stock · ${currentStore.code}`]: `${branchStock} in stock${branchStock < 0 ? " Negative stock" : ""}`,
-        "Other stores": sources.length ? `Other Sources: ${sources.length} Total Available: ${sources.reduce((sum, store) => sum + stockAt(p, store.id), 0)} ${p.unit ?? "pcs"} ${sources.map(store => `${store.name} ${store.code} ${stockAt(p, store.id)}`).join(" ")}` : "No available sources",
-      };
-      if (!inventoryColumnsMatch(columnValues, columnFilters, {
-        [`Stock · ${currentStore.code}`]: branchStock,
-        "Other stores": displayedStockQuantity(sources.reduce((sum, store) => sum + stockAt(p, store.id), 0)),
-      })) return false;
-      }
+      const branchStock = stockFilter !== "all" || bounds.quantity.some(Boolean) || columns.size ? stockAt(p, state.currentStoreId) : 0;
+      if (!inRange(bounds.quantity,branchStock)) return false;
       if (stockFilter === "in" && branchStock <= 0) return false;
       if (stockFilter === "out" && branchStock !== 0) return false;
       if (stockFilter === "low" && !isLowStock(branchStock, p.reorderLevel)) return false;
       if (stockFilter === "negative" && branchStock >= 0) return false;
-      if (showMoney && costReviewOnly && !needsCostReview(p.cost)) return false;
-      if (columnFilters.SKU || columnFilters.Barcode || columnFilters["On web"] || columnFilters["Profit / unit"]) {
-        const profit = columnFilters["Profit / unit"] && showMoney
-          ? unitProfit(p, sellingPrice, state.settings.integrations.totalUnitCost) : null;
-        if (!inventoryColumnsMatch({
-          SKU: p.sku, Barcode: p.barcode, "On web": p.ecomVisible ? "Yes" : "No",
-          "Profit / unit": profit === null ? "—" : money(profit),
-        }, columnFilters)) return false;
+      if (location && !matchLocations.some(s=>catalogueVisible(p,s.id) && stockAt(p,s.id)>0)) return false;
+      if (costReviewOnly && !needsCostReview(p.cost)) return false;
+      const margin = showMoney && (columns.has("Margin") || bounds.margin.some(Boolean))
+        ? inventoryUnitMargin(p,settings,sellingPrice) : null;
+      const profit = showMoney && (columns.has("Profit / unit") || bounds.profit.some(Boolean))
+        ? unitProfit(p,sellingPrice,settings) : null;
+      if (showMoney && (!inRange(bounds.cost,p.cost) || !inRange(bounds.margin,margin) || !inRange(bounds.profit,profit))) return false;
+      if (columns.size) {
+        const sources = needsSources ? otherLocations.filter(s=>catalogueVisible(p,s.id) && stockAt(p,s.id)>0) : [];
+        const available = displayedStockQuantity(sources.reduce((sum,s)=>sum+stockAt(p,s.id),0));
+        const unit = columns.has("Total Unit Cost") ? totalUnitCost(p.cost,p.id,settings) : null;
+        const columnValues: Record<string,string> = {
+          Product: p.name, SKU: p.sku ?? "", Category:p.category ?? "", "Sub-category":p.subCategory || "—",
+          Barcode: columns.has("Barcode") ? [p.barcode, ...(p.barcodes ?? []), ...(p.variants ?? []).map(v=>v.code)].join(" ") : "",
+          "Purchase Cost": columns.has("Purchase Cost") ? `${p.cost} ${money(p.cost)} ${needsCostReview(p.cost)?"Review":""}` : "",
+          "Total Unit Cost": unit===null ? "—" : `${unit} ${money(unit)} ${settings?.overrides?.[p.id]?"Custom":"Default"}`,
+          Price: columns.has("Price") ? `${sellingPrice} ${money(sellingPrice)}` : "",
+          Margin: margin===null ? "—" : `${Math.round(margin)}%`,
+          "Profit / unit": profit===null ? "—" : `${profit} ${money(profit)}`,
+          "On web": p.ecomVisible ? "Yes":"No",
+          [`Stock · ${currentStore.code}`]: branchStock<0?"Negative stock":branchStock===0?"Out of stock":"In stock",
+          "Other stores": sources.length ? `${available} ${p.unit ?? "pcs"} ${sources.map(s=>s.name+" "+s.code).join(" ")}`:"No available sources",
+        };
+        if (!inventoryColumnsMatch(columnValues, columnFilters, {
+          [`Stock · ${currentStore.code}`]: branchStock, "Other stores": available,
+        })) return false;
       }
-      if (minPrice !== "" && sellingPrice < Number(minPrice)) return false;
-      if (maxPrice !== "" && sellingPrice > Number(maxPrice)) return false;
-      if (minMargin !== "" && (margin === null || margin < Number(minMargin))) return false;
-      if (!needle) return true;
-      // Cheapest fields first — most searches stop on the name.
-      return normaliseProductSearchText(`${p.name} ${codes.join(" ")} ${(p.variants ?? [])
-        .map((v) => v.label ?? "")
-        .join(" ")} ${p.category} ${p.group ?? ""} ${p.subCategory ?? ""}`).includes(needle);
+      return !needle || normaliseProductSearchText(`${p.name} ${codes.join(" ")} ${(p.variants ?? [])
+        .map(v=>v.label??"").join(" ")} ${p.category} ${p.group??""} ${p.subCategory??""}`).includes(needle);
     });
-  }, [
-    state.products,
-    state.settings,
-    catalogueVisible,
-    state.currentStoreId,
-    showArchived,
-    searchingBothViews,
-    saleOnly, saleOffers,
-    columnFilters,
-    currentStore.code,
-    currentStore.id,
-    stockStores,
-    catFilter,
-    groupFilter,
-    subFilter,
-    settledQuery,
-    skuNeedle,
-    stockFilter,
-    costReviewOnly,
-    showMoney,
-    minPrice,
-    maxPrice,
-    minMargin,
-  ]);
+    return sortInventory(match,sort,{
+      settings,offers:saleOffers,quantity:p=>stockAt(p,currentStore.id),
+      other:p=>otherLocations.reduce((sum,s)=>sum+(catalogueVisible(p,s.id)?Math.max(0,stockAt(p,s.id)):0),0),
+    });
+  }, [catalogProducts, state.settings.integrations.totalUnitCost, catalogueVisible, state.currentStoreId,
+    showArchived, allProducts, searchingBothViews, saleOffers, columnFilters, currentStore.code, currentStore.id,
+    filters, otherLocations, settledQuery, skuNeedle, stockFilter, costReviewOnly, showMoney, sort]);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
   const selectedProducts = useMemo(
-    () => state.products.filter((p) => selectedSet.has(p.id)),
-    [state.products, selectedSet],
+    () => selectedSet.size ? catalogProducts.filter((p) => selectedSet.has(p.id)) : [],
+    [catalogProducts, selectedSet],
   );
   const pager = usePagination(rows, 25);
   const duplicatePager = usePagination(duplicateRows, 10);
-  const pageRows = pager.pageItems;
+  const pageRows = inventoryReady ? pager.pageItems : [];
+  const selectPage = (checked: boolean | "indeterminate") => {
+    const idsOnPage = new Set(pageRows.map(p => p.id));
+    setSelected(ids => checked === true ? [...new Set([...ids, ...idsOnPage])] : ids.filter(id => !idsOnPage.has(id)));
+  };
   const allShownSelected = pageRows.length > 0 && pageRows.every((p) => selectedSet.has(p.id));
 
   useEffect(() => {
-    if (duplicateAuditDone.current || !state.products.length) return;
+    if (duplicateAuditDone.current || !inventoryReady || !catalogProducts.length) return;
     duplicateAuditDone.current = true;
-    const duplicates = findDuplicateProductCodes(state.products);
+    const duplicates = findDuplicateProductCodes(catalogProducts);
     setDuplicateRows(duplicates);
     if (duplicates.length) setDuplicateOpen(true);
-  }, [state.products]);
+  }, [catalogProducts, inventoryReady]);
 
   function toggle(id: string, on: boolean) {
     setSelected((prev) => (on ? [...new Set([...prev, id])] : prev.filter((x) => x !== id)));
   }
 
   function goToTransfers(kind: "transfer" | "request") {
+    if (!canTransfer) return;
     if (!selected.length) {
       toast.error("Select at least one product first");
       return;
@@ -415,19 +441,13 @@ function Inventory() {
     navigate({ to: "/transfers", search: { items: selected.join(","), kind } });
   }
 
-  const catalogProducts = useMemo(
-    () =>
-      state.products.filter((product) =>
-        catalogueVisible(product, state.currentStoreId),
-      ),
-    [state.products, catalogueVisible, state.currentStoreId],
-  );
-  const costReviewCount = catalogProducts.filter(product => branchInventoryArchived(product, currentStore.id) === showArchived && needsCostReview(product.cost)).length;
+  const costReviewCount = useMemo(() => showMoney ? catalogProducts.filter(product =>
+    needsCostReview(product.cost)).length : 0, [showMoney, catalogProducts]);
   const branchCounts = useMemo(() => branchInventoryCounts(catalogProducts, currentStore.id), [catalogProducts, currentStore.id]);
   const lowStockCount = useMemo(() => catalogProducts.filter(product => isLowStock(stockAt(product, currentStore.id), product.reorderLevel)).length, [catalogProducts, currentStore.id]);
   const negativeProducts = useMemo(() => negativeStockProducts(catalogProducts, currentStore.id, catalogueVisible), [catalogProducts, currentStore.id, catalogueVisible]);
   const negativePager = usePagination(negativeProducts, 10);
-  const negativeWarningCount = searchingBothViews
+  const negativeWarningCount = searchingBothViews || allProducts
     ? rows.filter(product => stockAt(product, currentStore.id) < 0).length
     : (showArchived ? branchCounts.negative : 0);
   const metrics = useMemo(
@@ -440,6 +460,7 @@ function Inventory() {
   );
 
   const totalUnitCostValue = useMemo(() => {
+    if (!showStockValue) return null;
     let value = 0;
     for (const product of catalogProducts) {
       if (product.archived === true) continue;
@@ -450,11 +471,12 @@ function Inventory() {
       value += cost * quantity;
     }
     return value;
-  }, [catalogProducts, currentStore.id, state.settings.integrations.totalUnitCost]);
+  }, [catalogProducts, currentStore.id, state.settings.integrations.totalUnitCost, showStockValue]);
 
-  function exportCatalogue(scope: ProductExportScope | "filtered") {
+  function exportCatalogue(scope: ProductExportScope | "filtered" | "selected") {
+    if (!canExport || !inventoryReady || query !== settledQuery) return;
     if (!exportColumns.length) { toast.info("Choose at least one data column in View."); return; }
-    const products = scope === "filtered" ? rows : scope === "all" ? catalogProducts : catalogProducts.filter(product =>
+    const products = scope === "selected" ? selectedProducts : scope === "filtered" ? rows : scope === "all" ? catalogProducts : catalogProducts.filter(product =>
       branchInventoryArchived(product, currentStore.id) === (scope === "archived"));
     if (!products.length) {
       toast.info("No products match this export choice");
@@ -471,31 +493,63 @@ function Inventory() {
       .catch(error => notifyError(error, "Exporting products"));
   }
 
+  const tabs = [
+    ["Active",branchCounts.active],["Archived",archivedCount],["All",catalogProducts.length],
+  ] as const;
+  const activeTab = searchingBothViews || allProducts ? 2 : showArchived ? 1 : 0;
+  function changeView(index:number, reset=false) {
+    setAllProducts(index===2);
+    setShowArchived(index===1);
+    setSelected([]); pager.setPage(1);
+    if (reset) {
+      setQuery(""); setFilters(defaultFilters()); setColumnFilters({}); setOrder(null);
+    } else if ((index===1 && ["in","low"].includes(stockFilter)) || (index===0 && ["out","negative"].includes(stockFilter))) {
+      setFilters({...filters,stock:"all"});
+    }
+  }
+  function applyFilters(next:InventoryFilters) {
+    if (next.stock !== "all") {
+      setAllProducts(false);
+      setShowArchived(next.stock === "out" || next.stock === "negative");
+    }
+    setSelected([]);
+    pager.setPage(1);
+    setFilters(next);
+  }
+  function review(action:"low"|"negative"|"out"|"review"){
+    changeView(action==="review"?2:action==="low"?0:1,true);
+    setFilters(action==="review"?{...defaultFilters(),review:true}:{...defaultFilters(),stock:action});
+  }
+  function searchColumn(next:Record<string,string>) {
+    setColumnFilters(next); pager.setPage(1); setSelected([]);
+  }
+  const [templateBusy,setTemplateBusy]=useState(false);
+  const controls = {
+    initialHidden, filters:columnFilters, search:setField,sort,
+    sortBy:(label:string)=>{
+      setOrder({label,direction:sort?.label===label&&sort.direction==="asc"?"desc":"asc"});
+      pager.setPage(1);
+    },
+  };
+  const canSelect = canTransfer || canBulk || canArchive || canMerge || canExport || (isAdmin && showMoney);
+  const allowCostRules = isAdmin && showMoney;
+  const canStartCount = canAdjustStock && user?.permissions?.["page:stock"] !== false;
+  const canReport = can("can_view_inventory") && user?.permissions?.["page:reports"] !== false;
+  const pendingSearch = query!==settledQuery;
+  const activeCount = chips.length + Object.keys(columnFilters).length;
   return (
     <AppShell>
-      <div className="pos-page-container">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold">Inventory · {currentStore.name}</h1>
+      <div className="pos-page-container inventory-workspace">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+            <h1 className="text-2xl font-semibold tracking-tight">Inventory</h1>
+            <span className="break-words text-sm text-muted-foreground">{currentStore.name}</span>
           </div>
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:flex-wrap lg:w-auto lg:justify-end">
-            <div className="col-span-2 flex w-full min-w-0 items-center gap-2 sm:w-auto">
-              <div className="relative min-w-0 flex-1 sm:flex-none">
-                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search products" aria-label="Search products"
-                  className="w-full pl-9 pr-11 sm:w-64"
-                />
-                <Button type="button" variant="ghost" size="icon" className="absolute right-1 top-1/2 size-8 -translate-y-1/2" aria-label="Advanced product filters" title="Advanced filters" onClick={() => setAdvanced(true)}><SlidersHorizontal className="size-4" /></Button>
-              </div>
-            </div>
-            <Button variant="outline" size="sm" disabled={searchingBothViews} title={searchingBothViews ? "Clear the search and exact stock filter to switch views" : undefined} onClick={() => { setShowArchived(value => !value); setSelected([]); }}>
-              <Archive className="size-4" /> {searchingBothViews ? "Active + Archive" : showArchived ? "Show active" : "Show archived"}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Button variant="ghost" size="sm" aria-label={summaryOpen?"Hide summary":"Show summary"} aria-expanded={summaryOpen} onClick={()=>setSummaryOpen(!summaryOpen)}>
+              {summaryOpen?<PanelTopClose/>:<PanelTopOpen/>}<span className="hidden lg:inline">{summaryOpen?"Hide":"Show"} summary</span>
             </Button>
-            <div ref={setColumnControlsTarget} className="flex items-center [&>button]:w-full sm:[&>button]:w-auto" />
-            {can("can_view_inventory") && <Button variant="outline" size="sm" asChild><Link to="/reports/inventory"><History className="size-4" />Stock report</Link></Button>}
+            {canReport && <Button variant="outline" size="sm" className="hidden sm:inline-flex" asChild><Link to="/reports/inventory"><History/>Stock report</Link></Button>}
             {canMerge && savedMerge && savedMerge.actorId === mergeActor && savedMerge.request.branchId === state.currentStoreId && (
               <Button variant="outline" size="sm" disabled={checkingSavedMerge} onClick={async () => {
                 const { masterId, operationId, roster } = savedMerge.request;
@@ -513,30 +567,8 @@ function Inventory() {
                 }
               }}>{checkingSavedMerge ? "Checking saved merge…" : "Check saved merge"}</Button>
             )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button variant="outline" size="sm" aria-label="Inventory actions"><MoreHorizontal className="size-4" />Actions</Button></DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="max-w-[calc(100vw-2rem)]">
-                {showMoney && (costReviewCount > 0 || costReviewOnly) && <DropdownMenuItem onSelect={() => { setCostReviewOnly(value => !value); setSelected([]); }}>
-                  {costReviewOnly ? "Clear cost review" : `Review costs · ${costReviewCount}`}
-                </DropdownMenuItem>}
-                {canBulk && <DropdownMenuItem onSelect={() => setImportOpen(true)}>Import from Excel</DropdownMenuItem>}
-                <DropdownMenuItem onSelect={() => {
-                  const duplicates = findDuplicateProductCodes(state.products);
-                  setDuplicateRows(duplicates);
-                  if (!duplicates.length) toast.success("No duplicate SKU or barcode values found");
-                  else setDuplicateOpen(true);
-                }}>Check duplicate codes</DropdownMenuItem>
-                <DropdownMenuSeparator />
-                {(isWebShell() || hasFeature("localDb")) && currentStore.id &&
-                  <DropdownMenuItem onSelect={() => setCatalogueCountOpen(true)}>Verify catalogue totals</DropdownMenuItem>}
-                {canReviewAssignments && <DropdownMenuItem onSelect={() => setAssignmentOpen(true)}>Review catalogue assignments</DropdownMenuItem>}
-                {isAdmin && showMoney && <DropdownMenuItem onSelect={() => setUnitCostEdit({ ids: selected, initialTarget: selected.length ? "selected" : "default" })}><SlidersHorizontal className="size-4" />Total Unit Cost rules</DropdownMenuItem>}
-                <DropdownMenuItem onSelect={() => setExportOpen(true)}><FileSpreadsheet className="size-4" />Export to Excel</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            {unitCostEdit && <TotalUnitCostDialog open onOpenChange={open => { if (!open) setUnitCostEdit(null); }} selected={unitCostEdit.ids} initialTarget={unitCostEdit.initialTarget} productName={unitCostEdit.productName} />}
-            <Dialog open={exportOpen} onOpenChange={setExportOpen}>
+            {allowCostRules && unitCostEdit && <TotalUnitCostDialog open onOpenChange={open => { if (!open) setUnitCostEdit(null); }} selected={unitCostEdit.ids} initialTarget={unitCostEdit.initialTarget} productName={unitCostEdit.productName} />}
+            <Dialog open={canExport && exportOpen} onOpenChange={setExportOpen}>
               <DialogContent className="max-w-sm">
                 <DialogHeader><DialogTitle>Export products to Excel</DialogTitle></DialogHeader>
                 <p className="text-sm text-muted-foreground">
@@ -546,7 +578,8 @@ function Inventory() {
                   {exportColumns.map(column => <Badge variant="secondary" key={column}>{inventoryHeading(column, currentStore.code)}</Badge>)}
                   {!exportColumns.length && <p role="alert">Choose at least one data column in View first.</p>}
                 </div>
-                <fieldset disabled={!exportColumns.length} className="grid min-w-0 gap-2">
+                <fieldset disabled={!exportColumns.length || !inventoryReady || pendingSearch} className="grid min-w-0 gap-2">
+                  {!!selected.length&&<Button variant="outline" onClick={()=>exportCatalogue("selected")}>Selected products ({selected.length})</Button>}
                   <Button onClick={() => exportCatalogue("filtered")}>Current results ({rows.length})</Button>
                   <Button variant="outline" onClick={() => exportCatalogue("all")}>All active and archived</Button>
                   <Button variant="outline" onClick={() => exportCatalogue("active")}>Active products</Button>
@@ -589,7 +622,7 @@ function Inventory() {
                     </Button>
                   </DialogTrigger>
                 )}
-                <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
+                <DialogContent className="inventory-editor max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
                   <DialogHeader>
                     <DialogTitle>{draftIsExisting ? "Edit product" : "New product"}</DialogTitle>
                     {!draftIsExisting && <p className="text-sm text-muted-foreground">New products start with 0 units. Receive stock or post an authorized adjustment to change the balance.</p>}
@@ -981,6 +1014,13 @@ function Inventory() {
                           }
                         />
                       </Field>
+                      {showMoney && (
+                        <div className="col-span-full flex flex-wrap justify-between gap-3 rounded-xl bg-primary/5 p-3 text-sm" aria-live="polite">
+                          <span>Effective price <b>{money(draftPrice ?? draft.price)}</b></span>
+                          <span>Margin <b>{draftMargin == null ? "—" : `${draftMargin.toFixed(1)}%`}</b></span>
+                          <span>Profit / unit <b>{draftProfit == null ? "—" : money(draftProfit)}</b></span>
+                        </div>
+                      )}
                     </div>
                   )}
                   <DialogFooter>
@@ -1048,18 +1088,14 @@ function Inventory() {
             )}
           </div>
         </header>
-        {showMoney && costReviewOnly && <p role="status" className="rounded-xl border px-4 py-3 text-sm text-muted-foreground">Showing items with missing, zero or invalid cost. Open an item to review it using your existing edit permissions. Zero may be intentional for a free item; no costs are changed automatically.</p>}
-
-        <p className="text-xs text-muted-foreground">{searchingBothViews
-          ? `Searching Active and Archive at ${currentStore.name}${currentStockColumnQuantity === null ? "" : ` for stock of ${currentStockColumnQuantity}`}. Other filters still apply.`
-          : `${showArchived ? "Archive: zero or negative stock" : "Active: positive stock"} at ${currentStore.name}.`} This view does not change the shared product status.</p>
-        {negativeWarningCount > 0 && <p role="status" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">Warning: {negativeWarningCount} products have negative stock {searchingBothViews ? "in these results" : "at this branch"}. Review purchases, transfers or authorized stock corrections.</p>}
-        <InventorySummaryCards metrics={{ ...metrics, products: branchCounts.active, lowStock: lowStockCount, negativeStock: branchCounts.negative }} ready={inventoryReady} loadPhase={loadPhase} showStockValue={showStockValue} totalUnitCostValue={totalUnitCostValue} productLabel="Active products at this branch" onReviewNegativeStock={() => setNegativeReviewOpen(true)} onReviewLowStock={() => {
-          setShowArchived(false); setStockFilter("low"); setSelected([]);
-          setQuery(""); setSkuFilter(""); setCatFilter("all"); setGroupFilter("all"); setSubFilter("all");
-          setSaleOnly(false); setMinPrice(""); setMaxPrice(""); setMinMargin(""); setCostReviewOnly(false); setColumnFilters({});
-          setTableFilterVersion(value => value + 1);
-        }} />
+        {inventoryReady && summaryOpen && <InventoryOverview metrics={metrics} activeCount={branchCounts.active} archivedCount={archivedCount}
+          negative={branchCounts.negative} low={lowStockCount} showValue={showStockValue}
+          unitValue={totalUnitCostValue} review={costReviewCount}
+          select={action=>{
+            if(action==="categories")return setAdvanced(true);
+            if(action==="active"||action==="archived"||action==="all")return changeView(action==="active"?0:action==="archived"?1:2,true);
+            review(action);
+          }}/>}
         <Dialog open={negativeReviewOpen} onOpenChange={setNegativeReviewOpen}>
           <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
             <DialogHeader><DialogTitle>Negative stock · {currentStore.name}</DialogTitle></DialogHeader>
@@ -1069,149 +1105,18 @@ function Inventory() {
               <TableBody>{negativePager.pageItems.map(product => <TableRow key={product.id}><TableCell>{product.name}<span className="block text-xs text-muted-foreground">{product.sku}</span></TableCell><TableCell className="text-right text-destructive">{stockAt(product, currentStore.id)}</TableCell></TableRow>)}</TableBody>
             </Table>
             <TablePagination {...negativePager} onPage={negativePager.setPage} onPageSize={negativePager.setPageSize} label="negative-stock products" />
-            {!canAdjustStock && <p className="text-sm text-muted-foreground">Stock corrections require the Adjust / recount stock permission. Ask an authorized user to review the physical count.</p>}
-            <DialogFooter><Button variant="outline" onClick={() => setNegativeReviewOpen(false)}>Close</Button><Button disabled={!canAdjustStock || !negativeProducts.length} onClick={() => { setNegativeReviewOpen(false); void navigate({ to: "/stock-operations", search: { review: "negative", branch: currentStore.id } }); }}>Start stock count</Button></DialogFooter>
+            {!canStartCount && <p className="text-sm text-muted-foreground">Stock corrections require Stock Operations access and the Adjust / recount stock permission. Ask an authorized user to review the physical count.</p>}
+            <DialogFooter><Button variant="outline" onClick={() => setNegativeReviewOpen(false)}>Close</Button>{canStartCount && <Button disabled={!negativeProducts.length} onClick={() => { setNegativeReviewOpen(false); void navigate({ to: "/stock-operations", search: { review: "negative", branch: currentStore.id } }); }}>Start stock count</Button>}</DialogFooter>
           </DialogContent>
         </Dialog>
 
-        <Dialog open={advanced} onOpenChange={setAdvanced}>
-          <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
-            <DialogHeader><DialogTitle>Filter products</DialogTitle></DialogHeader>
-            <div className="flex flex-wrap gap-4">
-          {advanced && (
-            <div className="space-y-1">
-              <Label className="text-xs">Category</Label>
-              <ThemedSelect
-                value={catFilter}
-                onChange={(v) => {
-                  setCatFilter(v);
-                  setGroupFilter("all");
-                  setSubFilter("all");
-                }}
-                ariaLabel="Filter by category"
-                className="w-48"
-                options={[
-                  { value: "all", label: "All categories" },
-                  ...categoryNames.map((c) => ({ value: c, label: c })),
-                ]}
-              />
-            </div>
-          )}
-          {advanced && (
-            <div className="space-y-1">
-              <Label className="text-xs">Group</Label>
-              <ThemedSelect
-                value={groupFilter}
-                onChange={(v) => {
-                  setGroupFilter(v);
-                  setSubFilter("all");
-                }}
-                ariaLabel="Filter by group"
-                className="w-48"
-                options={[
-                  { value: "all", label: "All groups" },
-                  ...groupNames.map((c) => ({ value: c, label: c })),
-                ]}
-              />
-            </div>
-          )}
-          {advanced && (
-            <div className="space-y-1">
-              <Label className="text-xs">Sub-category</Label>
-              <ThemedSelect
-                value={subFilter}
-                onChange={setSubFilter}
-                ariaLabel="Filter by sub-category"
-                className="w-48"
-                options={[
-                  { value: "all", label: "All sub-categories" },
-                  ...subNames.map((c) => ({ value: c, label: c })),
-                ]}
-              />
-            </div>
-          )}
-          {advanced && (
-            <>
-              <div className="space-y-1">
-                <Label className="text-xs">SKU or barcode</Label>
-                <Input
-                  value={skuFilter}
-                  onChange={(e) => setSkuFilter(e.target.value)}
-                  className="h-9 w-48"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Stock</Label>
-                <ThemedSelect
-                  value={stockFilter}
-                  onChange={setStockFilter}
-                  className="w-40"
-                  options={[
-                    { value: "all", label: "Any stock" },
-                    { value: "in", label: "In stock" },
-                    { value: "low", label: "Low stock" },
-                    { value: "out", label: "Out of stock" },
-                    { value: "negative", label: "Negative stock" },
-                  ]}
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="flex items-center gap-2 text-sm"><Checkbox checked={saleOnly} onCheckedChange={checked => setSaleOnly(checked === true)} />On sale only</label>
-                <Label className="text-xs">Price range</Label>
-                <div className="flex gap-1">
-                  <Input
-                    type="number"
-                    min="0"
-                    value={minPrice}
-                    onChange={(e) => setMinPrice(e.target.value)}
-                    placeholder="Min"
-                    className="h-9 w-24"
-                  />
-                  <Input
-                    type="number"
-                    min="0"
-                    value={maxPrice}
-                    onChange={(e) => setMaxPrice(e.target.value)}
-                    placeholder="Max"
-                    className="h-9 w-24"
-                  />
-                </div>
-              </div>
-              {showMoney && (
-                <div className="space-y-1">
-                  <Label className="text-xs">Minimum margin %</Label>
-                  <Input
-                    type="number"
-                    value={minMargin}
-                    onChange={(e) => setMinMargin(e.target.value)}
-                    className="h-9 w-36"
-                  />
-                </div>
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setCatFilter("all");
-                  setGroupFilter("all");
-                  setSubFilter("all");
-                  setSkuFilter("");
-                  setStockFilter("all");
-                  setSaleOnly(false); setMinPrice("");
-                  setMaxPrice("");
-                  setMinMargin("");
-                }}
-              >
-                Clear filters
-              </Button>
-            </>
-          )}
-            </div>
-          </DialogContent>
-        </Dialog>
+        <InventoryFilterPanel value={filters} open={advanced} changeOpen={setAdvanced} apply={applyFilters}
+          locations={otherLocations} permitted={permittedColumns} choices={{categories:categoryNames,groups:groupNames,subs:subNames}}/>
+        {field && labels.includes(field) && <InventoryColumnSearch field={field} labels={labels} terms={columnFilters}
+          apply={searchColumn} close={()=>setField(null)} sort={sort} sortBy={next=>{setOrder(next);pager.setPage(1)}}/>}
 
-        {selected.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-primary/5 px-4 py-3">
+        {canSelect && selected.length > 0 && (
+          <div className="inventory-selection-bar flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-card p-3 shadow-sm">
             <p className="text-sm">
               <span className="numeric font-semibold">{selected.length}</span> product
               {selected.length > 1 ? "s" : ""} selected
@@ -1220,12 +1125,13 @@ function Inventory() {
               <Button variant="outline" size="sm" onClick={() => setSelected([])}>
                 Clear
               </Button>
-              <Button variant="outline" size="sm" onClick={() => goToTransfers("request")}>
+              {allowCostRules&&<Button variant="outline" size="sm" onClick={()=>setUnitCostEdit({ids:selected,initialTarget:"selected"})}><Calculator/>Unit cost</Button>}
+              {canTransfer&&<><Button variant="outline" size="sm" onClick={() => goToTransfers("request")}>
                 <Inbox className="size-4" /> Request selected
               </Button>
               <Button size="sm" onClick={() => goToTransfers("transfer")}>
                 <ArrowLeftRight className="size-4" /> Transfer selected
-              </Button>
+              </Button></>}
               {canBulk && (
                 <>
                   <Input
@@ -1300,17 +1206,93 @@ function Inventory() {
               scope={user?.staffId ?? ""} />
           </DialogContent>
         </Dialog>
-        <InventoryCatalogueStatus ready={inventoryReady} loadPhase={loadPhase} activeCount={branchCounts.active} archivedCount={archivedCount} />
-        <div className="rounded-lg border border-border bg-card" style={{ marginTop: "1.75rem" }}>
-          <Table key={tableFilterVersion} tableId="routes/inventory#1" className="inventory-products" columnControls layoutControls controlsTarget={columnControlsTarget} onColumnFiltersChange={setColumnFilters}>
+        {!inventoryReady&&<InventoryCatalogueStatus ready={inventoryReady} loadPhase={loadPhase} activeCount={branchCounts.active} archivedCount={archivedCount} />}
+        <div className="inventory-panel rounded-2xl border border-border bg-card shadow-sm">
+          <div className="inv-tabs">
+            {tabs.map(([label,count],index)=><button key={label} disabled={searchingBothViews}
+              title={searchingBothViews?"Clear product or exact stock searches to switch views":index===1?"Show archived":index===0?"Show active":"Show all"}
+              aria-pressed={activeTab===index} onClick={()=>changeView(index)}>
+              {label} {inventoryReady&&<span>{count.toLocaleString()}</span>}
+            </button>)}
+            <small className="ml-auto hidden text-muted-foreground sm:block" role="status">{inventoryReady?`${rows.length.toLocaleString()} matching products`:"Loading products…"}</small>
+          </div>
+          <div className="inv-tools">
+            <div className="inv-search">
+              <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/>
+              <Input type="search" value={query} onChange={e=>{setQuery(e.target.value);setSelected([]);pager.setPage(1)}}
+                aria-label="Search products" placeholder="Search products, SKU or barcode" className="h-10 pl-9 pr-12"/>
+              {!!labels.length&&<Button size="icon" variant="ghost" className="absolute right-1 top-1/2 size-8 -translate-y-1/2"
+                title="Search a column" aria-label="Search a column" onClick={()=>setField(labels.includes("Product")?"Product":labels[0])}><SearchCheck/></Button>}
+            </div>
+            <Button variant={activeCount?"secondary":"outline"} aria-label="Advanced product filters" onClick={()=>setAdvanced(true)}><SlidersHorizontal/> Filters{activeCount?` (${activeCount})`:""}</Button>
+            <div ref={setColumnControlsTarget} className="inv-view"/>
+            {canExport&&<Button variant="outline" aria-label="Export to Excel" disabled={!inventoryReady||pendingSearch} onClick={()=>setExportOpen(true)}><Download/><span className="hidden xl:inline">Export</span> Excel</Button>}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button variant="outline" aria-label="Inventory actions"><MoreHorizontal/>Actions</Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="inventory-actions-menu max-h-[min(80dvh,var(--radix-dropdown-menu-content-available-height))] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl p-2">
+                {(canBulk||canExport)&&<DropdownMenuLabel>Excel</DropdownMenuLabel>}
+                {canBulk&&<>
+                  <DropdownMenuItem onSelect={()=>setImportOpen(true)}><FileUp/>Import from Excel</DropdownMenuItem>
+                  <DropdownMenuItem disabled={templateBusy} onSelect={async()=>{
+                    setTemplateBusy(true);
+                    try { await downloadInventoryTemplate(); }
+                    catch(error){notifyError(error,"Downloading the Excel template")}
+                    finally{setTemplateBusy(false)}
+                  }}><FileDown/>Download template</DropdownMenuItem>
+                </>}
+                {canExport&&<DropdownMenuItem disabled={!inventoryReady||pendingSearch} onSelect={()=>setExportOpen(true)}><FileSpreadsheet/>Export to Excel</DropdownMenuItem>}
+                {(canBulk||canExport)&&<DropdownMenuSeparator/>}
+                <DropdownMenuLabel>Catalogue management</DropdownMenuLabel>
+                <DropdownMenuItem disabled={!inventoryReady} onSelect={()=>{
+                  const duplicates=findDuplicateProductCodes(catalogProducts);
+                  setDuplicateRows(duplicates);
+                  if(!duplicates.length)toast.success("No duplicate SKU or barcode values found");
+                  else setDuplicateOpen(true);
+                }}><Copy/>Check duplicate codes</DropdownMenuItem>
+                {(isWebShell()||hasFeature("localDb"))&&currentStore.id&&<DropdownMenuItem onSelect={()=>setCatalogueCountOpen(true)}><CheckCheck/>Verify catalogue totals</DropdownMenuItem>}
+                {canReviewAssignments&&<DropdownMenuItem onSelect={()=>setAssignmentOpen(true)}><ListChecks/>Review catalogue assignments</DropdownMenuItem>}
+                {showMoney && (costReviewCount > 0 || costReviewOnly || allowCostRules) && <><DropdownMenuSeparator/><DropdownMenuLabel>Cost management</DropdownMenuLabel></>}
+                {showMoney && (costReviewCount > 0 || costReviewOnly) && <DropdownMenuItem onSelect={()=>costReviewOnly?applyFilters({...filters,review:false}):review("review")}>
+                  <Calculator/>{costReviewOnly?"Clear cost review":`Review costs · ${costReviewCount}`}
+                </DropdownMenuItem>}
+                {allowCostRules&&<DropdownMenuItem onSelect={()=>setUnitCostEdit({ids:selected,initialTarget:selected.length?"selected":"default"})}><SlidersHorizontal/>Total Unit Cost rules</DropdownMenuItem>}
+                {(canReport||canTransfer||negativeProducts.length>0)&&<><DropdownMenuSeparator/><DropdownMenuLabel>Inventory tools</DropdownMenuLabel></>}
+                {canReport&&<DropdownMenuItem asChild><Link to="/reports/inventory"><History/>Stock report</Link></DropdownMenuItem>}
+                {negativeProducts.length>0&&<DropdownMenuItem onSelect={()=>setNegativeReviewOpen(true)}><Boxes/>Review negative stock</DropdownMenuItem>}
+                {canTransfer&&<DropdownMenuItem asChild><Link to="/transfers"><ArrowLeftRight/>Stock transfers</Link></DropdownMenuItem>}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          {(activeCount>0||sort||query)&&<div className="flex min-w-0 flex-wrap items-center gap-2 px-3 pb-2">
+            {chips.map(({label,clear},index)=><Button key={index} size="sm" variant="secondary" className="h-auto max-w-full whitespace-normal break-all" onClick={()=>applyFilters(clear)}>{label}<X/></Button>)}
+            {Object.entries(columnFilters).map(([name,term])=><span className="flex max-w-full items-center rounded-lg bg-primary/10 text-xs text-primary" key={name}>
+              <button className="break-all p-2" onClick={()=>setField(name)}>{name} · {term}</button>
+              <button className="p-2" aria-label={`Clear ${name} column`} onClick={()=>{const next={...columnFilters};delete next[name];searchColumn(next)}}><X className="size-4"/></button>
+            </span>)}
+            {sort&&<Button size="sm" variant="ghost" onClick={()=>setOrder(null)}>{sort.label} {sort.direction==="asc"?"↑":"↓"}<X/></Button>}
+            <Button size="sm" variant="ghost" className="text-primary" onClick={()=>changeView(0,true)}>Clear all</Button>
+          </div>}
+          {searchingBothViews&&<p role="status" className="px-4 pb-2 text-xs text-muted-foreground">Searching Active and Archive at {currentStore.name}. Other filters still apply.</p>}
+          {costReviewOnly&&<p role="status" className="px-4 pb-2 text-xs text-muted-foreground">Review missing, zero or invalid costs. A free item may have zero cost.</p>}
+          {negativeWarningCount>0&&<div role="status" className="flex flex-wrap items-center gap-2 px-4 pb-2 text-xs text-destructive">
+            Warning: {negativeWarningCount} products have negative stock. <Button variant="outline" size="sm" onClick={()=>setNegativeReviewOpen(true)}>Review negative stock</Button>
+          </div>}
+          {canSelect && pageRows.length > 0 && (
+            <label className="inv-select-page items-center gap-2 px-4 pb-2 text-sm">
+              <Checkbox checked={allShownSelected} onCheckedChange={selectPage} aria-label="Select page" />
+              Select page
+            </label>
+          )}
+          <div className="inventory-results">
+          <Table key={tableFilterVersion} tableId="routes/inventory#1" className="inventory-products" columnControls layoutControls controlsTarget={columnControlsTarget} catalogue={controls} onColumnFiltersChange={setColumnFilters}>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">
-                  <Checkbox
+                  {canSelect && <Checkbox
                     checked={allShownSelected}
-                    onCheckedChange={(v) => setSelected(v ? pageRows.map((p) => p.id) : [])}
+                    onCheckedChange={selectPage}
                     aria-label="Select all products"
-                  />
+                  />}
                 </TableHead>
                 <TableHead className="min-w-24">Product</TableHead>
                 <TableHead className="min-w-24">SKU</TableHead>
@@ -1336,14 +1318,15 @@ function Inventory() {
                 const profit = showMoney ? unitProfit(p, sellingPrice, state.settings.integrations.totalUnitCost) : null;
                 return <TableRow key={p.id} data-expanded={expandedProducts.includes(p.id)}>
                   <TableCell className="inventory-selection">
-                    <Checkbox
-                      checked={selected.includes(p.id)}
+                    {canSelect&&<Checkbox
+                      checked={selectedSet.has(p.id)}
                       onCheckedChange={(v) => toggle(p.id, !!v)}
                       aria-label={`Select ${p.name}`}
-                    />
+                    />}
                   </TableCell>
-                  <TableCell>
-                    <div className="min-w-0">
+                  <TableCell className="inventory-name">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 rounded-xl bg-primary/10 p-2 text-primary"><Boxes className="size-4"/></span>
                       <button
                         className="text-left font-medium hover:text-primary"
                         disabled={!canEditDetails && !canPrice && !canAdjustStock && !canLinkBarcode}
@@ -1358,16 +1341,17 @@ function Inventory() {
                   </TableCell>
                   <TableCell className="numeric text-xs">{p.sku}</TableCell>
                   <TableCell className="numeric text-xs">{p.barcode}</TableCell>
-                  <TableCell className="inventory-detail text-muted-foreground">{p.category}</TableCell>
-                  <TableCell className="inventory-detail text-muted-foreground">{p.subCategory || "—"}</TableCell>
+                  <TableCell className="inventory-extra text-muted-foreground">{p.category}</TableCell>
+                  <TableCell className="inventory-extra text-muted-foreground">{p.subCategory || "—"}</TableCell>
                   {showMoney && (
-                    <TableCell className="inventory-detail numeric text-right">{Number.isFinite(p.cost) ? money(p.cost) : "—"}{needsCostReview(p.cost) && <span className="ml-1 text-xs text-warning" title="Cost is missing, zero or invalid. Zero may be intentional.">Review</span>}</TableCell>
+                    <TableCell className="inventory-extra numeric text-right">{Number.isFinite(p.cost) ? money(p.cost) : "—"}{needsCostReview(p.cost) && <span className="ml-1 text-xs text-warning" title="Cost is missing, zero or invalid. Zero may be intentional.">Review</span>}</TableCell>
                   )}
-                  {showMoney && <TableCell className="inventory-detail numeric text-right">
+                  {showMoney && <TableCell className="numeric text-right">
                     {totalUnitCost(p.cost, p.id, state.settings.integrations.totalUnitCost) === null ? "—" : money(totalUnitCost(p.cost, p.id, state.settings.integrations.totalUnitCost)!)}
                     <span className="block text-[10px] text-muted-foreground">{state.settings.integrations.totalUnitCost?.overrides?.[p.id] ? "Custom" : "Default"}</span>
                   </TableCell>}
                   <TableCell className="numeric text-right">
+                    {offer && upToOffer(offer) && <strong>{money(sellingPrice)}</strong>}
                     {offer ? <details>
                       <summary className="cursor-pointer text-primary">{upToOffer(offer) ? `Up to ${offer.value}% off` : `On sale · ${money(sellingPrice)}`}</summary>
                       <span>{offer.name} · {upToOffer(offer) ? "Up to " : ""}{offer.value}% off {money(p.price)}
@@ -1376,15 +1360,15 @@ function Inventory() {
                     </details> : money(p.price)}
                   </TableCell>
                   {showMoney && (
-                    <TableCell className="inventory-detail numeric text-right text-accent">
+                    <TableCell className="numeric text-right text-accent">
                       {margin === null ? "—" : `${Math.round(margin)}%`}
                     </TableCell>
                   )}
-                  {showMoney && <TableCell className="inventory-detail numeric text-right">
+                  {showMoney && <TableCell className="numeric text-right">
                     {profit === null ? "—" : money(profit)}
                   </TableCell>}
                   {canEcom && (
-                    <TableCell className="inventory-detail text-center">
+                    <TableCell className="inventory-extra text-center">
                       <Switch
                         checked={!!p.ecomVisible}
                         onCheckedChange={async (v) => {
@@ -1423,7 +1407,7 @@ function Inventory() {
                     />
                   </TableCell>
                   <TableCell className="inventory-actions text-right">
-                    <Button
+                    {exportColumns.some(key => ["Category", "Sub-category", "Purchase Cost", "On web"].includes(key)) && <Button
                       className="inventory-details-toggle"
                       size="sm"
                       variant="ghost"
@@ -1432,14 +1416,20 @@ function Inventory() {
                       onClick={() => setExpandedProducts(ids => ids.includes(p.id) ? ids.filter(id => id !== p.id) : [...ids, p.id])}
                     >
                       {expandedProducts.includes(p.id) ? "Less details" : "More details"}
-                    </Button>
+                    </Button>}
                     {isAdmin && showMoney && <Button
                       size="icon"
                       variant="ghost"
                       title={`Edit Total Unit Cost for ${p.name}`}
                       aria-label={`Edit Total Unit Cost for ${p.name}`}
                       onClick={() => setUnitCostEdit({ ids: [p.id], initialTarget: "selected", productName: p.name })}
-                    ><Pencil className="size-4" /></Button>}
+                    ><Calculator className="size-4" /></Button>}
+                    {(canEditDetails || canPrice || canLinkBarcode) && (
+                      <Button size="icon" variant="ghost" title="Edit product" aria-label={`Edit product ${p.name}`}
+                        onClick={() => { setBranchPriceOnly(false); setDraft(p); }}>
+                        <Pencil className="size-4" />
+                      </Button>
+                    )}
                     <Button
                       size="icon"
                       variant="ghost"
@@ -1493,6 +1483,8 @@ function Inventory() {
               })}
             </TableBody>
           </Table>
+          </div>
+          {inventoryReady&&!rows.length&&<div role="status" className="p-6 text-center text-sm">No matching products. <Button variant="ghost" onClick={()=>changeView(0,true)}>Clear filters</Button></div>}
           <TablePagination
             page={pager.page}
             pageCount={pager.pageCount}
@@ -1529,7 +1521,7 @@ function Inventory() {
           }
         }}
       />
-      <ItemActivityDrawer product={logTarget} onClose={() => setLogTarget(null)} />
+      <ItemActivityDrawer showMoney={showMoney} product={logTarget} onClose={() => setLogTarget(null)} />
       <Dialog open={duplicateOpen} onOpenChange={setDuplicateOpen}>
         <DialogContent className="max-h-[88vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
@@ -1563,7 +1555,7 @@ function Inventory() {
                           : "Edit product details permission required"
                       }
                       onClick={() => {
-                        const product = state.products.find(
+                        const product = catalogProducts.find(
                           (candidate) => candidate.id === entry.products[0]?.id,
                         );
                         if (product) {

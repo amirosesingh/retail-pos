@@ -45,20 +45,23 @@ describe("inventory catalogue table totals", () => {
     expect(html).toContain("[overflow-wrap:anywhere]");
   });
 
-  it("places scoped catalogue totals directly above the table after cards and filters, preserving controls", () => {
+  it("places the live scoped tabs before the table and preserves the loading status", () => {
     const source = readFileSync("src/routes/inventory.tsx", "utf8");
-    const totals = source.indexOf("<InventoryCatalogueStatus");
+    const overview = source.indexOf("<InventoryOverview");
+    const tabs = source.indexOf('className="inv-tabs"');
+    const filters = source.indexOf('aria-label="Advanced product filters"');
     const table = source.indexOf('<Table key={tableFilterVersion}');
-    expect(source.indexOf("<InventorySummaryCards")).toBeLessThan(totals);
-    expect(source.indexOf('aria-label="Advanced product filters"')).toBeLessThan(totals);
-    expect(totals).toBeLessThan(table);
-    expect(source.slice(totals, table)).not.toContain("<TablePagination");
-    expect(source.slice(totals, source.indexOf("/>", totals))).not.toMatch(/\bcards\b/);
+    expect(overview).toBeGreaterThan(0);
+    expect(overview).toBeLessThan(tabs);
+    expect(tabs).toBeLessThan(filters);
+    expect(filters).toBeLessThan(table);
     expect(source.match(/<InventoryCatalogueStatus/g)).toHaveLength(1);
     expect(source).toContain("branchInventoryCounts(catalogProducts, currentStore.id)");
     expect(source).toContain("activeCount={branchCounts.active} archivedCount={archivedCount}");
     expect(source).toContain('aria-label="Search products"');
-    expect(source).toContain('aria-label="Advanced product filters"');
-    expect(source).toContain('showArchived ? "Show active" : "Show archived"');
+    expect(source).toContain('["Archived",archivedCount]');
+    expect(source).toContain('["All",catalogProducts.length]');
+    expect(source).toContain("aria-pressed={activeTab===index}");
+    expect(source).toContain('onClick={()=>changeView(index)}');
   });
 });

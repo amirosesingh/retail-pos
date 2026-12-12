@@ -37,9 +37,11 @@ const MOVEMENT_LABELS: Record<string, string> = {
 
 export function ItemActivityDrawer({
   product,
+  showMoney,
   onClose,
 }: {
   product: Product | null;
+  showMoney: boolean;
   onClose: () => void;
 }) {
   const [rows, setRows] = useState<Movement[]>([]);
@@ -64,7 +66,9 @@ export function ItemActivityDrawer({
       };
       const [adjustments, transfers, meta, merges, movements] = await Promise.all([
         ask("stock_adjustments", {
-          columns: "id,created_at,reason,note,delta,cost_impact,staff_name,store_id",
+          columns: showMoney
+            ? "id,created_at,reason,note,delta,cost_impact,staff_name,store_id"
+            : "id,created_at,reason,note,delta,staff_name,store_id",
           match: { product_id: product.id },
           orderBy: { column: "created_at", ascending: false },
           limit: 100,
@@ -86,7 +90,7 @@ export function ItemActivityDrawer({
         // one list that shows stock arriving as well as leaving.
         ask("item_activity_logs", {
           columns:
-            "id,created_at,activity_type,reference,quantity_delta,stock_before,stock_after,unit_cost,staff_name,note,store_id",
+            "id,created_at,activity_type,reference,quantity_delta,stock_before,stock_after,staff_name,note,store_id",
           match: { product_id: product.id },
           orderBy: { column: "created_at", ascending: false },
           limit: 200,
@@ -125,7 +129,7 @@ export function ItemActivityDrawer({
             r["store_id"] ? ` · ${text(r["store_id"])}` : ""
           }`,
           delta: Number(r["delta"] ?? 0),
-          impact: Number(r["cost_impact"] ?? 0),
+          impact: showMoney ? Number(r["cost_impact"] ?? 0) : 0,
           by: text(r["staff_name"]) || "—",
         })),
         ...(transfers.rows as LooseRow[]).map((r) => ({
@@ -174,7 +178,7 @@ export function ItemActivityDrawer({
     return () => {
       live = false;
     };
-  }, [product]);
+  }, [product, showMoney]);
 
   return (
     <Sheet open={!!product} onOpenChange={(o) => !o && onClose()}>
@@ -224,7 +228,7 @@ export function ItemActivityDrawer({
                     <p className="text-xs text-muted-foreground">{r.detail}</p>
                     <p className="text-[11px] text-muted-foreground">
                       {posDisplayDateTime(new Date(r.at))} · {r.by}
-                      {r.impact ? ` · ${money(r.impact)}` : ""}
+                      {showMoney && r.impact ? ` · ${money(r.impact)}` : ""}
                     </p>
                   </li>
                 ))}
