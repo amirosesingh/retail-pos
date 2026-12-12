@@ -57,6 +57,7 @@ vi.mock("../background-refresh", () => ({ subscribeBackgroundRefresh: (fn: () =>
   return () => { harness.focus = null; };
 } }));
 import { useReportSales } from "../use-report-sales";
+import { setPosTimeZone } from "../time-zone";
 const sale = {
   id: "sale-1",
   storeId: "branch-a",
@@ -91,6 +92,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  setPosTimeZone("");
   onlineManager.setOnline(true);
   cache.client.clear();
   harness.effects.forEach((effect) => effect.cleanup?.());
@@ -103,6 +105,21 @@ async function loaded() {
   expect(render().sales).toHaveLength(1);
 }
 describe("report refresh stability", () => {
+  it.each(["online", "local"] as const)("limits %s sales reads to the Brunei day while retaining refunded bills", async mode => {
+    harness.mode = mode;
+    setPosTimeZone("Asia/Brunei");
+    const refund = { ...sale, refunded: true, createdAt: "2026-10-12T15:59:59.999999Z" };
+    load.mockResolvedValue({ ...page, rows: [
+      refund,
+      { ...sale, id: "midnight", createdAt: "2026-10-12T16:00:00Z" },
+      { ...refund, id: "other", storeId: "branch-b" },
+    ] });
+    render();
+    await vi.waitFor(() => expect(render().sales).toEqual([refund]));
+    expect(load).toHaveBeenCalledWith("branch-a", null, 500, {
+      from: "2026-10-11T16:00:00.000Z", to: "2026-10-12T16:00:00.000Z", source: "auto",
+    });
+  });
   it("reads a complete management replica while disconnected without cloud or branch-cache substitution", async () => {
     harness.management = true;
     onlineManager.setOnline(false);
