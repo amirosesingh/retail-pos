@@ -64,7 +64,7 @@ export const lookupClearanceItems = createServerFn({ method: "POST" })
     if (!ids.length) return { matches };
     // Only expand product IDs returned by the manager's scoped catalogue lookup.
     const params = new URLSearchParams({
-      select: "id,barcode,sku",
+      select: "id,barcode,sku,is_archived",
       id: "in.(" + ids.join(",") + ")",
       deleted_at: "is.null",
     });
@@ -77,6 +77,7 @@ export const lookupClearanceItems = createServerFn({ method: "POST" })
           id: z.string().uuid(),
           barcode: z.string().nullable(),
           sku: z.string().nullable(),
+          is_archived: z.boolean(),
         }),
       )
       .parse(await result.json());
@@ -86,7 +87,12 @@ export const lookupClearanceItems = createServerFn({ method: "POST" })
         if (m.status !== "matched") return m;
         const row = codes.get(m.id);
         if (!row) throw new Error("The matched catalogue changed. Please retry the lookup.");
-        return { ...m, barcode: row.barcode ?? undefined, sku: row.sku ?? undefined };
+        return {
+          ...m,
+          barcode: row.barcode ?? undefined,
+          sku: row.sku ?? undefined,
+          archived: row.is_archived,
+        };
       }),
     };
   });

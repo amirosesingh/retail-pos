@@ -11508,3 +11508,7 @@ For item-based gifts, let staff choose both quantities, the qualifying product a
 ### 12 December — Promotion rules list
 
 Replace the separate always-open promotion type gallery and six-column rule table with the same single-column list used by clearance campaigns. When empty, show a direct Create new promotion rule action. Keep all six creation paths, the Point Rules shortcut, item and offer details, date windows, status, pause/resume, editing, and confirmed removal accessible. Respect staff visibility restrictions and personal field choices. Verify empty, populated, scheduled, ended, paused, and denied states on desktop and phone. Keep this display change separate from checkout, persistence and campaign activation. Track deployed and installed verification separately in the Beta PR.
+
+### 12 December — Missing clearance catalogue items
+
+Match Inventory for the selected branch or cluster even at zero or negative stock. The archived, non-deleted example from Production was visible in Inventory and missing in both clearance search and the hosted matcher. Check manual and Excel selection, save and reopen, archived status, duplicate selection, deleted products and out-of-scope locations. Keep checkout, gift eligibility, stock and archive state unchanged. Track migration, Beta acceptance and Production release separately.

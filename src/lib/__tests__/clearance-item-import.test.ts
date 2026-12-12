@@ -47,6 +47,24 @@ describe("clearance Excel import", () => {
         .additions,
     ).toEqual([{ id: mug.id, name: "Mug", barcode: "00030", discount: 50 }]);
   });
+  it("keeps archive status and exact limit through Excel review without duplicating items", async () => {
+    const list = await readClearanceList(
+      bytes(
+        workbook([
+          ["Barcode", "Product name", "Discount"],
+          ["0000123456789", "Tea", "30%"],
+          ["0000123456789", "Tea", "30%"],
+        ]),
+      ),
+    );
+    const archived = { ...tea, archived: true };
+    const review = reviewClearanceList(list, [archived, archived], []);
+    expect(review.errors).toEqual([]);
+    expect(review.additions).toMatchObject([
+      { id: tea.id, archived: true, discount: 30, barcode: "0000123456789" },
+    ]);
+    expect(review.skipped).toBe(1);
+  });
   it("preserves legacy SKUs and padded numeric barcodes and reports source rows", async () => {
     const book = workbook([["Barcode", "SKU"], [25, null], [], ["BAD", "SKU"], ["AMB"], ["NONE"]]);
     book.Sheets.List.A2.z = "00000";
@@ -89,11 +107,22 @@ describe("clearance Excel import", () => {
     ]);
   });
   it("matches wrapped product names on the same row and preserves adjacent barcode and decimal rate", async () => {
-    const book = workbook([["Product\nname","Bar\nCode","Discount\n(%)"],["Green\r\n  Tea","00025","30.25\n%"],[],["陶瓷\n茶杯","00027",50]]);
+    const book = workbook([
+      ["Product\nname", "Bar\nCode", "Discount\n(%)"],
+      ["Green\r\n  Tea", "00025", "30.25\n%"],
+      [],
+      ["陶瓷\n茶杯", "00027", 50],
+    ]);
     const list = await readClearanceList(bytes(book));
     expect(list.errors).toEqual([]);
-    expect(clearanceProbes(list)).toEqual([{name:"Green Tea",barcode:"00025"},{name:"陶瓷 茶杯",barcode:"00027"}]);
-    expect(list.rows.map(row=>[row.number,row.discount])).toEqual([[2,30.25],[4,50]]);
+    expect(clearanceProbes(list)).toEqual([
+      { name: "Green Tea", barcode: "00025" },
+      { name: "陶瓷 茶杯", barcode: "00027" },
+    ]);
+    expect(list.rows.map((row) => [row.number, row.discount])).toEqual([
+      [2, 30.25],
+      [4, 50],
+    ]);
   });
   it("requires a choice even if Items exists and reads only the chosen worksheet", async () => {
     const book = workbook([["not an item sheet"]]);

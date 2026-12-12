@@ -201,6 +201,7 @@ export type ImportedItem = {
   name: string;
   barcode?: string;
   sku?: string;
+  archived?: boolean;
   discount?: number;
 };
 export function reviewClearanceList(
@@ -248,6 +249,7 @@ export function reviewClearanceList(
     items.set(id, {
       id,
       name: match.name,
+      archived: match.archived,
       barcode: row.codes.find((c) => c.field === "Barcode")?.value ?? match.barcode,
       sku: match.sku ?? row.codes.find((c) => c.field === "SKU")?.value,
       discount: row.discount,
