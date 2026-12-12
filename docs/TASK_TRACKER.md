@@ -11518,3 +11518,9 @@ Match Inventory for the selected branch or cluster even at zero or negative stoc
 A Production comparison found that Inventory also recognizes items with verified posted receipts. Include the same evidence for clearance search, workbook matching and saving. Test branch, cluster, unrelated locations, missing acceptance, deleted products and unchanged stock. Keep the shared checkout and sync catalogue rules intact. Track separate database approvals, Beta acceptance and release evidence in the follow-up PR.
 
 The archived Excel check also found stored names with embedded line breaks. Compare workbook and catalogue names using the same single-line format. Keep meaningful name mismatches and collisions visible. Test all archived products with both barcode and product name before release. Verify the revised file against the approved digest before each deployment. Compare all 2,292 items through the Excel import workflow in bounded batches and confirm that product and stock records are unchanged.
+
+### 12 December — Web performance and review designs
+
+Reduce repeated work in Inventory and Approvals. Compare results and timing on a large sample catalogue. Check active, archived, zero, negative, alias and branch searches, filtered counts and selections. Keep approval refresh, authority, expiry, exact bill and decision rules intact. Check closed and open requests. Track signed-in hosted timing separately from local tests.
+
+Show the proposed Approvals queue, decision dialog, history and responsive Inventory layouts before replacing these screens. Demonstrate the existing themes, one summary per request and relevant details only. Explain hardening and review existing safeguards. No release or live data change is part of this work.

@@ -1,6 +1,11 @@
 const normalizeColumn = (label: string) => label.replace(/\s+/g, " ").trim();
 const numericQuantity = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
+/** Plan expensive column reads once per search, using the same headings as matching. */
+export function activeInventoryColumns(filters: Record<string, string>): Set<string> {
+  return new Set(Object.entries(filters).filter(([, term]) => term.trim()).map(([label]) => normalizeColumn(label)));
+}
+
 /** Only the current branch's numeric Stock column search crosses view modes. */
 export function currentBranchStockColumnQuantity(filters: Record<string, string>, branchCode: string): number | null {
   const heading = normalizeColumn(`Stock · ${branchCode}`);
