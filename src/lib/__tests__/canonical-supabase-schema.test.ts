@@ -295,6 +295,7 @@ describe("canonical Supabase SQL", () => {
       "supabase/migrations/20261209140000_clearance_campaigns.sql",
       "supabase/migrations/20261210010000_clearance_pricing_modes.sql",
       "supabase/migrations/20261212030934_clearance_item_limits.sql",
+      "supabase/migrations/20261212090204_clearance_catalogue_visibility.sql",
       "supabase/reset.sql",
       "supabase/schema.sql",
       "supabase/sql/payment_commit_upgrade.sql",

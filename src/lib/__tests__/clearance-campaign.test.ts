@@ -235,7 +235,74 @@ it("saves one scoped record, retries without rewriting, moves both items, and re
         "missing",
       ]);
     expect(await readMatches("BRANCH", "C")).toEqual(probes.map(() => "missing"));
+    // The old matcher silently omitted archived rows even for an authorized catalogue.
+    await db.exec("reset role");
+    await db.exec("alter table products add column stock_by_store jsonb");
+    await db.query(
+      "update products set is_archived=true,stock_by_store=case when id=$1 then jsonb_build_object('A',0) else jsonb_build_object('A',-2) end",
+      [id(1)],
+    );
+    const productRows = async () => (await db.query("select * from products order by id")).rows;
+    await db.query("update products set barcode='6941783241898',sku='SHIRT' where id=$1", [id(1)]);
+    const original = await productRows();
+    const barcodeStatus = async () =>
+      (
+        await db.query<{ status: string }>(
+          "select public.pos_clearance_import_matches_v1('BRANCH','A',$1)#>>'{0,status}' as status",
+          [JSON.stringify([{ barcode: "6941783241898" }])],
+        )
+      ).rows[0].status;
+    expect(await barcodeStatus()).toBe("missing");
+    expect(await readMatches("BRANCH", "A")).toEqual(probes.map(() => "missing"));
+    const fix = readFileSync(
+      "supabase/migrations/20261212090204_clearance_catalogue_visibility.sql",
+      "utf8",
+    ).replaceAll("\r\n", "\n");
+    expect(schema).toContain(fix.trim());
+    const oldCampaigns = await rows();
+    await db.exec(fix);
+    expect(await rows()).toEqual(oldCampaigns);
+    await db.exec("set role service_role");
+    expect(await barcodeStatus()).toBe("matched");
+    const plan = (cid: string, target: typeof branch) =>
+      db.query("select pos_save_clearance_campaign_v3($1,null,$2,$3,$4)", [
+        cid,
+        target,
+        { ...tiered, active: false, revision: id(34) },
+        id(9),
+      ]);
+    for (const [index, target] of [branch, cluster].entries()) {
+      expect(await readMatches(target.scope, target.scopeId)).toEqual([
+        "matched",
+        "matched",
+        "ambiguous",
+        "mismatch",
+        "missing",
+      ]);
+      const cid = id(31 + index);
+      await plan(cid, target);
+      await plan(cid, target);
+      const reloaded = clearanceFromBuckets(await rows()).filter((r) => r.id === cid);
+      expect(reloaded).toHaveLength(1);
+      expect(reloaded[0].saleCampaign?.itemLimits).toEqual(tiered.itemLimits);
+      expect(reloaded[0].active).toBe(false);
+    }
+    expect(await productRows()).toEqual(original);
+    const other = { scope: "BRANCH", scopeId: "C" };
+    expect(await readMatches(other.scope, other.scopeId)).toEqual(probes.map(() => "missing"));
+    await expect(plan(id(33), other)).rejects.toThrow(/unavailable/);
+    await db.query("update products set deleted_at=now() where id=$1", [id(1)]);
+    expect(await barcodeStatus()).toBe("missing");
+    expect(await readMatches("BRANCH", "A")).toEqual([
+      "missing",
+      "missing",
+      "matched",
+      "mismatch",
+      "missing",
+    ]);
+    await expect(plan(id(33), branch)).rejects.toThrow(/unavailable/);
     await db.exec("set role authenticated");
+    await expect(plan(id(35), branch)).rejects.toThrow(/permission denied/);
     await expect(readMatches("BRANCH", "A")).rejects.toThrow(/permission denied/);
     await expect(save(branch, value)).rejects.toThrow(/permission denied/);
     await expect(db.exec("delete from settings_scoped")).rejects.toThrow(

@@ -3,7 +3,7 @@ import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useStat
 import { ClearanceItemImport } from "./ClearanceItemImport";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { Plus, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 import { ClearanceItemTable, type ClearanceTableItem } from "./ClearanceItemTable";
 import { lookupClearanceBatch } from "@/lib/clearance-client";
 import { productCodes } from "@/lib/product-lookup";
@@ -84,7 +84,8 @@ export function ClearanceCampaigns({
     if (!target) return [];
     const visible = createCatalogueVisibility(state.settings, state.stores, state.transfers);
     const locations = campaignStores(target, state.stores);
-    return state.products.filter((p) => !p.archived && locations.some((s) => visible(p, s.id)));
+    // Match Inventory search across both views. Membership is separate from sellability.
+    return state.products.filter((p) => locations.some((s) => visible(p, s.id)));
   }, [target, state.products, state.stores, state.settings, state.transfers]);
   const search = query.toLowerCase().trim();
   const catalogue = useMemo(
@@ -124,22 +125,23 @@ export function ClearanceCampaigns({
   }, [search, searchKey, target]);
   const matches = useMemo(() => {
     if (!search) return [];
-    const found = eligible.filter(
-      (p) =>
-        !selectedIds.has(p.id.toLowerCase()) &&
-        (p.name.toLowerCase().includes(search) ||
-          productCodes(p).some((code) => code.includes(search))),
-    );
-    const exact = found.find((p) => productCodes(p).includes(search));
     const scoped = lookupResult?.key === searchKey ? lookupResult.items : [];
-    const unique = new Map<string, ClearanceTableItem>();
-    for (const item of [...scoped, ...(exact ? [exact] : []), ...found]) {
-      if (!selectedIds.has(item.id.toLowerCase()) && !unique.has(item.id))
-        unique.set(item.id, item);
-      if (unique.size === 5) break;
+    const exact = new Map<string, ClearanceTableItem>();
+    for (const item of scoped) exact.set(item.id.toLowerCase(), item);
+    const partial: ClearanceTableItem[] = [];
+    for (const item of eligible) {
+      const codes = productCodes(item);
+      const key = item.id.toLowerCase();
+      if (codes.includes(search)) exact.set(key, item);
+      else if (
+        !exact.has(key) &&
+        (item.name.toLowerCase().includes(search) || codes.some((code) => code.includes(search)))
+      ) {
+        partial.push(item);
+      }
     }
-    return [...unique.values()];
-  }, [search, eligible, selectedIds, lookupResult, searchKey]);
+    return [...exact.values(), ...partial];
+  }, [search, eligible, lookupResult, searchKey]);
   const missingIds = useMemo(
     () => [...selectedIds].filter((id) => !catalogue.has(id) && !importedItems[id]),
     [selectedIds, catalogue, importedItems],
@@ -153,7 +155,7 @@ export function ClearanceCampaigns({
         for (let start = 0; current && start < missingIds.length; start += 100) {
           const batch = missingIds.slice(start, start + 100);
           const rows = await routedQuery("products", {
-            columns: "id,name,barcode,sku",
+            columns: "id,name,barcode,sku,is_archived",
             in: { column: "id", values: batch },
             limit: batch.length,
           });
@@ -163,6 +165,7 @@ export function ClearanceCampaigns({
               name: String(row.name),
               barcode: String(row.barcode ?? ""),
               sku: String(row.sku ?? ""),
+              archived: row.is_archived === true,
             };
         }
         if (current) {
@@ -238,6 +241,7 @@ export function ClearanceCampaigns({
     return {
       id,
       name: item?.name ?? id,
+      archived: catalogue.get(key)?.archived ?? item?.archived,
       barcode: item?.barcode ?? catalogue.get(key)?.barcode,
       sku: item?.sku ?? catalogue.get(key)?.sku,
     };
@@ -620,24 +624,35 @@ export function ClearanceCampaigns({
             {search &&
               (matches.length ? (
                 <ClearanceItemTable
+                  key={searchKey}
                   label="Catalogue search results"
                   items={matches}
-                  action={(item) => (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-8"
-                      aria-label={`Add ${item.name}`}
-                      onClick={() => {
-                        setImportedItems((old) => ({ ...old, [item.id.toLowerCase()]: item }));
-                        toggleItem(item.id);
-                        setQuery("");
-                      }}
-                    >
-                      <Plus aria-hidden="true" className="size-4" />
-                    </Button>
-                  )}
+                  action={(item) =>
+                    selectedIds.has(item.id.toLowerCase()) ? (
+                      <span
+                        className="flex size-8 items-center justify-center"
+                        title="Already added"
+                      >
+                        <Check aria-hidden="true" className="size-4 text-primary" />
+                        <span className="sr-only">{item.name} already added</span>
+                      </span>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        aria-label={`Add ${item.name}`}
+                        onClick={() => {
+                          setImportedItems((old) => ({ ...old, [item.id.toLowerCase()]: item }));
+                          toggleItem(item.id);
+                          setQuery("");
+                        }}
+                      >
+                        <Plus aria-hidden="true" className="size-4" />
+                      </Button>
+                    )
+                  }
                 />
               ) : (
                 <p className="text-sm text-muted-foreground">
@@ -645,7 +660,7 @@ export function ClearanceCampaigns({
                     ? "Searching the catalogue…"
                     : lookupResult.error
                       ? "Catalogue lookup unavailable. Try the search again."
-                      : "No more matching items in this location."}
+                      : "No matching items in this location."}
                 </p>
               ))}
             <div className="space-y-1">

@@ -76,9 +76,11 @@ it("uses the manager's authorized location for catalogue lookup and rejects inco
   ).rejects.toThrow(/assigned branch/);
   expect(deps.rest).not.toHaveBeenCalled();
   deps.rest.mockResolvedValueOnce(Response.json([{ status: "matched", id, name: "Tea" }]));
-  deps.rest.mockResolvedValueOnce(Response.json([{ id, barcode: "001", sku: "TEA" }]));
+  deps.rest.mockResolvedValueOnce(
+    Response.json([{ id, barcode: "001", sku: "TEA", is_archived: true }]),
+  );
   await expect(lookupClearanceItems(req)).resolves.toEqual({
-    matches: [{ status: "matched", id, name: "Tea", barcode: "001", sku: "TEA" }],
+    matches: [{ status: "matched", id, name: "Tea", barcode: "001", sku: "TEA", archived: true }],
   });
   expect(JSON.parse(deps.rest.mock.calls[0][1].body)).toEqual({
     p_scope: "BRANCH",
