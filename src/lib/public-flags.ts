@@ -13,6 +13,7 @@ import { platformName } from "@/platform-config/platform";
 export const MEMBER_FLAG = "member_domain_enabled";
 export const REDEEM_FLAG = "redeem_domain_enabled";
 
+export const LARGE_CLEARANCE_CLIENTS_READY = "clearance_5000_clients_ready";
 export const ITEM_LIMITS_CLIENTS_READY = "clearance_item_limits_clients_ready";
 export const CLEARANCE_CLIENTS_READY = "clearance_pricing_modes_clients_ready";
 export const ITEM_SALE_CLIENTS_READY = "item_sale_clients_ready";
@@ -21,10 +22,10 @@ export async function requireItemSaleClientsReady() {
   if (rows?.[0]?.enabled !== true) throw new Error("Confirm that all selling devices support selected-item sales in Marketing before saving a rule.");
 }
 
-export type PublicFlags = { member: boolean; redeem: boolean; itemSaleClientsReady: boolean; itemLimitsReady: boolean; clearanceReady: boolean };
+export type PublicFlags = { member: boolean; redeem: boolean; itemSaleClientsReady: boolean; largeClearanceReady: boolean; itemLimitsReady: boolean; clearanceReady: boolean };
 
 /** Optimistic default: everything open until the database says otherwise. */
-let cache: PublicFlags = { member: true, redeem: true, itemSaleClientsReady: false, itemLimitsReady: false, clearanceReady: false };
+let cache: PublicFlags = { member: true, redeem: true, itemSaleClientsReady: false, largeClearanceReady: false, itemLimitsReady: false, clearanceReady: false };
 let loaded = false;
 let inflight: Promise<PublicFlags> | null = null;
 const listeners = new Set<(f: PublicFlags) => void>();
@@ -44,7 +45,7 @@ export async function loadPublicFlags(force = false): Promise<PublicFlags> {
       const rows = data as unknown as { key: string; enabled: boolean }[];
       const pick = (key: string, fallback: boolean) =>
         rows.find((r) => r.key === key)?.enabled ?? fallback;
-      cache = { member: pick(MEMBER_FLAG, true), redeem: pick(REDEEM_FLAG, true), itemSaleClientsReady: pick(ITEM_SALE_CLIENTS_READY, false), itemLimitsReady: pick(ITEM_LIMITS_CLIENTS_READY,false), clearanceReady: pick(CLEARANCE_CLIENTS_READY,false) };
+      cache = { member: pick(MEMBER_FLAG, true), redeem: pick(REDEEM_FLAG, true), itemSaleClientsReady: pick(ITEM_SALE_CLIENTS_READY, false), largeClearanceReady: pick(LARGE_CLEARANCE_CLIENTS_READY, false), itemLimitsReady: pick(ITEM_LIMITS_CLIENTS_READY,false), clearanceReady: pick(CLEARANCE_CLIENTS_READY,false) };
       loaded = true;
       emit();
     }
@@ -79,6 +80,7 @@ export async function setPublicFlag(key: string, enabled: boolean) {
   cache = {
     member: key === MEMBER_FLAG ? enabled : cache.member,
     redeem: key === REDEEM_FLAG ? enabled : cache.redeem,
+    largeClearanceReady: key === LARGE_CLEARANCE_CLIENTS_READY ? enabled : cache.largeClearanceReady,
     itemLimitsReady: key === ITEM_LIMITS_CLIENTS_READY ? enabled : cache.itemLimitsReady,
     clearanceReady: key === CLEARANCE_CLIENTS_READY ? enabled : cache.clearanceReady,
     itemSaleClientsReady: key === ITEM_SALE_CLIENTS_READY ? enabled : cache.itemSaleClientsReady,

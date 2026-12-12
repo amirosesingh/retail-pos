@@ -50,6 +50,7 @@ export function ClearanceItemImport({ target, selected, limits, onAdd, onPending
   const sequence = useRef(0);
   const [list, setList] = useState<{ sheet: ClearanceList; matches: ImportMatch[] } | null>(null);
   const [error, setError] = useState("");
+  const [progress, setProgress] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [limit, setLimit] = useState(20);
@@ -81,6 +82,7 @@ export function ClearanceItemImport({ target, selected, limits, onAdd, onPending
     setError("");
     setList(null);
     setLimit(20);
+    setProgress("");
     setLoading(true);
     onPending(true);
     try {
@@ -95,7 +97,19 @@ export function ClearanceItemImport({ target, selected, limits, onAdd, onPending
       if (!parsed.errors.length)
         for (let start = 0; start < probes.length; start += 128) {
           if (sequence.current !== request) return;
-          matches.push(...(await lookupClearanceBatch(target, probes.slice(start, start + 128))));
+          const batch = probes.slice(start, start + 128);
+          const results = await lookupClearanceBatch(target, batch);
+          if (sequence.current !== request) return;
+          if (results.length !== batch.length)
+            throw new Error("The catalogue lookup was incomplete. Retry import.");
+          matches.push(...results);
+          setProgress(
+            "Checked " +
+              matches.length.toLocaleString("en-US") +
+              " of " +
+              probes.length.toLocaleString("en-US") +
+              " rows…",
+          );
         }
       if (sequence.current === request) setList({ sheet: parsed, matches });
     } catch (e) {
@@ -164,7 +178,11 @@ export function ClearanceItemImport({ target, selected, limits, onAdd, onPending
       )}
       {(loading || error || review) && (
         <div className="space-y-2 rounded border p-2 text-sm" aria-label="Excel import review">
-          {loading && <p role="status">Reading workbook and checking the selected catalogue…</p>}
+          {loading && (
+            <p role="status">
+              {progress || "Reading workbook and checking the selected catalogue…"}
+            </p>
+          )}
           {error && <p role="alert">{error}</p>}
           {list && (
             <p>

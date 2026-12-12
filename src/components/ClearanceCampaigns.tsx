@@ -14,10 +14,18 @@ import { usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import { useStoreGroups, selectableGroups, groupName } from "@/lib/store-groups";
 import { createCatalogueVisibility } from "@/lib/branch-policy";
-import { campaignStores, clearanceEdit, type ClearanceEdit } from "@/lib/clearance-campaign";
+import {
+  campaignStores,
+  clearanceEdit,
+  clearanceCount,
+  CLEARANCE_ITEM_LIMIT,
+  LEGACY_CLEARANCE_ITEM_LIMIT,
+  type ClearanceEdit,
+} from "@/lib/clearance-campaign";
 import { effectiveTimeZone, posDateTimeInput, posDateTimeToIso } from "@/lib/time-zone";
 import {
   ITEM_LIMITS_CLIENTS_READY,
+  LARGE_CLEARANCE_CLIENTS_READY,
   CLEARANCE_CLIENTS_READY,
   usePublicFlags,
   setPublicFlag,
@@ -58,7 +66,7 @@ export function ClearanceCampaigns({
   setDraft: Dispatch<SetStateAction<ClearanceEdit | null>>;
 }) {
   const { state, saveClearanceCampaign } = usePos();
-  const { isAdmin, canSwitchStores, terminalStoreId, user } = useAuth();
+  const { isAdmin, can, canSwitchStores, terminalStoreId, user } = useAuth();
   const groups = useStoreGroups();
   const { flags, ready } = usePublicFlags();
   const [confirmDevices, setConfirmDevices] = useState(false);
@@ -67,6 +75,7 @@ export function ClearanceCampaigns({
   const [savedItems, setSavedItems] = useState<Record<string, ClearanceTableItem>>({});
   const [detailsError, setDetailsError] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [selectedQuery, setSelectedQuery] = useState("");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -182,6 +191,7 @@ export function ClearanceCampaigns({
   }, [missingIds, retry, ownBranch, user?.staffId, target]);
   const open = (value: ClearanceEdit) => {
     setQuery("");
+    setSelectedQuery("");
     setImportPending(false);
     setImportedItems({});
     setSavedItems({});
@@ -223,6 +233,10 @@ export function ClearanceCampaigns({
   };
   const toggleItem = (id: string) => {
     if (!draft) return;
+    if (!selectedIds.has(id.toLowerCase()) && selectedIds.size >= CLEARANCE_ITEM_LIMIT) {
+      toast.error("This campaign is full. Remove an item before adding another.");
+      return;
+    }
     const ids = draft.value.productIds.includes(id)
       ? draft.value.productIds.filter((p) => p !== id)
       : [...draft.value.productIds, id];
@@ -235,17 +249,34 @@ export function ClearanceCampaigns({
   };
   const canEnable = (mode?: string) =>
     flags.clearanceReady && (mode !== "item_limits" || flags.itemLimitsReady);
-  const selected = (draft?.value.productIds ?? []).map((id) => {
-    const key = id.toLowerCase();
-    const item = importedItems[key] ?? catalogue.get(key) ?? savedItems[key];
-    return {
-      id,
-      name: item?.name ?? id,
-      archived: catalogue.get(key)?.archived ?? item?.archived,
-      barcode: item?.barcode ?? catalogue.get(key)?.barcode,
-      sku: item?.sku ?? catalogue.get(key)?.sku,
-    };
-  });
+  const selected = useMemo(
+    () =>
+      (draft?.value.productIds ?? []).map((id) => {
+        const key = id.toLowerCase();
+        const item = importedItems[key] ?? catalogue.get(key) ?? savedItems[key];
+        return {
+          id,
+          name: item?.name ?? id,
+          archived: catalogue.get(key)?.archived ?? item?.archived,
+          barcode: item?.barcode ?? catalogue.get(key)?.barcode,
+          sku: item?.sku ?? catalogue.get(key)?.sku,
+        };
+      }),
+    [draft?.value.productIds, catalogue, importedItems, savedItems],
+  );
+  const largeSaveBlocked =
+    selected.length > LEGACY_CLEARANCE_ITEM_LIMIT && !flags.largeClearanceReady;
+  const filterSelection = selected.length > 25;
+  const shown = useMemo(() => {
+    const needle = selectedQuery.trim().toLowerCase();
+    return !filterSelection || !needle
+      ? selected
+      : selected.filter((item) =>
+          [item.name, item.barcode, item.sku].some((field) =>
+            field?.toLowerCase().includes(needle),
+          ),
+        );
+  }, [selected, filterSelection, selectedQuery]);
   const needsLimit =
     draft?.value.mode === "item_limits"
       ? selected.filter((p) => {
@@ -419,7 +450,7 @@ export function ClearanceCampaigns({
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (importPending || needsLimit || !selected.length) return;
+          if (importPending || needsLimit || largeSaveBlocked || !selected.length) return;
           const fields = new FormData(e.currentTarget);
           const instant = (field: "startsAt" | "endsAt") => {
             const wallTime = String(fields.get(field) ?? "");
@@ -586,7 +617,15 @@ export function ClearanceCampaigns({
               selected={draft.value.productIds}
               onPending={setImportPending}
               onAdd={(items) => {
-                const ids = [...new Set([...draft.value.productIds, ...items.map((p) => p.id)])];
+                const ids = [
+                  ...draft.value.productIds,
+                  ...items.map((p) => p.id).filter((id) => !selectedIds.has(id.toLowerCase())),
+                ];
+                if (ids.length > CLEARANCE_ITEM_LIMIT) {
+                  toast.error("The selection changed. Review the workbook again.");
+                  return;
+                }
+                setSelectedQuery("");
                 const perItem =
                   items.some((p) => p.discount !== undefined) || draft.value.mode === "item_limits";
                 const rates = { ...draft.value.itemLimits };
@@ -642,9 +681,11 @@ export function ClearanceCampaigns({
                         variant="ghost"
                         size="icon"
                         className="size-8"
+                        disabled={selected.length >= CLEARANCE_ITEM_LIMIT}
                         aria-label={`Add ${item.name}`}
                         onClick={() => {
                           setImportedItems((old) => ({ ...old, [item.id.toLowerCase()]: item }));
+                          setSelectedQuery("");
                           toggleItem(item.id);
                           setQuery("");
                         }}
@@ -664,11 +705,70 @@ export function ClearanceCampaigns({
                 </p>
               ))}
             <div className="space-y-1">
-              <h3 className="text-sm font-medium">Selected items ({selected.length})</h3>
-              {selected.length > 0 && (
+              <div className="campaign-actions">
+                <h3 className="text-sm font-medium">Selected items</h3>
+                <span role="status" className="text-sm tabular-nums">
+                  {clearanceCount(selected.length)} / {clearanceCount(CLEARANCE_ITEM_LIMIT)}
+                </span>
+              </div>
+              {selected.length >= CLEARANCE_ITEM_LIMIT && (
+                <p className="text-sm">
+                  Campaign full. You can still update discounts or remove items.
+                </p>
+              )}
+              {largeSaveBlocked && (
+                <div className="campaign-result campaign-warning space-y-2">
+                  <p>
+                    Older devices cannot read more than 1,000 items, even when paused. An
+                    administrator must verify all devices before saving this campaign.
+                  </p>
+                  {isAdmin && can("can_access_pos_settings") && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!ready || confirmDevices}
+                      onClick={async () => {
+                        if (
+                          !window.confirm(
+                            "Have you verified every POS and management device can read 5,000 items? This confirms support for all locations. It does not activate any campaign.",
+                          )
+                        )
+                          return;
+                        setConfirmDevices(true);
+                        try {
+                          await setPublicFlag(LARGE_CLEARANCE_CLIENTS_READY, true);
+                        } catch (error) {
+                          notifyError(error, "Confirming large campaign support");
+                        } finally {
+                          setConfirmDevices(false);
+                        }
+                      }}
+                    >
+                      Confirm 5,000-item support
+                    </Button>
+                  )}
+                </div>
+              )}
+              {filterSelection && (
+                <Input
+                  type="search"
+                  aria-label="Filter selected items"
+                  placeholder="Find selected name, barcode or SKU"
+                  value={selectedQuery}
+                  onChange={(event) => setSelectedQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.preventDefault();
+                  }}
+                />
+              )}
+              {filterSelection && !shown.length && (
+                <p className="text-sm">No selected items match.</p>
+              )}
+              {shown.length > 0 && (
                 <ClearanceItemTable
+                  key={filterSelection ? selectedQuery : ""}
                   label="Selected items"
-                  items={selected}
+                  items={shown}
                   discount={
                     draft.value.mode === "item_limits"
                       ? (item) => (
@@ -733,7 +833,13 @@ export function ClearanceCampaigns({
         <Button
           type="submit"
           form="clearance-form"
-          disabled={busy || importPending || !!needsLimit || !draft.value.productIds.length}
+          disabled={
+            busy ||
+            importPending ||
+            largeSaveBlocked ||
+            !!needsLimit ||
+            !draft.value.productIds.length
+          }
         >
           {busy ? "Saving…" : "Save campaign"}
         </Button>

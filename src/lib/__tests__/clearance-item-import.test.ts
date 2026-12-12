@@ -199,11 +199,11 @@ describe("clearance Excel import", () => {
     const review = reviewClearanceList(
       rows,
       [tea, tea],
-      Array.from({ length: 1000 }, (_, i) => String(i)),
+      Array.from({ length: 5000 }, (_, i) => String(i)),
     );
     expect(review.errors).toEqual([
       expect.stringMatching(/Row 3.*conflicting/),
-      expect.stringMatching(/1000/),
+      expect.stringMatching(/5,001.*5,000.*Remove 1 item/),
     ]);
   });
   it("rejects malformed, oversized identifiers and duplicate headers", async () => {

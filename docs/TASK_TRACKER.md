@@ -11513,6 +11513,12 @@ Replace the separate always-open promotion type gallery and six-column rule tabl
 
 Match Inventory for the selected branch or cluster even at zero or negative stock. The archived, non-deleted example from Production was visible in Inventory and missing in both clearance search and the hosted matcher. Check manual and Excel selection, save and reopen, archived status, duplicate selection, deleted products and out-of-scope locations. Keep checkout, gift eligibility, stock and archive state unchanged. Track migration, Beta acceptance and Production release separately.
 
+### 12 December — Larger clearance campaigns
+
+The current 1,000-item ceiling is too small. Proposed ceiling for testing is 5,000 unique products per campaign. Keep manual and workbook selection together, reuse small catalogue lookups, preserve one schedule and pause switch, handle repeated IDs, and never silently trim a workbook. Check 1,000, 1,001, 2,292, 5,000 and 5,001 with archived stock and different limits. Verify one save, reload, per-item offers, stale edits and scope checks. Keep the existing request size bound.
+
+Older readers reject larger campaigns even while paused. Protect the first large save until an administrator has verified compatible clients. Never enable support or activate a campaign automatically. Test with isolated fixtures first. Deployment to either database and promotion require separate approval.
+
 ### 12 December - Clearance for verified purchase receipts
 
 A Production comparison found that Inventory also recognizes items with verified posted receipts. Include the same evidence for clearance search, workbook matching and saving. Test branch, cluster, unrelated locations, missing acceptance, deleted products and unchanged stock. Keep the shared checkout and sync catalogue rules intact. Track separate database approvals, Beta acceptance and release evidence in the follow-up PR.

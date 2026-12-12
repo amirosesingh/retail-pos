@@ -30,7 +30,10 @@ export const importMatch = z.union([
   z.object({ status: z.enum(["ambiguous", "mismatch", "missing"]) }),
 ]);
 export type ImportMatch = z.infer<typeof importMatch>;
-export const CLEARANCE_ITEM_LIMIT = 1000;
+// Earlier readers reject even paused campaigns with more than 1,000 products.
+export const LEGACY_CLEARANCE_ITEM_LIMIT = 1_000;
+export const CLEARANCE_ITEM_LIMIT = 5_000;
+export const clearanceCount = (n: number) => n.toLocaleString("en-US");
 export const CLEARANCE_BUCKET = "clearance_campaigns_v1";
 export const UP_TO_BUCKET = "clearance_campaigns_up_to_v1";
 export const ITEM_LIMITS_BUCKET = "clearance_campaigns_item_limits_v1";
@@ -58,7 +61,7 @@ export const clearanceValue = z
     productIds: z
       .array(z.string().uuid())
       .min(1)
-      .max(CLEARANCE_ITEM_LIMIT)
+      .max(CLEARANCE_ITEM_LIMIT, "A clearance campaign can contain up to 5,000 unique items.")
       .refine(
         (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length,
         "Select each item once.",

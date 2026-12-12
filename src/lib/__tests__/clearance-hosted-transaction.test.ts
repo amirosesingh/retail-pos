@@ -147,6 +147,7 @@ beforeAll(async () => {
   await db.exec(read("supabase/migrations/20261212030934_clearance_item_limits.sql"));
   await db.exec(read("supabase/migrations/20261212090204_clearance_catalogue_visibility.sql"));
   await db.exec(read("supabase/migrations/20261212093400_clearance_verified_receiving.sql"));
+  await db.exec(read("supabase/migrations/20261212120500_clearance_campaign_capacity.sql"));
   await db.exec("SET ROLE service_role");
   await db.query(
     "INSERT INTO products(id,name,barcode,selling_price,stock_by_store) VALUES ($1,'Tea','T',100,'{\"A\":10}'),($2,'Mug','M',100,'{\"A\":10}')",
@@ -449,6 +450,7 @@ it("requires current staff authority and checks the original graph before confir
     await db.exec(read("supabase/migrations/20261212030934_clearance_item_limits.sql"));
     await db.exec(read("supabase/migrations/20261212090204_clearance_catalogue_visibility.sql"));
     await db.exec(read("supabase/migrations/20261212093400_clearance_verified_receiving.sql"));
+    await db.exec(read("supabase/migrations/20261212120500_clearance_campaign_capacity.sql"));
   } finally {
     await db.exec("SET ROLE service_role");
   }
@@ -484,6 +486,8 @@ it("retains the clearance payment and allows the authorized tender correction wo
 it("charges a mixed 30/50 campaign at both caps and rejects either item over its cap", async () => {
   const key = "clearance_campaigns_item_limits_v1",
     tierId = randomUUID();
+  // Exercise offers at opposite ends of a full campaign in the actual sale writer.
+  const middle = Array.from({ length: 4998 }, () => randomUUID());
   await db.exec("SET pos.clearance_writer='campaign'");
   await db.query(
     "INSERT INTO settings_scoped(scope,scope_id,key,value) VALUES ('BRANCH','A',$1,$2)",
@@ -493,8 +497,12 @@ it("charges a mixed 30/50 campaign at both caps and rejects either item over its
         [tierId]: {
           ...rule,
           percent: 10,
-          productIds: [sku, ordinary],
-          itemLimits: { [sku]: 30, [ordinary]: 50 },
+          productIds: [sku, ...middle, ordinary],
+          itemLimits: {
+            [sku]: 30,
+            ...Object.fromEntries(middle.map((key) => [key, 40])),
+            [ordinary]: 50,
+          },
         },
       },
     ],
