@@ -35,6 +35,12 @@ describe("navigation grouping", () => {
     expect(SETTINGS_CARDS.find(card => card.to === "/stores")?.category).toBe("business");
     expect(routePermissionForPath("/stores")).toBe("can_manage_locations");
   });
+  it("shows just one Promotions destination and one Coupons destination in Marketing", () => {
+    const entries = navGroups.find(group => group.id === "marketing")!.items;
+    expect(entries.map(item => item.to)).toEqual(["/promotions", "/coupons"]);
+    expect(entries[0].keywords).toContain("points");
+    expect(entries.every(item => !canSeeNavigationItem(item, () => false, false, () => true))).toBe(true);
+  });
   it("gives approvals and marketing their own destinations", () => {
     expect(navGroups.find(group => group.id === "inventory")?.items.some(item => ["/approvals", "/verifications"].includes(item.to))).toBe(false);
     expect(navGroups.find(group => group.id === "marketing")?.items.every(item => item.flag === "can_manage_promotions")).toBe(true);
