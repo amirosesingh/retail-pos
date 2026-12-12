@@ -220,7 +220,7 @@ function ApprovalsPage() {
       setRows([]);
       setMe(null);
       setHasMore(false);
-      setHistoryOpen(false);
+      // The separately authorized local history remains usable during a queue network failure.
       setError((e as Error).message);
     }
     if (sequence === loadSequence.current) setLoading(false);
