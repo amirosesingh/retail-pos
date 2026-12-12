@@ -11505,6 +11505,16 @@ Use the full-page clearance preview as the pattern for Promotions & Discounts. S
 
 For item-based gifts, let staff choose both quantities, the qualifying product and the free product. Show the actual gift count for an example purchase. Default to one award per bill and allow a repeat for each complete set. Verify buy two get one, buy three get two, partial sets, same-item gifts and multiple sets.
 
+### 12 December — Web performance and review designs
+
+Reduce repeated work in Inventory and Approvals. Compare results and timing on a large sample catalogue. Check active, archived, zero, negative, alias and branch searches, filtered counts and selections. Keep approval refresh, authority, expiry, exact bill and decision rules intact. Check closed and open requests. Track signed-in hosted timing separately from local tests.
+
+Show the proposed Approvals queue, decision dialog, history and responsive Inventory layouts before replacing these screens. Demonstrate the existing themes, one summary per request and relevant details only. Explain hardening and review existing safeguards. No release or live data change is part of this work.
+
+Preserve the features while simplifying the screens. Include permitted branch availability, costs and margins, archived search, stock reporting, filters, imports, exports, activity, catalogue and bulk actions. Keep the original approval methods, discount entry, limits, complete bill, decision notes, routing, expiry, withdrawal, history and permission checks. Display each relevant amount once. Keep clearance decisions bound to the exact bill.
+
+Draft #552 contains performance work only. Local synthetic preview checks covered desktop, tablet, 390 and 320 pixel widths, themes, visibility, branch availability, manual total and extra discounts and item and bill edits. The design remains a proposal. Verify the real workflows and signed-in latency on Beta before deployment.
+
 ### 12 December — Promotion rules list
 
 Replace the separate always-open promotion type gallery and six-column rule table with the same single-column list used by clearance campaigns. When empty, show a direct Create new promotion rule action. Keep all six creation paths, the Point Rules shortcut, item and offer details, date windows, status, pause/resume, editing, and confirmed removal accessible. Respect staff visibility restrictions and personal field choices. Verify empty, populated, scheduled, ended, paused, and denied states on desktop and phone. Keep this display change separate from checkout, persistence and campaign activation. Track deployed and installed verification separately in the Beta PR.
@@ -11518,9 +11528,3 @@ Match Inventory for the selected branch or cluster even at zero or negative stoc
 A Production comparison found that Inventory also recognizes items with verified posted receipts. Include the same evidence for clearance search, workbook matching and saving. Test branch, cluster, unrelated locations, missing acceptance, deleted products and unchanged stock. Keep the shared checkout and sync catalogue rules intact. Track separate database approvals, Beta acceptance and release evidence in the follow-up PR.
 
 The archived Excel check also found stored names with embedded line breaks. Compare workbook and catalogue names using the same single-line format. Keep meaningful name mismatches and collisions visible. Test all archived products with both barcode and product name before release. Verify the revised file against the approved digest before each deployment. Compare all 2,292 items through the Excel import workflow in bounded batches and confirm that product and stock records are unchanged.
-
-### 12 December — Web performance and review designs
-
-Reduce repeated work in Inventory and Approvals. Compare results and timing on a large sample catalogue. Check active, archived, zero, negative, alias and branch searches, filtered counts and selections. Keep approval refresh, authority, expiry, exact bill and decision rules intact. Check closed and open requests. Track signed-in hosted timing separately from local tests.
-
-Show the proposed Approvals queue, decision dialog, history and responsive Inventory layouts before replacing these screens. Demonstrate the existing themes, one summary per request and relevant details only. Explain hardening and review existing safeguards. No release or live data change is part of this work.
