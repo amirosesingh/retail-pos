@@ -1,3 +1,4 @@
+import { CampaignListRow } from "./CampaignListRow";
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { ClearanceItemImport } from "./ClearanceItemImport";
 import { Button } from "./ui/button";
@@ -14,12 +15,7 @@ import { useAuth } from "@/lib/pos-auth";
 import { useStoreGroups, selectableGroups, groupName } from "@/lib/store-groups";
 import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { campaignStores, clearanceEdit, type ClearanceEdit } from "@/lib/clearance-campaign";
-import {
-  formatDateTime,
-  effectiveTimeZone,
-  posDateTimeInput,
-  posDateTimeToIso,
-} from "@/lib/time-zone";
+import { effectiveTimeZone, posDateTimeInput, posDateTimeToIso } from "@/lib/time-zone";
 import {
   ITEM_LIMITS_CLIENTS_READY,
   CLEARANCE_CLIENTS_READY,
@@ -299,64 +295,38 @@ export function ClearanceCampaigns({
         )}
         {rules.map((rule) => {
           const c = rule.saleCampaign!;
-          const status = !rule.active
-            ? "Paused"
-            : c.endsAt && Date.parse(c.endsAt) <= now
-              ? "Ended"
-              : c.startsAt && Date.parse(c.startsAt) > now
-                ? "Scheduled"
-                : "Active";
           return (
-            <div
+            <CampaignListRow
               key={rule.id}
-              className="flex flex-wrap items-center justify-between gap-3 border-t py-3"
-            >
-              <div>
-                <button
-                  className="font-medium hover:text-primary"
-                  disabled={busy}
-                  onClick={() => open(editFor(rule))}
-                >
-                  {rule.name}
-                </button>
-                <div className="text-sm">
+              rule={rule}
+              now={now}
+              busy={busy}
+              details={
+                <>
                   {c.mode === "item_limits"
                     ? "Per-item limits"
                     : (c.mode === "up_to" ? "Up to " : "") + rule.value + "% off"}{" "}
                   · {c.productIds.length} items · {c.scope === "BRANCH" ? "Branch" : "Cluster"} ·{" "}
                   {locationName(c.scope, c.scopeId)}
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {c.startsAt ? formatDateTime(c.startsAt) : "Immediate start"} —{" "}
-                  {c.endsAt ? formatDateTime(c.endsAt) : "No end time"}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span>{status}</span>
-                <Switch
-                  checked={rule.active}
-                  aria-label={`Enable ${rule.name}`}
-                  disabled={busy || (!rule.active && !canEnable(c.mode))}
-                  onCheckedChange={(active) => {
-                    let e = uncertainToggle.current;
-                    if (
-                      !e ||
-                      e.id !== rule.id ||
-                      e.previous?.revision !== c.revision ||
-                      e.value.active !== active
-                    ) {
-                      e = editFor(rule);
-                      e.value.active = active;
-                      uncertainToggle.current = e;
-                    }
-                    void save(e, false);
-                  }}
-                />
-                <Button variant="outline" disabled={busy} onClick={() => open(editFor(rule))}>
-                  Edit
-                </Button>
-              </div>
-            </div>
+                </>
+              }
+              canEnable={canEnable(c.mode)}
+              onEdit={() => open(editFor(rule))}
+              onToggle={(active) => {
+                let e = uncertainToggle.current;
+                if (
+                  !e ||
+                  e.id !== rule.id ||
+                  e.previous?.revision !== c.revision ||
+                  e.value.active !== active
+                ) {
+                  e = editFor(rule);
+                  e.value.active = active;
+                  uncertainToggle.current = e;
+                }
+                void save(e, false);
+              }}
+            />
           );
         })}
         {!flags.clearanceReady && (

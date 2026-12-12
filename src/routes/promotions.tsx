@@ -1,21 +1,13 @@
 import { useCampaignTime } from "@/lib/use-campaign-time";
 import { ClearanceCampaigns } from "@/components/ClearanceCampaigns";
 import { useMembershipTiers } from "@/lib/membership-tiers";
-import { Table } from "@/components/ui/table";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { CampaignListRow } from "@/components/CampaignListRow";
+import { usePromotionRuleFields } from "@/components/PromotionRuleFields";
+import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { keepExistingMarketingOption, marketingSelectionError } from "@/lib/marketing-catalogue";
-import {
-  Crown,
-  Gift,
-  Pencil,
-  Percent,
-  TicketPercent,
-  Sparkles,
-  Trash2,
-  Trophy,
-} from "lucide-react";
+import { Crown, Gift, Percent, TicketPercent, Sparkles, Trash2, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import { notifyError } from "@/lib/notify";
 import { ThemedSelect } from "@/platforms/web/components/pos/ThemedSelect";
@@ -23,7 +15,6 @@ import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import "@/components/marketing-campaign.css";
@@ -112,11 +103,19 @@ function Promotions() {
   const [confirmingDevices, setConfirmingDevices] = useState(false);
   const [draft, setDraft] = useState<Promotion | null>(null);
   const editorId = clearance?.id ?? draft?.id;
+  const fields = usePromotionRuleFields();
+  const [chooseType, setChooseType] = useState(false);
+  const pointsLink = useLocation({ select: (location) => location.hash === "points" });
   useEffect(() => {
-    if (!editorId && window.location.hash === "#points")
-      document.getElementById("points")?.scrollIntoView();
-    else if (editorId) workspace.current?.scrollIntoView({ block: "start" });
-  }, [editorId]);
+    if (editorId) {
+      setChooseType(false);
+      workspace.current?.scrollIntoView({ block: "start" });
+    } else if (pointsLink) setChooseType(true);
+  }, [editorId, pointsLink]);
+  useEffect(() => {
+    if (chooseType && pointsLink)
+      document.getElementById("points")?.scrollIntoView({ block: "center" });
+  }, [chooseType, pointsLink]);
   const [draftContext, setDraftContext] = useState<{ branch: string; original?: Promotion }>({
     branch: state.currentStoreId,
   });
@@ -129,7 +128,7 @@ function Promotions() {
   const [itemSelection, setItemSelection] = useState<Record<string, string>>({});
   const [itemQuery, setItemQuery] = useState("");
   const [saving, setSaving] = useState(false);
-  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [updating, setUpdating] = useState(false);
   const savingRef = useRef(false);
   const openDraft = (value: Promotion, original?: Promotion) => {
     setDraftContext({ branch: state.currentStoreId, original });
@@ -168,7 +167,36 @@ function Promotions() {
         (rule.saleCampaign.scope === "BRANCH" && rule.saleCampaign.scopeId === ownBranch)),
   );
   const allRules = [...rules, ...campaigns];
-  const now = useCampaignTime(state.promotions);
+  const now = useCampaignTime(state.promotions, { includeRuleDates: true });
+
+  const deleteRule = async (rule: Promotion) => {
+    if (savingRef.current || !window.confirm("Delete promotion “" + rule.name + "”?")) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await removePromotion(rule.id);
+      toast.success("Promotion removed");
+      setDraft(null);
+    } catch (error) {
+      notifyError(error, "Removing promotion");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  const removeButton = (rule: Promotion) => (
+    <Button
+      type="button"
+      variant="ghost"
+      className="mr-auto text-destructive"
+      aria-label={"Delete " + (rule.name || "promotion")}
+      disabled={saving || updating}
+      onClick={() => void deleteRule(rule)}
+    >
+      <Trash2 className="size-4" /> Delete rule
+    </Button>
+  );
 
   function summary(p: Promotion) {
     switch (p.type) {
@@ -256,161 +284,84 @@ function Promotions() {
           />
         )}
         {!editorId && (
-          <>
-            <section className="campaign-card space-y-3">
-              <h2>Create a promotion</h2>
-              <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
-                {shortcuts.map(([type, title, help, itemGift]) => {
-                  const Icon = typeIcon[type];
-                  return (
-                    <button
-                      type="button"
-                      id={type === "points" ? "points" : undefined}
-                      key={title}
-                      className="flex min-w-0 items-start gap-3 rounded-lg border p-3 text-left hover:bg-muted focus-visible:ring-2"
-                      onClick={() =>
-                        openDraft({
-                          ...blank(),
-                          type,
-                          ...(type === "foc" ? { active: false } : {}),
-                          ...(itemGift
-                            ? {
-                                minBill: 0,
-                                focPurchase: { productId: "", quantity: 2, repeat: false },
-                              }
-                            : {}),
-                        })
-                      }
-                    >
-                      <Icon className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
-                      <span>
-                        <span className="block text-sm font-semibold">{title}</span>
-                        <span className="block text-xs text-muted-foreground">{help}</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-            <section className="campaign-card space-y-3">
+          <section className="campaign-card space-y-3" aria-label="Promotion rules">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2>Promotion rules</h2>
-              <div className="overflow-x-auto rounded-lg border border-border">
-                <Table
-                  tableId="routes/promotions.native#1"
-                  clientDataControls={false}
-                  className="w-full text-sm"
+              <div className="flex flex-wrap items-center gap-2">
+                {!!rules.length && fields.controls}
+                <Button
+                  type="button"
+                  disabled={saving || updating}
+                  aria-expanded={chooseType}
+                  aria-controls="promotion-types"
+                  onClick={() => setChooseType((value) => !value)}
                 >
-                  <thead className="bg-surface-2 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2">Rule</th>
-                      <th className="px-3 py-2">Type</th>
-                      <th className="px-3 py-2">Configuration</th>
-                      <th className="px-3 py-2">Window</th>
-                      <th className="px-3 py-2">Status</th>
-                      <th className="px-3 py-2 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {rules.map((p) => {
-                      const Icon = typeIcon[p.type] ?? Percent;
-                      const live = isLive(p);
-                      return (
-                        <tr key={p.id} className="align-middle">
-                          <td className="px-3 py-2">
-                            <button
-                              className="font-medium hover:text-primary"
-                              disabled={p.focInvalid || updatingId !== null}
-                              onClick={() => openDraft(p, p)}
-                            >
-                              {p.name || "Untitled rule"}
-                            </button>
-                          </td>
-                          <td className="px-3 py-2">
-                            <span className="flex items-center gap-2 text-muted-foreground">
-                              <Icon className="size-4" /> {typeLabel[p.type]}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-xs">{summary(p)}</td>
-                          <td className="numeric px-3 py-2 text-xs text-muted-foreground">
-                            {p.startDate || "—"} → {p.endDate || "—"}
-                          </td>
-                          <td className="px-3 py-2">
-                            <div className="flex items-center gap-2">
-                              <Switch
-                                checked={p.active}
-                                disabled={p.focInvalid || updatingId !== null}
-                                onCheckedChange={async (v) => {
-                                  setUpdatingId(p.id);
-                                  try {
-                                    await togglePromotion(p.id, v);
-                                  } catch (error) {
-                                    notifyError(error, "Updating promotion");
-                                  } finally {
-                                    setUpdatingId(null);
-                                  }
-                                }}
-                                aria-label={`Toggle ${p.name}`}
-                              />
-                              <Badge
-                                variant="outline"
-                                className={
-                                  live
-                                    ? "border-success/40 bg-success/10 text-success"
-                                    : "text-muted-foreground"
-                                }
-                              >
-                                {p.active ? (live ? "Active" : "Out of window") : "Inactive"}
-                              </Badge>
-                            </div>
-                          </td>
-                          <td className="px-3 py-2 text-right">
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              aria-label={`Edit ${p.name || "promotion"}`}
-                              title="Edit promotion"
-                              disabled={p.focInvalid || updatingId !== null}
-                              onClick={() => openDraft(p, p)}
-                            >
-                              <Pencil className="size-4" />
-                            </Button>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              aria-label={`Delete ${p.name || "promotion"}`}
-                              title="Delete promotion"
-                              disabled={updatingId !== null}
-                              onClick={async () => {
-                                try {
-                                  if (!window.confirm("Delete promotion “" + p.name + "”?")) return;
-                                  setUpdatingId(p.id);
-                                  await removePromotion(p.id);
-                                  toast.success("Promotion removed");
-                                } catch (error) {
-                                  notifyError(error, "Removing promotion");
-                                } finally {
-                                  setUpdatingId(null);
-                                }
-                              }}
-                            >
-                              <Trash2 className="size-4 text-destructive" />
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {!rules.length && (
-                      <tr>
-                        <td colSpan={6} className="px-3 py-10 text-center text-muted-foreground">
-                          No other promotion rules.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </Table>
+                  {chooseType ? "Close choices" : "Create new promotion rule"}
+                </Button>
               </div>
-            </section>
-          </>
+            </div>
+            <div id="promotion-types" hidden={!chooseType}>
+              {chooseType && (
+                <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+                  {shortcuts.map(([type, title, help, itemGift]) => {
+                    const Icon = typeIcon[type];
+                    return (
+                      <button
+                        type="button"
+                        id={type === "points" ? "points" : undefined}
+                        key={title}
+                        className="flex min-w-0 items-start gap-3 rounded-lg border p-3 text-left hover:bg-muted focus-visible:ring-2"
+                        onClick={() =>
+                          openDraft({
+                            ...blank(),
+                            type,
+                            ...(type === "foc" ? { active: false } : {}),
+                            ...(itemGift
+                              ? {
+                                  minBill: 0,
+                                  focPurchase: { productId: "", quantity: 2, repeat: false },
+                                }
+                              : {}),
+                          })
+                        }
+                      >
+                        <Icon className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                        <span>
+                          <span className="block text-sm font-semibold">{title}</span>
+                          <span className="block text-xs text-muted-foreground">{help}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {rules.map((p) => (
+              <CampaignListRow
+                key={p.id}
+                rule={p}
+                now={now}
+                busy={saving || updating}
+                details={[fields.type && typeLabel[p.type], fields.configuration && summary(p)]
+                  .filter(Boolean)
+                  .join(" · ")}
+                showDates={fields.dates}
+                showStatus={fields.status}
+                invalidAction={p.focInvalid ? removeButton(p) : undefined}
+                onEdit={() => openDraft(p, p)}
+                onToggle={async (active) => {
+                  setUpdating(true);
+                  try {
+                    await togglePromotion(p.id, active);
+                  } catch (error) {
+                    notifyError(error, "Updating promotion");
+                  } finally {
+                    setUpdating(false);
+                  }
+                }}
+              />
+            ))}
+          </section>
         )}
         {draft && (
           <>
@@ -745,6 +696,7 @@ function Promotions() {
               </div>
             </fieldset>
             <div className="flex flex-wrap justify-end gap-3">
+              {draftContext.original && removeButton(draftContext.original)}
               <Button variant="outline" disabled={saving} onClick={() => setDraft(null)}>
                 Cancel
               </Button>
