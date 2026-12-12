@@ -1,6 +1,6 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, ArrowUpDown, Filter, Loader2, Columns3, Tickets, Shapes, CalendarClock, WalletCards, X, Maximize2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Search, Filter, Loader2, Columns3, Tickets, Shapes, CalendarClock, WalletCards, X, Maximize2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
@@ -17,7 +17,16 @@ type TableSortState = { column: number; direction: TableSortDirection } | null;
 type TableFilters = Record<number, string>;
 type ColumnWidths = Record<number, number>;
 
+export type CatalogueControls = {
+  initialHidden: number[];
+  filters: Record<string, string>;
+  search: (label: string) => void;
+  sort: { label: string; direction: TableSortDirection } | null;
+  sortBy: (label: string) => void;
+};
+
 type TableControls = {
+  catalogue?: CatalogueControls;
   clientDataControls: boolean;
   sort: TableSortState;
   toggleSort: (column: number) => void;
@@ -88,7 +97,8 @@ const TableHead = React.forwardRef<HTMLTableCellElement, TableHeadProps>(
   ({ className, children, ...props }, ref) => {
     const controls = React.useContext(TableControlsContext);
     const column = props["data-table-column"] ?? 0;
-    const label = plainText(children);
+    const rawLabel = plainText(children);
+    const label = controls?.catalogue ? rawLabel.replace(/\s+/g, " ").trim() : rawLabel;
     const HeaderIcon = /receipt|invoice|bill no/i.test(label) ? Tickets : /product|item/i.test(label) ? Shapes : /date|created|time/i.test(label) ? CalendarClock : /total|amount|price|cost/i.test(label) ? WalletCards : null;
     const heading = HeaderIcon ? <span className="inline-flex items-center gap-1.5"><HeaderIcon strokeWidth={1.75} aria-hidden="true" className="size-3.5 shrink-0 text-category-1" />{children}</span> : children;
     const sortable =
@@ -99,8 +109,10 @@ const TableHead = React.forwardRef<HTMLTableCellElement, TableHeadProps>(
       !hasInteractiveContent(children) &&
       Number(props.colSpan ?? 1) === 1;
     const dataControls = sortable && controls.clientDataControls;
-    const active = dataControls && controls.sort?.column === column;
-    const direction = active ? controls.sort?.direction : null;
+    const catalogue = controls?.catalogue;
+    const term = catalogue ? catalogue.filters[label] : controls?.filters[column];
+    const active = dataControls && (catalogue ? catalogue.sort?.label === label : controls.sort?.column === column);
+    const direction = active ? (catalogue ? catalogue.sort?.direction : controls.sort?.direction) : null;
     const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowUpDown;
     const rightAligned = String(className ?? "").includes("text-right");
     const width = sortable ? controls.widths[column] : undefined;
@@ -136,7 +148,7 @@ const TableHead = React.forwardRef<HTMLTableCellElement, TableHeadProps>(
                       rightAligned ? "justify-end" : "justify-start",
                     )}
                     aria-label={`${label}, ${direction ? `sorted ${direction}` : "not sorted"}. Sort ${direction === "asc" ? "descending" : "ascending"}`}
-                    onClick={() => controls.toggleSort(column)}
+                    onClick={() => catalogue ? catalogue.sortBy(label) : controls.toggleSort(column)}
                   >
                     <span className="truncate">{heading}</span>
                     <Icon
@@ -153,14 +165,16 @@ const TableHead = React.forwardRef<HTMLTableCellElement, TableHeadProps>(
                     type="button"
                     className={cn(
                       "grid size-7 shrink-0 place-items-center rounded-md hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      controls.filters[column] && "bg-primary/10 text-primary",
+                      term && "bg-primary/10 text-primary",
                     )}
-                    aria-label={`Filter ${label}`}
+                    aria-label={catalogue ? `Search ${label} column` : `Filter ${label}`}
+                    title={catalogue ? `Search ${label} column` : undefined}
+                    aria-pressed={catalogue ? !!term : undefined}
                     onClick={() =>
-                      controls.setActiveFilter(controls.activeFilter === column ? null : column)
+                      catalogue ? catalogue.search(label) : controls.setActiveFilter(controls.activeFilter === column ? null : column)
                     }
                   >
-                    <Filter aria-hidden="true" className="size-3.5" />
+                    {catalogue ? <Search aria-hidden="true" className="size-3.5" /> : <Filter aria-hidden="true" className="size-3.5" />}
                   </button>
                 </>
               ) : (
@@ -595,11 +609,12 @@ type TableProps = React.HTMLAttributes<HTMLTableElement> & {
   /** Disable page-local sort/filter controls when the caller supplies a server-paged slice. */
   clientDataControls?: boolean;
   /** Caller filters its complete dataset before pagination, keyed by header label. */
+  catalogue?: CatalogueControls;
   onColumnFiltersChange?: (filters: Record<string, string>) => void;
 };
 
 const Table = React.forwardRef<HTMLTableElement, TableProps>(
-  ({ className, children, loading = false, loadingLabel, mobileCards = true, clientDataControls = true, onColumnFiltersChange, managed = false, columnControls = false, layoutControls = false, controlsTarget, summaryFormats = {}, tableId, ...props }, ref) => {
+  ({ className, children, loading = false, loadingLabel, mobileCards = true, clientDataControls = true, catalogue, onColumnFiltersChange, managed = false, columnControls = false, layoutControls = false, controlsTarget, summaryFormats = {}, tableId, ...props }, ref) => {
     const [layout, setLayout] = React.useState<"auto" | "table" | "compact">("auto");
     const [expanded, setExpanded] = React.useState(false);
     const expandButtonRef = React.useRef<HTMLButtonElement>(null);
@@ -675,7 +690,7 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
     }
     const labelSignature = labels.join("\u001f");
     const columnPositions = tableId ? catalogColumnPositions(tableId, labels) : labels.map((_, index) => index);
-    const personalHidden = tableId ? (profile.tableViews[tableId] ?? []) : [];
+    const personalHidden = tableId ? (profile.tableViews[tableId] ?? catalogue?.initialHidden ?? []) : [];
     const role = isAdmin ? "admin" : (user?.metaRole ?? user?.role ?? null);
     const rules = (pos?.state.settings.visibility?.hidden ?? {}) as Record<string, string[]>;
     const fixedColumn = (column: number) => column === 0 || /^(actions?|open)$/i.test(labels[column] ?? "");
@@ -698,9 +713,9 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
     }, [labelSignature]);
     const filterSignature = JSON.stringify(Object.fromEntries(Object.entries(filters).map(([column, value]) => [labels[Number(column)] ?? "", value])));
     React.useEffect(() => {
-      onColumnFiltersChange?.(JSON.parse(filterSignature));
-    }, [filterSignature, onColumnFiltersChange]);
-    const sorted = clientDataControls
+      if (!catalogue) onColumnFiltersChange?.(JSON.parse(filterSignature));
+    }, [catalogue, filterSignature, onColumnFiltersChange]);
+    const sorted = clientDataControls && !catalogue
       ? React.Children.map(children, (child) => sortTableBodies(child, sort))
       : children;
     const content = clientDataControls && !onColumnFiltersChange
@@ -719,6 +734,7 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
     const controls = React.useMemo<TableControls>(
       () => ({
         clientDataControls,
+        catalogue,
         sort,
         toggleSort,
         filters,
@@ -731,6 +747,7 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
       }),
       [
         clientDataControls,
+        catalogue,
         sort,
         toggleSort,
         filters,
@@ -748,13 +765,21 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
                 {([ ["auto", "Responsive cards"], ["table", "Table"], ["compact", "Compact table"] ] as const).map(([value, label]) => <DropdownMenuCheckboxItem key={value} checked={layout === value} onSelect={event => event.preventDefault()} onCheckedChange={() => setLayout(value)}>{label}</DropdownMenuCheckboxItem>)}
                 <DropdownMenuSeparator />
               </>}
+              {catalogue && editable && <DropdownMenuItem onSelect={() => saveHiddenColumns([])}>Show all columns</DropdownMenuItem>}
               <DropdownMenuLabel>Visible columns</DropdownMenuLabel>
-              {labels.map((label, column) => label && <DropdownMenuCheckboxItem key={column} checked={!hiddenColumns.includes(column)} disabled={fixedColumn(column) || !editable || (!!tableId && tableColumnHidden(rules, tableId, columnPositions[column]!, role, user?.staffId ?? null, user?.permissions))} onSelect={event => event.preventDefault()} onCheckedChange={checked => {
+              {labels.map((label, column) => label && !(catalogue && tableId && tableColumnHidden(rules, tableId, columnPositions[column]!, role, user?.staffId ?? null, user?.permissions)) && <DropdownMenuCheckboxItem key={column} checked={!hiddenColumns.includes(column)} disabled={fixedColumn(column) || !editable || (!!tableId && tableColumnHidden(rules, tableId, columnPositions[column]!, role, user?.staffId ?? null, user?.permissions))} onSelect={event => event.preventDefault()} onCheckedChange={checked => {
                 const position = columnPositions[column]!;
                 saveHiddenColumns(checked ? personalHidden.filter(value => value !== position) : [...personalHidden, position]);
-                if (!checked) { setFilter(column, ""); if (activeFilter === column) setActiveFilter(null); }
+                if (!checked) {
+                  if (catalogue) {
+                    const next = { ...catalogue.filters };
+                    delete next[label.replace(/\s+/g, " ").trim()];
+                    onColumnFiltersChange?.(next);
+                  } else setFilter(column, "");
+                  if (activeFilter === column) setActiveFilter(null);
+                }
               }}>{label}</DropdownMenuCheckboxItem>)}
-              <DropdownMenuSeparator /><DropdownMenuItem disabled={!editable} onSelect={() => { saveHiddenColumns([]); if (layoutControls) { setLayout("auto"); setWidths({}); } }}>{layoutControls ? "Reset view" : "Show all columns"}</DropdownMenuItem>
+              <DropdownMenuSeparator /><DropdownMenuItem disabled={!editable} onSelect={() => { saveHiddenColumns(catalogue?.initialHidden ?? []); if (layoutControls) { setLayout("auto"); setWidths({}); } }}>{layoutControls ? "Reset view" : "Show all columns"}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>);
     const tableContent = (

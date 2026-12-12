@@ -589,3 +589,7 @@ do not run an unrelated regression campaign for a documentation-only change.
 Use isolated data for financial/security/stock tests. Track source, database
 application, deployment, installed acceptance and release separately. Publication
 and production promotion retain their explicit owner-approval requirements.
+
+### Inventory controls on desktop, tablet and phone
+
+Column searches narrow the eligible branch catalogue before pagination. Search and export use the same permitted data columns. Hide inaccessible controls and ignore stale filters after scope changes. Viewing totals, changing layout, filtering or opening a stock report never changes stock. Use the existing independently granted editors, purchasing, transfer, correction and import workflows for changes.

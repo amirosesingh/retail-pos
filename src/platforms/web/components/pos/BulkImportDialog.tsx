@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
-import { formatImportTemplate } from "@/lib/import-template-format";
+import { templateSheet } from "@/lib/inventory-import-template";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -33,7 +33,6 @@ import {
 import { usePos } from "@/lib/pos-store";
 import {
   DEFAULT_BATCH_SIZE,
-  IMPORT_HEADERS,
   describeOutcome,
   importFailureReason,
   outcomeReportRows,
@@ -55,12 +54,6 @@ import { lookupProductsByCodes } from "@/lib/product-search";
 import type { Product } from "@/core/types/pos-types";
 import { localDb } from "@/core/local-db/local-db";
 
-const TEMPLATE_ROWS = [
-  ["8901234500011", "Colombian Whole Bean 1kg", 24, 14.5, "Coffee", "bag", 40, 2, 0],
-  ["8901234500028", "Ceramic Pour-Over Dripper", 18.5, 9.25, "Merch", "each", 15, 1, 0],
-  ["8901234500035", "Cold Brew Concentrate 500ml", 9.75, 4.4, "Drinks", "bottle", 60, 1, 0],
-];
-
 /** Only this many rows are drawn in the preview; a big file must not freeze it. */
 const PREVIEW_LIMIT = 100;
 
@@ -68,35 +61,6 @@ const sourceBarcode = (row: Record<string, unknown>) => {
   const fields = new Map(Object.entries(row).map(([header, value]) => [header.trim().toLowerCase().replace(/\s+/g, "_"), value]));
   return ["barcode", "sku", "code"].map(key => String(fields.get(key) ?? "").trim()).find(Boolean) ?? "";
 };
-
-function templateSheet(quantityRequired: boolean, prepareEntryRows: boolean) {
-  const stockColumn = IMPORT_HEADERS.indexOf("stock_quantity");
-  const sampleRows = quantityRequired ? TEMPLATE_ROWS : TEMPLATE_ROWS.map(row => row.map((value,index) => index === stockColumn ? 0 : value));
-  const ws = XLSX.utils.aoa_to_sheet([[...IMPORT_HEADERS], ...sampleRows]);
-  formatImportTemplate(ws, prepareEntryRows);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Products");
-  const instructions = XLSX.utils.aoa_to_sheet([
-    ["Field", "Required", "What to enter"],
-    ["barcode", "Yes", "Enter the exact barcode or SKU. The entry cells are formatted as Text to preserve leading zeros."],
-    ["name", "Yes", "Product name"],
-    ["price", "Yes", "Selling price greater than zero"],
-    ["cost", "No", "Cost price; blank becomes 0"],
-    ["category", "No", "Product category"],
-    ["unit", "No", "Unit of measure, for example pcs, bag, or kg"],
-    [
-      "stock_quantity",
-      quantityRequired ? "Yes" : "No",
-      quantityRequired
-        ? "Quantity to receive or transfer; must be greater than zero"
-        : "Leave blank or zero. Receive opening stock through Purchases.",
-    ],
-    ["custom_points", "No", "Loyalty points; blank becomes 0"],
-    ["tax_rate_percent", "No", "0 to 100; blank uses enabled Tax Settings, otherwise 0"],
-  ]);
-  XLSX.utils.book_append_sheet(wb, instructions, "Instructions");
-  return wb;
-}
 
 export function BulkImportDialog({
   open,
