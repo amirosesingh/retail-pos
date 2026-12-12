@@ -19,7 +19,14 @@ export type ClearanceCommitPermit = {
   auth?: { accessToken?: string; cashierToken?: string; sessionToken?: string };
 };
 export const importMatch = z.union([
-  z.object({ status: z.literal("matched"), id: z.string().uuid(), name: z.string(), barcode: z.string().optional(), sku: z.string().optional() }),
+  z.object({
+    status: z.literal("matched"),
+    id: z.string().uuid(),
+    name: z.string(),
+    barcode: z.string().optional(),
+    sku: z.string().optional(),
+    archived: z.boolean().optional(),
+  }),
   z.object({ status: z.enum(["ambiguous", "mismatch", "missing"]) }),
 ]);
 export type ImportMatch = z.infer<typeof importMatch>;
