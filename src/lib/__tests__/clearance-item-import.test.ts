@@ -1,32 +1,7 @@
 import { readFileSync } from "node:fs";
 import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
-import type { Product } from "@/core/types/pos-types";
-import { readClearanceList, reviewClearanceList } from "../clearance-item-import";
-
-const tea: Product = {
-  id: "tea",
-  name: "Tea",
-  sku: "T01",
-  barcode: "00025",
-  barcodes: ["00026"],
-  variants: [{ code: "00027" }],
-  price: 4,
-  cost: 2,
-  stockByStore: {},
-  category: "Tea",
-  reorderLevel: 0,
-  taxRate: 0,
-};
-const mug = {
-  ...tea,
-  id: "mug",
-  name: "Mug",
-  sku: "M01",
-  barcode: "030",
-  barcodes: [],
-  variants: [],
-};
+import { readClearanceList, reviewClearanceList, clearanceProbes } from "../clearance-item-import";
 const bytes = (book: XLSX.WorkBook) =>
   XLSX.write(book, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
 function workbook(rows: unknown[][]) {
@@ -34,88 +9,98 @@ function workbook(rows: unknown[][]) {
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), "List");
   return book;
 }
-async function review(rows: unknown[][], products = [tea, mug], selected: string[] = []) {
-  return reviewClearanceList(await readClearanceList(bytes(workbook(rows))), products, selected);
-}
-
-describe("clearance Excel item list", () => {
-  it("round trips the shipped template with leading zeros, alias and variant barcodes, and existing selections", async () => {
+const tea = { status: "matched" as const, id: "00000000-0000-4000-8000-000000000001", name: "Tea" };
+const mug = { ...tea, id: "00000000-0000-4000-8000-000000000002", name: "Mug" };
+describe("clearance Excel import", () => {
+  it("round trips the single-sheet template, preserving barcode text and real Excel percentages", async () => {
     const book = XLSX.read(readFileSync("src/assets/clearance-items.xlsx"), {
       type: "buffer",
       cellStyles: true,
       cellNF: true,
       sheetStubs: true,
     });
-    const sheet = book.Sheets.Items;
-    expect(sheet.A1.v).toBe("SKU");
-    expect(sheet.B1.v).toBe("Barcode");
-    expect(sheet.A2.z).toBe("@");
-    expect(sheet.B1001.z).toBe("@");
+    expect(book.SheetNames).toEqual(["Items"]);
+    const s = book.Sheets.Items;
+    expect([s.A1.v, s.B1.v, s.C1.v]).toEqual(["Barcode", "Product name", "Discount"]);
+    expect(s.A2.z).toBe("@");
     await expect(readClearanceList(bytes(book))).rejects.toThrow(/at least one/);
     XLSX.utils.sheet_add_aoa(
-      sheet,
+      s,
       [
-        ["", "00026"],
-        [" t01 ", "00025"],
-        ["", "00027"],
-        ["m01", "030"],
+        ["00025", "Tea", 0.3],
+        ["00030", "Mug", "50%"],
       ],
       { origin: "A2" },
     );
-    const result = reviewClearanceList(await readClearanceList(bytes(book)), [tea, mug], ["mug"]);
-    expect(result).toEqual({ additions: [tea], skipped: 3, errors: [] });
+    s.C2.z = "0%";
+    const list = await readClearanceList(bytes(book));
+    expect(list.errors).toEqual([]);
+    expect(clearanceProbes(list)).toEqual([
+      { barcode: "00025", name: "Tea" },
+      { barcode: "00030", name: "Mug" },
+    ]);
+    expect(reviewClearanceList(list, [tea, mug], []).additions.map((p) => p.discount)).toEqual([
+      30, 50,
+    ]);
+    expect(
+      reviewClearanceList(list, [tea, mug], [tea.id, mug.id], { [tea.id]: 30, [mug.id]: 40 })
+        .additions,
+    ).toEqual([{ id: mug.id, name: "Mug", discount: 50 }]);
   });
-  it("uses only the current location and rejects a mismatch, duplicate barcode and unknown SKU at original cells", async () => {
-    const dup = { ...mug, barcode: tea.barcode };
-    const result = await review(
-      [["Barcode", "SKU"], ["", tea.sku], [], ["00026", "M01"], ["00025"], ["", "PRIVATE"]],
-      [tea, dup],
+  it("preserves legacy SKUs and padded numeric barcodes and reports source rows", async () => {
+    const book = workbook([["Barcode", "SKU"], [25, null], [], ["BAD", "SKU"], ["AMB"], ["NONE"]]);
+    book.Sheets.List.A2.z = "00000";
+    const list = await readClearanceList(bytes(book));
+    expect(clearanceProbes(list)[0]).toEqual({ barcode: "00025" });
+    const review = reviewClearanceList(
+      list,
+      [tea, { status: "mismatch" }, { status: "ambiguous" }, { status: "missing" }],
+      [],
     );
-    expect(result.errors).toEqual([
+    expect(review.errors).toEqual([
       expect.stringMatching(/Row 4.*different/),
-      expect.stringMatching(/A5.*multiple/),
-      expect.stringMatching(/B6.*not found/),
+      expect.stringMatching(/Row 5.*multiple/),
+      expect.stringMatching(/Row 6.*not found/),
     ]);
+    expect(() => reviewClearanceList(list, [], [])).toThrow(/incomplete/);
   });
-  it("preserves a zero mask and rejects unsafe numeric or calculated values and rows without codes", async () => {
+  it("checks capacity, duplicate rates, missing discounts and unsafe cells", async () => {
     const book = workbook([
-      ["Barcode", "Notes"],
-      [25],
-      [123],
-      [4],
-      [1],
-      [1_000_000_000_000_000],
-      [" ", "Missing SKU"],
+      ["Barcode", "Discount"],
+      ["001", 30],
+      ["001", 50],
+      ["003", null],
+      [123, 101],
+      [1e15, 20],
     ]);
-    const sheet = book.Sheets.List;
-    sheet.A2.z = "00000";
-    sheet.A3.f = "1+122";
-    sheet.A4.z = "m/d/yy";
-    sheet.A5.z = "0.00";
-    const result = reviewClearanceList(await readClearanceList(bytes(book)), [tea], []);
-    expect(result.additions).toEqual([tea]);
-    expect(result.errors).toEqual([
-      expect.stringMatching(/A3.*formula/),
-      expect.stringMatching(/A4.*text/),
-      expect.stringMatching(/A5.*text/),
-      expect.stringMatching(/A6.*text/),
-      expect.stringMatching(/Row 7.*SKU/),
-    ]);
-  });
-  it("checks the combined capacity and permits a re-import without adding duplicate items", async () => {
-    const selected = Array.from({ length: 1000 }, (_, i) => String(i));
-    expect((await review([["SKU"], ["T01"]], [tea], selected)).errors).toEqual([
+    book.Sheets.List.B2.f = "15+15";
+    const list = await readClearanceList(bytes(book));
+    expect(list.errors.join(" ")).toMatch(/B2.*value/);
+    for (const a of ["B4", "B5", "A6"]) expect(list.errors.join(" ")).toContain(a);
+    const rows = await readClearanceList(
+      bytes(
+        workbook([
+          ["Product name", "Discount"],
+          ["Tea", 30],
+          ["Tea", 50],
+        ]),
+      ),
+    );
+    const review = reviewClearanceList(
+      rows,
+      [tea, tea],
+      Array.from({ length: 1000 }, (_, i) => String(i)),
+    );
+    expect(review.errors).toEqual([
+      expect.stringMatching(/Row 3.*conflicting/),
       expect.stringMatching(/1000/),
     ]);
-    expect(await review([["Barcode"], [30]], [{ ...mug, barcode: "30" }], ["mug"])).toEqual({
-      additions: [],
-      skipped: 1,
-      errors: [],
-    });
   });
-  it("requires an Excel workbook with unambiguous headers", async () => {
+  it("rejects malformed, oversized identifiers and duplicate headers", async () => {
     await expect(readClearanceList(new ArrayBuffer(8))).rejects.toThrow(/xlsx/);
     await expect(readClearanceList(bytes(workbook([["SKU", " sku "]])))).rejects.toThrow(/B1/);
-    await expect(readClearanceList(bytes(workbook([["Name"], ["Tea"]])))).rejects.toThrow(/header/);
+    await expect(readClearanceList(bytes(workbook([["Product name"], ["Tea"]])))).rejects.toThrow(
+      /Discount/,
+    );
   });
 });

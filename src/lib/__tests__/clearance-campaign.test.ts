@@ -124,7 +124,10 @@ it("saves one scoped record, retries without rewriting, moves both items, and re
       { ...cluster, revision: moved.revision },
     );
     expect(clearanceFromBuckets(await rows()).find((r) => r.id === id(3))?.active).toBe(false);
-    const modes = readFileSync("supabase/migrations/20261210010000_clearance_pricing_modes.sql","utf8");
+    const modes = readFileSync(
+      "supabase/migrations/20261210010000_clearance_pricing_modes.sql",
+      "utf8",
+    );
     await db.exec("reset role");
     const schema = readFileSync("supabase/schema.sql", "utf8").replaceAll("\r\n", "\n");
     for (const relation of ["sales", "sale_items", "payment_transactions"]) {
@@ -133,22 +136,107 @@ it("saves one scoped record, retries without rewriting, moves both items, and re
     }
     await db.exec(modes);
     await db.exec("set role service_role");
-    const saveMode = (mode: string,revision: string,previous: string) => db.query(
-      "select pos_save_clearance_campaign_v2($1,$2,$3,$4,$5)",[id(7),{...branch,revision:previous},branch,{...sibling,mode,revision},id(9)]);
+    const saveMode = (mode: string, revision: string, previous: string) =>
+      db.query("select pos_save_clearance_campaign_v2($1,$2,$3,$4,$5)", [
+        id(7),
+        { ...branch, revision: previous },
+        branch,
+        { ...sibling, mode, revision },
+        id(9),
+      ]);
     await db.exec("update products set is_archived=false");
-    await expect(saveMode("up_to",id(11),id(8))).rejects.toThrow(/device compatibility/);
+    await expect(saveMode("up_to", id(11), id(8))).rejects.toThrow(/device compatibility/);
     await db.exec("insert into public_flags values ('clearance_pricing_modes_clients_ready',true)");
-    await saveMode("up_to",id(11),id(8));
+    await saveMode("up_to", id(11), id(8));
     const changed = await rows();
-    expect(clearanceFromBuckets(changed).filter(r=>r.id===id(7)).map(r=>r.saleCampaign?.mode)).toEqual(["up_to"]);
-    expect(clearanceFromBuckets(changed.filter(r=>r.key===CLEARANCE_BUCKET)).some(r=>r.id===id(7))).toBe(false);
-    await saveMode("up_to",id(11),id(8));
+    expect(
+      clearanceFromBuckets(changed)
+        .filter((r) => r.id === id(7))
+        .map((r) => r.saleCampaign?.mode),
+    ).toEqual(["up_to"]);
+    expect(
+      clearanceFromBuckets(changed.filter((r) => r.key === CLEARANCE_BUCKET)).some(
+        (r) => r.id === id(7),
+      ),
+    ).toBe(false);
+    await saveMode("up_to", id(11), id(8));
     expect(await rows()).toEqual(changed);
-    await expect(save(branch,sibling,{...branch,revision:id(11)},id(7))).rejects.toThrow(/Update this device/);
-    await expect(saveMode("fixed",id(12),id(8))).rejects.toThrow(/changed/);
-    await saveMode("fixed",id(12),id(11));
-    expect(clearanceFromBuckets(await rows()).find(r=>r.id===id(7))?.saleCampaign?.mode).toBe("fixed");
+    await expect(save(branch, sibling, { ...branch, revision: id(11) }, id(7))).rejects.toThrow(
+      /Update this device/,
+    );
+    await expect(saveMode("fixed", id(12), id(8))).rejects.toThrow(/changed/);
+    await saveMode("fixed", id(12), id(11));
+    expect(clearanceFromBuckets(await rows()).find((r) => r.id === id(7))?.saleCampaign?.mode).toBe(
+      "fixed",
+    );
+    await db.exec("reset role");
+    await db.exec(
+      "alter table stores add column deleted_at timestamptz; alter table products add column name text, add column barcode text, add column sku text, add column barcode_aliases text[], add column barcode_variants jsonb",
+    );
+    await db.exec(
+      readFileSync("supabase/migrations/20261212030934_clearance_item_limits.sql", "utf8"),
+    );
+    await db.exec("set role service_role");
+    const tiered = { ...value, mode: "item_limits", itemLimits: { [id(1)]: 30, [id(2)]: 50 } };
+    const saveTiers = (v: typeof tiered) =>
+      db.query("select pos_save_clearance_campaign_v3($1,null,$2,$3,$4)", [
+        id(20),
+        branch,
+        v,
+        id(9),
+      ]);
+    await expect(saveTiers(tiered)).rejects.toThrow(/per-item limits/);
+    await db.exec("insert into public_flags values ('clearance_item_limits_clients_ready',true)");
+    await expect(saveTiers({ ...tiered, itemLimits: { [id(1)]: 30 } })).rejects.toThrow(
+      /per selected item/,
+    );
+    await saveTiers(tiered);
+    await saveTiers(tiered);
+    await expect(
+      db.query("select pos_save_clearance_campaign_v2($1,$2,$3,$4,$5)", [
+        id(20),
+        { ...branch, revision: tiered.revision },
+        branch,
+        sibling,
+        id(9),
+      ]),
+    ).rejects.toThrow(/Update this device/);
+    const stored = clearanceFromBuckets(await rows()).filter((r) => r.id === id(20));
+    const offers = itemSaleOffers(stored, "2026-12-09", "west", "A", Date.parse(value.startsAt));
+    expect([offers.get(id(1))?.value, offers.get(id(2))?.value]).toEqual([30, 50]);
+    await db.query(
+      "update products set name='Tea',barcode='001',barcode_aliases=ARRAY['001A'],barcode_variants=$2 where id=$1",
+      [id(1), JSON.stringify([{ code: "001V" }])],
+    );
+    await db.query("update products set name='Tea',barcode='002' where id=$1", [id(2)]);
+    const probes = [
+      { barcode: "001A", name: "Tea" },
+      { barcode: "001V" },
+      { name: "Tea" },
+      { barcode: "002", name: "Mug" },
+      { barcode: "MISSING" },
+    ];
+    const readMatches = async (scope: string, location: string) =>
+      (
+        await db.query<{ result: { status: string }[] }>(
+          "select pos_clearance_import_matches_v1($1,$2,$3) result",
+          [scope, location, JSON.stringify(probes)],
+        )
+      ).rows[0].result.map((v) => v.status);
+    for (const [scope, location] of [
+      ["BRANCH", "A"],
+      ["CLUSTER", "west"],
+    ])
+      expect(await readMatches(scope, location)).toEqual([
+        "matched",
+        "matched",
+        "ambiguous",
+        "mismatch",
+        "missing",
+      ]);
+    expect(await readMatches("BRANCH", "C")).toEqual(probes.map(() => "missing"));
     await db.exec("set role authenticated");
+    await expect(readMatches("BRANCH", "A")).rejects.toThrow(/permission denied/);
     await expect(save(branch, value)).rejects.toThrow(/permission denied/);
     await expect(db.exec("delete from settings_scoped")).rejects.toThrow(
       /authorized campaign editor/,

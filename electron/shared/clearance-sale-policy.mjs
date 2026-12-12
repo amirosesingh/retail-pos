@@ -74,13 +74,18 @@ export function assessClearanceSale(sale, items, context, choices = [], now = Da
         !(rule.percent > 0 && rule.percent <= 100)
       )
         throw new Error("The clearance campaign is incomplete. Refresh the catalogue.");
-      for (const sku of rule.productIds)
+      for (const sku of rule.productIds) {
+        const limit = row.key === "clearance_campaigns_item_limits_v1"
+          ? rule.itemLimits?.[normalizeId(sku)] : rule.percent;
+        if (!Number.isFinite(limit) || limit <= 0 || limit > 100)
+          throw new Error("The clearance item limit is unavailable. Refresh the catalogue.");
         consider(sku, {
           campaign: normalizeId(campaign),
           revision: normalizeId(rule.revision),
-          limit: rule.percent,
+          limit,
           fixed: row.key === "clearance_campaigns_v1",
         });
+      }
     }
   }
   function noCampaign() {

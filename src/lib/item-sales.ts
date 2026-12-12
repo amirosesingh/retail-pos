@@ -11,7 +11,7 @@ import { appliesAt, withinCampaign } from "./clearance-campaign";
 import { recordId } from "./sale-identity";
 
 export function upToOffer(rule?: Promotion) {
-  return rule?.saleCampaign?.mode === "up_to";
+  return rule?.saleCampaign?.mode === "up_to" || rule?.saleCampaign?.mode === "item_limits";
 }
 
 /** A discretionary offer may never remove a guaranteed fixed price. */
@@ -48,7 +48,11 @@ export function itemSaleOffers(
       (rule.saleProductId ? [rule.saleProductId] : [])) {
       const id = recordId(product);
       const prior = offers.get(id);
-      if (preferredOffer(rule, prior)) offers.set(id, rule);
+      const offer = campaign?.mode === "item_limits"
+        ? { ...rule, value: campaign.itemLimits?.[id] }
+        : rule;
+      if (!offer.value || offer.value > 100) throw new Error("Refresh the campaign item limits.");
+      if (preferredOffer(offer, prior)) offers.set(id, offer);
     }
   }
   return offers;
