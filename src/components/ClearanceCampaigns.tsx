@@ -413,7 +413,10 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
           if (!open && !busy) setDraft(null);
         }}
       >
-        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-auto">
+        <DialogContent
+          className="max-h-[90dvh] max-w-2xl overflow-auto"
+          style={{ width: "min(42rem, calc(100vw - 1rem))" }}
+        >
           <DialogTitle>
             {draft?.previous ? "Edit clearance campaign" : "New clearance campaign"}
           </DialogTitle>
