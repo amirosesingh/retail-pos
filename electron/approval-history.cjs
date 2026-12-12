@@ -21,13 +21,13 @@ async function readLocalApprovalHistory({ manager, session, branch, options, tru
   const result = await pool.request().input("shop", shop).input("reviewer", reviewer)
     .input("isAdmin", admin ? 1 : 0).input("stamp", cursor?.value ?? null).input("id", cursor?.id ?? null)
     .query(`SELECT TOP (25) id, action_key, mode_used, authorized_by, store_id,
-        CONVERT(varchar(33),CONVERT(datetime2(7),created_at),126)+'Z' AS created_at, detail
-      FROM dbo.authorization_log
+        CONVERT(varchar(33),CONVERT(datetime2(7),SWITCHOFFSET(created_at,'+00:00')),126)+'Z' AS created_at, detail
+      FROM dbo.authorization_log AS history
       WHERE store_id=@shop AND outcome=N'approved'
         AND (@isAdmin=1 OR authorized_by COLLATE Latin1_General_100_BIN2=@reviewer)
-        AND (@stamp IS NULL OR created_at<CONVERT(datetime2(7),@stamp,127)
-          OR (created_at=CONVERT(datetime2(7),@stamp,127) AND id<CONVERT(uniqueidentifier,@id)))
-      ORDER BY created_at DESC,id DESC;`);
+        AND (@stamp IS NULL OR created_at<CONVERT(datetimeoffset(7),@stamp,127)
+          OR (created_at=CONVERT(datetimeoffset(7),@stamp,127) AND id<CONVERT(uniqueidentifier,@id)))
+      ORDER BY history.created_at DESC,history.id DESC;`);
   if (!session.hasPosAuthority() || session.epoch() !== epoch || branch() !== shop || manager.pool !== pool) denied();
   const rows = (result.recordset ?? []).map(row => {
     if (row.store_id !== shop || (!admin && row.authorized_by !== reviewer)) denied();
