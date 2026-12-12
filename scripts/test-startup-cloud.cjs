@@ -54,13 +54,35 @@ test("web and storage calls retain browser transport; cancelled requests reject"
   assert.equal(native,0);
 });
 
-test("public flags recover after SQL readiness failure and share concurrent forced reads",async()=>{
-  let calls=0;let release;
-  const {loadPublicFlags}=load("src/lib/public-flags.ts",{useEffect(){},useState(){},commitOps(){},relayOp(){},platformName:()=>"electron",routedQuery:async()=>{calls++;if(calls===1)throw Error("SQL Server setup or connection is not complete yet.");await new Promise(resolve=>release=resolve);return [{key:"member_domain_enabled",enabled:false},{key:"item_sale_clients_ready",enabled:true}];}},["loadPublicFlags"]);
-  assert.deepEqual(await loadPublicFlags(),{member:true,redeem:true,itemSaleClientsReady:false,clearanceReady:false});
-  const first=loadPublicFlags();const second=loadPublicFlags(true);assert.equal(calls,2);release();
-  assert.deepEqual(await first,{member:false,redeem:true,itemSaleClientsReady:true,clearanceReady:false});assert.deepEqual(await second,{member:false,redeem:true,itemSaleClientsReady:true,clearanceReady:false});
-  await loadPublicFlags();assert.equal(calls,2);
+test("public flags recover after SQL readiness failure and share concurrent forced reads", async () => {
+  let calls = 0;
+  let release;
+  const { loadPublicFlags } = load("src/lib/public-flags.ts", {
+    useEffect() {}, useState() {}, commitOps() {}, relayOp() {}, platformName: () => "electron",
+    routedQuery: async () => {
+      calls++;
+      if (calls === 1) throw Error("SQL Server setup or connection is not complete yet.");
+      await new Promise(resolve => { release = resolve; });
+      return [
+        { key: "member_domain_enabled", enabled: false },
+        { key: "item_sale_clients_ready", enabled: true },
+        { key: "clearance_item_limits_clients_ready", enabled: true },
+      ];
+    },
+  }, ["loadPublicFlags"]);
+  const defaults = {
+    member: true, redeem: true, itemSaleClientsReady: false, clearanceReady: false, itemLimitsReady: false,
+  };
+  assert.deepEqual(await loadPublicFlags(), defaults);
+  const first = loadPublicFlags();
+  const second = loadPublicFlags(true);
+  assert.equal(calls, 2);
+  release();
+  const confirmed = { ...defaults, member: false, itemSaleClientsReady: true, itemLimitsReady: true };
+  assert.deepEqual(await first, confirmed);
+  assert.deepEqual(await second, confirmed);
+  assert.deepEqual(await loadPublicFlags(), confirmed);
+  assert.equal(calls, 2);
 });
 
 function terminalFixture(error=null, savedProject=config.url) {

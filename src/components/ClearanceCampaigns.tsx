@@ -16,7 +16,12 @@ import {
   posDateTimeInput,
   posDateTimeToIso,
 } from "@/lib/time-zone";
-import { CLEARANCE_CLIENTS_READY, usePublicFlags, setPublicFlag } from "@/lib/public-flags";
+import {
+  ITEM_LIMITS_CLIENTS_READY,
+  CLEARANCE_CLIENTS_READY,
+  usePublicFlags,
+  setPublicFlag,
+} from "@/lib/public-flags";
 import type { Promotion } from "@/core/types/pos-types";
 import { notifyError } from "@/lib/notify";
 import { toast } from "sonner";
@@ -32,6 +37,7 @@ function editFor(rule: Promotion): ClearanceEdit {
       mode: rule.saleCampaign?.mode ?? "fixed",
       active: rule.active,
       percent: rule.value!,
+      itemLimits: rule.saleCampaign?.itemLimits,
       productIds,
       startsAt,
       endsAt,
@@ -48,6 +54,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
   const [confirmDevices, setConfirmDevices] = useState(false);
   const [draft, setDraft] = useState<ClearanceEdit | null>(null);
   const [importPending, setImportPending] = useState(false);
+  const [importedNames, setImportedNames] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -60,18 +67,20 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
     scope === "BRANCH"
       ? (state.stores.find((s) => s.id === id)?.name ?? id)
       : groupName(groups, id);
+  const target = draft?.target;
   const eligible = useMemo(() => {
-    if (!draft) return [];
+    if (!target) return [];
     const visible = createCatalogueVisibility(state.settings, state.stores, state.transfers);
-    const locations = campaignStores(draft.target, state.stores);
+    const locations = campaignStores(target, state.stores);
     return state.products.filter((p) => !p.archived && locations.some((s) => visible(p, s.id)));
-  }, [draft?.target, state.products, state.stores, state.settings, state.transfers]);
+  }, [target, state.products, state.stores, state.settings, state.transfers]);
   const search = query.toLowerCase().trim();
   const matches = eligible
     .filter((p) => [p.name, p.barcode, p.sku].some((v) => v?.toLowerCase().includes(search)))
     .slice(0, 100);
   const open = (value: ClearanceEdit) => {
     setQuery("");
+    setImportedNames({});
     setDraft(value);
   };
   const setValue = (patch: Partial<ClearanceEdit["value"]>) =>
@@ -104,13 +113,30 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
           value: { ...d.value, revision: crypto.randomUUID() },
         },
     );
-  const toggleItem = (id: string) =>
-    draft &&
+  const toggleItem = (id: string) => {
+    if (!draft) return;
+    const ids = draft.value.productIds.includes(id)
+      ? draft.value.productIds.filter((p) => p !== id)
+      : [...draft.value.productIds, id];
     setValue({
-      productIds: draft.value.productIds.includes(id)
-        ? draft.value.productIds.filter((p) => p !== id)
-        : [...draft.value.productIds, id],
+      productIds: ids,
+      itemLimits:
+        draft.value.mode === "item_limits"
+          ? Object.fromEntries(
+              ids.map((p) => [
+                p.toLowerCase(),
+                draft.value.itemLimits?.[p.toLowerCase()] ?? draft.value.percent,
+              ]),
+            )
+          : undefined,
     });
+  };
+  const canEnable = (mode?: string) =>
+    flags.clearanceReady && (mode !== "item_limits" || flags.itemLimitsReady);
+  const productNames = useMemo(
+    () => new Map(state.products.map((p) => [p.id, p.name])),
+    [state.products],
+  );
   const eligibleIds = new Set(eligible.map((p) => p.id));
   const unavailable = draft?.value.productIds.filter((id) => !eligibleIds.has(id)) ?? [];
   return (
@@ -172,8 +198,11 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                 {rule.name}
               </button>
               <div className="text-sm">
-                {c.mode === "up_to" ? "Up to " : ""}{rule.value}% off · {c.productIds.length} items ·{" "}
-                {c.scope === "BRANCH" ? "Branch" : "Cluster"} · {locationName(c.scope, c.scopeId)}
+                {c.mode === "item_limits"
+                  ? "Per-item limits"
+                  : (c.mode === "up_to" ? "Up to " : "") + rule.value + "% off"}{" "}
+                · {c.productIds.length} items · {c.scope === "BRANCH" ? "Branch" : "Cluster"} ·{" "}
+                {locationName(c.scope, c.scopeId)}
               </div>
               <div className="text-xs text-muted-foreground">
                 {c.startsAt ? formatDateTime(c.startsAt) : "Immediate start"} —{" "}
@@ -185,7 +214,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
               <Switch
                 checked={rule.active}
                 aria-label={`Enable ${rule.name}`}
-                disabled={busy || (!rule.active && !flags.clearanceReady)}
+                disabled={busy || (!rule.active && !canEnable(c.mode))}
                 onCheckedChange={(active) => {
                   let e = uncertainToggle.current;
                   if (
@@ -210,7 +239,8 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
       })}
       {!flags.clearanceReady && (
         <div className="text-sm text-muted-foreground">
-          You can save paused campaigns. Activation requires all selling devices to support fixed and up-to clearance with approvals.
+          You can save paused campaigns. Activation requires all selling devices to support fixed
+          and up-to clearance with approvals.
           {isAdmin && (
             <Button
               variant="outline"
@@ -234,6 +264,36 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
               }}
             >
               Confirm device support
+            </Button>
+          )}
+        </div>
+      )}
+      {flags.clearanceReady && !flags.itemLimitsReady && (
+        <div className="text-sm text-muted-foreground">
+          Per-item campaigns can be saved paused until all selling devices support individual
+          limits.
+          {isAdmin && (
+            <Button
+              variant="outline"
+              disabled={!ready || confirmDevices}
+              onClick={async () => {
+                if (
+                  !window.confirm(
+                    "Have all selling devices been updated and verified to enforce each item's own clearance limit?",
+                  )
+                )
+                  return;
+                setConfirmDevices(true);
+                try {
+                  await setPublicFlag(ITEM_LIMITS_CLIENTS_READY, true);
+                } catch (e) {
+                  notifyError(e, "Confirming device support");
+                } finally {
+                  setConfirmDevices(false);
+                }
+              }}
+            >
+              Confirm per-item support
             </Button>
           )}
         </div>
@@ -283,14 +343,44 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                 </label>
                 <label className="block">
                   Discount mode
-                  <select className="block w-full rounded border bg-background p-2" value={draft.value.mode ?? "fixed"}
-                    onChange={e => setValue({mode: e.target.value === "up_to" ? "up_to" : "fixed"})}>
+                  <select
+                    className="block w-full rounded border bg-background p-2"
+                    value={draft.value.mode ?? "fixed"}
+                    onChange={(e) => {
+                      const mode = e.target.value as NonNullable<ClearanceEdit["value"]["mode"]>;
+                      if (
+                        draft.value.mode === "item_limits" &&
+                        !window.confirm(
+                          "Replace the individual item limits with one campaign percentage?",
+                        )
+                      )
+                        return;
+                      setValue({
+                        mode,
+                        active: draft.value.active && canEnable(mode),
+                        itemLimits:
+                          mode === "item_limits"
+                            ? Object.fromEntries(
+                                draft.value.productIds.map((id) => [
+                                  id.toLowerCase(),
+                                  draft.value.percent,
+                                ]),
+                              )
+                            : undefined,
+                      });
+                    }}
+                  >
                     <option value="fixed">Fixed discount</option>
+                    <option value="item_limits">Up to a different limit per item</option>
                     <option value="up_to">Up to (cashier chooses)</option>
                   </select>
                 </label>
                 <label className="block">
-                  {draft.value.mode === "up_to" ? "Maximum discount (%)" : "Discount (%)"}
+                  {draft.value.mode === "item_limits"
+                    ? "Default for newly selected items (%)"
+                    : draft.value.mode === "up_to"
+                      ? "Maximum discount (%)"
+                      : "Discount (%)"}
                   <Input
                     type="number"
                     required
@@ -367,10 +457,41 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                     ownBranch,
                     canSwitchStores,
                   ])}
-                  eligible={eligible}
+                  target={draft.target}
+                  limits={draft.value.itemLimits}
                   selected={draft.value.productIds}
                   onPending={setImportPending}
-                  onAdd={(ids) => setValue({ productIds: [...draft.value.productIds, ...ids] })}
+                  onAdd={(items) => {
+                    const ids = [
+                      ...new Set([...draft.value.productIds, ...items.map((p) => p.id)]),
+                    ];
+                    const perItem =
+                      items.some((p) => p.discount !== undefined) ||
+                      draft.value.mode === "item_limits";
+                    const rates = Object.fromEntries(
+                      ids.map((id) => [
+                        id.toLowerCase(),
+                        draft.value.itemLimits?.[id.toLowerCase()] ?? draft.value.percent,
+                      ]),
+                    );
+                    for (const p of items) if (p.discount !== undefined) rates[p.id] = p.discount;
+                    setImportedNames((old) => ({
+                      ...old,
+                      ...Object.fromEntries(
+                        items.map((p) => [p.id, [p.name, p.barcode].filter(Boolean).join(" · ")]),
+                      ),
+                    }));
+                    setValue({
+                      productIds: ids,
+                      ...(perItem
+                        ? {
+                            mode: "item_limits",
+                            itemLimits: rates,
+                            active: draft.value.active && canEnable("item_limits"),
+                          }
+                        : {}),
+                    });
+                  }}
                 />
                 <label className="block">
                   Items ({draft.value.productIds.length} selected)
@@ -385,11 +506,11 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                     <label key={id} className="flex gap-2">
                       <Checkbox
                         type="button"
-                        aria-label={state.products.find((p) => p.id === id)?.name ?? id}
+                        aria-label={productNames.get(id) ?? id}
                         checked
                         onCheckedChange={() => toggleItem(id)}
                       />
-                      {state.products.find((p) => p.id === id)?.name ?? id} (unavailable here)
+                      {importedNames[id] ?? productNames.get(id) ?? id} (outside loaded list)
                     </label>
                   ))}
                   {matches.map((p) => (
@@ -407,12 +528,44 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                     <p className="text-sm">No matching items in this location.</p>
                   )}
                 </div>
+                {draft.value.mode === "item_limits" && (
+                  <div
+                    className="max-h-48 space-y-1 overflow-y-auto"
+                    aria-label="Selected item limits"
+                  >
+                    {draft.value.productIds.map((id) => (
+                      <label key={id} className="flex items-center justify-between gap-2 text-sm">
+                        {importedNames[id] ?? productNames.get(id) ?? id}
+                        <span className="flex items-center gap-1">
+                          <Input
+                            className="w-24"
+                            type="number"
+                            min="0.01"
+                            max="100"
+                            step="0.01"
+                            required
+                            value={draft.value.itemLimits?.[id.toLowerCase()] || ""}
+                            onChange={(e) =>
+                              setValue({
+                                itemLimits: {
+                                  ...draft.value.itemLimits,
+                                  [id.toLowerCase()]: Number(e.target.value),
+                                },
+                              })
+                            }
+                          />
+                          %
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
                 <label className="flex items-center gap-2">
                   <Switch
                     type="button"
                     aria-label="Campaign enabled"
                     checked={draft.value.active}
-                    disabled={!flags.clearanceReady && !draft.value.active}
+                    disabled={!canEnable(draft.value.mode) && !draft.value.active}
                     onCheckedChange={(active) => setValue({ active })}
                   />
                   Campaign enabled
