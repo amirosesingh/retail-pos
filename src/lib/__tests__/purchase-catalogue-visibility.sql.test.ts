@@ -120,7 +120,105 @@ it("adopts zero-stock products at the accepted receipt location without rewritin
     ]);
     await db.exec("RESET ROLE; UPDATE public.purchase_orders SET status='cancelled' WHERE reference='GRN-2'; SET ROLE authenticated;");
     expect((await visible()).rows.map(row => row.id)).toEqual([productId(1),productId(7)]);
+    await checkClearanceReceipts(db, canonical);
   } finally {
     await db.close();
   }
 }, 30_000);
+
+// Exercise both service calls against the real verified receipt view above.
+// The purchase was raised by A but the accepted movement belongs to C.
+async function checkClearanceReceipts(db: PGlite, canonical: string) {
+  await db.exec(`
+    RESET ROLE;
+    CREATE SCHEMA private;
+    GRANT USAGE ON SCHEMA private TO anon, authenticated, service_role;
+    ALTER TABLE stores ADD COLUMN is_active boolean DEFAULT true,
+      ADD COLUMN archived_at timestamptz, ADD COLUMN deleted_at timestamptz;
+    CREATE TABLE store_groups(id text PRIMARY KEY,is_active boolean,archived_at timestamptz);
+    INSERT INTO store_groups VALUES ('clothes',true,null),('sports',true,null);
+    ALTER TABLE products ADD COLUMN name text, ADD COLUMN barcode text, ADD COLUMN sku text,
+      ADD COLUMN barcode_aliases text[], ADD COLUMN barcode_variants jsonb,
+      ADD COLUMN is_archived boolean DEFAULT true;
+    UPDATE products SET barcode='00'||right(id::text,1),name='Product '||right(id::text,1);
+    CREATE TABLE settings_scoped(scope text,scope_id text,key text,value jsonb,
+      updated_by text,updated_at timestamptz,PRIMARY KEY(scope,scope_id,key));
+    CREATE TABLE public_flags(key text, enabled boolean);
+    GRANT SELECT ON products,stores,store_groups,public_flags TO service_role;
+    GRANT SELECT,INSERT,UPDATE ON settings_scoped TO service_role;
+    CREATE POLICY fixture_service_read ON products FOR SELECT TO service_role USING (true);
+  `);
+  const current = readFileSync("supabase/migrations/20261212090204_clearance_catalogue_visibility.sql", "utf8");
+  const patch = readFileSync("supabase/migrations/20261212093400_clearance_verified_receiving.sql", "utf8").replaceAll("\r\n", "\n");
+  expect(canonical).toContain(patch.trim());
+  await db.exec(current);
+  const probe = async (scope: string, target: string) => {
+    const rows = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ barcode: "00" + n, name: "Product " + n }));
+    const r = await db.query<{ matches: { id?: string }[] }>(
+      "select public.pos_clearance_import_matches_v1($1,$2,$3) matches",
+      [scope, target, JSON.stringify(rows)],
+    );
+    return r.rows[0].matches.map((m) => m.id ?? null);
+  };
+  const save = (id: number, scope: string, scopeId: string, item = 1) =>
+    db.query("select public.pos_save_clearance_campaign_v3($1,null,$2,$3,$4)", [
+      productId(id),
+      { scope, scopeId },
+      { mode: "item_limits", active: false, name: "Paused", revision: productId(8),
+        percent: 30, startsAt: null, endsAt: null, productIds: [productId(item)],
+        itemLimits: { [productId(item)]: 30 } },
+      productId(9),
+    ]);
+  const snapshot = async () => (await db.query(
+    "select (select jsonb_agg(p order by p.id) from products p) products, (select jsonb_agg(d order by d.movement_id) from stock_delta_applied d) stock",
+  )).rows;
+  const before = await snapshot();
+  await db.exec("SET ROLE service_role");
+  expect((await probe("BRANCH", "C"))[0]).toBeNull();
+  await expect(save(1, "BRANCH", "C")).rejects.toThrow(/unavailable/);
+  await db.exec("RESET ROLE");
+  // Simulate the provider rolling back DDL when its migration history write fails.
+  await db.exec("CREATE TABLE test_history(version int PRIMARY KEY); INSERT INTO test_history VALUES(1)");
+  for (const fail of ["SELECT 1/0", "INSERT INTO test_history VALUES(1)"]) {
+    await db.exec("BEGIN");
+    await db.exec(patch);
+    await expect(db.exec(fail)).rejects.toThrow(/division by zero|duplicate key/);
+    await db.exec("ROLLBACK");
+    expect((await probe("BRANCH", "C"))[0]).toBeNull();
+    expect((await db.query("select to_regprocedure('private.clearance_received_product_ids(text[])') as helper")).rows)
+      .toEqual([{ helper: null }]);
+  }
+  await db.exec(patch);
+  await db.exec(patch);
+  await db.exec("SET ROLE service_role");
+  await expect(db.query("select * from verified_purchase_catalogue_receipts")).rejects.toThrow(/permission denied/);
+  const expected = [productId(1), null, null, null, null, null, productId(7)];
+  expect(await probe("BRANCH", "C")).toEqual(expected);
+  expect(await probe("BRANCH", "E")).toEqual(expected);
+  expect(await probe("CLUSTER", "clothes")).toEqual(expected);
+  expect(await probe("BRANCH", "A")).toEqual([null, null, null, null, productId(5), null, productId(7)]);
+  expect((await probe("CLUSTER", "sports"))[0]).toBeNull();
+  for (const invalid of [2, 3, 4, 5, 6])
+    await expect(save(1, "BRANCH", "C", invalid)).rejects.toThrow(/unavailable/);
+  await expect(save(1, "BRANCH", "A")).rejects.toThrow(/unavailable/);
+  await expect(save(1, "CLUSTER", "sports")).rejects.toThrow(/unavailable/);
+  await save(1, "BRANCH", "C");
+  await save(1, "BRANCH", "C");
+  await save(2, "CLUSTER", "clothes");
+  const saved = (await db.query(`SELECT scope, c.value->'active' AS active,
+    c.value->'itemLimits' AS limits FROM settings_scoped s, jsonb_each(s.value) c ORDER BY scope`)).rows;
+  expect(saved).toEqual(["BRANCH", "CLUSTER"].map((scope) => ({
+    scope, active: false, limits: { [productId(1)]: 30 },
+  })));
+  for (const role of ["authenticated", "anon"]) {
+    await db.exec("SET ROLE " + role);
+    await expect(db.query("select private.clearance_received_product_ids(ARRAY['C'])")).rejects.toThrow(/permission denied/);
+    await expect(probe("BRANCH", "C")).rejects.toThrow(/permission denied/);
+    await expect(save(3, "BRANCH", "C")).rejects.toThrow(/permission denied/);
+  }
+  await db.exec("RESET ROLE");
+  expect(await snapshot()).toEqual(before);
+  await db.exec("UPDATE purchase_orders SET status='draft' WHERE reference='GRN-1'; SET ROLE service_role");
+  expect((await probe("BRANCH", "C"))[0]).toBeNull();
+  await expect(save(3, "BRANCH", "C")).rejects.toThrow(/unavailable/);
+}

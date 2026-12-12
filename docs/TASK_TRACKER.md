@@ -11512,3 +11512,7 @@ Replace the separate always-open promotion type gallery and six-column rule tabl
 ### 12 December — Missing clearance catalogue items
 
 Match Inventory for the selected branch or cluster even at zero or negative stock. The archived, non-deleted example from Production was visible in Inventory and missing in both clearance search and the hosted matcher. Check manual and Excel selection, save and reopen, archived status, duplicate selection, deleted products and out-of-scope locations. Keep checkout, gift eligibility, stock and archive state unchanged. Track migration, Beta acceptance and Production release separately.
+
+### 12 December - Clearance for verified purchase receipts
+
+A Production comparison found that Inventory also recognizes items with verified posted receipts. Include the same evidence for clearance search, workbook matching and saving. Test branch, cluster, unrelated locations, missing acceptance, deleted products and unchanged stock. Keep the shared checkout and sync catalogue rules intact. Track separate database approvals, Beta acceptance and release evidence in the follow-up PR.

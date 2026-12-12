@@ -134,9 +134,19 @@ beforeAll(async () => {
   await db.exec(routine("public.pos_admin_correct_tender"));
   const couponGuard = schema.match(/DO \$sale_guard\$[\s\S]*?END \$sale_guard\$;/)![0];
   await db.exec(couponGuard);
+  await db.exec(`
+    CREATE SCHEMA IF NOT EXISTS private;
+    GRANT USAGE ON SCHEMA private TO service_role;
+    ALTER TABLE stores ADD COLUMN is_active boolean DEFAULT true,
+      ADD COLUMN archived_at timestamptz, ADD COLUMN deleted_at timestamptz;
+    ALTER TABLE products ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+    CREATE VIEW verified_purchase_catalogue_receipts AS
+      SELECT NULL::uuid product_id, NULL::text store_id WHERE false;
+  `);
   await db.exec(migration);
   await db.exec(read("supabase/migrations/20261212030934_clearance_item_limits.sql"));
   await db.exec(read("supabase/migrations/20261212090204_clearance_catalogue_visibility.sql"));
+  await db.exec(read("supabase/migrations/20261212093400_clearance_verified_receiving.sql"));
   await db.exec("SET ROLE service_role");
   await db.query(
     "INSERT INTO products(id,name,barcode,selling_price,stock_by_store) VALUES ($1,'Tea','T',100,'{\"A\":10}'),($2,'Mug','M',100,'{\"A\":10}')",
@@ -438,6 +448,7 @@ it("requires current staff authority and checks the original graph before confir
     await db.exec(migration);
     await db.exec(read("supabase/migrations/20261212030934_clearance_item_limits.sql"));
     await db.exec(read("supabase/migrations/20261212090204_clearance_catalogue_visibility.sql"));
+    await db.exec(read("supabase/migrations/20261212093400_clearance_verified_receiving.sql"));
   } finally {
     await db.exec("SET ROLE service_role");
   }
