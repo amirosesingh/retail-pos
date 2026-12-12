@@ -447,7 +447,7 @@ function TerminalConnectionSetup({ children }: { children: ReactNode }) {
 }
 
 function AppUpdateNotices() {
-  return <><AndroidUpdateBanner /><DesktopUpdateBanner /><IosUpdateBanner /></>;
+  return <><AndroidUpdateBanner /><DesktopUpdateBanner /><IosUpdateBanner /><DesktopCloseSyncStatus /></>;
 }
 
 /** Till-only runtime. Never mount this on customer-facing URLs. */
@@ -470,7 +470,6 @@ function TillRuntime() {
               </PrivilegeGate>
             </FirstRunSetup>
 
-            <DesktopCloseSyncStatus />
             <ErrorNotifier />
           </RulesBridge>
         </PosProvider>

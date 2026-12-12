@@ -8,7 +8,9 @@ const mocks = vi.hoisted(() => ({
     supported: true, installing: false, manifestChecking: false, releaseNotes: "Faster startup", check: vi.fn(),
   },
 }));
-vi.mock("@/lib/app-updates", () => ({ APP_VERSION: "1.0.0", useAppUpdates: () => mocks.updates }));
+vi.mock("@/lib/app-updates", async load => ({
+  ...await load<typeof import("@/lib/app-updates")>(), APP_VERSION: "1.0.0", useAppUpdates: () => mocks.updates,
+}));
 import { UpdateHeaderButton } from "@/platforms/web/components/pos/UpdateHeaderButton";
 import { MinimalUpdatePanel } from "@/platforms/web/components/pos/MinimalUpdatePanel";
 import { Table, TableHeader, TableHead, TableRow, TableBody, TableCell } from "@/components/ui/table";

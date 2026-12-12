@@ -18,7 +18,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { APP_VERSION, useAppUpdates, updateBridge } from "@/lib/app-updates";
+import { APP_VERSION, canDownloadUpdate, useAppUpdates, updateBridge } from "@/lib/app-updates";
 import { useAndroidUpdates } from "@/platforms/mobile/android-updates";
 import { isAndroid, isIOS, isNative } from "@/platform-config/platform";
 import { MANIFEST_URL } from "@/lib/update-manifest";
@@ -78,7 +78,7 @@ const LABELS: Record<string, string> = {
   current: "You are on the latest version",
   downloading: "Downloading update…",
   ready: "Update ready — restart to install",
-  error: "Update check failed",
+  error: "Update needs attention",
   unavailable: "This build installs updates from the web server",
 };
 
@@ -142,10 +142,11 @@ function DesktopUpdateCard() {
   const version = displayReleaseVersion(state.version || APP_VERSION);
   const busy = installing || manifestChecking || state.status === "checking" || state.status === "downloading";
 
-  const status = manifestChecking
-    ? LABELS["checking"]
-    : supported
-      ? (LABELS[state.status] ?? state.status)
+  const verifying = state.status === "downloading" && state.stage === "verify";
+  const status = supported
+    ? verifying ? "Verifying downloaded update…" : LABELS[state.status]
+    : manifestChecking
+      ? LABELS["checking"]
       : manifestNewer
         ? "A newer version is published"
         : manifestVersion
@@ -203,7 +204,7 @@ function DesktopUpdateCard() {
             ) : undefined
           }
         />
-        {state.status === "downloading" && (
+        {state.status === "downloading" && !verifying && (
           <div className="px-4 py-3">
             <Progress value={state.percent} className="h-2" aria-label="Update download progress" />
           </div>
@@ -257,7 +258,7 @@ function DesktopUpdateCard() {
           {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
           Check for updates now
         </Button>
-        {supported && (state.status === "available" || (state.status === "error" && !!state.available)) && (
+        {supported && state.status === "error" && canDownloadUpdate(state) && (
           <>
             <Button
               variant="outline"

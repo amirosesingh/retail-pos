@@ -97,6 +97,28 @@ describe("authorized hosted item activity", () => {
       await expect(readStockActivityPage({}, request)).rejects.toThrow();
     }
   });
+
+  it("fills a missing pair from exact receipt evidence with the original activity time", async () => {
+    const evidence = { id: movementId, productId, branchId, recordedActivityAt: stock.created_at,
+      delta: -2, before: 30, after: 28 };
+    const setup = (response: () => Response) => mocks.rest.mockImplementation(async (path: string) => {
+      if (path.startsWith("rpc/")) return response();
+      return Response.json(path.startsWith("stock_adjustments?") ? [] : [{ ...sale,
+        quantity_delta: -2, stock_before: null, stock_after: null }]);
+    });
+    setup(() => Response.json([evidence]));
+    await expect(readStockActivityPage({}, request)).resolves.toMatchObject({ rows: [{ before: 30, after: 28,
+      occurredAt: "2026-11-23T03:00:00.1234550Z" }] });
+    expect(mocks.rest).toHaveBeenLastCalledWith("rpc/pos_stock_history_receipted_activity", expect.objectContaining({
+      body: JSON.stringify({ p_actor: "tester", p_terminal: null, p_branch: branchId, p_ids: [movementId] }),
+    }));
+    setup(() => Response.json({ code: "PGRST202", message: "Missing pos_stock_history_receipted_activity" }, { status: 404 }));
+    await expect(readStockActivityPage({}, request)).resolves.toMatchObject({ rows: [{ before: null, after: null }] });
+    for (const conflict of [{ branchId: "Other" }, { recordedActivityAt: cutoff }, { after: 29 }]) {
+      setup(() => Response.json([{ ...evidence, ...conflict }]));
+      await expect(readStockActivityPage({}, request)).rejects.toThrow(/does not match/);
+    }
+  });
 });
 
 describe("hosted per-product balance evidence", () => {
@@ -109,24 +131,31 @@ describe("hosted per-product balance evidence", () => {
   const reply = (activity: unknown[], adjustments: unknown[]) => Response.json([{
     product_id: productId, through_activity: activity, through_adjustments: adjustments, after_activity: [], after_adjustments: [],
   }]);
+  function mockWithoutReceiptRpc(activity: unknown[], adjustments: unknown[]) {
+    mocks.rest.mockImplementation(async (path: string) => path === "rpc/pos_stock_history_receipted_activity"
+      ? Response.json({ code: "PGRST202", message: "Missing pos_stock_history_receipted_activity" }, { status: 404 })
+      : reply(activity, adjustments));
+  }
 
   it("does not use an old anchor across activity that a bounded source may have omitted", async () => {
-    mocks.rest.mockResolvedValue(reply([
+    mockWithoutReceiptRpc([
       { ...sale, id: id(6), created_at: at(6), stock_before: null, stock_after: null },
       { ...sale, id: id(2), created_at: at(2) },
-    ], [adjustAt(5), adjustAt(4), adjustAt(3)]));
+    ], [adjustAt(5), adjustAt(4), adjustAt(3)]);
     const result = await readStockActivityBalances({}, evidenceRequest);
     if (!("products" in result)) throw new Error("Expected deployed balance reader");
     const through = result.products[0].through;
     expect(through.map(row => row.id)).toEqual([id(6), id(5), id(4)]);
     expect(stockActivityAtCutoff(through, { branchId, cutoff, productId, throughCoverage: "all" }).balance).toBeNull();
+    const args = JSON.parse(mocks.rest.mock.calls.at(-1)![1].body);
+    expect(args.p_ids).toEqual([id(6), id(5), id(4)]);
   });
 
   it("uses the newer full-source boundary and drops every row tied to it", async () => {
     const tied = { ...sale, id: movementId, created_at: at(4) };
-    mocks.rest.mockResolvedValue(reply([
+    mockWithoutReceiptRpc([
       { ...sale, id: id(6), created_at: at(6) }, { ...sale, id: id(2), created_at: at(4) }, tied,
-    ], [adjustAt(5), adjustAt(4), adjustAt(3)]));
+    ], [adjustAt(5), adjustAt(4), adjustAt(3)]);
     await expect(readStockActivityBalances({}, evidenceRequest)).resolves.toMatchObject({
       products: [{ through: [{ id: id(6) }, { id: id(5) }] }],
     });
@@ -137,6 +166,48 @@ describe("hosted per-product balance evidence", () => {
       { ...sale, id: id(3), created_at: at(3), activity_type: "adjustment" },
     ], [adjustAt(5), adjustAt(4), { ...adjustAt(3), updated_stock: 0 }]));
     await expect(readStockActivityBalances({}, evidenceRequest)).rejects.toThrow(/conflicting records/);
+    expect(mocks.rest).toHaveBeenCalledOnce();
+  });
+
+  it("uses exact receipts on both sides of the selected cutoff as recorded balance evidence", async () => {
+    const earlier = { ...sale, id: id(5), created_at: at(5), quantity_delta: -2, stock_before: null, stock_after: null };
+    const later = { ...sale, id: id(8), created_at: at(8), quantity_delta: -1, stock_before: null, stock_after: null };
+    const setup = (nextBefore: number) => mocks.rest.mockImplementation(async (path: string) =>
+      path === "rpc/pos_stock_activity_balances_v1" ? Response.json([{
+        product_id: productId, through_activity: [earlier], through_adjustments: [], after_activity: [later], after_adjustments: [],
+      }]) : Response.json([
+        { id: earlier.id, productId, branchId, recordedActivityAt: earlier.created_at, delta: -2, before: 30, after: 28 },
+        { id: later.id, productId, branchId, recordedActivityAt: later.created_at, delta: -1, before: nextBefore, after: nextBefore - 1 },
+      ]));
+    setup(28);
+    const page = await readStockActivityBalances({}, evidenceRequest);
+    if (!("products" in page)) throw new Error("Expected deployed balance reader");
+    const balance = ({ through, after }: typeof page.products[number]) => stockActivityAtCutoff([...through, ...after], {
+      branchId, cutoff, productId, throughCoverage: "all", nearestAfterLoaded: true,
+    }).balance;
+    expect(balance(page.products[0])).toEqual({ quantity: 28, supportedAt: "2026-11-23T03:00:00.1234550Z" });
+    expect(mocks.rest).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(mocks.rest.mock.calls.at(-1)![1].body)).toEqual({
+      p_actor: "tester", p_terminal: null, p_branch: branchId, p_ids: [earlier.id, later.id],
+    });
+    setup(25);
+    const conflicting = await readStockActivityBalances({}, evidenceRequest);
+    if (!("products" in conflicting)) throw new Error("Expected deployed balance reader");
+    expect(balance(conflicting.products[0])).toBeNull();
+  });
+
+  it("leaves an ID shared across activity and adjustment products alone", async () => {
+    const other = "00000000-0000-4000-8000-000000000099";
+    mocks.rest.mockResolvedValue(Response.json([
+      { product_id: productId, through_activity: [{ ...sale, stock_before: null, stock_after: null }],
+        through_adjustments: [], after_activity: [], after_adjustments: [] },
+      { product_id: other, through_activity: [], through_adjustments: [{ ...adjustment, id: sale.id, product_id: other }],
+        after_activity: [], after_adjustments: [] },
+    ]));
+    await expect(readStockActivityBalances({}, { ...evidenceRequest, productIds: [productId, other] })).resolves.toMatchObject({
+      products: [{ productId, through: [{ before: null, after: null }] }, { productId: other, through: [{ before: 6, after: 0 }] }],
+    });
+    expect(mocks.rest).toHaveBeenCalledOnce();
   });
 });
 
@@ -151,7 +222,7 @@ describe("native item activity", () => {
     const call = { input: vi.fn().mockReturnThis(), query };
     const handler = createStockHistoryReader({
       manager: { pool: { request: () => call } }, session,
-      terminal: () => ({ tokenId: "TEST-TILL", deviceUse: "till" }), branch: () => branchId,
+      terminal: () => ({ tokenId: "TEST-TILL", deviceUse: "operations", locationId: branchId }), branch: () => branchId,
       isPosSender: (event: object) => !!event,
     }, "activity");
     return { handler, person, row, call, session, invalidate: () => { epoch += 1; } };

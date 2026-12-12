@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
+import { catalogueCountLocations } from "../inventory-catalogue-locations";
 
 type Node = { type: unknown; props: Record<string, unknown> };
 type Owner = { slots: unknown[]; cursor: number };
@@ -29,12 +30,13 @@ function fixture() {
   };
   const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props: props ?? {} });
   const retry = vi.fn(), openShift = vi.fn();
+  const catalogue = () => jsx("section", {});
   Object.assign(modules, {
     react, "react/jsx-runtime": { jsx, jsxs: jsx },
     "@/lib/pos-store": { money: String, usePos: () => ({ ready: state.ready, settingsScopeLoading: state.settingsPending,
       settingsScopeError: state.error || null, locationLoadError: state.error || null, retryLoad: retry, retrySettingsScope: retry,
       loadPhase: state.phase, currentStore: { id: state.branch, name: `Shop ${state.branch}` },
-      stores: [{ id: "A" }, { id: "B" }], state: { stores: [], transfers: [], settings: { receipt: {}, tax: {}, integrations: { receiptPrinter: {}, rounding: {} } } },
+      stores: [{ id: "A", name: "Shop A", code: "A" }, { id: "B", name: "Shop B", code: "B" }], state: { stores: [], transfers: [], settings: { receipt: {}, tax: {}, integrations: { receiptPrinter: {}, rounding: {} } } },
       activeShift: state.activeShift, shiftChecked: state.checked, shiftReadError: null, openShift,
     }) },
     "@/lib/pos-auth": { useAuth: () => ({ ready: true, user: user(), authUserId: state.authenticated ? state.actor : null,
@@ -53,6 +55,8 @@ function fixture() {
     "@/lib/ui-visibility": { useVisibility: () => ({ visibleRoute: () => true }) },
     "@tanstack/react-router": { useLocation: () => ({ pathname: state.path }), useNavigate: () => noop },
     "@/lib/locations": { activeLocations: (rows: unknown[]) => rows },
+    "@/lib/inventory-catalogue-locations": { catalogueCountLocations },
+    "./InventoryDatabaseCatalogue": { InventoryDatabaseCatalogue: catalogue },
     "@/lib/utils": { cn: (...values: unknown[]) => values.filter(Boolean).join(" ") },
     "@/platforms/web/components/pos/nav-config": { routePermissionForPath: (path:string) => path === "/reports/inventory" ? "can_view_inventory" : path === "/reports/history" ? "can_view_audit_trail" : "can_view_sales_reports",
       canOpenReportsHub: (can:(flag:string)=>boolean) => ["can_view_sales_reports","can_view_audit_trail","can_view_inventory"].some(can) },
@@ -80,7 +84,7 @@ function fixture() {
     const node = value as Node; if (test(node)) return node;
     for (const item of [node.props.children].flat(Infinity)) { const result = find(item, test); if (result) return result; }
   };
-  return { state, shell, guard, find, child, retry, openShift, generic };
+  return { state, shell, guard, find, child, catalogue, retry, openShift, generic };
 }
 
 describe("authorized branch-view presentation", () => {
@@ -106,6 +110,16 @@ describe("authorized branch-view presentation", () => {
     const f = fixture(); f.state.ready = false; f.state.settingsPending = true;
     expect(f.find(f.shell(), n => n.type === "aside")).toBeUndefined();
     expect(f.find(f.shell(), n => n === f.child)).toBeUndefined();
+  });
+  it("shows independent catalogue counts with Inventory authority while the workspace is unavailable", () => {
+    const f = fixture();
+    f.state.path = "/inventory"; f.state.ready = false; f.state.phase = "failed";
+    f.state.flags = { can_view_inventory: true };
+    const catalogue = f.find(f.shell(), node => node.type === f.catalogue);
+    expect(catalogue?.props.locations).toMatchObject([{ id: "A" }, { id: "B" }]);
+    expect(f.find(f.shell(), node => node === f.child)).toBeUndefined();
+    f.state.flags = {};
+    expect(f.find(f.shell(), node => node.type === f.catalogue)).toBeUndefined();
   });
   it.each(["actor", "tenant", "mode", "epoch", "permitted"] as const)("does not retain the shell across changed %s authority", key => {
     const f = fixture(); f.shell(); f.state.ready = false; f.state.settingsPending = true;

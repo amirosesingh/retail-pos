@@ -99,6 +99,8 @@ const shiftAuthority = new (require("./shift-authority.cjs").ShiftAuthorAuthorit
 const { installedStockHistoryEnrollment, createStockHistoryRuntime } = require("./stock-history-runtime.cjs");
 const stockHistory = createStockHistoryRuntime({
   enrollment: installedStockHistoryEnrollment(process.env),
+  allowPreopening: /^\d+\.\d+\.\d+-beta\.\d+$/.test(app.getVersion()) ||
+    (!app.isPackaged && process.env.POS_RELEASE_CHANNEL === 'beta'),
   manager: databaseManager, cloud: syncCloud, keys: shiftAuthorKeys, session: adminSession,
   terminal:()=>terminalStore.read(), branch:localBranchId, project:()=>cloudCredentials.read({strict:true})?.url,
   stocktakeBackend: {
@@ -109,6 +111,10 @@ const stockHistory = createStockHistoryRuntime({
       syncCloud.loadStocktakeLease({ branchId, terminalId, databaseId, stocktakeId, purpose }),
     loadRelease: ({ branchId, terminalId, databaseId, stocktakeId }) =>
       syncCloud.loadStocktakeRelease({ branchId, terminalId, databaseId, stocktakeId }),
+    resumeRollout: request => syncCloud.automaticStockRollout("resume-rollout", request),
+    joinRollout: request => syncCloud.automaticStockRollout("join-rollout", request),
+    rolloutRoster: request => syncCloud.automaticStockRollout("rollout-roster", request),
+    finishRollout: request => syncCloud.automaticStockRollout("finish-rollout", request),
   },
   ready:()=>{
     const state=databaseService.snapshot();
@@ -257,6 +263,12 @@ function captureOfflineApprovalScope(permission = "can_process_sale") {
     const assertCurrent = () => { if (databaseManager.pool !== pool || stamp() !== expected) throw Object.assign(new Error("The signed-in operator or terminal changed. Request approval again."), { code: "EAPPROVAL_CONTEXT" }); };
     return { branchId: localBranchId(), terminalId: recordId(terminal.tokenId), requester: identity.canonicalSubject ?? identity.subject, requesterId: recordId(identity.authorId), epoch, assertCurrent };
 }
+const {createClearanceCheckout,saleWrites:hasClearanceSaleWrites}=require("./clearance-checkout.cjs");
+const verifyClearanceCheckout=createClearanceCheckout({
+  manager:databaseManager,store:new OfflineApprovalStore(databaseManager,operationsRepository),
+  captureScope:()=>captureOfflineApprovalScope(),
+  verifyHosted:require("./clearance-hosted-authority.cjs").createHostedClearanceVerifier({backend:()=>authorizationServerUrl(),terminal:()=>terminalStore.read()})
+});
 const offlineApprovalService = new OfflineApprovalService({
   captureScope: () => captureOfflineApprovalScope(),
   verify: (username, pin, scope) => verifySyncedApprovalPin(databaseManager.pool, username, pin, scope.branchId,
@@ -1143,12 +1155,14 @@ async function verifyLocalStorageForExit(requireConnected = false) {
   });
 }
 
-function prepareApplicationClose(forUpdate = false, syncLater = false) {
+function prepareApplicationClose(forUpdate = false, syncLater = false, keepUpdateProgress = false) {
   if(closePreparation)return closePreparation;
   closePreparation=(async()=>{
     let closeStage="renderer";
+    let handingOffUpdate = false;
+    const report = message => reportCloseProgress({ active: true, purpose: keepUpdateProgress ? "update" : "close", message });
     mainWindow?.setEnabled(false);
-    reportCloseProgress({ active: true, message: 'Saving pending activity and finishing local writes…' });
+    report("Saving pending activity and finishing local writes…");
     try {
       if (forUpdate && closeWriteBarrier.active.size) throw new Error("Please finish the current transaction before updating.");
       await flushRendererBeforeClose(forUpdate);
@@ -1158,18 +1172,19 @@ function prepareApplicationClose(forUpdate = false, syncLater = false) {
       const restoring = startupDatabaseRestore;
       if (restoring) {
         closeStage = "local-storage";
-        reportCloseProgress({ active: true, message: "Finishing the local database check…" });
+        report("Finishing the local database check…");
         const settled = await settleWithin(() => restoring);
         if (!settled.ok) throw new Error("The local database check is still finishing. Try closing when it completes.");
       }
       if (forUpdate || syncLater) {
         closeStage = "local-storage";
-        reportCloseProgress({ active: true, message: "Checking saved local data…" });
+        report("Checking saved local data…");
         const checked = await settleWithin(() => verifyLocalStorageForExit(syncLater), SHUTDOWN_SYNC_TIMEOUT_MS);
         if (checked.timedOut) throw new Error("Local database work is still finishing. Try again when it finishes.");
         if (!checked.ok) throw new Error(checked.error?.message ?? "The saved local database could not be read. Retry installation after checking the local connection.");
         // Local verification leaves cloud acknowledgements and pending shift
         // closures for the next authorized synchronization.
+        handingOffUpdate = keepUpdateProgress;
         return { ok: true, locallySaved: true, synchronized: false, syncDeferred: true };
       }
       // Once accepted writes are durable, a signed-out quit needs neither a
@@ -1190,7 +1205,12 @@ function prepareApplicationClose(forUpdate = false, syncLater = false) {
       diagnostics.logConnection("shutdown.prepare.failed",{category:"application",stage:closeStage,code:error?.code??"ECLOSE",message:String(error?.message??error)});
       closeWriteBarrier.reopen();
       return {ok:false,stage:closeStage,error:String(error?.message??error)};
-    } finally { reportCloseProgress({ active: false }); if(mainWindow&&!mainWindow.isDestroyed())mainWindow.setEnabled(true); }
+    } finally {
+      if (!handingOffUpdate) {
+        reportCloseProgress({ active: false });
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setEnabled(true);
+      }
+    }
   })();
   closePreparation.then(result=>{if(!result.ok)closePreparation=null;},()=>{closePreparation=null;});
   return closePreparation;
@@ -2621,7 +2641,7 @@ function registerIpc() {
   ipcMain.handle("database:schema-status", () => databaseService.schemaStatus());
   ipcMain.handle("database:backup", (_e, file) => guard.guarded(() => backupService.backup(guard.filePath(file,{name:"backup file",extension:"bak"}))));
   ipcMain.handle("database:restore", (_e, file) => guard.guarded(async () => { const result=await backupService.restore(guard.filePath(file,{name:"backup file",extension:"bak"})); if(result.ok)await databaseService.restore(); return result; }));
-  ipcMain.handle("business:write-batch", (_e, context, ops) => guard.guarded(async() => { const terminal=terminalStore.read()??{};const branchId=localBranchId();const identity=adminSession.identity();if(identity?.source==="pos")adminSession.touch();const operations=stampVerifiedBranchOperations(guard.writeOps(ops,{max:200}),branchId);const result=await operationsRepository.apply(guard.text(context,{name:"operation context",max:160}),operations,{branchId,terminalId:terminal.tokenId??terminal.terminalId,permissions:identity?.permissions??{},...aggregatePolicy("general",operations,identity)});publishBusinessChange({kind:"general",branchId,tables:[...new Set(operations.map(operation=>operation.table))],changes:operations.flatMap(op=>(op.rows??[op.match??{}]).map(row=>({table:op.table,entityId:op.table==="product_barcodes"?row.product_id:row.id??null})))});scheduleLocalChanges(operations);return result;}));
+  ipcMain.handle("business:write-batch", (_e, context, ops) => guard.guarded(async() => { const terminal=terminalStore.read()??{};const branchId=localBranchId();const identity=adminSession.identity();if(identity?.source==="pos")adminSession.touch();const operations=stampVerifiedBranchOperations(guard.writeOps(ops,{max:200}),branchId);const result=await operationsRepository.apply(guard.text(context,{name:"operation context",max:160}),operations,{branchId,terminalId:terminal.tokenId??terminal.terminalId,permissions:identity?.permissions??{},...aggregatePolicy("general",operations,identity),...(hasClearanceSaleWrites(operations)?{verifyClearanceCheckout}:{})});publishBusinessChange({kind:"general",branchId,tables:[...new Set(operations.map(operation=>operation.table))],changes:operations.flatMap(op=>(op.rows??[op.match??{}]).map(row=>({table:op.table,entityId:op.table==="product_barcodes"?row.product_id:row.id??null})))});scheduleLocalChanges(operations);return result;}));
   ipcMain.handle("business:save-authorization-rule", (_e, value) => guard.guarded(async () => {
     const identity = adminSession.identity();
     if (!identity || !adminSession.hasPosAuthority() || !adminSession.hasPermission("can_access_pos_settings"))
@@ -2699,6 +2719,7 @@ function registerIpc() {
         managementDevice:isManagementDevice(),
         permissions:adminSession.identity()?.permissions??{},
         ...aggregatePolicy(aggregate.kind,operations,adminSession.identity()),
+        ...(hasClearanceSaleWrites(operations) ? {verifyClearanceCheckout} : {}),
         // Automatic sale/payment accrual is governed by the aggregate itself.
         // Direct member administration uses the generic aggregate and must
         // enforce the same add/points permissions as the central relay.
@@ -2728,6 +2749,32 @@ function registerIpc() {
   const managementHistoryAdmission=createManagementInventoryAdmission({manager:databaseManager,databaseService,
     session:adminSession,terminal:()=>terminalStore.read(),cloud:syncCloud,isPosSender:isStockReportSender});
   ipcMain.handle("business:management-inventory",createManagementInventoryReader(managementHistoryAdmission,adminSession,syncRegistry,managementInventorySource));
+  ipcMain.handle("business:catalogue-totals", (event, value) => guard.guarded(async () => {
+    const branch = recordId(guard.text(value, { name: "catalogue location", max: 128 }));
+    const canRead = () => adminSession.hasPosAuthority() &&
+      adminSession.identity()?.permissions?.["page:inventory"] !== false &&
+      (adminSession.hasLevel("admin") || adminSession.hasPermission("can_view_inventory"));
+    if (!isStockReportSender(event) || !canRead()) throw Object.assign(new Error("Inventory permission is required."), { code: "PERMISSION_DENIED" });
+    if (isManagementDevice()) {
+      const context = await managementHistoryAdmission(event, { branchId: branch });
+      const locations = await context.locations([branch]);
+      if (locations.length !== 1 || !locations[0].replicaReady) throw Object.assign(new Error("The local catalogue for this location is still synchronizing."), { code: "ECATALOGUE_INCOMPLETE" });
+      await managementInventorySource.assertVerified(context.proof, [branch]);
+      const totals = await operationsRepository.inventoryCatalogueTotals(branch);
+      await context.authorizeRead();
+      context.assertCurrent();
+      return { ok: true, ...totals };
+    }
+    const pool = databaseManager.pool, epoch = adminSession.epoch();
+    const registration = terminalStore.read()?.tokenId;
+    const current = () => canRead() && adminSession.epoch() === epoch &&
+      databaseManager.pool === pool && databaseService.snapshot().tradingReady && !localDataPreparePromise &&
+      terminalStore.read()?.tokenId === registration && authorizedLocalBranch() === branch;
+    if (!pool || !registration || !current()) throw Object.assign(new Error("The selected location or its local database is unavailable."), { code: "ECATALOGUE_CONTEXT" });
+    const totals = await operationsRepository.inventoryCatalogueTotals(branch);
+    if (!current()) throw Object.assign(new Error("The catalogue context changed. Refresh the count."), { code: "ECATALOGUE_CONTEXT" });
+    return { ok: true, ...totals };
+  }));
   require("./stock-history-ipc.cjs").registerStockHistoryRead({
     ipcMain, manager:databaseManager, session:adminSession, terminal:()=>terminalStore.read(),
     branch:()=>authorizedLocalBranch(), context:()=>[authorizationServerUrl(),cloudCredentials.read()?.url],
@@ -3275,15 +3322,17 @@ function registerIpc() {
     } catch (err) { return { ok: false, printers: [], error: fail(err).error }; }
   });
 
-  updater.onInstallFailure(() => {
+  const recoverUpdate = () => {
     shutdownFlushStarted = false;
     quitting = false;
     shutdownFlushComplete = false;
     allowMainWindowClose = false;
     closePreparation = null;
     closeWriteBarrier.reopen();
-    mainWindow?.setEnabled(true);
-  });
+    reportCloseProgress({ active: false });
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setEnabled(true);
+  };
+  updater.onInstallFailure(recoverUpdate);
   ipcMain.handle("update:status", () => updater.status());
   ipcMain.handle("update:history", () => updater.history());
   ipcMain.handle("update:check", () => updater.check());
@@ -3297,13 +3346,9 @@ function registerIpc() {
       // replace its installation handoff with the ordinary app.exit path.
       shutdownFlushComplete = true;
       allowMainWindowClose = true;
+      reportCloseProgress({ active: true, purpose: "update", message: "Starting the Windows installer…" });
     },
-    recover: () => {
-      shutdownFlushComplete = false;
-      allowMainWindowClose = false;
-      closePreparation = null;
-      closeWriteBarrier.reopen();
-    },
+    recover: recoverUpdate,
   });
   const updateFromWindow = (event, download) => event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame
     ? installUpdateAfterSync(download)

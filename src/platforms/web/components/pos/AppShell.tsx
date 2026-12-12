@@ -80,6 +80,9 @@ import { OfflineStatus } from "@/platforms/mobile/components/OfflineGate";
 import { TillLoader } from "@/components/shared/TillLoader";
 import { LocationBootGuard } from "@/platforms/web/components/pos/LocationBootGuard";
 import { activeLocations } from "@/lib/locations";
+import { catalogueCountLocations } from "@/lib/inventory-catalogue-locations";
+import { sameBranchId } from "@/lib/branch-id";
+import { InventoryDatabaseCatalogue } from "./InventoryDatabaseCatalogue";
 import { flushTicketDrafts } from "@/lib/session-draft";
 import { localDb } from "@/core/local-db/local-db";
 import { createLoginView } from "@/lib/login-view";
@@ -181,6 +184,21 @@ function AppShellFrame({ children }: { children: ReactNode }) {
   const branchContentPending = !dataReady || settingsScopeLoading;
   const location = useLocation();
   const { visibleRoute } = useVisibility();
+  const inventoryRoute = location.pathname.replace(/\/+$/, "") === "/inventory";
+  const canReadCatalogue = !dataReady && !!user && !isNative() && can("can_view_inventory") && visibleRoute("/inventory");
+  const verifiedTerminalLocation = isDesktop() && !isManagementDevice() && startup.registration === "registered"
+    ? terminal.config?.locationId : undefined;
+  const fixedCatalogueLocation = terminalStoreId || verifiedTerminalLocation || user?.storeId || currentStore.id;
+  const catalogueLocations = canReadCatalogue
+    ? catalogueCountLocations(stores, fixedCatalogueLocation, canSwitchStores && !terminalStoreId && !verifiedTerminalLocation)
+    : [];
+  if (canReadCatalogue && catalogueLocations.length === 0 && verifiedTerminalLocation &&
+    sameBranchId(verifiedTerminalLocation, fixedCatalogueLocation)) {
+    catalogueLocations.push({ id: verifiedTerminalLocation, name: terminal.config?.locationName || "Registered location" });
+  }
+  const catalogueDuringStartup = inventoryRoute && catalogueLocations.length > 0
+    ? <InventoryDatabaseCatalogue key={shellScope ?? ""} scope={shellScope ?? ""} locations={catalogueLocations}
+        currentStoreId={currentStore.id} loadPhase={loadPhase} onRetryWorkspace={retryLoad} /> : null;
   const { cards: permittedSettings } = useSettingsNav();
 
   const navigate = useNavigate();
@@ -399,12 +417,15 @@ function AppShellFrame({ children }: { children: ReactNode }) {
       <Button onClick={() => void logout()}>Use another account</Button>
     </div>;
   if (!dataReady && !confirmedShell) {
+    if (catalogueDuringStartup) return catalogueDuringStartup;
     if (loadPhase === "failed" || loadPhase === "stalled")
       return <div className="flex min-h-dvh items-center justify-center p-6">
         <div className="w-full max-w-md space-y-4 rounded-lg border border-border bg-surface-1 p-6 text-center">
           <h1 className="text-lg font-semibold">{loadPhase === "stalled" ? "Store data is taking longer to load" : "Could not load store data"}</h1>
           <p className="text-sm text-muted-foreground">{locationLoadError || "The complete store data has not arrived. Retry without clearing your saved connection."}</p>
           <Button onClick={retryLoad}>Try again</Button>
+          {canReadCatalogue && !inventoryRoute && catalogueLocations.length > 0 &&
+            <Button asChild variant="outline"><Link to="/inventory">View catalogue totals</Link></Button>}
           {isAdmin && <Button asChild variant="outline"><Link to="/recovery">Connection recovery</Link></Button>}
         </div>
       </div>;
@@ -678,6 +699,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                   // Protected routes/popups stay unmounted until both current
                   // data and scoped settings are confirmed by their own readers.
                   if (branchContentPending) {
+                    if (!dataReady && catalogueDuringStartup) return catalogueDuringStartup;
                     const failed = !dataReady
                       ? loadPhase === "failed" || loadPhase === "stalled"
                       : Boolean(settingsScopeError);

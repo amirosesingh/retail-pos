@@ -57,6 +57,21 @@ async function source({sourceId=id(),operationId=operation,guid=databaseId,store
  databaseId=String((await pool.request().query('SELECT database_guid FROM sys.database_recovery_status WHERE database_id=DB_ID();')).recordset[0].database_guid).toLowerCase();
  operation=id();product=id();
  await pool.request().input('id',product).query("INSERT dbo.products(id,name,sku,stock_by_store) VALUES(@id,N'Fixture',N'00001',N'{\"a\":3,\"A\":99}');");
+ const beforePreopening=await saved(),preopening=new sql.Transaction(pool);
+ await preopening.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+ try{
+  const observed=await read({...options(),transaction:preopening,firstStocktake:true});
+  assert.equal(observed.available,true);assert.equal(observed.databaseId,databaseId);assert.equal(observed.openingAbsent,true);
+  assert.deepEqual(observed.pending,{business:'0',metadata:'0',unsigned:'0',unknown:'0'});
+  assert.equal(observed.coverageProven,false);
+  await new sql.Request(preopening).input('id',id()).query(`
+   INSERT dbo.sync_change_journal(entity_type,entity_id,operation,branch_id,entity_version,aggregate_id)
+   VALUES(N'products',N'fixture',N'update',N'a',1,@id);`);
+  const pending=await read({...options(),transaction:preopening,firstStocktake:true});
+  assert.equal(pending.openingAbsent,true);assert.equal(pending.pending.business,'1');assert.equal(pending.coverageProven,false);
+ }finally{await preopening.rollback();}
+ assert.equal(await saved(),beforePreopening);
+ pass('a populated existing SQL profile can prove it has no opening while retained work stays pending and no coverage is granted');
  const store=new StockHistoryStore(manager),tx=new sql.Transaction(pool);await tx.begin();
  try{
   await store.ensureHead(tx,'a');
@@ -91,6 +106,14 @@ async function source({sourceId=id(),operationId=operation,guid=databaseId,store
  assert.equal(initial.sourceGeneration,expectedGeneration);
  assert(!JSON.stringify(initial).includes(proof));assert.match(initial.observedAt,/\.\d{7}Z$/);assert.equal(Object.isFrozen(initial.pending),true);
  pass('actual exact031 snapshot is immutable/private and changes no business,metadata,journal,checkpoint,receipt or CT state');
+ await pool.request().query("UPDATE dbo.stock_history_heads SET coverage_state=N'incomplete' WHERE store_id=N'a';");
+ const beforeIncomplete=await saved();
+ const reportWait=await read(options());assert(reportWait.blockers.includes('LOCAL_COVERAGE_UNPROVEN'));
+ const writerCheck=await read({...options(),observeUnpublishedCoverage:true});
+ assert.deepEqual(writerCheck,{...initial,observedAt:writerCheck.observedAt});
+ assert.equal(await saved(),beforeIncomplete);
+ await pool.request().query("UPDATE dbo.stock_history_heads SET coverage_state=N'complete' WHERE store_id=N'a';");
+ pass('an unpublished report does not block writer observation or change business records');
  for(const [name,value]of [['READ UNCOMMITTED',1],['READ COMMITTED',2],['REPEATABLE READ',3],['SERIALIZABLE',4],['SNAPSHOT',5]]){
   await pool.request().query(`SET TRANSACTION ISOLATION LEVEL ${name};`);const connectionBefore=await session();assert.equal(connectionBefore.transaction_isolation_level,value);
   const result=await read(options());assert.equal(result.available,true,JSON.stringify(result));assert.deepEqual(await session(),connectionBefore);assert.equal(await saved(),before);

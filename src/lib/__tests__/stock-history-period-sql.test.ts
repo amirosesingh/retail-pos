@@ -7,6 +7,7 @@ const require=createRequire(import.meta.url),c=require('../../../electron/db/sto
 const base=readFileSync('supabase/migrations/20261105113916_stock_history_effective_ledger.sql','utf8'),upgrade=readFileSync('supabase/migrations/20261106065813_stock_history_selected_time_period_reader.sql','utf8');
 const multiDayUpgrade=readFileSync('scripts/preparation/stock-history-multi-day-report.sql','utf8');
 const recordedPreparation=readFileSync('scripts/preparation/stock-history-recorded-continuation.sql','utf8');
+const verificationDayUpgrade=readFileSync('scripts/preparation/stock-history-verification-day.sql','utf8');
 const schema=readFileSync('supabase/schema.sql','utf8'),terminal='11111111-1111-4111-8111-111111111111',product='22222222-2222-4222-8222-222222222222',zero='22222222-2222-4222-8222-222222222223',baseline='33333333-3333-4333-8333-333333333333';
 const opening='2026-11-04T00:00:00.0000000Z',start='2026-11-05T00:00:00.0000000Z',cutoff='2026-11-05T12:00:00.1234567Z';
 let db:PGlite,before:Record<string,unknown>;
@@ -23,6 +24,7 @@ beforeAll(async()=>{
  db=await originalDatabase();before=(await db.query<Record<string,unknown>>("SELECT oid,proowner,proacl::text,proconfig,prosecdef,provolatile,prokind,proisstrict,proleakproof,proparallel FROM pg_proc WHERE oid='public.pos_stock_history_page(text,text,text,text,text,uuid,integer,text,boolean,uuid)'::regprocedure")).rows[0]!;
  await db.exec(upgrade);
  await db.exec(multiDayUpgrade);
+ await db.exec(verificationDayUpgrade);
 },30000);
 afterAll(async()=>db?.close());
 beforeEach(async()=>{await db.exec(`RESET ROLE;TRUNCATE stock_history_movements,stock_history_openings,stock_history_baselines,stock_history_heads,app_users,terminal_tokens,stores,shifts CASCADE;
@@ -48,6 +50,18 @@ const readMovements=async(revision:string,{branch='a',productId=product,after=nu
  scalar('SELECT public.pos_stock_history_movements_v1($1,$2,$3,$4,$5,$6,$7,$8,NULL,$9,$10,$11)',
   ['cashier',terminal,branch,productId,at,'UTC',revision,start,after?.effectiveAt??null,after?.id??null,limit]) as Promise<any>;
 describe('one authorized source revision for selected-time stock and explanatory movements',()=>{
+ it('takes today’s permitted cutoff from the database clock and preserves exact completed-day cutoffs',async()=>{
+  const timeZone='Asia/Brunei';
+  const selected=await scalar("SELECT to_char(clock_timestamp() AT TIME ZONE 'Asia/Brunei','YYYY-MM-DD')");
+  const verify=(date:unknown,branch='a')=>scalar('SELECT public.pos_stock_history_verification_day($1,$2,$3,$4,$5)',
+   ['cashier',terminal,branch,date,timeZone]);
+  expect(await verify(selected)).toMatchObject({branchId:'a',timeZone,reasons:['NO_VERIFIED_OPENING'],cutoff:expect.stringMatching(/\.\d{7}Z$/)});
+  expect(await verify('2026-11-05')).toMatchObject({cutoff:'2026-11-05T15:59:59.9999999Z'});
+  expect(await verify('2099-01-01')).toMatchObject({reasons:['FUTURE_CUTOFF','NO_VERIFIED_OPENING']});
+  await expect(verify(selected,'b')).rejects.toThrow(/BRANCH_DENIED/);
+  for(const role of ['anon','authenticated','service_role'])expect(await scalar(
+   "SELECT has_function_privilege($1,'public.pos_stock_history_verification_day(text,text,text,text,text)','EXECUTE')",[role])).toBe(role==='service_role');
+ });
  it('preserves old reader identity/ACL/flags while sharing exact current authorization in a private core',async()=>{
   expect((await db.query("SELECT oid,proowner,proacl::text,proconfig,prosecdef,provolatile,prokind,proisstrict,proleakproof,proparallel FROM pg_proc WHERE oid='public.pos_stock_history_page(text,text,text,text,text,uuid,integer,text,boolean,uuid)'::regprocedure")).rows[0]).toEqual(before);
   for(const role of ['anon','authenticated'])expect(await scalar(`SELECT has_function_privilege('${role}','public.pos_stock_history_period_page(text,text,text,text,text,uuid,integer,text,boolean,uuid,text)','EXECUTE')`)).toBe(false);

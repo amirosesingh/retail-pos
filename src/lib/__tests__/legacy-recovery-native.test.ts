@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { expect, it } from "vitest";
 
 it("checks actual native administrator epochs, sealed enrolled keys and legacy-only signatures", () => {
-  const output = execFileSync(process.execPath, ["--test", "scripts/test-legacy-shift-recovery-authority.cjs", "scripts/test-shift-author-key.cjs"], {
+  const output = execFileSync(process.execPath, ["--test", "--test-reporter=tap", "scripts/test-legacy-shift-recovery-authority.cjs", "scripts/test-shift-author-key.cjs"], {
     encoding: "utf8", windowsHide: true, timeout: 30_000, maxBuffer: 1024 * 1024,
   });
   expect(output).toContain("90/365-day frozen approvals replay under a later cashier");

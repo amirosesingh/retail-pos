@@ -1,3 +1,42 @@
+## 30 November — Separate Stock History ledgers by branch
+
+The owner requires Operations terminals to use the ledger of their verified
+branch. Tills in one branch share its opening and accepted movement history
+and retain their own pending transactions and upload proofs. Authorized
+Management PCs can hold and view several separate branch replicas. Browser
+Management retains its authorized single-branch verification workflow.
+Changing the active report never changes the registered branch or sync scope.
+
+## 30 November — Automatic Beta merge after verification
+
+For the current PR #514, the owner asks to finish Demo's opening and merge
+into Beta only after combined live Web and Windows acceptance and all checks
+on the reviewed head pass. Keep the exact Windows and hosted SQL approvals
+and the scoped live opening window separate.
+
+The owner also approved a Beta Web-only deployment of the exact reviewed
+PR #514 build on 3 December. The PR remains unmerged. Windows, till cutover
+and Production remain deferred.
+
+On 3 December the owner approved only the six exact Stock History SQL
+payloads listed in the tracker for Retail POS Beta. Verify live Web first,
+defer Windows, and retain the specific owner approval requirement to merge
+PR #514. The approval does not cover a live till cutover or Production.
+
+The 1 December instruction for Stock Ledger PR #514 specifically requires
+explicit owner approval to merge. Continue implementation on that draft.
+The owner prioritized hosted database and Web Management acceptance before
+installed Windows acceptance for this feature.
+An existing verified opening is reused. When one is absent on upgrade, the
+first opening uses the shop's existing authoritative stock at the first
+safe cutoff. Earlier dates require their own complete evidence.
+
+The owner requires agents to merge completed, verified Beta features
+automatically after every applicable check is green on the exact reviewed PR
+head. Unfinished work and unresolved checks hold the PR open. Production
+promotion, installer publication and database changes retain their separate
+approval steps.
+
 ## 26 November — Advanced Inventory Reports architecture
 
 Extend the existing report route and admit all reads through the current
@@ -2370,6 +2409,10 @@ is20261117052540. Preserve original NULL fields; no financial backfill or cursor
 reset occurred. Native comparison/guard code still requires a new approved beta
 installer before installed-client acceptance; publication is a separate action.
 
+## 9 December 2026 — Effective staff page grants
+
+Replace the ineffective Grant page entry button with an effective checkbox, expose shared prerequisites, preserve independent action and branch restrictions, and hide unauthorized receipt controls. Verify the saved cashier grant and its revocation through navigation, direct entry and platform authorization.
+
 ## 21 November — approved Stock Report and project rules
 
 Use the owner-approved brief stock pause only for the first isolated Retail
@@ -2379,3 +2422,13 @@ approved source work and relevant tests in PR #401 without repeating routine
 approval. Preserve separate authorization for protected database actions,
 installer publication and production. The local rules reconciliation preserves
 the owner's existing sections and has a byte-verified prior copy.
+
+## 9 December 2026 — Selected-item clearance promotions
+
+An authorized marketer selects multiple catalogue products and a dated percentage offer. Inventory shows the active offer and checkout applies it to qualifying items. Preserve branch eligibility, manual approval rules, historic receipts and the existing sale/stock transaction. Offer maintenance changes pricing configuration only. Verify mixed baskets, expiry, competing offers, refunds and existing clients before rollout.
+
+Clearance policy (10 December 2026): authorize a fixed published rate or a cashier-selected rate up to the configured cap. Count coupons and manual discounts toward the cap before payment rounding. Keep existing campaigns fixed.
+
+The main Inventory product table uses the compact Total products, Active and Archived summary. The separate Verify catalogue totals action retains its location selector and its database results.
+
+The shared Beta Inventory compact totals and branch verification dialog were checked on Beta Demo Shop after #540. Draft #534 requires exact-bill approval at both authoritative writers. A passing register simulation alone is insufficient. Retain the ordinary checkout routes for sales outside active clearance campaigns. A web cashier who loses the payment response can check the original submitted receipt in the open register. After a reload, use Sales history to confirm payment. The hosted and Windows transaction paths were exercised with disposable databases. Shared Beta and installed-device acceptance require their own evidence.

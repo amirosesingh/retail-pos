@@ -17,6 +17,8 @@ test('beta app deployment retains build outputs and cannot claim production doma
   assert.equal(output.keep_vars, true);
   assert.equal(output.preview_urls, false);
   assert.equal(output.workers_dev, false);
+  assert.deepEqual(output.triggers, { crons: ['* * * * *'] });
+  assert.equal(generated.triggers, undefined);
   assert.equal(output.vars, undefined);
   assert.equal(output.env, undefined);
   assert.equal(generated.name, 'retail-pos');

@@ -19,7 +19,7 @@ import { STOCK_MOVEMENT_PAGE_SIZE, type StockHistoryMovementCursor, type StockHi
 import { stockHistoryExplanation, type StockHistoryPage, type StockHistoryRow } from "@/lib/stock-history-report";
 import { stockDateTimeInput } from "@/lib/stock-history-selection";
 import { usesLocalStockHistory } from "@/lib/stock-report-desktop-reader";
-import { STOCK_MOVEMENT_MAX_CALENDAR_DAYS, movementActivityWithinRange, stockMovementRange, verifiedMovementBreakdown, verifiedMovementSummary, verifiedMovementTimeline,
+import { STOCK_MOVEMENT_MAX_CALENDAR_DAYS, movementActivityWithinRange, stockMovementDisplayPage, stockMovementRange, verifiedMovementBalances, verifiedMovementBreakdown, verifiedMovementSummary, verifiedMovementTimeline,
   type StockMovementDateRange } from "@/lib/stock-movement-report";
 import { posTimeZone } from "@/lib/time-zone";
 import { StatCard } from "./report-kit";
@@ -44,7 +44,7 @@ const readLocalFirstActivity: typeof loadStockActivityPage = request => unavaila
   ? Promise.reject(new Error("This terminal’s local stock activity is unavailable.")) : loadStockActivityPage(request);
 
 type ReportState<T> = { key: string; data: T | null; error: string };
-type MovementSelection = { report: string; product: StockHistoryRow; after: StockHistoryMovementCursor | null; number: number };
+type MovementSelection = { report: string; product: StockHistoryRow; after: StockHistoryMovementCursor | null; number: number; precedingQuantity?: string };
 
 export function StockMovementReport({ branchId: branch, branchName, refreshToken = 0 }: {
   branchId: string; branchName: string; refreshToken?: number;
@@ -135,7 +135,7 @@ export function StockMovementReport({ branchId: branch, branchName, refreshToken
     let live = true;
     const stillCurrent = () => live && current.current === identity && sessionEpoch() === epoch && !unavailableOnDevice();
     void loadStockHistoryMovements({ branchId, productId: detail.product.productId, cutoff: verified.cutoff,
-      timeZone, periodStart: verified.period.start, sourceRevision: verified.sourceRevision, after: detail.after, limit: STOCK_MOVEMENT_PAGE_SIZE })
+      timeZone, periodStart: verified.period.start, sourceRevision: verified.sourceRevision, after: detail.after, limit: STOCK_MOVEMENT_PAGE_SIZE + 1 })
       .then(page => {
         if (!stillCurrent()) return;
         if (page.status === "complete" && page.baselineAt !== verified.baselineAt) throw new Error("The verified opening changed. Generate the report again.");
@@ -164,8 +164,12 @@ export function StockMovementReport({ branchId: branch, branchName, refreshToken
     setSubmitted(null); setPosition(null); setMovement(null); setSnapshot(null); setDetails(null); setFormError("");
   }
 
-  const timeline = detail && detail.number === 1 ? verifiedMovementTimeline(detail.product.openingQuantity, detail.product.quantity, detailResult?.data ?? null) : null;
-  const breakdown = detail && detail.number === 1 ? verifiedMovementBreakdown(detail.product, detailResult?.data ?? null) : null;
+  const display = detailResult?.data ? stockMovementDisplayPage(detailResult.data) : null;
+  const movementPage = display?.page ?? null;
+  const balances = detail && display ? verifiedMovementBalances(detail.product, display.page, detail.after,
+    detail.precedingQuantity, display.followingEffectiveAt) : null;
+  const timeline = detail && detail.number === 1 ? verifiedMovementTimeline(detail.product.openingQuantity, detail.product.quantity, movementPage) : null;
+  const breakdown = detail && detail.number === 1 ? verifiedMovementBreakdown(detail.product, movementPage) : null;
   return <section className="min-w-0 space-y-5" aria-label="Stock Movement">
     <form className="grid items-end gap-3 rounded-lg border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={event => { event.preventDefault(); generate(); }}>
       <Label className="space-y-1"><span>From date</span><Input type="date" value={dates.from} max={today}
@@ -225,8 +229,8 @@ export function StockMovementReport({ branchId: branch, branchName, refreshToken
           <Button type="button" variant="ghost" size="sm" onClick={() => setMovement(null)}>Close details</Button></div>
         {!detailResult && <p role="status" className="text-sm text-muted-foreground">Loading product movements…</p>}
         {detailResult?.error && <p role="alert" className="text-sm text-destructive">{detailResult.error}</p>}
-        {detailResult?.data?.status === "complete" && <>
-          {timeline && <figure><figcaption className="mb-2 text-sm text-muted-foreground">Stock quantity through the {detailResult.data.next ? "movement entries shown" : "selected date"}</figcaption>
+        {movementPage?.status === "complete" && <>
+          {timeline && <figure><figcaption className="mb-2 text-sm text-muted-foreground">Stock quantity through the {movementPage.next ? "movement entries shown" : "selected date"}</figcaption>
             <div className="h-56 min-w-0" role="img" aria-label={`Stock history chart for ${detail.product.name}`}>
               <ResponsiveContainer width="100%" height="100%"><LineChart data={timeline}>
                 <CartesianGrid vertical={false} stroke="var(--border)" /><XAxis dataKey="label" minTickGap={32} tickFormatter={value => format.format(new Date(value))} />
@@ -239,21 +243,31 @@ export function StockMovementReport({ branchId: branch, branchName, refreshToken
             <TableBody>{breakdown.map(item => <TableRow key={item.kind}><TableCell>{kindLabel(item.kind)}</TableCell>
               <TableCell className="numeric text-right">{showUnits(item.incoming)}</TableCell><TableCell className="numeric text-right">{showUnits(item.outgoing)}</TableCell></TableRow>)}</TableBody>
           </Table></div>}
-          {detailResult.data.rows.length > 0 ? <div className="max-h-[22rem] overflow-auto rounded-lg border"><Table aria-label="Verified movement records">
-            <TableHeader className="sticky top-0 z-10 bg-card"><TableRow><TableHead>Effective time</TableHead><TableHead>Recorded time</TableHead><TableHead>Type</TableHead><TableHead className="text-right">Change</TableHead></TableRow></TableHeader>
-            <TableBody>{detailResult.data.rows.map(row => <TableRow key={row.id}><TableCell><StockActivityTime value={row.effectiveAt} format={format} /></TableCell>
-              <TableCell><StockActivityTime value={row.recordedAt} format={format} /></TableCell><TableCell>{kindLabel(row.kind)}</TableCell><TableCell className="numeric text-right">{change(row.delta)}</TableCell></TableRow>)}</TableBody>
-          </Table></div> : <p className="text-sm text-muted-foreground">No verified movements for this product in the date range.</p>}
+          {!balances && <p role="alert" className="text-sm text-destructive">Before and after quantities could not be reconciled with the verified balances.</p>}
+          {movementPage.rows.length > 0 ? <>
+            <div className="max-h-[22rem] overflow-auto rounded-lg border"><Table aria-label="Verified movement records">
+              <TableHeader className="sticky top-0 z-10 bg-card"><TableRow><TableHead>Effective time</TableHead><TableHead>Recorded time</TableHead><TableHead>Type</TableHead>
+                <TableHead className="text-right">Change</TableHead><TableHead className="text-right">Before</TableHead><TableHead className="text-right">After</TableHead></TableRow></TableHeader>
+              <TableBody>{movementPage.rows.map(row => <TableRow key={row.id}><TableCell><StockActivityTime value={row.effectiveAt} format={format} /></TableCell>
+                <TableCell><StockActivityTime value={row.recordedAt} format={format} /></TableCell><TableCell>{kindLabel(row.kind)}</TableCell>
+                <TableCell className="numeric text-right">{change(row.delta)}</TableCell>
+                <TableCell className="numeric text-right">{showUnits(balances?.rows.get(row.id)?.before)}</TableCell>
+                <TableCell className="numeric text-right">{showUnits(balances?.rows.get(row.id)?.after)}</TableCell></TableRow>)}</TableBody>
+            </Table></div>
+            {balances && balances.rows.size < movementPage.rows.length && <p className="text-sm text-muted-foreground">A dash means the order of that movement could not be verified.</p>}
+          </> : <p className="text-sm text-muted-foreground">No verified movements for this product in the date range.</p>}
           <div className="flex flex-wrap gap-2">
-            {detail.number > 1 && <Button type="button" variant="outline" size="sm" onClick={() => setMovement({ ...detail, after: null, number: 1 })}>First movements page</Button>}
-            {detailResult.data.next && <Button type="button" variant="outline" size="sm" onClick={() => setMovement({ ...detail, after: detailResult.data?.next ?? null, number: detail.number + 1 })}>Next movements page</Button>}
+            {detail.number > 1 && <Button type="button" variant="outline" size="sm" onClick={() => setMovement({ ...detail, after: null, number: 1, precedingQuantity: undefined })}>First movements page</Button>}
+            {movementPage.next && <Button type="button" variant="outline" size="sm" onClick={() => setMovement({
+              ...detail, after: movementPage.next, number: detail.number + 1, precedingQuantity: balances?.endingQuantity,
+            })}>Next movements page</Button>}
           </div>
         </>}
         {detailResult?.data && detailResult.data.status !== "complete" && <p role="status" className="text-sm text-muted-foreground">{detailResult.data.reasons.map(stockHistoryExplanation).join(" ") || "Verified movement details are unavailable."}</p>}
       </section>}
       <section className="space-y-3" aria-label="Recorded movement activity">
         <h3 className="font-semibold">Recorded movement activity</h3>
-        <p className="text-sm text-muted-foreground">Activity shows recorded changes and references. The log can be incomplete and this reader has no transfer destination or in-transit balance.</p>
+        <p className="text-sm text-muted-foreground">A dash in Before or After means that balance was missing from the activity log. Use verified movement balances when available.</p>
         {activity.loading && <p role="status" className="text-sm text-muted-foreground">Loading recorded activity…</p>}
         {activity.error && <p role="alert" className="text-sm text-destructive">{activity.error} <Button type="button" size="sm" variant="link" onClick={activity.firstPage}>Retry activity</Button></p>}
         {activity.page && <>

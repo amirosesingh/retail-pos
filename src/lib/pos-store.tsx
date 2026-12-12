@@ -1,3 +1,7 @@
+import { CLEARANCE_BUCKETS, clearanceFromBuckets, campaignPromotion, type ClearanceEdit } from "./clearance-campaign";
+import { clearanceAtSale, itemSaleOffers } from "./item-sales";
+import { posDayKey } from "./time-zone";
+import { saveClearanceOnline } from "./clearance-client";
 import { preserveSessionDrafts } from "./session-draft";
 import { effectiveOperatingShiftSharing, operatingShiftAllowed, readShiftSharing, subscribeShiftSharing } from './shift-sharing-policy';
 import { branchReadApplies, latestOpenShiftForBranch, reconcileActiveShiftRows, shiftIsOpenForBranch } from "./branch-shift-state";
@@ -86,6 +90,7 @@ import {
   stableChildId,
 } from "@/core/api/pos-db";
 import { recordActivity } from "./activity-events";
+import { reasonCode, recordDiagnostic } from "./diagnostics";
 import { notifyError } from "./notify";
 import type { CloudSlice, CommitTarget } from "@/core/api/pos-db";
 import { effectiveDatabaseMode } from "@/core/local-db/db-mode";
@@ -297,6 +302,8 @@ const bumpItems = (
   });
 
 /** Where the first read of the shop's data has got to. */
+export type RetainCheckoutReceipt = (recover: () => Promise<Sale | null>) => void;
+
 export type LoadPhase = "loading" | "ready" | "stalled" | "failed";
 
 type Ctx = {
@@ -350,6 +357,8 @@ type Ctx = {
   recordSale: (
     sale: Omit<Sale, "id" | "receiptNo" | "createdAt"> & { receiptNo?: string },
     memberSnapshot?: Member | null,
+    verifyClearance?: (billNo: string, terms: string) => Promise<false | import("@/lib/clearance-campaign").ClearanceCommitPermit>,
+    retainReceipt?: RetainCheckoutReceipt,
   ) => Promise<Sale>;
   correctSale: (previous: Sale, corrected: Sale, reason: string, clientKey: string) => Promise<Sale>;
   refundSale: (
@@ -441,6 +450,8 @@ type Ctx = {
   upsertMember: (member: Member) => Promise<CommitTarget>;
   removeMember: (id: string) => Promise<void>;
   upsertPromotion: (promotion: Promotion) => Promise<CommitTarget>;
+  saveClearanceCampaign: (edit: ClearanceEdit) => Promise<void>;
+  saveItemSales: (rules: Promotion[]) => Promise<CommitTarget>;
   removePromotion: (id: string) => Promise<void>;
   togglePromotion: (id: string, active: boolean) => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => boolean | void;
@@ -512,7 +523,6 @@ function applyCloud(s: PosState, cloud: CloudSlice, pendingSales?: Set<string>):
   const cloudProducts = cloud.products ?? [];
   const cloudMembers = cloud.members ?? [];
   const cloudSales = cloud.sales ?? [];
-  const cloudPromotions = cloud.promotions ?? [];
   const cloudStores = cloud.stores ?? [];
   const cloudSettings = cloud.settings ?? ({} as CloudSlice["settings"]);
   const settings = mergeCloudSettings(cloudSettings);
@@ -538,7 +548,7 @@ function applyCloud(s: PosState, cloud: CloudSlice, pendingSales?: Set<string>):
     })(),
     // Shifts are central now so every terminal agrees on what is open.
     shifts: cloudShifts.length ? cloudShifts : s.shifts,
-    promotions: cloudPromotions.length ? cloudPromotions : s.promotions,
+    promotions: cloud.promotions ?? s.promotions,
     // This is an authoritative snapshot, including an authoritative empty
     // directory. Keeping the old array when the answer is empty resurrects
     // deleted branches after reconnect or restart.
@@ -1652,6 +1662,26 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const sharedSettingsReady = snapshotRefreshReady(readsReady, loadPhase, readIdentity, snapshotIdentity);
   const sharedSettingsReadyRef = useRef(sharedSettingsReady);
   sharedSettingsReadyRef.current = sharedSettingsReady;
+  // Pull just the authorized pricing configuration when another register changes it.
+  const campaignWriteVersion=useRef(0);
+  useEffect(()=>{
+    if (!sharedSettingsReady) return;
+    let cancelled=false;
+    const epoch=sessionEpoch();
+    const off=subscribeSettingsRefresh(async ()=>{
+      const version=campaignWriteVersion.current;
+      const {routedQuery}=await import("@/core/api/db-query");
+      const rows=await routedQuery("settings_scoped",{columns:"scope,scope_id,key,value",in:{column:"key",values:CLEARANCE_BUCKETS}});
+      const campaigns=clearanceFromBuckets(rows);
+      setState(current=>{
+        if(cancelled || epoch!==sessionEpoch() || version!==campaignWriteVersion.current) return current;
+        const existing=current.promotions.filter(rule=>rule.saleCampaign);
+        if(hasSameValue(existing,campaigns)) return current;
+        return {...current,promotions:[...current.promotions.filter(rule=>!rule.saleCampaign),...campaigns]};
+      });
+    }, change=>change.table==="settings_scoped" || ["desktop:pull-complete","reconnect","realtime:subscribed"].includes(change.reason));
+    return ()=>{cancelled=true;off();};
+  },[sharedSettingsReady,readIdentity]);
   const sharedSettingsReader = useRef<ReturnType<typeof createSettingsStartupRefresh> | null>(null);
   useEffect(() => {
     if (!signedIn) return;
@@ -1992,6 +2022,14 @@ export function PosProvider({ children }: { children: ReactNode }) {
       const here = readTerminalConfig()?.tokenId ?? localTerminalId();
       const sameTerminal = !activeShift.terminalId || sameRecordId(activeShift.terminalId, here);
       if (!sameTerminal && !isAdmin && !can("can_manage_other_shifts") && !(stateRef.current.settings.integrations.allowAnyStaffCloseShift === true && can("can_close_shift"))) return null;
+      const browserSummary = platformName() === "web";
+      const summaryEpoch = sessionEpoch();
+      const summaryGeneration = bootstrapGeneration.current;
+      const summaryBranch = stateRef.current.currentStoreId;
+      const summaryActor = actorStaffIdRef.current;
+      const summaryScopeIsCurrent = () => sessionEpoch() === summaryEpoch &&
+        bootstrapGeneration.current === summaryGeneration &&
+        stateRef.current.currentStoreId === summaryBranch && actorStaffIdRef.current === summaryActor;
       const closed: Shift = {
         ...activeShift,
         ...extras,
@@ -2062,8 +2100,24 @@ export function PosProvider({ children }: { children: ReactNode }) {
         const { getPosCallerAuth } = await import("./pos-caller-auth");
         // Electron already stores a complete SQL aggregate in the cash-count
         // transaction. After the final sync, central SQL can confirm all bills.
-        await publishCompleteShiftSummary({ data: { ...await getPosCallerAuth(), shiftId: closed.id } }).catch(() => null);
-      })();
+        const proof = await getPosCallerAuth();
+        if (browserSummary && !summaryScopeIsCurrent()) return;
+        const publishing = publishCompleteShiftSummary({ data: { ...proof, shiftId: closed.id } });
+        const result = await (browserSummary ? publishing : publishing.catch(() => null));
+        if (browserSummary && result?.ok !== true) throw new Error("The shift summary service returned no confirmation.");
+      })().catch(error => {
+        if (!browserSummary) throw error;
+        if (!summaryScopeIsCurrent()) return;
+        recordDiagnostic({
+          kind: "soft_write_failed",
+          entity: "shift summary",
+          code: reasonCode(error),
+          recordId: closed.id,
+        });
+        toast.warning("Shift saved · summary publication unconfirmed", {
+          description: "The closure is available in Shifts. Ask an administrator to check the summary and notification delivery.",
+        });
+      });
       const recorded = await Promise.allSettled([transitionWritten, activityWritten, summaryWritten]);
       for (const result of recorded) if (result.status === "rejected")
         notifyError(result.reason, "Saving shift closure activity");
@@ -2076,6 +2130,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
     async (
       input: Omit<Sale, "id" | "receiptNo" | "createdAt"> & { receiptNo?: string },
       memberSnapshot?: Member | null,
+      verifyClearance?: (billNo: string, terms: string) => Promise<false | import("@/lib/clearance-campaign").ClearanceCommitPermit>,
+      retainReceipt?: RetainCheckoutReceipt,
       persistBooking?: (sale: Sale, products: Product[], member: Member | null) => Promise<BookingHandoverReceipt>,
     ) => {
       const snapshot = stateRef.current;
@@ -2133,7 +2189,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         storeAddress: input.storeAddress ?? store?.address ?? "",
         // Stamp the cost price of every line at the moment of sale so margin
         // reports stay accurate when prices change later.
-        lines: input.lines.map((l) => ({
+        lines: input.lines.map(({clearanceChoice: _choice, ...l}) => ({
           ...l,
           cost: l.cost ?? snapshot.products.find((p) => p.id === l.productId)?.cost ?? 0,
         })),
@@ -2188,7 +2244,32 @@ export function PosProvider({ children }: { children: ReactNode }) {
                 return sale;
               }
             } else {
-              await db.commitSale(sale, touchedProducts, updatedMember);
+              const live = stateRef.current;
+              const offers = itemSaleOffers(live.promotions, posDayKey(), live.stores.find(s => s.id === branchId)?.groupId, branchId);
+              const review = clearanceAtSale(input, offers, live.products);
+              const permit = review.breaches.length ? await verifyClearance?.(sale.receiptNo, JSON.stringify(review.terms)) : undefined;
+              if (review.breaches.length && !permit)
+                throw new Error("A current manager approval for this exact clearance bill is required.");
+              const choices=input.lines.flatMap((line,index)=>line.clearanceChoice ? [{index,...line.clearanceChoice}] : []);
+              const receiptContext = () => JSON.stringify([sessionEpoch(), actorStaffIdRef.current, readTerminalConfig()?.tokenId,
+                refundDatabaseEpoch.current, effectiveDatabaseMode(), stateRef.current.currentStoreId, selectedShiftRef.current?.id]);
+              const initialContext = receiptContext();
+              const capture = retainReceipt && review.terms.length ? (check: () => Promise<boolean>) => {
+                const original = structuredClone(sale);
+                retainReceipt(async () => {
+                  const assertContext = () => {
+                    if (receiptContext() !== initialContext)
+                      throw new Error("Return to the cashier, branch and shift that submitted this payment.");
+                  };
+                  assertContext();
+                  const accepted = await check();
+                  assertContext();
+                  if (!accepted) return null;
+                  requestBackgroundRefresh();
+                  return original;
+                });
+              } : undefined;
+              await db.commitSale(sale, touchedProducts, updatedMember, undefined, permit || undefined, choices, capture);
             }
             break;
           } catch (error) {
@@ -2703,7 +2784,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         cashier: current.cashier,
         bookingRef: current.ref,
         clientTxnId: clientPaymentId ?? crypto.randomUUID(),
-      }, undefined, async (prepared, products, member) => {
+      }, undefined, undefined, undefined, async (prepared, products, member) => {
         handover.receipt = await commitBookingHandover(id, amount, prepared, products, member);
         return handover.receipt;
       });
@@ -3652,6 +3733,30 @@ export function PosProvider({ children }: { children: ReactNode }) {
     return target;
   }, []);
 
+  const saveClearanceCampaign = useCallback(async (edit: ClearanceEdit) => {
+    if (!can("can_manage_promotions")) throw new Error("Promotion management permission is required.");
+    const epoch=sessionEpoch(), identity=recoveryIdentity.current;
+    await saveClearanceOnline(edit);
+    if (epoch!==sessionEpoch() || identity!==recoveryIdentity.current) return;
+    campaignWriteVersion.current++;
+    const promotion=campaignPromotion(edit.id,edit.target,edit.value);
+    setState(current => ({...current, promotions:[promotion,...current.promotions.filter(p=>p.id!==edit.id)]}));
+    logger.log("promotion","Clearance campaign saved","settings_scoped",{
+      campaignId:edit.id, scope:edit.target.scope, location:edit.target.scopeId, items:edit.value.productIds.length, active:edit.value.active,
+    });
+  },[can]);
+
+  const saveItemSales = useCallback(async (rules: Promotion[]) => {
+    if (!can("can_manage_promotions")) throw new Error("Promotion management permission is required.");
+    const target = await db.commitItemSales(rules);
+    const ids = new Set(rules.map(rule => rule.id));
+    setState(current => ({ ...current, promotions: [...rules, ...current.promotions.filter(rule => !ids.has(rule.id))] }));
+    logger.log("promotion", "Selected-item sale saved", "promotions", {
+      name: rules[0]?.name, products: rules.length, percent: rules[0]?.value, target,
+    });
+    return target;
+  }, [can]);
+
   const removePromotion = useCallback(async (id: string) => {
     const promotion = stateRef.current.promotions.find((p) => p.id === id);
     await db.deletePromotion(id);
@@ -3671,7 +3776,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
           promotionId: id,
           name: p.name,
         });
-        await db.upsertPromotion({ ...p, active });
+        await db.commitPromotion({ ...p, active });
       }
     }
     setState((s) => ({
@@ -4495,6 +4600,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
     upsertMember,
     removeMember,
     upsertPromotion,
+    saveItemSales,
+    saveClearanceCampaign,
     removePromotion,
     togglePromotion,
     updateSettings,

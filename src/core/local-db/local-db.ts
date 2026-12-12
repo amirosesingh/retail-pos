@@ -550,6 +550,8 @@ export type PosBridge = {
     branchId?: string;
     operations: SyncOp[];
     /** Optional original arrival; current receiving permission/capability required in Main. */
+    clearanceChoices?: import("@/lib/clearance-campaign").ClearanceSaleChoice[];
+    clearancePermit?: import("@/lib/clearance-campaign").ClearanceCommitPermit;
     stockArrival?: {effectiveAt:string;reason:string};
   }) => Promise<{ ok: boolean; replayed?: boolean; operationId?: string; error?: string; code?: string; stage?: string | null; table?: string | null; sqlNumber?: number | null; sqlDetail?: string | null }>;
   connect: (
@@ -697,8 +699,13 @@ export type PosBridge = {
     promotions?: LocalSaleRow[];
     tiers?: LocalSaleRow[];
     settings?: LocalSaleRow | null;
+    clearanceBuckets?: LocalSaleRow[];
     settingFields?: LocalSaleRow[];
   }>;
+  inventoryCatalogueTotals?: (branchId: string) => Promise<
+    { ok: true; branchId: string; total: number; active: number; archived: number } |
+    { ok: false; error: string; code?: string }
+  >;
   /** Branch-scoped, read-only query against this Electron terminal's SQL Server. */
   query?: (
     table: string,
@@ -774,7 +781,7 @@ export type PosBridge = {
   stockActivityBalances?: (request: StockActivityBalancesRequest) => Promise<{ ok: boolean; page?: StockActivityBalances; code?: string; error?: string }>;
   productMergeCapability?: (request: { branchId: string }) => Promise<StockHistoryProductMergeCapability | StockHistoryProductMergeFailure>;
   mergeProducts?: (request: StockHistoryProductMergeRequest) => Promise<StockHistoryProductMergeReceipt | StockHistoryProductMergeFailure>;
-  stocktakeControl?: (request: { action: "enroll" | "approve-financial" } | ({ stocktakeId: string } & ({ action: "arm" } |
+  stocktakeControl?: (request: { action: "enroll" | "approve-financial" | "opening-absence" } | ({ stocktakeId: string } & ({ action: "arm" } |
     { action: "prove"; phase: "arm" | "confirm" } | { action: "release"; fenceGeneration: string }))) =>
     Promise<{ ok: boolean; result?: unknown; code?: string; error?: string }>;
   stockArrivalCapability?: ()=>Promise<{ok:boolean;available?:boolean;reason?:string;code?:string;error?:string}>;

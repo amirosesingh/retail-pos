@@ -86,6 +86,8 @@ class OperationsRepository {
       if (op.rows) op.rows = normalizeUuidFields(op.rows);
       if (op.values) op.values = normalizeUuidFields(op.values);
       if (op.match) op.match = normalizeUuidFields(op.match);
+      if (op.table === "settings_scoped" && [...(op.rows ?? []), op.values, op.match].some(r => ["clearance_campaigns_v1", "clearance_campaigns_up_to_v1"].includes(String(r?.key ?? "").trimEnd().toLowerCase())))
+        throw new Error("Use Marketing to update a clearance campaign online.");
       const table = this.tables.get(op?.table);
       if (!table) throw new Error("Unsupported business table.");
       if (["settings_scoped", "settings_overrides"].includes(op.table)) {
@@ -177,7 +179,9 @@ class OperationsRepository {
     const transaction = new sql.Transaction(this.pool());
     await transaction.begin(sql.ISOLATION_LEVEL?.SERIALIZABLE);
     let affected = 0;
+    let clearanceFence;
     const finalize = () => {
+      clearanceFence?.();
       // No await may separate this Main-only epoch check from commit().
       if (beforeFinalize?.()?.then) throw new Error("The final transaction guard must be synchronous.");
     };
@@ -189,6 +193,7 @@ class OperationsRepository {
         await transaction.commit();
         return {ok:true,context:String(context ?? "").slice(0,160),affected:0,replayed:true};
       }
+      if(scope.verifyClearanceCheckout) clearanceFence=await scope.verifyClearanceCheckout(transaction,ops,scope);
       const history=this.stockHistory?await this.stockHistory.begin(transaction,ops,{
         operationId:require('node:crypto').randomUUID(),branchId:scope.branchId,terminalId:scope.terminalId,
         actorId:scope.activityOperator?.subject,kind:scope.productWriteKind??'general',
@@ -553,7 +558,8 @@ class OperationsRepository {
     const where = match.map(([column, value], index) => value === null ? `[${column}] IS NULL` : `[${column}]=@m${index}`).join(" AND ");
     let query, declaration;
     const ownership = financialStock ? rendererReadBranchPredicate(this.registry, table, "source") : this.branchPredicate(table, "source");
-    const restrictedWhere = `${where}${ownership ? ` AND (${ownership})` : ""}`;
+    const writableSetting = op.table === "settings_scoped" ? " AND source.[key] NOT IN (N'clearance_campaigns_v1',N'clearance_campaigns_up_to_v1')" : "";
+    const restrictedWhere = `${where}${ownership ? ` AND (${ownership})` : ""}${writableSetting}`;
     if (op.kind === "delete" && table.deleteRule === "tombstone" && table.columns.some((column) => column.sqlServerColumn === "deleted_at")) {
       request.input("deletedAt", new Date().toISOString());
       const setters = ["[deleted_at]=@deletedAt"];
@@ -581,6 +587,30 @@ class OperationsRepository {
   }
   branchPredicate(table, alias = "source", seen = new Set()) {
     return branchPredicate(this.registry, table, alias, seen);
+  }
+  async inventoryCatalogueTotals(branchId) {
+    const predicate = rendererReadBranchPredicate(this.registry, this.tables.get("products"), "source");
+    const result = await this.pool().request().input("branch", branchId).query(`
+      IF NOT EXISTS(SELECT 1 FROM dbo.stores WHERE id=@branch)
+        THROW 51001, 'The catalogue location is not present in this local database.', 1;
+      SELECT @branch AS branchId,COUNT_BIG(*) AS total,
+        COUNT_BIG(CASE WHEN balance.quantity>0 THEN 1 END) AS active
+      FROM dbo.products source
+      OUTER APPLY (
+        SELECT SUM(TRY_CONVERT(decimal(38,8),stock.[value])) AS quantity
+        FROM OPENJSON(CASE WHEN ISJSON(source.stock_by_store)=1
+          THEN source.stock_by_store ELSE N'{}' END) stock
+        WHERE LTRIM(RTRIM(stock.[key])) COLLATE Latin1_General_100_BIN2=@branch COLLATE Latin1_General_100_BIN2
+          OR (LEN(@branch)=36 AND TRY_CONVERT(uniqueidentifier,@branch) IS NOT NULL
+            AND LOWER(LTRIM(RTRIM(stock.[key]))) COLLATE DATABASE_DEFAULT=LOWER(@branch) COLLATE DATABASE_DEFAULT)
+      ) balance
+      WHERE source.deleted_at IS NULL AND (${predicate});
+    `);
+    const row = result.recordset?.[0];
+    const total = Number(row?.total), active = Number(row?.active);
+    if (row?.branchId !== branchId || !Number.isSafeInteger(total) || !Number.isSafeInteger(active) ||
+        active < 0 || total < active) throw new Error("SQL Server did not confirm the catalogue totals.");
+    return { branchId, total, active, archived: total - active };
   }
   async snapshotRows(name, branchId = null, onProgress = () => {}) {
     const table = this.tables.get(name);
@@ -783,6 +813,13 @@ class OperationsRepository {
     // The list below contains only shared catalogue/reference data.
     const names = options.salesOnly ? [] : ["products", "members", "stores", "promotions", "membership_tiers"];
     const output = {};
+    if (!options.salesOnly && branchId && this.tables.has("products")) {
+      const totals = await this.inventoryCatalogueTotals(branchId);
+      if (totals.total > MAX_SNAPSHOT_ROWS) {
+        throw Object.assign(new Error("Use Inventory to view the exact database catalogue totals. The full terminal snapshot exceeds the workspace limit."),
+          { code: "ESNAPSHOT_LIMIT", table: "products" });
+      }
+    }
     for (const name of names) {
       if (!this.tables.has(name)) continue;
       output[name === "membership_tiers" ? "tiers" : name] = await this.snapshotRows(name, branchId, options.onProgress);
@@ -835,6 +872,10 @@ class OperationsRepository {
         .input("branch", String(branchId ?? ""))
         .input("terminal", String(terminalId ?? ""))
         .query(`SELECT TOP (200) * FROM dbo.settings_scoped source WHERE [key] LIKE N'pos_field:%' AND [scope]=N'GLOBAL' AND [scope_id]=N'' AND ${scope} ORDER BY [key];`);
+      const campaigns = await this.pool().request()
+        .input("branch", String(branchId ?? "")).input("terminal", String(terminalId ?? ""))
+        .query(`SELECT [scope],scope_id,[key],[value] FROM dbo.settings_scoped source WHERE [key] IN (N'clearance_campaigns_v1',N'clearance_campaigns_up_to_v1') AND ${scope};`);
+      output.clearanceBuckets = (campaigns.recordset ?? []).map(row => toRendererRow(table,row));
       output.settingFields = (result.recordset ?? []).map((row) =>
         toRendererRow(table, row));
     }

@@ -110,15 +110,18 @@ describe.skipIf(!enabled)("opt-in actual native storage → worker → CloudClie
       const match = /^https:\/\/cloud\.invalid\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(url);
       if (match) {
         const args = JSON.parse(String(bodyText));
-        if (match[1] === "pos_sync_feed_page_v1") {
-          rpcCalls.push({ name: match[1], args: structuredClone(args) });
-          expect(Object.keys(args).sort()).toEqual(["p_organization_id", "p_branch_id", "p_terminal_id", "p_after_cursor", "p_keep_commerce", "p_max_bytes"].sort());
+        if (["pos_sync_feed_page_v1", "pos_sync_feed_page_v2", "pos_sync_feed_page_v3"].includes(match[1])) {
+          const name = match[1], batched = name === "pos_sync_feed_page_v3";
+          rpcCalls.push({ name, args: structuredClone(args) });
+          expect(Object.keys(args).sort()).toEqual(["p_organization_id", "p_branch_id", "p_terminal_id", "p_after_cursor",
+            "p_keep_commerce", "p_max_bytes", ...(batched ? ["p_limit"] : [])].sort());
           expect(args.p_branch_id).toBe(branch); expect(args.p_terminal_id).toBe(terminal);
           expect(args.p_max_bytes).toBe(2 * 1024 * 1024); expect(typeof args.p_keep_commerce).toBe("boolean");
-          // The feed selection/privacy projection is synthetic, not execution
-          // of pos_sync_feed_page_v1 SQL. The guarded API consumes real bounded
+          const limit = batched ? args.p_limit : 10;
+          expect(Number.isInteger(limit) && limit >= 10 && limit <= 50).toBe(true);
+          // The feed selection/privacy projection is synthetic. The guarded API consumes real bounded
           // response bytes/attestation and the real client applies this page.
-          const remaining = feed.filter(row => row.cursor > args.p_after_cursor), selected = remaining.slice(0, 10);
+          const remaining = feed.filter(row => row.cursor > args.p_after_cursor), selected = remaining.slice(0, limit);
           const body = JSON.stringify(selected), bytes = new TextEncoder().encode(body).byteLength;
           expect(bytes).toBeLessThanOrEqual(args.p_max_bytes);
           return new Response(body, { headers: { "content-type": "application/json", "X-POS-Feed-Projection": "1", "X-POS-Feed-Bytes": String(bytes),
@@ -344,7 +347,7 @@ describe.skipIf(!enabled)("opt-in actual native storage → worker → CloudClie
     expect(await sqlRows("SELECT * FROM dbo.sync_checkpoints WHERE direction=N'push' ORDER BY entity_type;")).toEqual(pushCheckpoints);
     expect(publish).toHaveBeenCalledTimes(1);
     expect(rpcCalls.some(call => call.name === "pos_sync_shift_graph")).toBe(true);
-    expect(rpcCalls.some(call => call.name === "pos_sync_feed_page_v1")).toBe(true);
+    expect(rpcCalls.some(call => call.name === "pos_sync_feed_page_v3")).toBe(true);
     expect(rpcCalls.some(call => call.name === "pos_sync_pull")).toBe(false);
   }
   it("preserves separately signed starter/count authors through restart, lost reply, recounts and protected web adoption",()=>exerciseClosingProtocol(false),180000);

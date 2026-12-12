@@ -63,3 +63,18 @@
 /supabase/schema.sql text eol=lf
 /supabase/migrations/20261117052540_sale_item_parent_sync_scope.sql text eol=lf
 /database/beta/retail-pos-supabase-beta-sale-item-scope.sql text eol=lf
+/supabase/migrations/20261128142527_restrict_internal_pin_service_rpcs.sql text eol=lf
+/supabase/migrations/20261130014115_staff_auth_identity_status.sql text eol=lf
+# The protected history parity tests compare these migrations byte for byte with schema.sql.
+/supabase/migrations/20261103074926_protected_byte_bounded_history_download.sql text eol=lf
+/supabase/migrations/20261103091907_optimize_protected_history_projection.sql text eol=lf
+/scripts/preparation/stock-history-receipted-activity.sql text eol=lf
+/scripts/preparation/stock-history-reconciled-continuation.sql text eol=lf
+/scripts/preparation/stock-history-opening-costs.sql text eol=lf
+/scripts/preparation/stock-history-rollout-receipt-bridge.sql text eol=lf
+/scripts/preparation/stock-history-existing-shop-enrollment.sql text eol=lf
+/scripts/preparation/stock-history-automatic-rollout.sql text eol=lf
+/scripts/preparation/stock-history-opening-inventory-reconciliation.sql text eol=lf
+/scripts/preparation/stock-history-coordinated-opening.sql text eol=lf
+/scripts/preparation/stock-history-audited-retired-opening.sql text eol=lf
+/scripts/preparation/stock-history-location-automation.sql text eol=lf

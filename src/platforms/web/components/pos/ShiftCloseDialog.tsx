@@ -259,12 +259,14 @@ export function ShiftCloseDialog({
         variance: maySeeVariance,
         });
       },
-      synchronize: async () => {
+      synchronize: () => synchronizeShiftClose(shift.id, () => {
         setSyncingClose(true);
-        const syncToast = toast.loading("Shift closed · synchronizing pending transactions…");
-        try { return await synchronizeShiftClose(shift.id); }
-        finally { toast.dismiss(syncToast); setSyncingClose(false); }
-      },
+        const syncToast = toast.loading("Shift saved · checking synchronization…");
+        return () => {
+          toast.dismiss(syncToast);
+          setSyncingClose(false);
+        };
+      }),
     });
     if (!printed.ok) toast.warning("Shift closed · Z report could not print", {
       description: printed.error ?? "Check the printer and reprint the Z report from Shifts.",
@@ -565,7 +567,7 @@ export function ShiftCloseDialog({
           )}
           {syncingClose && (
             <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-              Shift saved. Synchronizing pending transactions.
+              Shift saved. Checking synchronization.
             </p>
           )}
 

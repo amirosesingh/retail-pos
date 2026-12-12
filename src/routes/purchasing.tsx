@@ -67,7 +67,10 @@ import {
   topCategories,
   useCategories,
 } from "@/lib/catalog-meta";
-import { resolveByBarcode } from "@/lib/product-lookup";
+import { checkCodeAvailable, resolveByBarcode } from "@/lib/product-lookup";
+import { nextSku, readSkuSettings } from "@/lib/sku";
+import { localTerminalId } from "@/lib/shift-hours";
+import { createReceivingItemSave } from "@/lib/receiving-item-save";
 import { locationPath, primarySub, routingTargets } from "@/lib/locations";
 import { receivingLocation } from "@/lib/receiving-location";
 import { effectiveDatabaseMode, subscribeDatabaseMode } from "@/core/local-db/db-mode";
@@ -158,6 +161,7 @@ type Line = {
   id: string;
   productId: string;
   barcode: string;
+  sku: string;
   name: string;
   cost: number;
   price: number;
@@ -211,6 +215,12 @@ function Purchasing() {
   const finalizeAttempt = useRef<string | null>(null);
   const [draft, setDraft] = useState<Product | null>(null);
   const [draftQty, setDraftQty] = useState("1");
+  const [savingNewItem, setSavingNewItem] = useState(false);
+  const [newItemSave] = useState(createReceivingItemSave);
+  const newItemScope = useRef<string | null>(null);
+  const newItemEntry = useRef("");
+  newItemEntry.current = JSON.stringify([arrivalEntryKey, can("can_add_new_product")]);
+  const autoSku = readSkuSettings().mode === "auto";
   /*
     Draft receiving orders. The entry is written to the database as soon as the
     first line lands, and every later change updates that same row, so a part-
@@ -243,6 +253,7 @@ function Purchasing() {
     authUserId, appUser?.id, terminalUser?.cashierId, can('can_receive_purchase_order'), arrivalTimeZone]);
   const arrivalIdentityRef = useRef(arrivalIdentity); arrivalIdentityRef.current = arrivalIdentity;
   const currentArrivalScopeKey = () => JSON.stringify([arrivalIdentityRef.current, arrivalConnectionKey()]);
+  const currentNewItemScope = () => JSON.stringify([newItemEntry.current, currentArrivalScopeKey()]);
   const hub = useMemo(
     () => receivingLocation(allStores, currentStore, localReceiving, receivingBranchId),
     [allStores, currentStore, localReceiving, receivingBranchId],
@@ -436,7 +447,7 @@ function Purchasing() {
       id: l.id,
       productId: l.productId,
       barcode: l.barcode,
-      sku: l.barcode,
+      sku: l.sku || l.barcode,
       name: l.name,
       cost: l.cost,
       price: l.price,
@@ -521,11 +532,13 @@ function Purchasing() {
     setSupplier(inv.supplier);
     setInvoiceDate(inv.invoiceDate ?? today());
     setEntryDate(localDateTime(inv.entryDate));
+    const catalogueSkus = new Map(state.products.map((product) => [product.id, product.sku]));
     setLines(
       inv.lines.map((l) => ({
         id: l.id,
         productId: l.productId ?? "",
         barcode: l.barcode ?? "",
+        sku: (l.productId && catalogueSkus.get(l.productId)) || l.sku || l.barcode || "",
         name: l.name,
         cost: l.cost,
         price: l.price,
@@ -597,6 +610,7 @@ function Purchasing() {
           id: crypto.randomUUID(),
           productId: p.id,
           barcode: p.barcode,
+          sku: p.sku,
           name: p.name,
           cost: p.cost,
           price: p.price,
@@ -606,6 +620,7 @@ function Purchasing() {
     });
 
   function submitScan(scannedCode?: string) {
+    if (newItemSave.isPending()) return;
     const code = (scannedCode ?? scan).trim();
     if (!code) return;
     const hit = findProduct(code);
@@ -631,6 +646,7 @@ function Purchasing() {
       });
       return;
     }
+    newItemScope.current = currentNewItemScope();
     setDraftQty("1");
     setDraft({
       id: crypto.randomUUID(),
@@ -706,18 +722,38 @@ function Purchasing() {
   }
 
   async function saveDraftInner() {
-    if (!draft) return;
+    if (!draft || newItemSave.isPending()) return;
     if (!can("can_add_new_product")) {
       return toast.error("Add new products permission is required");
     }
     if (!draft.name.trim()) return toast.error("Item name is required");
     if (!draft.price) return toast.error("Selling price is required");
+    const storeId = receivingBranchId;
+    if (!storeId) return toast.error("Choose a branch before adding a product");
+    const barcode = draft.barcode.trim();
+    const codeProblem = checkCodeAvailable(state.products, barcode, draft.id);
+    if (codeProblem) return toast.error(codeProblem);
     const qty = Math.max(1, Number(draftQty) || 1);
-    await upsertProduct({ ...draft, ecomPrice: draft.ecomPrice || draft.price });
-    addLine(draft, qty);
-    toast.success(`“${draft.name}” created and added to the invoice`);
-    setDraft(null);
-    scanRef.current?.focus();
+    const scope = newItemScope.current;
+    await newItemSave.save({
+      product: { ...draft, barcode, sku: barcode, ecomPrice: draft.ecomPrice || draft.price },
+      assertCurrent: () => {
+        if (scope !== currentNewItemScope()) {
+          throw new Error("The receiving branch or session changed. Reopen the item before saving.");
+        }
+      },
+      allocateSku: autoSku
+        ? () => nextSku(state.products.map((product) => product.sku), { storeId, terminalId: localTerminalId() })
+        : undefined,
+      storeProduct: (product) => upsertProduct(product, { catalogOnly: true }),
+      addToInvoice: (product) => {
+        addLine(product, qty);
+        toast.success(`“${product.name}” created and added to the invoice`);
+        setDraft(null);
+        scanRef.current?.focus();
+      },
+      onPending: setSavingNewItem,
+    });
   }
 
   /**
@@ -1751,7 +1787,7 @@ function Purchasing() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!draft} onOpenChange={(o) => !o && setDraft(null)}>
+      <Dialog open={!!draft} onOpenChange={(open) => { if (!open && !newItemSave.isPending()) setDraft(null); }}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -1765,8 +1801,8 @@ function Purchasing() {
             </DialogDescription>
           </DialogHeader>
           {draft && (
-            <div className="grid gap-3">
-              <Field label="Barcode / SKU">
+            <fieldset className="grid gap-3" disabled={savingNewItem}>
+              <Field label={autoSku ? "Barcode" : "Barcode / SKU"}>
                 <Input
                   className="numeric"
                   value={draft.barcode}
@@ -1849,13 +1885,15 @@ function Purchasing() {
                   />
                 </Field>
               </div>
-            </div>
+            </fieldset>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDraft(null)}>
+            <Button variant="outline" disabled={savingNewItem} onClick={() => setDraft(null)}>
               Cancel
             </Button>
-            <Button onClick={saveDraft}>Save &amp; add to invoice</Button>
+            <Button disabled={savingNewItem} aria-busy={savingNewItem} onClick={saveDraft}>
+              {savingNewItem ? "Saving item…" : "Save & add to invoice"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

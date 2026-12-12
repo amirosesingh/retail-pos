@@ -1,13 +1,15 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stockHistoryDownload } from "../stock-history-download.server";
 
-const { serviceRest } = vi.hoisted(() => ({ serviceRest: vi.fn() }));
+const { serviceRest, runtimeEnvValue } = vi.hoisted(() => ({ serviceRest: vi.fn(), runtimeEnvValue: vi.fn() }));
 const { checkManifest, beginDownload, appendPage } = createRequire(import.meta.url)("../../../electron/sync/stock-history-download.cjs");
 vi.mock("@/core/api/pos-relay.server", () => ({ serviceRest }));
-vi.mock("../external-supabase-config", () => ({ supabaseConfig: () => ({ url: "https://beta.fixture" }) }));
+vi.mock("../external-supabase-config", () => ({ supabaseConfig: () => ({ url: "https://beta.fixture" }), runtimeEnvValue }));
+vi.mock("../release-channel", () => ({ RELEASE_CHANNEL: "beta" }));
 
 const repo = new URL("../../../", import.meta.url), db = new PGlite();
 const terminalId = "11111111-1111-4111-8111-111111111111";
@@ -65,6 +67,38 @@ beforeAll(async () => {
 afterAll(async () => { await db.close(); });
 
 describe("Stock Report replica export", () => {
+  it("adds verification only for opted-in Beta clients and keeps the data revision stable", async () => {
+    const from = BigInt(Date.parse(start)) * 10_000n;
+    const through = String(from + 1n);
+    const cloudManifest = { snapshotId: baseline, headCursor: "1", coverageGeneration: "2", coverageState: "complete",
+      coverageFrom: String(from), coverageThrough: String(from),
+      baseline: [baseline, start, start, "1", "physical_count", 0, "reviewer", "a".repeat(64), "{}"], pages: [] };
+    const optIn = () => stockHistoryDownload({ ...scope, action: "manifest" }, terminal, signal, false, true);
+    serviceRest.mockResolvedValueOnce(Response.json({ manifest: cloudManifest }));
+    const legacy = await (await manifest()).json();
+    expect(legacy.manifest.automationProof).toBeUndefined();
+    serviceRest.mockResolvedValueOnce(Response.json({ manifest: cloudManifest }));
+    expect((await (await optIn()).json()).manifest.automationProof).toBeNull();
+    runtimeEnvValue.mockImplementation((name: string) => name === "POS_STOCK_HISTORY_FLEET_ENABLED" ? "true" : "https://beta.fixture");
+    try {
+      serviceRest.mockResolvedValueOnce(Response.json({ manifest: cloudManifest })).mockResolvedValueOnce(Response.json(through));
+      const issued = await (await optIn()).json();
+      const revision = legacy.manifest.revision;
+      expect(issued.manifest.revision).toBe(revision);
+      expect(issued.manifest.automationProof).toEqual([through,
+        createHash("sha256").update(JSON.stringify([revision, through])).digest("hex")]);
+      expect(serviceRest).toHaveBeenLastCalledWith("rpc/pos_stock_history_automation_replica_proof", expect.objectContaining({
+        body: JSON.stringify({ p_branch: "A", p_terminal: terminalId, p_project: "https://beta.fixture", p_snapshot: baseline }),
+      }));
+      const nativeScope = { branchId: "A", terminalId, projectOrigin: "https://beta.fixture" };
+      expect(() => checkManifest(issued, nativeScope)).not.toThrow();
+      expect(() => checkManifest({ ...issued, manifest: { ...issued.manifest,
+        automationProof: [String(from + 2n), issued.manifest.automationProof[1]] } }, nativeScope)).toThrow();
+    } finally {
+      runtimeEnvValue.mockReset();
+    }
+  });
+
   it("withholds incomplete data, exports exact ordered pages and withdraws when the capture changes", async () => {
     expect(await (await manifest()).json()).toMatchObject({ manifest: null });
     const denied = await stockHistoryDownload({ ...scope, action: "manifest", branchId: "B" }, terminal, signal);

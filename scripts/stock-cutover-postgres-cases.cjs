@@ -189,7 +189,7 @@ module.exports = async function stockCutover({ control, one, two, f, bind, pass,
             assert.equal(downloadedPages, 1);
             const ownedFrame = {};
             const readReport = createStockHistoryReader({ manager: local.manager, branch: () => "A",
-              terminal: () => ({ tokenId: till.terminalId, deviceUse: "operations" }), isPosSender: frame => frame === ownedFrame,
+              terminal: () => ({ tokenId: till.terminalId, deviceUse: "operations", locationId: "A" }), isPosSender: frame => frame === ownedFrame,
               context: () => ["https://loopback.fixture", project],
               session: { hasPosAuthority: () => true, identity: () => ({ source: "pos", authorId: till.authorId, canonicalSubject: till.authorId }),
                 epoch: () => 1, touch: () => undefined } });

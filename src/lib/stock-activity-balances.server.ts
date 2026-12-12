@@ -7,7 +7,7 @@ import {
   type StockActivityBalancesRequest,
 } from "./stock-activity-balances";
 import { stockActivityRowSchema } from "./stock-activity-query";
-import { hostedActivityInstant, readBoundedActivity, readStockActivityRecords } from "./stock-activity.server";
+import { hostedActivityInstant, readBoundedActivity, readReceiptedActivityBalances, readStockActivityRecords } from "./stock-activity.server";
 import { authorizeStockHistoryRead } from "./stock-history.server";
 
 const rpc = "pos_stock_activity_balances_v1";
@@ -54,5 +54,12 @@ export async function readStockActivityBalances(
       after: readStockActivityRecords(row.after_activity, row.after_adjustments, 2, { ...query, side: "after-cutoff" }),
     };
   });
-  return checkedStockActivityBalances({ branchId: request.branchId, cutoff: request.cutoff, products }, request);
+  const page = checkedStockActivityBalances({ branchId: request.branchId, cutoff: request.cutoff, products }, request);
+  const balances = await readReceiptedActivityBalances(page.products.flatMap(product => [...product.through, ...product.after]), branchId, scope);
+  if (!balances.size) return page;
+  return { ...page, products: page.products.map(product => ({
+    ...product,
+    through: product.through.map(row => balances.get(row.id) ?? row),
+    after: product.after.map(row => balances.get(row.id) ?? row),
+  })) };
 }

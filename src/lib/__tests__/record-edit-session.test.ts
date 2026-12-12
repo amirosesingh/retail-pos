@@ -4,7 +4,7 @@ vi.mock("@tanstack/react-start", () => ({ createServerFn: () => ({ validator: (p
 vi.mock("@/core/api/pos-relay.server", () => ({ verifyRelayCaller: mocks.verify }));
 vi.mock("@/core/api/relay-policy.server", () => ({ resolveRelayScope: mocks.scope }));
 vi.mock("../record-edits.server", () => ({ writeRecordEdit: mocks.write, clearPendingEdit: mocks.clear }));
-import { logRecordEdit } from "../record-edits.functions";
+import { holdRecordForEdit, logRecordEdit } from "../record-edits.functions";
 const input = { sessionToken: "verified-pos-session-token", kind: "sale", recordId: "sale-a", storeId: "branch-a", actionKey: "PAYMENT_CORRECTED", before: { paymentMethod: "card" }, after: { paymentMethod: "cash" }, note: "Correct tender" };
 beforeEach(() => {
   vi.clearAllMocks();
@@ -22,6 +22,13 @@ describe("payment correction audit session", () => {
   it("does not authorize non-admin staff using the preserved session", async () => {
     mocks.scope.mockResolvedValue({ role: "staff", roleSlug: "cashier", staffUserId: "staff-a" });
     await expect(logRecordEdit({ data: input })).resolves.toMatchObject({ ok: false });
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it("directs an administrator requesting a posted sale hold to the sale correction workflow", async () => {
+    await expect(holdRecordForEdit({
+      data: { ...input, requestId: "b14110ba-c548-4017-9df3-9de5fa63d604" },
+    })).resolves.toEqual({ ok: false, error: "Use the sale correction approval for a posted sale" });
     expect(mocks.write).not.toHaveBeenCalled();
   });
 });

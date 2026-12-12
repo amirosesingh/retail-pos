@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Link } from "@tanstack/react-router";
 import { ArrowDownUp, CalendarClock, Download, Layers3, MapPin, Printer, RefreshCw, WalletCards } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -109,7 +110,7 @@ function ReportWorkspace({ branchId, branchName, canExport, canPrint, canValue, 
   canValue: boolean;
   managementLocations?: Store[];
 }) {
-  const { user, terminalUser, terminalStoreId, canSwitchStores } = useAuth();
+  const { can, user, terminalUser, terminalStoreId, canSwitchStores } = useAuth();
   const { state, stores, storesLoaded, ready, loadPhase } = usePos();
   const [tab, setTab] = useState<ReportTab>("current");
   const [historicalLocation, setHistoricalLocation] = useState(branchId);
@@ -199,6 +200,9 @@ function ReportWorkspace({ branchId, branchName, canExport, canPrint, canValue, 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <StockReportHeading />
         <div className="flex flex-wrap gap-2" aria-label="Report actions">
+          {can("can_manage_sync_backup") && <Button asChild variant="outline">
+            <Link to="/settings/database" hash="stock-history-verification">Stock History Verification</Link>
+          </Button>}
           <Button type="button" variant="outline" onClick={() => {
             setActionMessage(""); setRevision(previous => ({ ...previous, [refreshView]: previous[refreshView] + 1 }));
           }}><RefreshCw aria-hidden="true" /> Refresh</Button>

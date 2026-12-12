@@ -34,13 +34,24 @@
   operator-managed database configuration. PR labels do not grant access or
   authorize production deployment.
 
-## Prompt incremental beta integration and verified promotion
+## Automatic Beta integration and verified promotion
 
-- Integrate each approved, independently reviewable fix into `beta` promptly
-  once its exact reviewed head passes required CI and relevant regression
-  checks. Do not accumulate finished PRs solely to wait for an unrelated batch.
-  Refresh the destination branch, reconcile conflicts without losing either
-  intended behavior, inspect the scoped diff and verify the merged result.
+- Treat an authorized, independently reviewable Beta PR as ready only when the
+  feature is complete, its normal workflow is verified, and the applicable
+  regression checks and evidence for shared features are recorded. Keep
+  unfinished PRs open and track what remains.
+- Verify the latest results for every applicable GitHub Actions job and
+  external check on the exact current PR head, including checks outside the
+  required list. A missing expected check, a pending run, a failure, a
+  cancellation, a timeout, or an unexpected skip blocks the merge. An
+  intentionally disabled or inapplicable check may be skipped. Fix or
+  diagnose failures and verify the next completed run. Recheck after head
+  changes and review the diff against current Beta before merging.
+- When the feature and its checks are ready, merge the exact reviewed head
+  automatically into `beta` during the task without asking for another merge
+  confirmation or waiting for an unrelated batch. Reconcile changes to the
+  destination while preserving both intended behaviors, then verify the
+  merged result. Apply this automatic merge rule to PRs targeting `beta` only.
 - Merge only the changed feature and necessary reviewed dependencies; never
   replace the repository or overwrite newer features with an older checkout.
   Keep each unfinished or failed item tracked separately, with a next step.
@@ -366,6 +377,19 @@
   access and the actual platform adapters before claiming recovery complete.
   Keep one-time reviewed schema upgrades separate from normal automatic recovery.
 
+## Selected-item sales and stock history
+
+- Authorized Marketing users can schedule percentage offers for selected
+  catalogue products. Show the same active offer in Inventory and at the
+  register for the applicable cluster, product and POS trading date.
+  Apply one eligible offer per line. Preserve manual approval limits,
+  return values, booked charges and authorized price overrides.
+- Creating or ending an offer changes pricing configuration. Stock moves
+  through the completed sale or return and its existing transaction journal.
+  Preserve the sale-time unit price and rule reference on the receipt line.
+  Test mixed baskets, overlap, expiry, offline/restart and older clients.
+  Before creating the first rule, confirm all selling clients support it.
+
 ## Database calls, imports and historical evidence
 
 - Resolve database/backend configuration from the existing trusted operator or
@@ -417,6 +441,12 @@
   change.
 
 ### Stock Report integrity and the first Beta stocktake
+
+- A catalogue-only creation starts at zero. For an existing branch, display its
+  saved opening quantities at the recorded cutoff. Recording or verifying an
+  opening must never post a receipt or apply those quantities again. Mark an
+  opening as physically verified only from the published, independently
+  reviewed physical count for that same branch and cutoff.
 
 - Extend the existing Inventory Reports route and use the current authorized
   inventory, stock-history and movement sources. Report queries, refresh,
@@ -470,6 +500,16 @@
   installs the evidence and advances the report head. Preserve local pending
   work, its original payloads, and its acknowledgement path. A report download
   grants no authority to clear a business upload or rewrite current stock.
+- Keep one stock ledger per branch. Tills in the same branch retain their
+  own original upload evidence and synchronize to that branch's opening,
+  movement ledger and cursor. An authorized Management PC may receive several
+  separate branch ledgers for reporting. Web Management may inspect one
+  authorized branch per report or verification request. A native device with
+  neither an assigned branch nor Management PC authority cannot read historical
+  branch ledgers. A downloaded ledger must match the reader's registered
+  recipient and configured project even on shared or repurposed SQL storage.
+  A report read or a branch change never copies, acknowledges or reroutes
+  another branch's pending movements.
 - Conserve each branch's stock in a product merge. In the same authoritative
   operation, credit the surviving product only with quantities from products
   actually accepted for removal. Held products retain their stock and audit
@@ -493,6 +533,13 @@
 - Preserve the existing exact-target database and specific production-promotion
   approval requirements. General instructions to finish quickly do not authorize
   live data repairs, billing changes, security bypasses or unreviewed releases.
+
+## Staff page entry and receipt actions
+
+- Show effective entry as a checkbox. Before granting a shared prerequisite,
+  identify its permission and any page whose saved actions will become effective.
+  Turning off one page preserves separately granted actions on other pages.
+  Render receipt and shift-report printing only for the matching grant.
 
 ## Approved page workflows, staff permissions and Settings
 
@@ -528,6 +575,22 @@
 - Record rule compliance separately from implementation, focused tests, installed
   acceptance and release. A documentation approval is not permission for live
   database changes, production promotion or another installer publication.
+
+## Feature correctness and operator notifications
+
+- Verify every affected feature through its normal workflow on each affected
+  platform. Check successful completion, expected validation and permission
+  denials, connectivity interruptions, conflicts, and retry after an uncertain
+  response as applicable. Treat unexpected errors on a supported path as defects.
+- Confirm a shift is open or closed only after its own authoritative save and
+  verification. Retain authorized pending work and show what the operator can do
+  when an opening, closing, upload, or review is still pending.
+- Bind each message to the action, current user and branch, and verified result
+  that produced it. Distinguish success, local save awaiting upload, business
+  conflict, permission denial, retryable failure, and review required. Keep
+  unrelated feature results separate, ignore late results from an earlier
+  context, and coalesce duplicate notices for the same unchanged condition.
+  Preserve the underlying diagnostic in the appropriate log or status view.
 
 ## Terminal activation and staff login lifecycle
 
@@ -803,3 +866,32 @@ that device builds require. The guard lives in
   defects, executed checks/results, remaining risks, unverified behavior and
   recovery instructions. Do not claim a full system or security scan passed
   unless its requested scope was actually completed.
+
+
+## Clearance campaigns
+
+- Keep the campaign identity, selected catalogue items, percentage, enabled switch
+  and business-time schedule together. Apply a branch campaign only to that
+  branch and a cluster campaign only to its member branches. Recheck the scope,
+  permission, item membership and previous revision on save.
+- Apply the campaign terms from the inclusive start until the exclusive end.
+  An offline till follows the most recent synchronized schedule and receives
+  manual pauses on reconnect. Keep existing item-sale rules and receipt prices.
+  Configuration changes create no financial or stock movement. Checkout records
+  the actual net sale and its ordinary stock movement once.
+- Import clearance item lists into the campaign draft. Match exact SKUs or
+  barcodes in the selected location, preserve identifier text and existing
+  selections, and show invalid or ambiguous workbook cells before adding items.
+  Save the reviewed selection through the existing authorized campaign writer.
+- Apply fixed discounts on scan and preserve the advertised price ceiling.
+  For an up-to campaign, start at zero and show both the limit and the cashier’s
+  selected percentage. Count item discounts and each item's share of bill
+  discounts, including coupons, against its ordinary pre-tax price. Require
+  approval for the exact bill above the limit. Exclude payment rounding.
+- Require the authoritative web and Windows sale writers to evaluate the bill
+  against current scoped campaigns and catalogue prices. Bind manager approval
+  to the cashier, branch, reserved bill, campaign revisions, discounts, coupons
+  and selected rates. Keep variants and coupons in parked clearance requests.
+  Recheck authority and expiry at the first commit and record the manager.
+  An exact retry must preserve the original receipt, payment and stock effects.
+  Apply automatic payment rounding at settlement.

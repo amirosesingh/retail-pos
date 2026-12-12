@@ -25,6 +25,12 @@ describe("Main-owned stock history read admission", () => {
     const f = fixture(); expect(await f.read("pos",request)).toMatchObject({ ok: true, page: { status: "unavailable", reasons: ["SCHEMA_NOT_INSTALLED"], rows: [] } });
     expect(f.counts()).toEqual({ reads: 2,touched: 1 }); expect(f.events).toEqual(["begin","commit"]);
   });
+  it("checks coverage in the same authorized session without resetting the idle timer", async () => {
+    const f = fixture();
+    expect(await f.read("pos", { ...request, verifiedOnly: "true" })).toMatchObject({ ok: false, code: "ESTOCK_HISTORY_INVALID" });
+    expect(await f.read("pos", { ...request, verifiedOnly: true })).toMatchObject({ ok: true, page: { status: "unavailable" } });
+    expect(f.counts()).toEqual({ reads: 2, touched: 0 });
+  });
   it.each([['admin',null],['admin',''],['staff','admin']])("preserves existing administrator role/slug authority for %s / %s without requiring staff permission JSON",async(role,slug)=>{
     const f=fixture();f.person.role=role;f.person.role_slug=slug;f.person.permissions=null;
     expect(await f.read('pos',{...request,export:true,closedShiftId:actorId})).toMatchObject({ok:false,code:'ESTOCK_HISTORY_SHIFT_UNAVAILABLE'});
@@ -64,6 +70,7 @@ describe("Main-owned stock history read admission", () => {
   it("uses explicit Main Management branch admission on both queries and denies a substituted scope", async () => {
     const f = fixture();
     f.terminal.deviceUse = "management";
+    f.terminal.locationId = null;
     const authorizeRead = vi.fn(async () => ({ contextKey: "bound", branchId: "b", canViewInventory: true }));
     const admission = vi.fn(async () => ({ branchId: "b", assertCurrent: vi.fn(), authorizeRead }));
     const read = createStockHistoryReader({ ...f.options, managementHistoryAdmission: admission });
@@ -79,6 +86,17 @@ describe("Main-owned stock history read admission", () => {
     expect(admission).toHaveBeenCalledWith("pos", { branchId: "b", exporting: false });
     expect(authorizeRead).toHaveBeenCalledTimes(4);
     expect(f.counts()).toEqual({ reads: 0, touched: 2 });
+  });
+  it("refuses conflicting or missing Operations registration before SQL reads", async () => {
+    const f = fixture();
+    f.terminal.storeId = "b";
+    await expect(f.read("pos", request)).resolves.toMatchObject({ ok: false, code: "PERMISSION_DENIED" });
+    delete f.terminal.storeId;
+    f.terminal.locationId = "b";
+    await expect(f.read("pos", request)).resolves.toMatchObject({ ok: false, code: "PERMISSION_DENIED" });
+    f.terminal.locationId = "";
+    await expect(f.read("pos", request)).resolves.toMatchObject({ ok: false, code: "PERMISSION_DENIED" });
+    expect(f.counts()).toEqual({ reads: 0, touched: 0 });
   });
   it("returns batched activity evidence only with a current authorized branch and actor", async () => {
     const f = fixture();

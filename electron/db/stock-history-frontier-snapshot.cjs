@@ -110,7 +110,7 @@ const journalSql=`/*stock-frontier:journal*/ SELECT TOP(${MAX_ROWS+1})
  * only pending/unsigned detail is materialized under the2000-row/byte bounds.
  * The verified031 immutable schema is required; summary counts or a highest
  * sequence alone never establish a linked source prefix or complete coverage. */
-async function readStockHistoryFrontierSnapshot({manager,branchId,terminalId,assertCurrent,assertLease,transaction=null,firstStocktake=false,onContextChanged}={}){
+async function readStockHistoryFrontierSnapshot({manager,branchId,terminalId,assertCurrent,assertLease,transaction=null,firstStocktake=false,observeUnpublishedCoverage=false,onContextChanged}={}){
  if(typeof assertCurrent!=='function'||typeof assertLease!=='function'||!manager?.pool||typeof manager.sql!=='function')fail();
  const branch=contract.identifier(branchId),terminal=contract.identifier(terminalId),pool=manager.pool,sql=manager.sql();
  if(/[\u0000-\u001f\u007f]/u.test(branch+terminal))fail();
@@ -200,7 +200,13 @@ async function readStockHistoryFrontierSnapshot({manager,branchId,terminalId,ass
   let business=0n,metadata=0n,unsigned=0n;
   const firstOpeningAbsent=firstStocktake&&priorOpening===false&&(!heads.length||
    (heads[0].coverage_state==='unverified'&&heads[0].baseline_id==null&&heads[0].baseline_state==null));
-  if(!firstOpeningAbsent&&(heads.length!==1||heads[0].coverage_state!=='complete'||!heads[0].baseline_id||heads[0].baseline_state!=='verified'))
+  const head=heads[0];
+  // The regular writer check establishes the pending source evidence. The report
+  // may still be waiting for that evidence to be published after a movement.
+  const validOpening=Boolean(head&&head.baseline_id&&head.baseline_state==='verified'&&
+   typeof head.baseline_hash==='string'&&HEX.test(head.baseline_hash.toLowerCase()));
+  const mayObserveIncomplete=observeUnpublishedCoverage&&!firstStocktake&&head?.coverage_state==='incomplete';
+  if(!firstOpeningAbsent&&(!validOpening||(head.coverage_state!=='complete'&&!mayObserveIncomplete)))
    gap('LOCAL_COVERAGE_UNPROVEN',hash(heads));
   for(const row of sourceSummaries){
    const database=contract.identifier(row.database_id,true),till=contract.identifier(row.terminal_id),rows=count(row.row_count),unique=count(row.unique_count);
@@ -277,6 +283,7 @@ async function readStockHistoryFrontierSnapshot({manager,branchId,terminalId,ass
   if(await store.identity(requestOwner)!==databaseKey){onContextChanged?.('sql-identity');fail('ESTOCK_HISTORY_CONTEXT_CHANGED');}guard();
   const diagnostics=[...gaps.values()].sort((a,b)=>JSON.stringify(a)<JSON.stringify(b)?-1:JSON.stringify(a)>JSON.stringify(b)?1:0);
   const result=Object.freeze({available:true,databaseId,databaseKey,branchId:branch,terminalId:terminal,observedAt,
+   ...(firstStocktake?{openingAbsent:firstOpeningAbsent}:{}),
    sourceSequence:last?.sequence??'0',sourceRoot:last?.root??null,
    sourceGeneration:hash(['stock-history.frontier-state.v1',databaseKey,branch,terminal,streamFingerprints,movementSummaryFingerprints,sourceFingerprints,movementFingerprints,journalFingerprints,
     ...(transaction?[heads,priorOpening]:[])]),

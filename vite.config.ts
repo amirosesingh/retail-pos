@@ -182,6 +182,7 @@ export default defineConfig({
             }
           : {
               preset: "cloudflare-module",
+              plugins: [resolve("src/server-plugins/stock-location-automation.ts")],
               output: {
                 dir: "dist",
                 serverDir: "dist/server",

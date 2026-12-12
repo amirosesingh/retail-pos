@@ -1,5 +1,5 @@
 import { PERMISSION_PAGES, pageEnabled, pageForRoute, setPageVisibility } from "./permission-pages";
-import { PERMISSION_LABELS, type PermissionKey, type StaffPermissions } from "./permissions";
+import { PERMISSION_LABELS, resolvePermission, type PermissionKey, type StaffPermissions } from "./permissions";
 import { navGroups, routePermissionForPath } from "@/platforms/web/components/pos/nav-config";
 import { SETTINGS_CARDS } from "./settings-catalog";
 
@@ -40,7 +40,7 @@ const RELATED_CONTROLS: Record<string, PermissionKey[]> = {
   shifts: ["can_view_sales_reports"],
   staff: ["can_access_pos_settings"],
   register: ["can_access_pos_settings", "can_add_member", "can_add_new_product", "can_edit_product_details", "can_hold_cart", "can_link_product_barcode", "can_manage_bookings", "can_open_shift", "can_reopen_held_order", "can_reprint_bill", "can_view_member_history"],
-  receipts: ["can_edit_tenders"],
+  receipts: ["can_edit_tenders", "can_shift_report_reprint", "can_process_refund"],
   bookings: ["can_access_pos_settings"],
   inventory: ["can_adjust_stock", "can_view_sales_reports"],
   purchasing: ["can_add_new_product", "can_edit_product_price"],
@@ -93,10 +93,25 @@ export function permissionPageEntryKeys(id: string): PermissionKey[] {
   const page = PERMISSION_PAGES.find(page => page.id === id);
   if (!page || id === "approvals" || id === "register" || id === "display") return [];
   if (id === "reports") return ["can_view_sales_reports"];
-  return [...new Set(page.routes.map(routePermissionForPath).filter(Boolean))] as PermissionKey[];
+  return [...new Set(page.routes.flatMap(route => {
+    const flag = routePermissionForPath(route);
+    return flag ? [resolvePermission(flag)] : [];
+  }))];
+}
+
+/** Identify existing page prerequisites without enabling unrelated saved actions silently. */
+export function entryPrerequisitePages(matrix: StaffPermissions, id: string) {
+  const showing = setPageVisibility(matrix, id, true);
+  const required = new Set<string>();
+  for (const key of permissionPageEntryKeys(id)) {
+    const owners = PERMISSION_PAGES.filter(page => page.keys.includes(key));
+    if (owners.length && !owners.some(page => pageEnabled(showing, page.id))) required.add(owners[0].id);
+  }
+  return [...required];
 }
 
 export function grantPageEntry(matrix: StaffPermissions, id: string): StaffPermissions {
-  return { ...setPageVisibility(matrix, id, true),
-    ...Object.fromEntries(permissionPageEntryKeys(id).map(key => [key, true])) };
+  let next = setPageVisibility(matrix, id, true);
+  for (const owner of entryPrerequisitePages(matrix, id)) next = setPageVisibility(next, owner, true);
+  return { ...next, ...Object.fromEntries(permissionPageEntryKeys(id).map(key => [key, true])) };
 }

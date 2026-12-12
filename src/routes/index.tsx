@@ -1,3 +1,8 @@
+import { useCampaignTime } from "@/lib/use-campaign-time";
+import { clearanceApprovalPercent, clearanceBreaches } from "../../electron/shared/clearance-approval.mjs";
+import { recordId } from "@/lib/sale-identity";
+import { clearanceTerms, priceItemSales, itemSaleOffers, itemSalePrice, upToOffer } from "@/lib/item-sales";
+import { posDayKey as offerDayKey } from "@/lib/time-zone";
 import { posDateTimeInput, posDateTimeToIso } from "@/lib/time-zone";
 import { projectReusableCoupon } from "@/lib/reusable-coupon-code";
 import { formatDateTime as posDisplayDateTime, formatDate as posDisplayDate } from "@/lib/time-zone";
@@ -32,6 +37,7 @@ import { applyRounding, roundingOf, roundingPaymentMethod, showsRoundingLine } f
 import { usePromotions } from "@/lib/register/use-promotions";
 import { useExchange } from "@/lib/register/use-exchange";
 import { removeApprovedDiscount, useRegisterHeldOrders } from "@/lib/register/use-held-orders";
+import { shiftIsClosing } from "@/lib/branch-shift-state";
 import { TICKET_ACTIONS, logTicketEvent } from "@/lib/ticket-audit";
 import {
   BadgeCheck,
@@ -123,6 +129,7 @@ import { tenderIcon } from "@/core/types/payment-types";
 import { NO_SALE_REASON_MAX, NO_SALE_REASON_MIN, recordNoSale } from "@/lib/drawer-events";
 
 import { logger } from "@/lib/audit-log";
+import { ClearanceCartOffer } from "@/platforms/web/components/pos/ClearanceCartOffer";
 import { DiscountPad } from "@/platforms/web/components/pos/DiscountPad";
 import { useManagerGate, type GateRequest } from "@/lib/manager-gate";
 import { authorizationBinding, approvalForAction, ticketDiscountApprovalPercent, markTicketDiscountApprovals, ticketDiscounts, type TicketDiscount, type AuthPayload } from "@/lib/authorization";
@@ -248,10 +255,13 @@ function Register() {
     ) => Promise<{ id: string } | null>) | null
   >(null);
   const appliedApprovalRef = useRef<AppliedApproval | null>(null);
+  const clearancePermit = useRef<{ payload: AuthPayload; snapshotHash: string; actor: string; branch: string;
+    amount: number; token: string | null; expires: number; auditId?:string } | null>(null);
   const revokeApprovalDiscountRef = useRef<(approval: AppliedApproval) => void>(() => undefined);
   const [appliedApproval, setAppliedApproval] = useState<AppliedApproval | null>(null);
   const clearAppliedApproval = useCallback(() => {
     appliedApprovalRef.current = null;
+    clearancePermit.current = null;
     setAppliedApproval(null);
   }, []);
   const invalidateAppliedApproval = useCallback(
@@ -335,6 +345,13 @@ function Register() {
           }
         : {}),
     };
+    const clearance = request.action === "discount_over_limit" && payload.discount_scope === "clearance";
+    const bindClearance = (token: string | null, expires: number, auditId?: string) => {
+      if (clearance && snapshot && request.requestedAmount != null) clearancePermit.current = {
+        payload, snapshotHash: snapshotFingerprint(snapshot), actor: user?.staffId ?? activeCashier,
+        branch: currentStore.id, amount: request.requestedAmount, token, expires, auditId,
+      };
+    };
     const verifyGrant = async (grantToken: string | null) => {
       const resumedGrant = approvalForAction(request.action, appliedApprovalRef.current);
       const requestedAmount =
@@ -358,9 +375,13 @@ function Register() {
         toast.error(result.error);
         return null;
       }
-      if (result.required && !result.grant.requestId && request.action === "discount_over_limit") {
+      if (clearance) {
+        if (!result.required || !grantToken) { toast.error("Manager approval is required for this clearance bill."); return null; }
+        bindClearance(grantToken, result.grant.exp);
+      }
+      if (result.required && (!result.grant.requestId || clearance) && request.action === "discount_over_limit") {
         const applied: AppliedApproval = {
-          requestId: null,
+          requestId: result.grant.requestId ?? null,
           actionKey: request.action,
           approvedPayload: {
             ...payload,
@@ -395,7 +416,7 @@ function Register() {
       if (payloadMatches && amountMatches) {
         const verified = await verifyGrant(resumedGrant.grantToken);
         if (verified === null) revokeApprovalDiscountRef.current(resumedGrant);
-        clearAppliedApproval();
+        if (!clearance || verified === null) clearAppliedApproval();
         return verified;
       }
       revokeApprovalDiscountRef.current(resumedGrant);
@@ -445,6 +466,7 @@ function Register() {
         appliedApprovalRef.current = applied;
         setAppliedApproval(applied);
       }
+      bindClearance(null, Date.now() + 5 * 60_000, res.offlineApproval.auditId);
       return `offline-pin:${res.offlineApproval.id}`;
     }
     // A gate that is switched off returns ok with no token — still a "go".
@@ -484,7 +506,7 @@ function Register() {
       })) !== null
     );
   };
-  const [closeShiftOpen, setCloseShiftOpen] = useState(false);
+  const [closeShiftDialogId, setCloseShiftDialogId] = useState<string | null>(null);
   const canDiscount = can("can_give_discount");
   const [discountOverride, setDiscountOverride] = useState(false);
   const discountAllowed = canDiscount || discountOverride;
@@ -550,9 +572,16 @@ function Register() {
     // The register settings decide whether an out-of-stock item can be sold.
     preventNegativeStock: rules.prevent_negative_stock_sale,
   });
+  const campaignTime = useCampaignTime(state.promotions);
+  const tradingDay = offerDayKey();
+  const currentSaleContext = useRef({ rules: state.promotions, branch: currentStore.id, cluster: currentStore.groupId });
+  currentSaleContext.current = { rules: state.promotions, branch: currentStore.id, cluster: currentStore.groupId };
+  const itemOffers = useMemo(() => itemSaleOffers(state.promotions, tradingDay, currentStore.groupId, currentStore.id, campaignTime),
+    [state.promotions, tradingDay, currentStore.groupId, currentStore.id, campaignTime]);
+  const pricedLines = useMemo(() => priceItemSales(rawCartLines, itemOffers), [rawCartLines, itemOffers]);
   const { lines, coupon } = useMemo(
-    () => projectReusableCoupon(rawCartLines, rawCartCoupon, state.promotions, new Date(), currentStore.groupId),
-    [rawCartLines, rawCartCoupon, state.promotions, currentStore.groupId],
+    () => projectReusableCoupon(pricedLines, rawCartCoupon, state.promotions, new Date(), currentStore.groupId),
+    [pricedLines, rawCartCoupon, state.promotions, currentStore.groupId],
   );
   revokeApprovalDiscountRef.current = (approval) => {
     // Functional updates cannot overwrite a cart mutation that landed after
@@ -591,10 +620,9 @@ function Register() {
   /** Who is actually signed in right now — sales are stamped with this, not
    *  the name captured when the shift was opened (users may switch mid-shift). */
   const activeCashier = user?.name || activeShift?.cashier || cashier;
-  /** No open shift = the whole till is frozen, for every role including
-   *  supervisors: no coupons, exchanges, drawer opens, prints or payments. */
-  const tillLocked = !activeShift;
-  const lockedReason = "Open a shift first";
+  const shiftClosing = shiftIsClosing(activeShift);
+  const tillLocked = !activeShift || shiftClosing;
+  const lockedReason = shiftClosing ? "Finish closing the shift" : "Open a shift first";
   const {
     payOpen,
     setPayOpen,
@@ -632,12 +660,63 @@ function Register() {
   // Recheck wall-clock eligibility at checkout, including tickets held overnight.
   // Never silently charge a different amount: update the cart and require review.
   const validateCouponBeforeCommit = () => {
+    // A pause or edit can arrive while an earlier checkout awaits authorization.
+    const latest = currentSaleContext.current;
+    const currentOffers = itemSaleOffers(latest.rules, offerDayKey(), latest.cluster, latest.branch);
+    const changed = priceItemSales(rawCartLines, currentOffers).some((line, index) =>
+      line.price !== pricedLines[index].price || line.promoId !== pricedLines[index].promoId);
+    const revised = JSON.stringify(clearanceTerms(pricedLines, currentOffers)) !== JSON.stringify(clearanceTerms(pricedLines, itemOffers));
+    if (latest.branch !== currentStore.id || changed || revised || offerDayKey() !== tradingDay) {
+      setLines(current => [...current]);
+      toast.info("Sale prices may have changed. Review the current ticket before charging.");
+      return false;
+    }
     if (!coupon?.reusable) return true;
-    const fresh = projectReusableCoupon(rawCartLines, coupon, state.promotions, new Date(), currentStore.groupId);
+    const fresh = projectReusableCoupon(pricedLines, coupon, state.promotions, new Date(), currentStore.groupId);
     if (fresh.coupon) return true;
     setLines(fresh.lines);
     setCoupon(null);
     toast.error("This coupon is no longer available. Review the updated total before charging.");
+    return false;
+  };
+
+  const clearanceReview = () => {
+    const terms = clearanceTerms(lines, itemOffers);
+    const snapshot = ticketSnapshot.current();
+    const breaches = terms.length ? clearanceBreaches(snapshot, terms) : [];
+    const serialized = JSON.stringify(terms);
+    const amount = breaches?.length ? clearanceApprovalPercent(snapshot, serialized) : null;
+    return {terms, snapshot, breaches, amount, serialized};
+  };
+  const currentPermit = () => {
+    const permit = clearancePermit.current;
+    const {snapshot, serialized, amount} = clearanceReview();
+    if (!permit || !snapshot?.billNo || permit.branch !== currentStore.id || permit.actor !== (user?.staffId ?? activeCashier) ||
+        permit.expires <= Date.now() || permit.payload.clearance_terms !== serialized || permit.amount !== amount ||
+        (coupon?.code ?? "") !== permit.payload.coupon_code ||
+        snapshotFingerprint({...snapshot, requestedValue: permit.amount}) !== permit.snapshotHash) return null;
+    return permit;
+  };
+  const validateClearance = () => {
+    const review = clearanceReview();
+    if (review.breaches && (!review.breaches.length || currentPermit())) return true;
+    toast.error("Review this bill and obtain clearance approval before charging.");
+    return false;
+  };
+  // A tender may remain open while the operator, cart or campaign changes.
+  const latestCheckoutCheck = useRef<() => boolean>(() => false);
+  latestCheckoutCheck.current = () => validateCouponBeforeCommit() && validateClearance();
+  const verifiedCheckout = async () => {
+    if (!validateCouponBeforeCommit() || !latestCheckoutCheck.current()) return false;
+    const permit = currentPermit();
+    if (!permit?.token) return true;
+    try {
+      const verified = await verifyBusinessAuthorization({data: {...await getPosCallerAuth(),
+        actionKey: "discount_over_limit", storeId: permit.branch, payload: permit.payload,
+        snapshotHash: permit.snapshotHash, requestedAmount: permit.amount, grantToken: permit.token}});
+      if (verified.ok && verified.required && clearancePermit.current === permit && latestCheckoutCheck.current()) return true;
+      toast.error(verified.ok ? "Review the latest bill before charging." : verified.error);
+    } catch (error) { notifyError(error, "Checking clearance approval"); }
     return false;
   };
 
@@ -662,9 +741,28 @@ function Register() {
       discounts = markTicketDiscountApprovals(discounts, rules.max_cashier_discount_percent, rules.max_cart_discount_amount);
       const currentApproval = appliedApprovalRef.current;
       const snapshot = ticketSnapshot.current();
-      const covered = currentApproval?.actionKey === "discount_over_limit" && snapshot &&
+      const review = clearanceReview();
+      if (!review.breaches || (review.breaches.length && review.amount === null)) {
+        toast.error("The item discounts could not be checked. Review the bill before charging.");
+        return;
+      }
+      const campaignLines = new Set(review.terms.map(term => term.index));
+      const hasOrdinaryItems = lines.some((line,index) => line.qty > 0 && !campaignLines.has(index));
+      const ordinaryApproval = discounts.some(entry => entry.requiresApproval &&
+        (!campaignLines.size || (entry.index < 0 ? hasOrdinaryItems : !campaignLines.has(entry.index))));
+      const covered = currentApproval?.actionKey === "discount_over_limit" && currentApproval.approvedPayload.discount_scope !== "clearance" && snapshot &&
         currentApproval.appliedSnapshotHash === snapshotFingerprint(snapshot);
-      if (discounts.some(entry => entry.requiresApproval) && !covered) {
+      if (review.breaches.length && review.amount !== null) {
+        if (!currentPermit()) {
+          const detail = review.breaches.map(b => `${lines[b.index].name}: ${b.percent}% (${b.limit}% campaign limit)`).join(", ");
+          const grant = await askManager({action: "discount_over_limit", title: "Approve clearance discounts",
+            reason: `Clearance limit exceeded. ${detail}`.slice(0,400), detail: detail.slice(0,400),
+            storeId: currentStore.id, requestedBy: activeCashier, requestedAmount: review.amount,
+            requesterDirectLimit: rules.max_cashier_discount_percent, valueUnit: "percent",
+            payload: {discount_scope: "clearance", clearance_terms: review.serialized, coupon_code: coupon?.code ?? ""}});
+          if (grant === null) return;
+        }
+      } else if (ordinaryApproval && !covered) {
         const grant = await askManager({action:"discount_over_limit",title:"Approve bill discounts",
           reason:"Review the whole bill and approve the requested discounts before payment.",
           storeId:currentStore.id,requestedBy:activeCashier,
@@ -675,7 +773,7 @@ function Register() {
         });
         if (grant === null) return;
       }
-      if (!validateCouponBeforeCommit()) return;
+      if (!latestCheckoutCheck.current()) return;
       openTenderPayment(preset);
     } catch (error) { notifyError(error,"Opening payment"); }
     finally { charging.current = false; }
@@ -1023,6 +1121,7 @@ function Register() {
 
   const { held, holdOrder, resumeHeld, getDraftId } = useRegisterHeldOrders({
     shiftId: activeShift?.id ?? null,
+    shiftClosing,
     ensureBillNumber: ensureDraftBillNumber,
     lines,
     total: totals.total,
@@ -1111,6 +1210,8 @@ function Register() {
             discount: l.discount ?? 0,
             discountType: l.discountType ?? "amount",
             couponDiscount: l.couponDiscount ?? 0,
+            couponCode: l.couponCode ?? "",
+            variantCode: l.variantCode ?? "",
             lineTotal: r2(l.price * l.qty - Math.sign(l.qty) * lineDiscountTotal(l)),
             priceOverridden: !!l.priceOverridden,
           })),
@@ -1294,10 +1395,19 @@ function Register() {
         ? {
             requestId: appliedApprovalRef.current.requestId,
             approvedBy:
-              appliedApprovalRef.current.approvedByName ?? appliedApprovalRef.current.approvedBy,
+              appliedApprovalRef.current.approvedPayload.discount_scope === "clearance"
+                ? appliedApprovalRef.current.approvedBy
+                : appliedApprovalRef.current.approvedByName ?? appliedApprovalRef.current.approvedBy,
           }
         : null,
-    validateCouponBeforeCommit,
+    validateCouponBeforeCommit: booking => booking ? verifiedCheckout() : validateCouponBeforeCommit() && latestCheckoutCheck.current(),
+    verifyClearance: async (receiptNo, terms) => {
+      const permit = currentPermit();
+      if (!permit || permit.payload.bill_no !== receiptNo || permit.payload.clearance_terms !== terms || !await verifiedCheckout()) return false;
+      return {payload:permit.payload, snapshotHash:permit.snapshotHash, amount:permit.amount,
+        ...(permit.auditId ? {auditId:permit.auditId} : {}),
+        ...(permit.token ? {grantToken:permit.token, auth:await getPosCallerAuth()} : {})};
+    },
     getLines: () => lines,
     getTotals: () => totals,
     getMember: () => member,
@@ -1803,6 +1913,7 @@ function Register() {
   const terminalKey = readTerminalConfig()?.tokenId ?? currentStore.id ?? "default";
 
   const closeShiftFromRegister = async () => {
+    if (!activeShift || shiftClosing) return;
     if (!(await requirePermission("can_close_shift"))) return;
     const grant = await authorize({
       action: "shift_close",
@@ -1813,7 +1924,7 @@ function Register() {
       requestedBy: user?.staffId ?? user?.name ?? null,
     });
     if (!grant.ok) return;
-    setCloseShiftOpen(true);
+    setCloseShiftDialogId(activeShift.id);
   };
 
   const atom_actExchange = visible("register.exchange") ? (
@@ -1862,12 +1973,14 @@ function Register() {
         </div>
         <span
           className={`shrink-0 rounded-full border px-2 py-1 text-[11px] font-medium ${
-            activeShift
+            shiftClosing
+              ? "border-warning/40 bg-warning/10 text-warning"
+              : activeShift
               ? "border-success/40 bg-success/10 text-success"
               : "border-destructive/40 bg-destructive/10 text-destructive"
           }`}
         >
-          {activeShift ? "Shift open" : "No shift open"}
+          {shiftClosing ? "Closing" : activeShift ? "Shift open" : "No shift open"}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -2181,8 +2294,14 @@ function Register() {
             >
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">
-                    {l.name}
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                    <span className="min-w-0 break-words">{l.name}</span>
+                    {l.itemSaleBasePrice !== undefined && (() => {
+                      const offer = itemOffers.get(recordId(l.productId));
+                      if (!offer) return null;
+                      return <ClearanceCartOffer key={offer.id + (offer.saleCampaign?.revision ?? "")}
+                        line={l} offer={offer} onChoose={clearanceChoice => patchLine(i, {clearanceChoice})} />;
+                    })()}
                     {l.credit && (
                       <Badge variant="outline" className="ml-2 text-[10px]">
                         credit
@@ -2719,8 +2838,8 @@ function Register() {
     "book.hub": () => {
       if (can("can_manage_bookings")) setBookingHubOpen(true);
     },
-    "shift.open": () => setOpenShiftOpen(true),
-    "shift.close": () => setCloseShiftOpen(true),
+    "shift.open": () => { if (!shiftClosing) setOpenShiftOpen(true); },
+    "shift.close": () => { if (activeShift && !shiftClosing) setCloseShiftDialogId(activeShift.id); },
     "drawer.open": () => {
       void requirePermission("can_open_drawer").then((approved) => {
         if (!approved) return;
@@ -4140,7 +4259,7 @@ function Register() {
       </Dialog>
 
       {/* Open shift */}
-      <Dialog open={openShiftOpen} onOpenChange={setOpenShiftOpen}>
+      <Dialog open={openShiftOpen && !shiftClosing} onOpenChange={setOpenShiftOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Open shift</DialogTitle>
@@ -4180,6 +4299,7 @@ function Register() {
                 (rules.require_opening_float_count && parsePositiveAmount(float) === null)
               }
               onClick={async () => {
+                if (shiftClosing) return;
                 if (!can("can_open_shift")) {
                   toast.error("You are not allowed to open a shift");
                   return;
@@ -4285,7 +4405,10 @@ function Register() {
       </Dialog>
 
       {/* Close shift — the one server-driven closing workflow */}
-      <ShiftCloseDialog open={closeShiftOpen} onOpenChange={setCloseShiftOpen} />
+      <ShiftCloseDialog
+        open={Boolean(activeShift && !shiftClosing && closeShiftDialogId === activeShift.id)}
+        onOpenChange={open => setCloseShiftDialogId(open ? activeShift?.id ?? null : null)}
+      />
       <Dialog open={priceTarget !== null} onOpenChange={(open) => !open && setPriceTarget(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
@@ -4329,6 +4452,12 @@ function Register() {
                     toast.error("Enter why the price is being changed");
                     return;
                   }
+                  const offer = itemOffers.get(recordId(line.productId));
+                  if (offer?.saleCampaign && !upToOffer(offer) && next > line.price && line.itemSaleBasePrice !== undefined &&
+                      next > itemSalePrice(line.itemSaleBasePrice, offer.value!)) {
+                    toast.error("The price cannot exceed the fixed clearance price.");
+                    return;
+                  }
                   const granted = await askManager({
                     action: "price_override",
                     title: "Authorise price override",
@@ -4349,7 +4478,8 @@ function Register() {
                   if (granted === null) return;
                   patchLine(target!, {
                     price: r2(next),
-                    originalPrice: line.originalPrice ?? line.price,
+                    originalPrice: line.originalPrice ?? line.itemSaleBasePrice ?? line.price,
+                    clearanceChoice: undefined,
                     priceOverridden: true,
                     priceOverrideReason: priceReason.trim(),
                   });

@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const { createHash, generateKeyPairSync, randomUUID, sign, verify } = require('node:crypto');
 const { createLocal } = require('./lib/shift-protocol-integration-fixture.cjs');
-const { canonicalInstant } = require('../electron/db/stock-history-contract.cjs');
+const { canonicalInstant, instant } = require('../electron/db/stock-history-contract.cjs');
 const { stockCoverageFrontierMessage } = require('../electron/security/stock-event-author-protocol.cjs');
 const { createStockCoverageFrontierRuntime } = require('../electron/stock-coverage-frontier-runtime.cjs');
 const { scopeHash } = require('../electron/shift-authority.cjs');
@@ -89,6 +89,8 @@ const branch = 'stocktake-alpha', project = 'https://beta.fixture';
   console.log('PASS arming waits for an earlier stock transaction and can retry after that transaction commits');
 
   const crypto = generateKeyPairSync('ed25519'), keyId = randomUUID(), authorId = randomUUID(), realStocktake = randomUUID();
+  const zero = randomUUID();
+  await f.insert('products', { id: zero, stock_quantity: 0, owner_store_id: branch, stock_by_store: { [branch]: 0 } });
   const publicKey = crypto.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
   const binding = { projectOrigin: project, terminalId: terminal, authorId };
   await pool.request().input('scope',scopeHash(binding)).input('project',project).input('terminal',terminal)
@@ -100,7 +102,8 @@ const branch = 'stocktake-alpha', project = 'https://beta.fixture';
   const leaseIssuedAt=canonicalInstant(lease.issued+'Z'), leaseExpiresAt=canonicalInstant(lease.expires+'Z');
   const wall=async()=>canonicalInstant(await now(0)+'Z');
   const hash=value=>createHash('sha256').update(value,'utf8').digest('hex');
-  let accepted=0,drained=0;
+  const auditedStocktake=randomUUID(), duplicateStocktake=randomUUID();
+  let accepted=0,drained=0,resumed;
   const runtime=createStockCoverageFrontierRuntime({
    manager:f.manager,terminal:()=>({tokenId:terminal,locationId:branch,deviceType:'pc',deviceUse:'operations'}),
    project:()=>project,branch:()=>branch,context:()=>'owned-stocktake-fixture',expectedDatabaseGuid:database,
@@ -111,10 +114,16 @@ const branch = 'stocktake-alpha', project = 'https://beta.fixture';
     return {...fields,signature:sign(null,Buffer.from(stockCoverageFrontierMessage(fields)),crypto.privateKey).toString('base64url')};
    }},
    stocktakeBackend:{
+    async resumeRollout(scope){
+     assert.deepEqual(scope,{branchId:branch,terminalId:terminal,databaseId:database});
+     return resumed;
+    },
     async loadLease(scope,purpose){
-     assert.equal(scope.databaseId,database);assert.equal(scope.terminalId,terminal);assert.equal(scope.stocktakeId,realStocktake);
+     assert.equal(scope.databaseId,database);assert.equal(scope.terminalId,terminal);
+     assert([realStocktake,auditedStocktake,duplicateStocktake].includes(scope.stocktakeId));
      return {stocktakeId:scope.stocktakeId,projectOrigin:project,branchId:branch,terminalId:terminal,databaseId:database,
-      leaseIssuedAt,leaseExpiresAt,state:purpose==='confirm'?'armed':'draining'};
+      leaseIssuedAt,leaseExpiresAt,state:purpose==='confirm'?'armed':'draining',
+      ...(scope.stocktakeId===realStocktake?{}:{auditedOpening:true})};
     },
     async drain(){
      ++drained;await assert.rejects(writeStock(9),/STOCK_HISTORY_STOCKTAKE_PAUSED/);
@@ -146,12 +155,37 @@ const branch = 'stocktake-alpha', project = 'https://beta.fixture';
   const proof=await runtime.stocktake.prove({...request,phase:'arm'});
   assert.deepEqual(proof,{terminalId:terminal,challengeId:proof.challengeId,databaseId:database,fenceGeneration:armed.fenceGeneration,
    localFencedAt:armed.localFencedAt,localExpiresAt:armed.localExpiresAt});
+  const inventoryProof=await runtime.stocktake.prove({...request,phase:'arm',productIds:[product,zero].sort()});
+  assert.equal(inventoryProof.inventoryHash,hash([product+':1',zero+':0'].sort().join('\n')));
+  await assert.rejects(runtime.stocktake.prove({...request,phase:'arm',productIds:[product]}),
+   {code:'ESTOCK_STOCKTAKE_INVENTORY_UNCONFIRMED'});
+  console.log('PASS frozen local inventory proof preserves zero and rejects an incomplete central roster');
   await pool.request().input('branch',branch).query(`INSERT dbo.sync_change_journal
    (entity_type,entity_id,operation,branch_id,entity_version) VALUES(N'sales',N'{}',N'insert',@branch,1);`);
   await assert.rejects(runtime.stocktake.prove({...request,phase:'confirm'}),{code:'ESTOCK_STOCKTAKE_PENDING'});
-  assert.equal(accepted,1);assert.equal(drained,2);
-  await runtime.stocktake.release({...request,fenceGeneration:armed.fenceGeneration});
+  assert.equal(accepted,2);assert.equal(drained,4);
+  resumed={state:'waiting',reason:'ROLLOUT_INVENTORY_MISMATCH',stocktakeId:realStocktake,fenceGeneration:armed.fenceGeneration};
+  assert.deepEqual(await runtime.stocktake.finishOpening({assertLease:request.assertLease}),resumed);
   await writeStock(6);
-  console.log('PASS Main factory signs the actual clean serializable SQL observation, retains pending work and releases via scoped verified receipt');
+  console.log('PASS Main retains pending work and releases the original local fence after a recovered mismatch reply');
+
+  const seedRestoredOpening=scope=>pool.request().input('id',randomUUID()).input('branch',scope).input('at',leaseIssuedAt)
+   .input('ticks',String(instant(leaseIssuedAt))).query(`
+    INSERT dbo.stock_history_baselines(id,store_id,cutoff_at_raw,cutoff_ticks,captured_at_raw,captured_ticks,source_cursor,
+     opening_kind,verification_state,expected_pairs,terminal_watermarks,verified_by,evidence_hash)
+    VALUES(@id,@branch,@at,@ticks,@at,@ticks,0,N'physical_count',N'verified',0,N'{}',N'test reviewer',REPLICATE('a',64));`);
+  await seedRestoredOpening(branch.toUpperCase());
+  const auditedRequest={...request,stocktakeId:auditedStocktake};
+  assert.deepEqual(await runtime.stocktake.openingAbsence(request),{branchId:branch,openingAbsent:true});
+  const auditedFence=await runtime.stocktake.arm(auditedRequest);
+  await seedRestoredOpening(branch);
+  assert.deepEqual(await runtime.stocktake.openingAbsence(request),{branchId:branch,openingAbsent:false});
+  await assert.rejects(runtime.stocktake.prove({...auditedRequest,phase:'confirm'}),{code:'ESTOCK_STOCKTAKE_OPENING_EXISTS'});
+  await assert.rejects(runtime.stocktake.arm({...request,stocktakeId:duplicateStocktake}),{code:'ESTOCK_STOCKTAKE_OPENING_EXISTS'});
+  assert.equal(await state(duplicateStocktake),undefined);
+  assert.equal(accepted,2);
+  await runtime.stocktake.release({...auditedRequest,fenceGeneration:auditedFence.fenceGeneration});
+  await writeStock(7);
+  console.log('PASS audited preflight, arm and confirm recognize a restored branch opening without a report head or a duplicate fence');
  } finally { await f.close(); }
 })().catch(error => { console.error(error.message); process.exitCode=1; });

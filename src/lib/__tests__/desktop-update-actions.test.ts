@@ -5,7 +5,7 @@ vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
   return { ...actual, useState: () => [false, vi.fn()] };
 });
-vi.mock("@/lib/app-updates", () => ({ APP_VERSION: "1.0.0" }));
+vi.mock("@/lib/app-updates", async load => ({ ...await load<typeof import("@/lib/app-updates")>(), APP_VERSION: "1.0.0" }));
 
 import { MinimalUpdatePanel, UpdateConfirmation } from "@/platforms/web/components/pos/MinimalUpdatePanel";
 
@@ -30,9 +30,9 @@ function action(node: unknown, label: string): Element | undefined {
 const download = vi.fn();
 const install = vi.fn();
 const downloadAndInstall = vi.fn();
-function updates(status = "available") {
+function updates(status = "available", stage?: "check" | "download" | "verify" | "install") {
   return {
-    state: { status, available: "1.0.1", version: "1.0.0", percent: 0, error: null },
+    state: { status, stage, available: "1.0.1", version: "1.0.0", percent: 0, error: null },
     installing: false, installError: null, supported: true, manifestChecking: false, releaseNotes: null,
     check: vi.fn(), download, install, downloadAndInstall,
   } as unknown as Parameters<typeof MinimalUpdatePanel>[0]["updates"];
@@ -74,5 +74,17 @@ describe("Windows update download and restart actions", () => {
     expect(action(tree, "Downloading…")?.props.disabled).toBe(true);
     const confirmation = UpdateConfirmation({ updates: updates("downloading"), open: true, onOpenChange: vi.fn() });
     expect(action(confirmation, "Downloading…")?.props.disabled).toBe(true);
+  });
+
+  it("keeps verification pending and takes the failed phase to the corresponding retry", () => {
+    const verifying = updates("downloading", "verify");
+    expect(action(MinimalUpdatePanel({ updates: verifying }), "Verifying…")?.props.disabled).toBe(true);
+    const rejected = updates("error", "verify");
+    (action(MinimalUpdatePanel({ updates: rejected }), "Retry download")?.props.onClick as () => void)();
+    expect(download).toHaveBeenCalledOnce();
+    const missing = updates("error", "install");
+    (action(UpdateConfirmation({ updates: missing, open: true, onOpenChange: vi.fn() }), "Check for updates")?.props.onClick as () => void)();
+    expect(missing.check).toHaveBeenCalledOnce();
+    expect(install).not.toHaveBeenCalled();
   });
 });

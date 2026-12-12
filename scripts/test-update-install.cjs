@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { createUpdateInstall } = require('../electron/update-install.cjs');
 function setup({sync=true,installed=true}={}) {
  const calls=[];
- const run=createUpdateInstall({updater:{status:()=>({status:'ready'}),downloadUpdate:async()=>{calls.push('download');return {status:'ready'};},install:async()=>{calls.push('install');return {ok:installed};}},prepare:async()=>{calls.push('sync');return {ok:sync,error:'Cloud is offline'};},allowQuit:()=>calls.push('allow'),recover:()=>calls.push('recover')});
+ const run=createUpdateInstall({updater:{status:()=>({status:'ready'}),downloadUpdate:async()=>{calls.push('download');return {status:'ready'};},install:async()=>{calls.push('install');return {ok:installed};}},prepare:async(...options)=>{assert.deepEqual(options,[true,false,true]);calls.push('sync');return {ok:sync,error:'Cloud is offline'};},allowQuit:()=>calls.push('allow'),recover:()=>calls.push('recover')});
  return {run,calls};
 }
 test('combined legacy action downloads before checking local save safety and installing',async()=>{const {run,calls}=setup();assert.equal((await run(true)).ok,true);assert.deepEqual(calls,['download','sync','allow','install']);});

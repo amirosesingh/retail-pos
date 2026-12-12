@@ -178,6 +178,10 @@ export type CartLine = {
   discountType?: DiscountType;
   /** exchange credit line (negative qty) returned against an earlier bill */
   credit?: boolean;
+  /** Undiscounted unit price on a projected clearance line, retained in editable drafts. */
+  itemSaleBasePrice?: number;
+  /** Cashier's selection for this exact up-to offer on an editable ticket. */
+  clearanceChoice?: { campaignId: string; revision: string; percent: number };
   /** free-of-charge promo line, priced at 0 */
   foc?: boolean;
   /** promotion that generated this line */
@@ -842,7 +846,7 @@ export type WhatsAppSettings = {
   signoff: string;
 };
 
-export type PromoType = "points" | "foc" | "birthday" | "threshold" | "tier" | "code";
+export type PromoType = "points" | "foc" | "birthday" | "threshold" | "tier" | "code" | "item_sale";
 
 export type MemberTier = Member["tier"];
 
@@ -1272,6 +1276,9 @@ export type Promotion = {
   pointsPerDollar?: number;
   /** foc + threshold: minimum bill amount to trigger */
   minBill?: number;
+  /** Catalogue product receiving a selected-item sale price. */
+  saleProductId?: string;
+  saleCampaign?: import("@/lib/clearance-campaign").ClearanceCampaign;
   /** foc: product handed out for free */
   focProductId?: string;
   /** foc: how many units */

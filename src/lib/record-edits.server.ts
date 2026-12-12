@@ -11,11 +11,12 @@ type Row = Record<string, unknown>;
 /** Which record book a row belongs to. */
 export type RecordKind = "stock_count" | "purchase_order" | "sale";
 
-const TABLE: Record<RecordKind, string> = {
+const HOLD_TABLE = {
   stock_count: "stock_count_drafts",
   purchase_order: "purchase_orders",
-  sale: "sales",
-};
+} as const;
+
+const holdTable = (kind: RecordKind) => kind === "sale" ? null : HOLD_TABLE[kind];
 
 async function rest(path: string, init: RequestInit & { prefer?: string } = {}) {
   const { serviceRest } = await import("@/core/api/pos-relay.server");
@@ -29,8 +30,10 @@ export async function readPendingEdit(
   kind: RecordKind,
   recordId: string,
 ): Promise<{ requestId: string | null; by: string | null; at: string | null } | null> {
+  const table = holdTable(kind);
+  if (!table) return null;
   const res = await rest(
-    `${TABLE[kind]}?select=pending_edit_request_id,pending_edit_by,pending_edit_at&${idFilter(recordId)}&limit=1`,
+    `${table}?select=pending_edit_request_id,pending_edit_by,pending_edit_at&${idFilter(recordId)}&limit=1`,
   );
   if (!res.ok) return null;
   const row = ((await res.json()) as Row[])[0];
@@ -52,8 +55,10 @@ export async function setPendingEdit(input: {
   requestId: string;
   by: string;
 }): Promise<boolean> {
+  const table = holdTable(input.kind);
+  if (!table) return false;
   const res = await rest(
-    `${TABLE[input.kind]}?${idFilter(input.recordId)}&pending_edit_request_id=is.null`,
+    `${table}?${idFilter(input.recordId)}&pending_edit_request_id=is.null`,
     {
       method: "PATCH",
       body: JSON.stringify({
@@ -70,7 +75,9 @@ export async function setPendingEdit(input: {
 
 /** Release the hold — the edit was made, withdrawn, rejected or expired. */
 export async function clearPendingEdit(kind: RecordKind, recordId: string): Promise<void> {
-  await rest(`${TABLE[kind]}?${idFilter(recordId)}`, {
+  const table = holdTable(kind);
+  if (!table) return;
+  await rest(`${table}?${idFilter(recordId)}`, {
     method: "PATCH",
     body: JSON.stringify({
       pending_edit_request_id: null,
@@ -83,7 +90,7 @@ export async function clearPendingEdit(kind: RecordKind, recordId: string): Prom
 
 /** Release every hold that points at a request which is no longer pending. */
 export async function releaseDecidedHold(requestId: string): Promise<void> {
-  for (const table of Object.values(TABLE)) {
+  for (const table of Object.values(HOLD_TABLE)) {
     await rest(`${table}?pending_edit_request_id=eq.${encodeURIComponent(requestId)}`, {
       method: "PATCH",
       body: JSON.stringify({

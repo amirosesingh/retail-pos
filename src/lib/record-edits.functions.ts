@@ -64,6 +64,7 @@ export const holdRecordForEdit = createServerFn({ method: "POST" })
     try {
       const who = await assertCaller(data);
       requireAdmin(who);
+      if (data.kind === "sale") return { ok: false as const, error: "Use the sale correction approval for a posted sale" };
       const { getRequest } = await import("./authorization.server");
       const request = await getRequest(data.requestId);
       if (!request || request.requestedBy.toLowerCase() !== who.id.toLowerCase()) {

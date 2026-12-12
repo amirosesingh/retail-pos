@@ -12,6 +12,7 @@ function betaConfig(generated) {
     workers_dev: false,
     preview_urls: false,
     observability: { ...generated.observability, enabled: true },
+    triggers: { ...generated.triggers, crons: [...new Set([...(generated.triggers?.crons ?? []), '* * * * *'])] },
     routes: BETA_HOSTS.map(pattern => ({ pattern, custom_domain: true })),
   };
   // Runtime database configuration belongs to the operator in Cloudflare.

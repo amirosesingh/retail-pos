@@ -42,6 +42,13 @@ policy conflict with the owner rather than silently broadening authority.
 | T23 | Download updates independently of sign-in and sync completion. Install through the safe-update barrier; preserve registration, credentials, pending transactions, receipts and checkpoints. Resume eligible sync after restart. |
 | T24 | Updates preserve device data. An explicit uninstall-cleanup choice explains what it removes and protects unresolved transactions through the approved recovery/backup process. Never treat reinstall or cache deletion as an ordinary repair of unreadable registration. |
 
+For Bill Search & History, the entry checkbox includes the existing sales-report
+read permission. Show the Reports dependency when hidden. Ordinary receipt
+reprints and shift-report reprints each require their own action grant.
+A Windows history-only search uses the branch report reader for retained bills
+and the signed-in branch reader for older online bills. Viewing an archived
+receipt posts no data to the local financial tables.
+
 T10 means the device must already hold verified synchronized authorization; the
 person need not have previously signed in there. Download only the terminal's
 authorized staff projection, including selected approvers where applicable under
@@ -516,7 +523,7 @@ own permission. Do not add extra financial/history reads for presentation alone.
 | Page and route | Required workflow |
 | --- | --- |
 | Pending approvals `/approvals` | Show only authorized requests/recipients, including eligible PIN sessions. Opening the queue grants no approval authority. Refresh promptly through authorized signals/reads and fallback polling. Revalidate action, requester, approver, branch, revision, limits, expiry and one-time use at decision/execution. |
-| Promotions `/promotions`, including Point Rules anchor | Respect saved management rights, campaign dates, branches and configured stacking/limits. Preview/validate effects on new transactions; preserve saved sale evidence. Point/Membership redesign remains on hold. |
+| Promotions `/promotions`, including Point Rules anchor | For selected-item sales, use the strongest active percentage for each eligible product, include the offer in Inventory, and save the charged unit price and rule ID. Maintain normal manual discount approval and sale stock posting. Respect saved management rights, campaign dates, branches and configured stacking/limits. Preview/validate effects on new transactions; preserve saved sale evidence. Point/Membership redesign remains on hold. |
 | Coupon campaigns `/coupons` | Validate authorized campaign/claim/redemption conditions and usage limits. Prevent duplicate redemption through authoritative operation identity. Keep issuance/claim distinct from sale/payment. Preserve held Membership dependencies. |
 | People/Membership hub `/customers`, directory `/members`, verification log `/verifications` | Membership remains ON HOLD: preserve existing privacy, access and behavior. Do not redesign/activate/fix this module under a general workflow request. Confirmed critical shared-dependency changes need the existing explicit exception approval. |
 | Staff `/staff`; locations `/stores` | Use the detailed Settings/staff rules above. Their placement in another hub does not widen management rights. |

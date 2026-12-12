@@ -99,12 +99,14 @@ const migration=fs.readFileSync(path.join(__dirname,'../database/sqlserver/prepa
  const laterBaseline=randomUUID(),laterAt=c.utc(savedTicks+1n);
  await pool.request().input('baseline',baseline).input('later',laterBaseline).input('at',laterAt).input('ticks',String(savedTicks+1n)).batch(`
   INSERT dbo.stock_history_baselines(id,store_id,cutoff_at_raw,cutoff_ticks,captured_at_raw,captured_ticks,source_cursor,opening_kind,verification_state,expected_pairs,terminal_watermarks,verified_by,evidence_hash)
-   SELECT @later,store_id,@at,CONVERT(decimal(20,0),@ticks),@at,CONVERT(decimal(20,0),@ticks),1,opening_kind,verification_state,expected_pairs,terminal_watermarks,verified_by,evidence_hash FROM dbo.stock_history_baselines WHERE id=@baseline;
+   SELECT @later,store_id,@at,CONVERT(decimal(20,0),@ticks),@at,CONVERT(decimal(20,0),@ticks),1,N'physical_count',verification_state,expected_pairs,terminal_watermarks,verified_by,evidence_hash FROM dbo.stock_history_baselines WHERE id=@baseline;
   INSERT dbo.stock_history_openings(id,baseline_id,product_id,store_id,quantity,product_name,sku,barcode,owner_store_id)
    SELECT NEWID(),@later,product_id,store_id,CASE WHEN product_id='${pid}' THEN 2 ELSE quantity END,product_name,sku,barcode,owner_store_id FROM dbo.stock_history_openings WHERE baseline_id=@baseline;
   UPDATE dbo.stock_history_heads SET baseline_id=@later,coverage_generation=coverage_generation+1,coverage_through_ticks=CONVERT(decimal(20,0),@ticks);`);
+ const firstOpening=await store.readPage({cutoff:b,timeZone:'Asia/Brunei'});
+ assert.equal(firstOpening.openingBasis,'system_snapshot');
  const olderPage=await store.readPage({cutoff:saved,timeZone:'Asia/Brunei'});assert.equal(olderPage.status,'complete');assert.equal(olderPage.baselineAt,b);assert.equal(olderPage.rows[0].quantity,'2');
- const laterPage=await store.readPage({cutoff:laterAt,timeZone:'Asia/Brunei'});assert.equal(laterPage.status,'complete');assert.equal(laterPage.baselineAt,laterAt);assert.equal(laterPage.rows[0].quantity,'2');
+ const laterPage=await store.readPage({cutoff:laterAt,timeZone:'Asia/Brunei'});assert.equal(laterPage.status,'complete');assert.equal(laterPage.baselineAt,laterAt);assert.equal(laterPage.openingBasis,'physical_count');assert.equal(olderPage.openingBasis,undefined);assert.equal(laterPage.rows[0].quantity,'2');
  await pool.request().input('ticks',String(savedTicks+1n)).query('UPDATE dbo.stock_history_heads SET coverage_from_ticks=CONVERT(decimal(20,0),@ticks);');
  assert((await store.readPage({cutoff:saved,timeZone:'Asia/Brunei'})).reasons.includes('INCOMPLETE_MOVEMENTS'));
  await pool.request().input('ticks',String(c.instant(b))).query('UPDATE dbo.stock_history_heads SET coverage_from_ticks=CONVERT(decimal(20,0),@ticks);');

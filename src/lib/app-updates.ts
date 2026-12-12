@@ -41,6 +41,13 @@ export type UpdateState = {
   url?: string | null;
 };
 
+export function canDownloadUpdate(state: UpdateState) {
+  return state.status === "available" ||
+    (state.status === "error" && !!state.available && (state.stage === "download" || state.stage === "verify"));
+}
+
+export type CloseProgress = { active: boolean; purpose?: "update" | "close"; message?: string };
+
 export type UpdateProbe = {
   ok: boolean;
   url: string;
@@ -58,7 +65,7 @@ export type UpdateDiagnosis = {
 };
 
 type UpdateBridge = {
-  onClosingSync?: (callback: (state: { active: boolean; message?: string }) => void) => () => void;
+  onClosingSync?: (callback: (state: CloseProgress) => void) => () => void;
   updateHistory?: () => Promise<{ ok: boolean; error?: string; releases: Array<{ version: string; released: string; status: string; notes: string }> }>;
   onUpdateSafety?: (check: () => boolean) => () => void;
   appVersion: () => Promise<string>;
@@ -113,6 +120,19 @@ export function useAppUpdates() {
   }, []);
 
   const check = useCallback(async () => {
+    setInstallError(null);
+    const bridge = updateBridge();
+    const checkNative = async () => {
+      if (!bridge) return;
+      try {
+        const next = await bridge.checkForUpdates();
+        setLastChecked(new Date());
+        if (next) setState(next);
+      } catch (error) {
+        setState(current => ({ ...current, status: "error", stage: "check", error: error instanceof Error ? error.message : String(error) }));
+      }
+    };
+    const checking = checkNative();
     // The self-hosted manifest is read on every platform: it is the only
     // update source the web build has, and it gives the desktop card release
     // notes and a direct installer link even when the bridge stays quiet.
@@ -121,20 +141,12 @@ export function useAppUpdates() {
       const found = await fetchManifest();
       setManifest(found);
     } catch (error) {
-      setState(current => ({ ...current, status: "error", stage: "check", error: error instanceof Error ? error.message : String(error) }));
+      if (!bridge) setState(current => ({ ...current, status: "error", stage: "check", error: error instanceof Error ? error.message : String(error) }));
     } finally {
       setManifestChecking(false);
       setLastChecked(new Date());
     }
-    const bridge = updateBridge();
-    if (!bridge) return;
-    try {
-      const next = await bridge.checkForUpdates();
-      setLastChecked(new Date());
-      if (next) setState(next);
-    } catch (error) {
-      setState(current => ({ ...current, status: "error", stage: "check", error: error instanceof Error ? error.message : String(error) }));
-    }
+    await checking;
   }, []);
 
   const runInstall = useCallback(async (downloadFirst: boolean) => {

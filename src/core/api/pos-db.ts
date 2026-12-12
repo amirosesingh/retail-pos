@@ -1,3 +1,4 @@
+import { CLEARANCE_BUCKETS, clearanceFromBuckets } from "@/lib/clearance-campaign";
 import { productReadColumns, canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { readShiftSharing } from '@/lib/shift-sharing-policy';
 import { createProductProjectionReader, VERIFIED_RECEIVING_CATALOGUE } from "@/lib/product-projection";
@@ -395,7 +396,8 @@ const rowToPromotion = (r: Row): Promotion => normalizeUuidFields({
   endDate: r.end_date ?? undefined,
   pointsPerDollar: num(r.points_per_dollar, 1),
   minBill: num(r.min_spend),
-  focProductId: r.foc_product_id ?? undefined,
+  focProductId: r.promo_type === "item_sale" ? undefined : r.foc_product_id ?? undefined,
+  saleProductId: r.promo_type === "item_sale" && r.foc_product_id ? recordId(r.foc_product_id) : undefined,
   focQty: 1,
   value: num(r.discount_percent) || num(r.discount_amount),
   valueType: num(r.discount_percent) ? "percent" : "amount",
@@ -450,11 +452,13 @@ const promotionToRow = (p: Promotion): Row => ({
   end_date: p.endDate || null,
   points_per_dollar: p.pointsPerDollar ?? 1,
   min_spend: p.minBill ?? 0,
-  foc_product_id: p.focProductId ?? null,
+  // The existing product FK also scopes promotion replication to its catalogue.
+  foc_product_id: (p.type === "item_sale" ? p.saleProductId : p.focProductId) ?? null,
   discount_percent: p.valueType === "percent" ? (p.value ?? 0) : 0,
   discount_amount: p.valueType === "amount" ? (p.value ?? 0) : 0,
   tier_rates: p.tierRates ?? null,
   partner: p.partner?.trim() || "",
+  ...(p.type === "item_sale" ? { code_scope: "item", code_cluster_id: p.codeClusterId || null } : {}),
   ...(p.type === "code" ? { code_scope: p.codeScope ?? "bill", code_cluster_id: p.codeClusterId || null } : {}),
 });
 
@@ -779,7 +783,6 @@ const SALE_COLUMNS_BASE =
   "discount_amount, tax_amount, total_amount, paid_amount, change_amount, payment_type, " +
   "payments, points_earned, is_refunded, original_bill_number, exchanged_to_bill_number, " +
   "exchange_credit, coupon_code, coupon_promo_id, coupon_scope, coupon_discount, created_at, " +
-  "store_name_snapshot, store_address_snapshot, " +
   "sale_items(id, product_id, product_name, variant_code, unit_price, quantity, tax_rate, discount_percent, " +
   "discount_amount, is_return, is_foc, promo_id, coupon_code, coupon_discount, unit_cost)";
 
@@ -917,13 +920,52 @@ export const rowToSale = (r: Row): Sale => normalizeUuidFields({
 export async function findReceiptExact(
   value: string,
   branchId: string,
+  options: { historyOnly?: boolean } = {},
 ): Promise<{ sale: Sale; source: "local" | "cloud" } | null> {
   const lookup = value.trim();
   if (!lookup || !branchId) return null;
+  const fields: Array<"bill_number" | "id" | "client_transaction_id"> = ["bill_number"];
+  if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(lookup)) {
+    fields.push("id");
+    if (hasClientTxnColumn) fields.push("client_transaction_id");
+  }
   const local = localDb();
-  if (!local?.findReceipt) return null;
+  const localMode = !!local && effectiveDatabaseMode() === "local";
+  if (localMode && options.historyOnly && !isManagementDevice()) {
+    if (!local.query) throw new Error("The local receipt reader is unavailable.");
+    // Use the same authorized, branch-scoped reader as the Receipt History list.
+    // A missing archived bill can be viewed online without importing financial rows.
+    for (const field of fields) {
+      const page = await loadSalesPage(branchId, null, 2, { exact: { field, value: lookup } });
+      if (page.rows.length > 1) throw new Error("Several receipts match. Search by sale ID.");
+      if (page.rows.length) return { source: page.source, sale: page.rows[0] };
+    }
+  }
+  if (!localMode || options.historyOnly) {
+    const client = await authenticatedExternalClientSnapshot();
+    if (!client) throw new Error(localMode
+      ? "This receipt is outside local history. Connect and sign in to search this branch’s online history."
+      : "Sign in to look up a receipt in branch history.");
+    for (const field of fields) {
+      if (field === "client_transaction_id" && !hasClientTxnColumn) continue;
+      const read = () => client.from("sales").select(saleColumns()).eq("store_id", branchId).eq(field, lookup).limit(2);
+      let result = await read();
+      while (result.error && isMissingTxnColumn(result.error.message)) {
+        const previous = saleColumns();
+        forgetTxnColumn(result.error.message);
+        if (previous === saleColumns() || (field === "client_transaction_id" && !hasClientTxnColumn)) break;
+        result = await read();
+      }
+      if (field === "client_transaction_id" && !hasClientTxnColumn) continue;
+      if (result.error) throw new Error(result.error.message);
+      if ((result.data?.length ?? 0) > 1) throw new Error("Several receipts match. Search by sale ID.");
+      if (result.data?.length) return { source: "cloud", sale: rowToSale(result.data[0] as unknown as Row) };
+    }
+    return null;
+  }
+  if (!local?.findReceipt) throw new Error("The local receipt reader is unavailable.");
   const state = await local.database?.getState?.().catch(() => null);
-  if (!state?.connected) return null;
+  if (!state?.connected) throw new Error("Connect to the configured local database to look up a receipt.");
   const { sessionToken, cashierToken, accessToken } = await readCredentials();
   const result = await local.findReceipt(lookup, branchId, {
     sessionToken,
@@ -1345,6 +1387,11 @@ async function loadCompleteProductCatalogue(client: typeof supabase, showProgres
   try { return await readProductCatalogue(client, task.report); } finally { task.finish(); }
 }
 async function readProductCatalogue(client: typeof supabase, report: (completed: number, total: number | null) => void): Promise<PagedRead<Row>> {
+  // Prevent a full renderer allocation when the ordinary workspace cannot
+  // contain this catalogue. Inventory can still read the exact database total.
+  const size = await client.from("products").select("id", { head: true, count: "exact" }).is("deleted_at", null);
+  if (!size.error && size.count !== null && size.count > MAX_ROWS)
+    return { data: null, error: null, total: size.count, capped: true };
   const readProjection = createProductProjectionReader(`${productReadColumns()},${VERIFIED_RECEIVING_CATALOGUE}`);
   return readCataloguePages<Row>(async (afterId, limit) => {
     if (!hasStaffSession()) {
@@ -1396,6 +1443,7 @@ export async function loadCloudState(
     members,
     sales,
     promotions,
+    clearanceBuckets,
     settings,
     settingFields,
     stores,
@@ -1429,14 +1477,14 @@ export async function loadCloudState(
       }
       return first;
     })(),
-    authenticatedClient
-      .from("promotions")
-      .select("*")
+    readAllPages<Row>((from, to, withCount) => authenticatedClient.from("promotions")
+      .select("*", withCount ? { count: "exact" } : {})
       .is("deleted_at", null)
-      .order("updated_at", { ascending: false })
-      .order("id")
-      .limit(1000),
+      .order("updated_at", { ascending: false }).order("id").range(from, to)),
 
+    readAllPages<Row>((from,to,count) => authenticatedClient.from("settings_scoped")
+      .select("scope,scope_id,key,value", count ? {count:"exact"} : {}).in("key",CLEARANCE_BUCKETS)
+      .order("scope").order("scope_id").range(from,to)),
     // Publish the small identity row as soon as it answers; the catalogue can
     // take many pages, and the shell should not show a placeholder meanwhile.
     authenticatedClient
@@ -1486,7 +1534,8 @@ export async function loadCloudState(
     priceOverrides.error ||
     members.error ||
     sales.error ||
-    promotions.error ||
+    clearanceBuckets.error || (clearanceBuckets.capped ? new Error("Clearance catalogue is incomplete.") : null) ||
+    promotions.error || (promotions.capped ? new Error("Promotion catalogue is incomplete.") : null) ||
     settings.error ||
     settingFields.error ||
     // Location discovery is critical. `null` means the query did not answer;
@@ -1514,7 +1563,7 @@ export async function loadCloudState(
     ),
     members: (members.data ?? []).map((m) => rowToMember(m, tierName)),
     sales: (sales.data ?? []).map(rowToSale),
-    promotions: (promotions.data ?? []).map(rowToPromotion),
+    promotions: [...(promotions.data ?? []).map(rowToPromotion), ...clearanceFromBuckets(clearanceBuckets.data ?? [])],
     settings: rowToSettings(applySettingsFields(settings.data as Row | null, settingFields.data)),
     stores: stores.ok ? stores.stores : [],
     shifts: ((shifts.data as Row[] | null) ?? []).map(rowToShift),
@@ -1661,7 +1710,7 @@ async function loadLocalState(cause: unknown, showProgress = false): Promise<Clo
     products: (result.products ?? []).map(rowToProduct),
     members: (result.members ?? []).map((row) => rowToMember(row, tierName)),
     sales: (result.sales ?? []).map(rowToSale),
-    promotions: (result.promotions ?? []).map(rowToPromotion),
+    promotions: [...(result.promotions ?? []).map(rowToPromotion), ...clearanceFromBuckets(result.clearanceBuckets ?? [])],
     settings: rowToSettings(
       applySettingsFields(
         (result.settings as Row | null) ?? null,
@@ -1871,11 +1920,12 @@ export async function loadSalesPage(
   storeId: string,
   cursor: Cursor = null,
   limit = PAGE_SIZE,
-  range?: { from?: string; to?: string; shiftId?: string; source?: "auto" | "cloud" },
+  range?: { from?: string; to?: string; shiftId?: string; source?: "auto" | "cloud";
+    exact?: { field: "bill_number" | "id" | "client_transaction_id"; value: string } },
 ): Promise<Page<Sale> & {source:"local"|"cloud"}> {
   if (range?.source !== "cloud" && localDb()?.query) {
     const heads:Row[] = ((await routedQuery("sales", {
-      match: { store_id: storeId, ...(range?.shiftId ? {shift_id:range.shiftId} : {}) },
+      match: { store_id: storeId, ...(range?.exact ? { [range.exact.field]: range.exact.value } : {}), ...(range?.shiftId ? {shift_id:range.shiftId} : {}) },
       ...(range?.from && range?.to ? { dateRange: { column: "created_at", from: range.from, to: range.to } } : {}),
       orderBy: { column: "created_at", ascending: false },
       ...(cursor ? { cursor: { column: "created_at", value: cursor.ts, id: cursor.id } } : {}),
@@ -1910,6 +1960,7 @@ export async function loadSalesPage(
   const query = () => {
     let q = supabase.from("sales").select(saleColumns());
     if (storeId) q = q.eq("store_id", storeId) as typeof q;
+    if (range?.exact) q = q.eq(range.exact.field, range.exact.value) as typeof q;
     if (range?.shiftId) q = q.eq("shift_id",range.shiftId) as typeof q;
     if (range?.from) q = q.gte("created_at", range.from) as typeof q;
     if (range?.to) q = q.lte("created_at", range.to) as typeof q;
@@ -2304,7 +2355,7 @@ async function runBatchLive(context: string, ops: SyncOp[], report?: (completed:
  * action — nothing moves on while the data is still only in memory.
  */
 export type StockArrival = Readonly<{ effectiveAt: string; reason: string }>;
-type CommitOptions = { requireLocalAggregate?: boolean; stockArrival?: StockArrival };
+type CommitOptions = { requireLocalAggregate?: boolean; stockArrival?: StockArrival; clearanceChoices?: import("@/lib/clearance-campaign").ClearanceSaleChoice[]; clearancePermit?: import("@/lib/clearance-campaign").ClearanceCommitPermit };
 
 export function commitOps(
   context: string,
@@ -2327,7 +2378,7 @@ async function commitOpsInternal(
   ops: SyncOp[],
   report: ((completed: number, total: number | null) => void) | undefined,
   refundGrant: string | null | undefined,
-  { requireLocalAggregate, stockArrival }: CommitOptions,
+  { requireLocalAggregate, stockArrival, clearancePermit, clearanceChoices }: CommitOptions,
 ): Promise<CommitTarget> {
   if (!ops.length) return noteCommitTarget("cloud");
   // A packaged or browser till may carry an encrypted tenant override. Never
@@ -2425,6 +2476,8 @@ async function commitOpsInternal(
                 branchId: branchId || undefined,
                 operations: ops,
                 ...(stockArrival ? { stockArrival } : {}),
+                ...(clearancePermit ? {clearancePermit} : {}),
+                ...(clearanceChoices?.length ? {clearanceChoices} : {}),
               })
             : await local.writeBatch(context, ops);
       if (!stored.ok) {
@@ -2989,6 +3042,9 @@ export const db = {
     products: Product[],
     member: Member | null,
     bookingOperations?: SyncOp[],
+    clearancePermit?: import("@/lib/clearance-campaign").ClearanceCommitPermit,
+    clearanceChoices?: import("@/lib/clearance-campaign").ClearanceSaleChoice[],
+    retainReceiptCheck?: (check: () => Promise<boolean>) => void,
   ): Promise<CommitTarget> {
     // A retry may find the header already committed. Reuse its real id and
     // reconcile every required child rather than mistaking a partial sale for completion.
@@ -3049,15 +3105,33 @@ export const db = {
       // archive status; checkout must not rewrite catalogue fields afterward.
       // Such a second write can fail on a cashier's inventory permissions even
       // though the financial transaction has already succeeded.
+      const graph = {...saleArgs, ...((retainReceiptCheck || clearanceChoices?.length)
+        ? {_clearance_choices: clearanceChoices ?? []} : {})};
+      // Both the first submission and its receipt lookup use the same detached
+      // values. Credentials belong only to the first request.
+      const original = retainReceiptCheck ? structuredClone(graph) : graph;
+      if (retainReceiptCheck) {
+        retainReceiptCheck(async () => {
+          const response = await relayOp({ kind: "rpc", table: "sales", fn: "pos_sale_commit",
+            args: { ...original, _clearance_replay_only: true } });
+          if (!response.ok && response.code === "CLEARANCE_NO_RECEIPT") return false;
+          const id = (response.data as {id?: unknown} | null)?.id;
+          if (!response.ok || typeof id !== "string" || id.toLowerCase() !== String(original._sale.id).toLowerCase())
+            throw new Error(response.error || "The original clearance receipt could not be confirmed.");
+          return true;
+        });
+      }
       await runOpLive("Saving sale", {
         kind: "rpc",
         table: "sales",
         fn: "pos_sale_commit",
-        args: saleArgs,
+        args: { ...original,
+          ...(clearancePermit ? {_clearance:{grantToken:clearancePermit.grantToken,amount:clearancePermit.amount,
+            payload:clearancePermit.payload,snapshotHash:clearancePermit.snapshotHash}} : {}) },
       });
       return noteCommitTarget("cloud");
     }
-    return commitOps("Saving sale", ops);
+    return commitOps("Saving sale", ops, undefined, {clearancePermit,clearanceChoices, requireLocalAggregate:!!clearancePermit || !!clearanceChoices?.length});
   },
 
   async saleAttemptId(clientTxnId: string): Promise<string | null> {
@@ -3288,6 +3362,14 @@ export const db = {
   },
 
   /** Save a promotion and wait until it is stored somewhere. */
+  commitItemSales: async (rules: Promotion[]) => {
+    const { requireItemSaleClientsReady } = await import("@/lib/public-flags");
+    await requireItemSaleClientsReady();
+    return commitOps("Saving clearance promotions", [
+      { kind: "upsert", table: "promotions", rows: rules.map(promotionToRow) },
+    ]);
+  },
+
   commitPromotion: (p: Promotion) =>
     commitOps("Saving promotion", [
       { kind: "upsert", table: "promotions", rows: [promotionToRow(p)] },

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defaultRule, canAuthorize, canRequestApproval, approvalAuthority, canAuthorizeEscalated } from "../authorization";
 import { approvalPinEligible } from "../approval-pin-eligibility";
 import { NO_PERMISSIONS, hasPermission, normalizePermissions } from "../permissions";
-import { grantPageEntry, permissionPageEntryKeys, permissionReferenceKeys } from "../permission-editor";
+import { entryPrerequisitePages, grantPageEntry, permissionPageEntryKeys, permissionReferenceKeys } from "../permission-editor";
 import { normalisePermissions } from "@/core/api/relay-claims.server";
 
 describe("saved permission connections", () => {
@@ -14,6 +14,15 @@ describe("saved permission connections", () => {
     expect(hasPermission(normalizePermissions(revoked), "can_view_inventory")).toBe(false);
     expect(normalisePermissions(revoked).can_view_inventory).toBe(false);
     expect(saved.can_edit_product_price).toBe(false);
+  });
+  it("makes the bill-history entry grant effective even with Reports hidden", () => {
+    const original = { ...NO_PERMISSIONS, "page:receipts": false, "page:reports": false };
+    expect(entryPrerequisitePages(original, "receipts")).toEqual(["reports"]);
+    const saved = grantPageEntry(original, "receipts");
+    expect(hasPermission(normalizePermissions(saved), "can_view_sales_reports")).toBe(true);
+    expect(normalisePermissions(saved).can_view_sales_reports).toBe(true);
+    expect(saved.can_reprint_bill).toBe(false);
+    expect(saved.can_export_reports).toBe(false);
   });
   it("opening approvals never grants transfer or decision authority", () => {
     expect(permissionPageEntryKeys("approvals")).toEqual([]);
