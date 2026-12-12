@@ -11499,6 +11499,10 @@ Use a campaign-wide rate only for fixed or uniform up-to clearance. Show each it
 
 For Excel files with several worksheets, the operator chooses a tab before preview. Review reports the selected clearance sheet, populated item rows, unused columns and invalid cell addresses. Prices retain their underlying decimal values and zero-padded barcodes remain searchable.
 
+### 12 December — Inventory columns and Excel
+
+The owner wants the complete selected product set exported with exactly the visible data columns, including every permitted column when selected. Keep authorization restrictions and catalogue scope, distinguish loss and profit per unit from margin percentage and keep the total unit cost basis. Check workbooks with hidden fields, archived products, multiple pages, decimal amounts and padded codes.
+
 ## 12 December 2026 — Marketing campaign workspace
 
 Use the full-page clearance preview as the pattern for Promotions & Discounts. Show existing campaigns, schedules, status, an editable product table, Excel review and a cashier preview that counts coupons. Keep all existing rule types and permitted coupon navigation accessible. Support both spend-based free items and buying a specified product to get the same or another item free. Retain the free quantity after reload. Check edits, pause, cancellation, permissions, catalogue scope, same-product scans, removal of qualifying purchases, stock limits, and desktop and phone layouts. Track live Beta and installed acceptance separately.

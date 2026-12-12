@@ -14,6 +14,12 @@ export function catalogColumnPositions(tableId: string, labels: readonly string[
       previous = 0;
       return 0;
     }
+    // Inventory adds fields next to related values, while saved positions remain append-only.
+    if (tableId === "routes/inventory#1") {
+      const index = catalog.findIndex(candidate => candidate.toLowerCase() === actual ||
+        (candidate === "Stock ·" && actual.startsWith("stock ·")));
+      if (index >= 0) return index;
+    }
     const position = catalog.findIndex((candidate, index) => index > previous && (
       candidate.trim().toLowerCase() === actual ||
       (candidate.trim().length > 2 && actual.startsWith(candidate.trim().toLowerCase()))

@@ -68,7 +68,9 @@ import { notifyError } from "@/lib/notify";
 import { ProductDeleteBlockedDialog } from "@/platforms/web/components/pos/ProductDeleteBlockedDialog";
 import type { BlockedDelete } from "@/lib/product-delete";
 import { ThemedSelect } from "@/platforms/web/components/pos/ThemedSelect";
-import { exportProductsXlsx, type ProductExportScope } from "@/lib/product-export";
+import type { ProductExportScope } from "@/lib/product-export";
+import { inventoryHeading, inventoryTableId, inventoryWorkbook, unitProfit, visibleInventoryColumns } from "@/lib/inventory-excel";
+import { usePersonalAppearance } from "@/lib/personal-appearance";
 import {
   groupList,
   isActive,
@@ -216,6 +218,14 @@ function Inventory() {
     return () => { live = false; };
   }, [canMerge, mergeActor, mergeOpen, state.currentStoreId]);
   const [exportOpen, setExportOpen] = useState(false);
+  const { profile } = usePersonalAppearance();
+  const exportView = {
+    showMoney, canEcom, personalHidden: profile.tableViews[inventoryTableId] ?? [],
+    rules: (state.settings.visibility?.hidden ?? {}) as Record<string, string[]>,
+    role: isAdmin ? "admin" : user?.metaRole ?? user?.role ?? null,
+    staffId: user?.staffId ?? null, permissions: user?.permissions,
+  };
+  const exportColumns = visibleInventoryColumns(exportView);
   const [unitCostEdit, setUnitCostEdit] = useState<{ ids: string[]; initialTarget: "default" | "selected"; productName?: string } | null>(null);
   const [blocked, setBlocked] = useState<BlockedDelete[]>([]);
   const [deleting, setDeleting] = useState<string[]>([]);
@@ -292,7 +302,7 @@ function Inventory() {
   const settledQuery = useDebounced(query, 200);
   const currentStockColumnQuantity = currentBranchStockColumnQuantity(columnFilters, currentStore.code);
   const skuNeedle = skuFilter.trim().toLowerCase();
-  const searchingProducts = Boolean(settledQuery.trim() || skuNeedle || columnFilters.Product?.trim());
+  const searchingProducts = Boolean(settledQuery.trim() || skuNeedle || columnFilters.Product?.trim() || columnFilters.SKU?.trim() || columnFilters.Barcode?.trim());
   const searchingBothViews = currentStockColumnQuantity !== null || searchingProducts;
   const rows = useMemo(() => {
     const needle = normaliseProductSearchText(settledQuery);
@@ -334,6 +344,14 @@ function Inventory() {
       if (stockFilter === "low" && !isLowStock(branchStock, p.reorderLevel)) return false;
       if (stockFilter === "negative" && branchStock >= 0) return false;
       if (showMoney && costReviewOnly && !needsCostReview(p.cost)) return false;
+      if (columnFilters.SKU || columnFilters.Barcode || columnFilters["On web"] || columnFilters["Profit / unit"]) {
+        const profit = columnFilters["Profit / unit"] && showMoney
+          ? unitProfit(p, sellingPrice, state.settings.integrations.totalUnitCost) : null;
+        if (!inventoryColumnsMatch({
+          SKU: p.sku, Barcode: p.barcode, "On web": p.ecomVisible ? "Yes" : "No",
+          "Profit / unit": profit === null ? "—" : money(profit),
+        }, columnFilters)) return false;
+      }
       if (minPrice !== "" && sellingPrice < Number(minPrice)) return false;
       if (maxPrice !== "" && sellingPrice > Number(maxPrice)) return false;
       if (minMargin !== "" && (margin === null || margin < Number(minMargin))) return false;
@@ -434,16 +452,22 @@ function Inventory() {
     return value;
   }, [catalogProducts, currentStore.id, state.settings.integrations.totalUnitCost]);
 
-  function exportCatalogue(scope: ProductExportScope) {
-    const products = scope === "all" ? catalogProducts : catalogProducts.filter(product =>
+  function exportCatalogue(scope: ProductExportScope | "filtered") {
+    if (!exportColumns.length) { toast.info("Choose at least one data column in View."); return; }
+    const products = scope === "filtered" ? rows : scope === "all" ? catalogProducts : catalogProducts.filter(product =>
       branchInventoryArchived(product, currentStore.id) === (scope === "archived"));
     if (!products.length) {
       toast.info("No products match this export choice");
       return;
     }
     setExportOpen(false);
-    void exportProductsXlsx(products, stores, `products-${currentStore.code}-${scope}`, showMoney, canEcom)
-      .then(() => toast.success(`Exported ${products.length} products to Excel`))
+    void inventoryWorkbook(products, {
+      ...exportView, currentStore, stores: stockStores, visible: catalogueVisible,
+      settings: state.settings.integrations.totalUnitCost, offers: saleOffers,
+    }).then(({ XLSX, book }) => {
+        XLSX.writeFile(book, `products-${currentStore.code}-${scope}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+        toast.success(`Exported ${products.length} products to Excel`);
+      })
       .catch(error => notifyError(error, "Exporting products"));
   }
 
@@ -515,13 +539,20 @@ function Inventory() {
             <Dialog open={exportOpen} onOpenChange={setExportOpen}>
               <DialogContent className="max-w-sm">
                 <DialogHeader><DialogTitle>Export products to Excel</DialogTitle></DialogHeader>
-                <p className="text-sm text-muted-foreground">Choose which products to include from this branch's catalogue.</p>
-                <div className="grid gap-2">
+                <p className="text-sm text-muted-foreground">
+                  Excel includes all matching rows across pages. Choose columns in View.
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {exportColumns.map(column => <Badge variant="secondary" key={column}>{inventoryHeading(column, currentStore.code)}</Badge>)}
+                  {!exportColumns.length && <p role="alert">Choose at least one data column in View first.</p>}
+                </div>
+                <fieldset disabled={!exportColumns.length} className="grid min-w-0 gap-2">
+                  <Button onClick={() => exportCatalogue("filtered")}>Current results ({rows.length})</Button>
                   <Button variant="outline" onClick={() => exportCatalogue("all")}>All active and archived</Button>
                   <Button variant="outline" onClick={() => exportCatalogue("active")}>Active products</Button>
                   <Button variant="outline" onClick={() => exportCatalogue("active-in-stock")}>Active with stock at this branch</Button>
                   <Button variant="outline" onClick={() => exportCatalogue("archived")}>Archived products only</Button>
-                </div>
+                </fieldset>
               </DialogContent>
             </Dialog>
 
@@ -1282,12 +1313,15 @@ function Inventory() {
                   />
                 </TableHead>
                 <TableHead className="min-w-24">Product</TableHead>
+                <TableHead className="min-w-24">SKU</TableHead>
+                <TableHead className="min-w-28">Barcode</TableHead>
                 <TableHead className="min-w-24">Category</TableHead>
                 <TableHead className="min-w-24">Sub-category</TableHead>
                 {showMoney && <TableHead className="min-w-24 text-right" title="Supplier purchase cost before freight or overhead">Purchase Cost</TableHead>}
                 {showMoney && <TableHead className="min-w-28 text-right" title="Estimated purchase cost plus allocated charges and overhead">Total Unit Cost</TableHead>}
                 <TableHead className="min-w-24 text-right">Price</TableHead>
                 {showMoney && <TableHead className="min-w-24 text-right" title="Selling price less Total Unit Cost, divided by selling price">Margin</TableHead>}
+                {showMoney && <TableHead className="min-w-28 text-right" title="Selling price minus total unit cost">Profit / unit</TableHead>}
                 {canEcom && <TableHead className="min-w-24 text-center">On web</TableHead>}
                 <TableHead className="min-w-24 text-center">Stock · {currentStore.code}</TableHead>
                 <TableHead className="min-w-24 text-center">Other stores</TableHead>
@@ -1299,6 +1333,7 @@ function Inventory() {
                 const offer = saleOffers.get(p.id);
                 const sellingPrice = offer && !upToOffer(offer) ? itemSalePrice(p.price, offer.value!) : p.price;
                 const margin = inventoryUnitMargin(p, state.settings.integrations.totalUnitCost, sellingPrice);
+                const profit = showMoney ? unitProfit(p, sellingPrice, state.settings.integrations.totalUnitCost) : null;
                 return <TableRow key={p.id} data-expanded={expandedProducts.includes(p.id)}>
                   <TableCell className="inventory-selection">
                     <Checkbox
@@ -1319,11 +1354,10 @@ function Inventory() {
                       >
                         {p.name}
                       </button>
-                      <div className="numeric text-[11px] text-muted-foreground">
-                        {p.sku} · {p.barcode}
-                      </div>
                     </div>
                   </TableCell>
+                  <TableCell className="numeric text-xs">{p.sku}</TableCell>
+                  <TableCell className="numeric text-xs">{p.barcode}</TableCell>
                   <TableCell className="inventory-detail text-muted-foreground">{p.category}</TableCell>
                   <TableCell className="inventory-detail text-muted-foreground">{p.subCategory || "—"}</TableCell>
                   {showMoney && (
@@ -1346,6 +1380,9 @@ function Inventory() {
                       {margin === null ? "—" : `${Math.round(margin)}%`}
                     </TableCell>
                   )}
+                  {showMoney && <TableCell className="inventory-detail numeric text-right">
+                    {profit === null ? "—" : money(profit)}
+                  </TableCell>}
                   {canEcom && (
                     <TableCell className="inventory-detail text-center">
                       <Switch

@@ -55,7 +55,9 @@ describe("minimal inventory and native update controls", () => {
     expect(source).toContain("showMoney && (costReviewCount > 0 || costReviewOnly)");
     expect(source).toContain('scope === "all" ? catalogProducts : catalogProducts.filter');
     expect(source).toContain('branchInventoryArchived(product, currentStore.id) === (scope === "archived")');
-    expect(source).toContain("exportProductsXlsx(products, stores, `products-${currentStore.code}-${scope}`, showMoney, canEcom)");
+    expect(source).toContain("inventoryWorkbook(products, {");
+    expect(source).toContain("showMoney, canEcom, personalHidden: profile.tableViews[inventoryTableId]");
+    expect(source).toContain("stores: stockStores, visible: catalogueVisible");
     expect(source).toContain('stockFilter === "low" && !isLowStock');
     expect(source).toContain('stockFilter === "out" && branchStock !== 0');
     expect(source).toContain('disabled={!canPrice || branchPriceOnly}');
