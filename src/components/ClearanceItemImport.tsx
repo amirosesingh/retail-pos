@@ -11,6 +11,8 @@ import {
 } from "@/lib/clearance-item-import";
 import { isMobileShell } from "@/platform-config/features";
 import templateUrl from "@/assets/clearance-items.xlsx?url&inline";
+import { useImportWorksheet } from "@/platforms/web/components/pos/use-import-worksheet";
+import { ClearanceItemTable } from "./ClearanceItemTable";
 import { Button } from "./ui/button";
 
 const filename = "clearance-items.xlsx";
@@ -43,6 +45,7 @@ type Props = {
 };
 
 export function ClearanceItemImport({ target, selected, limits, onAdd, onPending }: Props) {
+  const { chooseWorksheet, worksheetDialog } = useImportWorksheet(true);
   const input = useRef<HTMLInputElement>(null);
   const sequence = useRef(0);
   const [list, setList] = useState<{ sheet: ClearanceList; matches: ImportMatch[] } | null>(null);
@@ -83,7 +86,10 @@ export function ClearanceItemImport({ target, selected, limits, onAdd, onPending
     try {
       if (!/\.xlsx$/i.test(file.name) || file.size > CLEARANCE_FILE_LIMIT)
         throw new Error("Choose an Excel .xlsx workbook up to 5 MB.");
-      const parsed = await readClearanceList(await file.arrayBuffer());
+      const parsed = await readClearanceList(await file.arrayBuffer(), (names) =>
+        sequence.current === request ? chooseWorksheet(names) : Promise.resolve(null),
+      );
+      if (sequence.current !== request) return;
       const matches: ImportMatch[] = [];
       const probes = clearanceProbes(parsed);
       if (!parsed.errors.length)
@@ -93,14 +99,19 @@ export function ClearanceItemImport({ target, selected, limits, onAdd, onPending
         }
       if (sequence.current === request) setList({ sheet: parsed, matches });
     } catch (e) {
-      if (sequence.current === request)
-        setError(e instanceof Error ? e.message : "Unable to read this workbook.");
+      if (sequence.current !== request) return;
+      if (e instanceof Error && e.name === "AbortError") {
+        clear();
+        return;
+      }
+      setError(e instanceof Error ? e.message : "Unable to read this workbook.");
     } finally {
       if (sequence.current === request) setLoading(false);
     }
   }
   return (
     <div className="space-y-2">
+      {worksheetDialog}
       <div className="flex flex-wrap gap-2">
         {isMobileShell() ? (
           <Button
@@ -152,6 +163,14 @@ export function ClearanceItemImport({ target, selected, limits, onAdd, onPending
         <div className="space-y-2 rounded border p-2 text-sm" aria-label="Excel import review">
           {loading && <p role="status">Reading workbook and checking the selected catalogue…</p>}
           {error && <p role="alert">{error}</p>}
+          {list && (
+            <p>
+              Worksheet <strong>{list.sheet.sheetName}</strong> · {list.sheet.rows.length} item rows
+            </p>
+          )}
+          {!!list?.sheet.extraColumns?.length && (
+            <p>Additional columns excluded from import: {list.sheet.extraColumns.join(", ")}.</p>
+          )}
           {review && (
             <>
               {review.errors.length ? (
@@ -184,14 +203,15 @@ export function ClearanceItemImport({ target, selected, limits, onAdd, onPending
                   </p>
                   {review.additions.length > 0 && (
                     <>
-                      <ul aria-label="Matched items" className="max-h-36 overflow-auto">
-                        {review.additions.map((p) => (
-                          <li key={p.id}>
-                            {p.name} {p.barcode && <small> · {p.barcode}</small>}
-                            {p.discount !== undefined && <small> · Up to {p.discount}%</small>}
-                          </li>
-                        ))}
-                      </ul>
+                      <ClearanceItemTable
+                        label="Matched items"
+                        items={review.additions}
+                        discount={
+                          review.additions.some((p) => p.discount !== undefined)
+                            ? (item) => (item.discount === undefined ? "—" : item.discount + "%")
+                            : undefined
+                        }
+                      />
                       <Button
                         type="button"
                         size="sm"

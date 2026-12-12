@@ -15,6 +15,7 @@ describe("stock count upload templates", () => {
   });
   it.each(["xlsx", "csv"] as const)("round trips a filled %s template without losing codes", (bookType) => {
     const book = stockCountTemplate();
+    expect(XLSX.utils.sheet_to_csv(stockCountTemplate(false).Sheets["Stock count"]).trim().split("\n").length).toBeLessThan(10);
     const sheet = book.Sheets[book.SheetNames[0]!]!;
     expect(XLSX.utils.sheet_to_json(sheet)).toEqual([]);
     XLSX.utils.sheet_add_aoa(sheet, [["001234", "", 0], ["", "001-SKU", 12]], { origin: "A2" });

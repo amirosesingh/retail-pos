@@ -1,8 +1,12 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ClearanceItemImport } from "./ClearanceItemImport";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { Checkbox } from "./ui/checkbox";
+import { Plus, X } from "lucide-react";
+import { ClearanceItemTable, type ClearanceTableItem } from "./ClearanceItemTable";
+import { lookupClearanceBatch } from "@/lib/clearance-client";
+import { productCodes } from "@/lib/product-lookup";
+import { routedQuery } from "@/core/api/db-query";
 import { Switch } from "./ui/switch";
 import { Dialog, DialogContent, DialogTitle, DialogFooter } from "./ui/dialog";
 import { usePos } from "@/lib/pos-store";
@@ -54,7 +58,10 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
   const [confirmDevices, setConfirmDevices] = useState(false);
   const [draft, setDraft] = useState<ClearanceEdit | null>(null);
   const [importPending, setImportPending] = useState(false);
-  const [importedNames, setImportedNames] = useState<Record<string, string>>({});
+  const [importedItems, setImportedItems] = useState<Record<string, ClearanceTableItem>>({});
+  const [savedItems, setSavedItems] = useState<Record<string, ClearanceTableItem>>({});
+  const [detailsError, setDetailsError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -75,12 +82,100 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
     return state.products.filter((p) => !p.archived && locations.some((s) => visible(p, s.id)));
   }, [target, state.products, state.stores, state.settings, state.transfers]);
   const search = query.toLowerCase().trim();
-  const matches = eligible
-    .filter((p) => [p.name, p.barcode, p.sku].some((v) => v?.toLowerCase().includes(search)))
-    .slice(0, 100);
+  const catalogue = useMemo(
+    () => new Map(state.products.map((p) => [p.id.toLowerCase(), p])),
+    [state.products],
+  );
+  const selectedIds = useMemo(
+    () => new Set(draft?.value.productIds.map((id) => id.toLowerCase())),
+    [draft?.value.productIds],
+  );
+  const [lookupResult, setLookupResult] = useState<{
+    key: string;
+    items: ClearanceTableItem[];
+    error?: boolean;
+  }>();
+  const searchKey = JSON.stringify([target, user?.staffId, ownBranch, search]);
+  useEffect(() => {
+    if (!search || !target || search.length > 500) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      void lookupClearanceBatch(target, [{ barcode: search }, { sku: search }, { name: search }])
+        .then((rows) => {
+          if (current)
+            setLookupResult({
+              key: searchKey,
+              items: rows.flatMap((r) => (r.status === "matched" ? [r] : [])),
+            });
+        })
+        .catch(() => {
+          if (current) setLookupResult({ key: searchKey, items: [], error: true });
+        });
+    }, 300);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [search, searchKey, target]);
+  const matches = useMemo(() => {
+    if (!search) return [];
+    const found = eligible.filter(
+      (p) =>
+        !selectedIds.has(p.id.toLowerCase()) &&
+        (p.name.toLowerCase().includes(search) ||
+          productCodes(p).some((code) => code.includes(search))),
+    );
+    const exact = found.find((p) => productCodes(p).includes(search));
+    const scoped = lookupResult?.key === searchKey ? lookupResult.items : [];
+    const unique = new Map<string, ClearanceTableItem>();
+    for (const item of [...scoped, ...(exact ? [exact] : []), ...found]) {
+      if (!selectedIds.has(item.id.toLowerCase()) && !unique.has(item.id))
+        unique.set(item.id, item);
+      if (unique.size === 5) break;
+    }
+    return [...unique.values()];
+  }, [search, eligible, selectedIds, lookupResult, searchKey]);
+  const missingIds = useMemo(
+    () => [...selectedIds].filter((id) => !catalogue.has(id) && !importedItems[id]),
+    [selectedIds, catalogue, importedItems],
+  );
+  useEffect(() => {
+    let current = true;
+    setDetailsError(false);
+    if (missingIds.length) {
+      void (async () => {
+        const items: Record<string, ClearanceTableItem> = {};
+        for (let start = 0; current && start < missingIds.length; start += 100) {
+          const batch = missingIds.slice(start, start + 100);
+          const rows = await routedQuery("products", {
+            columns: "id,name,barcode,sku",
+            in: { column: "id", values: batch },
+            limit: batch.length,
+          });
+          for (const row of rows)
+            items[String(row.id).toLowerCase()] = {
+              id: String(row.id),
+              name: String(row.name),
+              barcode: String(row.barcode ?? ""),
+              sku: String(row.sku ?? ""),
+            };
+        }
+        if (current) {
+          setSavedItems(items);
+          setDetailsError(missingIds.some((id) => !items[id]));
+        }
+      })().catch(() => {
+        if (current) setDetailsError(true);
+      });
+    }
+    return () => {
+      current = false;
+    };
+  }, [missingIds, retry, ownBranch, user?.staffId, target]);
   const open = (value: ClearanceEdit) => {
     setQuery("");
-    setImportedNames({});
+    setImportedItems({});
+    setSavedItems({});
     setDraft(value);
   };
   const setValue = (patch: Partial<ClearanceEdit["value"]>) =>
@@ -104,7 +199,10 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
       setBusy(false);
     }
   };
-  const changeLocation = (scope: "BRANCH" | "CLUSTER", scopeId: string) =>
+  const changeLocation = (scope: "BRANCH" | "CLUSTER", scopeId: string) => {
+    setQuery("");
+    setSavedItems({});
+    setImportedItems({});
     setDraft(
       (d) =>
         d && {
@@ -113,32 +211,43 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
           value: { ...d.value, revision: crypto.randomUUID() },
         },
     );
+  };
   const toggleItem = (id: string) => {
     if (!draft) return;
     const ids = draft.value.productIds.includes(id)
       ? draft.value.productIds.filter((p) => p !== id)
       : [...draft.value.productIds, id];
+    const limits = { ...draft.value.itemLimits };
+    delete limits[id.toLowerCase()];
     setValue({
       productIds: ids,
-      itemLimits:
-        draft.value.mode === "item_limits"
-          ? Object.fromEntries(
-              ids.map((p) => [
-                p.toLowerCase(),
-                draft.value.itemLimits?.[p.toLowerCase()] ?? draft.value.percent,
-              ]),
-            )
-          : undefined,
+      itemLimits: draft.value.mode === "item_limits" ? limits : undefined,
     });
   };
   const canEnable = (mode?: string) =>
     flags.clearanceReady && (mode !== "item_limits" || flags.itemLimitsReady);
-  const productNames = useMemo(
-    () => new Map(state.products.map((p) => [p.id, p.name])),
-    [state.products],
-  );
-  const eligibleIds = new Set(eligible.map((p) => p.id));
-  const unavailable = draft?.value.productIds.filter((id) => !eligibleIds.has(id)) ?? [];
+  const selected = (draft?.value.productIds ?? []).map((id) => {
+    const key = id.toLowerCase();
+    const item = importedItems[key] ?? catalogue.get(key) ?? savedItems[key];
+    return {
+      id,
+      name: item?.name ?? id,
+      barcode: item?.barcode ?? catalogue.get(key)?.barcode,
+      sku: item?.sku ?? catalogue.get(key)?.sku,
+    };
+  });
+  const needsLimit =
+    draft?.value.mode === "item_limits"
+      ? selected.filter((p) => {
+          const rate = draft.value.itemLimits?.[p.id.toLowerCase()];
+          return !(
+            rate &&
+            rate >= 0.01 &&
+            rate <= 100 &&
+            Math.abs(rate * 100 - Math.round(rate * 100)) < 1e-8
+          );
+        }).length
+      : 0;
   return (
     <section
       className="space-y-3 rounded-lg border border-border p-4"
@@ -304,7 +413,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
           if (!open && !busy) setDraft(null);
         }}
       >
-        <DialogContent className="max-h-[90dvh] overflow-auto">
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-auto">
           <DialogTitle>
             {draft?.previous ? "Edit clearance campaign" : "New clearance campaign"}
           </DialogTitle>
@@ -313,7 +422,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
               className="space-y-3"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (importPending) return;
+                if (importPending || needsLimit) return;
                 const fields = new FormData(e.currentTarget);
                 const instant = (field: "startsAt" | "endsAt") => {
                   const wallTime = String(fields.get(field) ?? "");
@@ -322,6 +431,12 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                 try {
                   const value = {
                     ...draft.value,
+                    // The stored campaign summary is required by existing readers.
+                    // Only the individual limits authorize per-item discounts.
+                    percent:
+                      draft.value.mode === "item_limits"
+                        ? Math.max(0, ...Object.values(draft.value.itemLimits ?? {}))
+                        : draft.value.percent,
                     startsAt: instant("startsAt"),
                     endsAt: instant("endsAt"),
                   };
@@ -358,15 +473,8 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                       setValue({
                         mode,
                         active: draft.value.active && canEnable(mode),
-                        itemLimits:
-                          mode === "item_limits"
-                            ? Object.fromEntries(
-                                draft.value.productIds.map((id) => [
-                                  id.toLowerCase(),
-                                  draft.value.percent,
-                                ]),
-                              )
-                            : undefined,
+                        itemLimits: mode === "item_limits" ? {} : undefined,
+                        ...(draft.value.mode === "item_limits" ? { percent: 0 } : {}),
                       });
                     }}
                   >
@@ -375,22 +483,20 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                     <option value="up_to">Up to (cashier chooses)</option>
                   </select>
                 </label>
-                <label className="block">
-                  {draft.value.mode === "item_limits"
-                    ? "Default for newly selected items (%)"
-                    : draft.value.mode === "up_to"
-                      ? "Maximum discount (%)"
-                      : "Discount (%)"}
-                  <Input
-                    type="number"
-                    required
-                    min="0.01"
-                    max="100"
-                    step="0.01"
-                    value={draft.value.percent || ""}
-                    onChange={(e) => setValue({ percent: Number(e.target.value) })}
-                  />
-                </label>
+                {draft.value.mode !== "item_limits" && (
+                  <label className="block">
+                    {draft.value.mode === "up_to" ? "Maximum discount (%)" : "Discount (%)"}
+                    <Input
+                      type="number"
+                      required
+                      min="0.01"
+                      max="100"
+                      step="0.01"
+                      value={draft.value.percent || ""}
+                      onChange={(e) => setValue({ percent: Number(e.target.value) })}
+                    />
+                  </label>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <label>
                     Apply to
@@ -468,18 +574,13 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                     const perItem =
                       items.some((p) => p.discount !== undefined) ||
                       draft.value.mode === "item_limits";
-                    const rates = Object.fromEntries(
-                      ids.map((id) => [
-                        id.toLowerCase(),
-                        draft.value.itemLimits?.[id.toLowerCase()] ?? draft.value.percent,
-                      ]),
-                    );
-                    for (const p of items) if (p.discount !== undefined) rates[p.id] = p.discount;
-                    setImportedNames((old) => ({
+                    const rates = { ...draft.value.itemLimits };
+                    for (const item of items) {
+                      if (item.discount !== undefined) rates[item.id.toLowerCase()] = item.discount;
+                    }
+                    setImportedItems((old) => ({
                       ...old,
-                      ...Object.fromEntries(
-                        items.map((p) => [p.id, [p.name, p.barcode].filter(Boolean).join(" · ")]),
-                      ),
+                      ...Object.fromEntries(items.map((p) => [p.id.toLowerCase(), p])),
                     }));
                     setValue({
                       productIds: ids,
@@ -494,72 +595,104 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                   }}
                 />
                 <label className="block">
-                  Items ({draft.value.productIds.length} selected)
+                  Search catalogue
                   <Input
-                    placeholder="Search by name, SKU or barcode"
+                    maxLength={500}
+                    placeholder="Search by barcode, product name or SKU"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
                 </label>
-                <div className="max-h-44 overflow-y-auto rounded border p-2">
-                  {unavailable.map((id) => (
-                    <label key={id} className="flex gap-2">
-                      <Checkbox
-                        type="button"
-                        aria-label={productNames.get(id) ?? id}
-                        checked
-                        onCheckedChange={() => toggleItem(id)}
-                      />
-                      {importedNames[id] ?? productNames.get(id) ?? id} (outside loaded list)
-                    </label>
+                {search &&
+                  (matches.length ? (
+                    <ClearanceItemTable
+                      label="Catalogue search results"
+                      items={matches}
+                      action={(item) => (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8"
+                          aria-label={`Add ${item.name}`}
+                          onClick={() => {
+                            setImportedItems((old) => ({ ...old, [item.id.toLowerCase()]: item }));
+                            toggleItem(item.id);
+                            setQuery("");
+                          }}
+                        >
+                          <Plus aria-hidden="true" className="size-4" />
+                        </Button>
+                      )}
+                    />
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {lookupResult?.key !== searchKey
+                        ? "Searching the catalogue…"
+                        : lookupResult.error
+                          ? "Catalogue lookup unavailable. Try the search again."
+                          : "No more matching items in this location."}
+                    </p>
                   ))}
-                  {matches.map((p) => (
-                    <label className="flex gap-2 py-1" key={p.id}>
-                      <Checkbox
-                        type="button"
-                        aria-label={[p.name, p.sku].filter(Boolean).join(" ")}
-                        checked={draft.value.productIds.includes(p.id)}
-                        onCheckedChange={() => toggleItem(p.id)}
-                      />
-                      {p.name} {p.sku && <small>{p.sku}</small>}
-                    </label>
-                  ))}
-                  {!matches.length && (
-                    <p className="text-sm">No matching items in this location.</p>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-medium">Selected items ({selected.length})</h3>
+                  {selected.length > 0 && (
+                    <ClearanceItemTable
+                      label="Selected items"
+                      items={selected}
+                      discount={
+                        draft.value.mode === "item_limits"
+                          ? (item) => (
+                              <Input
+                                className="h-8 px-1 text-right"
+                                type="number"
+                                min="0.01"
+                                max="100"
+                                step="0.01"
+                                aria-label={`Maximum discount for ${item.name} (%)`}
+                                required
+                                value={draft.value.itemLimits?.[item.id.toLowerCase()] || ""}
+                                onChange={(e) =>
+                                  setValue({
+                                    itemLimits: {
+                                      ...draft.value.itemLimits,
+                                      [item.id.toLowerCase()]: Number(e.target.value),
+                                    },
+                                  })
+                                }
+                              />
+                            )
+                          : undefined
+                      }
+                      action={(item) => (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8"
+                          aria-label={`Remove ${item.name}`}
+                          onClick={() => toggleItem(item.id)}
+                        >
+                          <X aria-hidden="true" className="size-4" />
+                        </Button>
+                      )}
+                    />
+                  )}
+                  {needsLimit > 0 && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      Enter a limit from 0.01% to 100% for {needsLimit}{" "}
+                      {needsLimit === 1 ? "item" : "items"}.
+                    </p>
+                  )}
+                  {detailsError && (
+                    <p className="text-sm">
+                      Some item details could not be loaded.{" "}
+                      <Button type="button" variant="link" onClick={() => setRetry((n) => n + 1)}>
+                        Retry
+                      </Button>
+                    </p>
                   )}
                 </div>
-                {draft.value.mode === "item_limits" && (
-                  <div
-                    className="max-h-48 space-y-1 overflow-y-auto"
-                    aria-label="Selected item limits"
-                  >
-                    {draft.value.productIds.map((id) => (
-                      <label key={id} className="flex items-center justify-between gap-2 text-sm">
-                        {importedNames[id] ?? productNames.get(id) ?? id}
-                        <span className="flex items-center gap-1">
-                          <Input
-                            className="w-24"
-                            type="number"
-                            min="0.01"
-                            max="100"
-                            step="0.01"
-                            required
-                            value={draft.value.itemLimits?.[id.toLowerCase()] || ""}
-                            onChange={(e) =>
-                              setValue({
-                                itemLimits: {
-                                  ...draft.value.itemLimits,
-                                  [id.toLowerCase()]: Number(e.target.value),
-                                },
-                              })
-                            }
-                          />
-                          %
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                )}
                 <label className="flex items-center gap-2">
                   <Switch
                     type="button"
@@ -586,7 +719,7 @@ export function ClearanceCampaigns({ rules, now }: { rules: Promotion[]; now: nu
                 </Button>
                 <Button
                   type="submit"
-                  disabled={busy || importPending || !draft.value.productIds.length}
+                  disabled={busy || importPending || !!needsLimit || !draft.value.productIds.length}
                 >
                   {busy ? "Saving…" : "Save campaign"}
                 </Button>

@@ -24,11 +24,12 @@ export function ClearanceCartOffer({
         type="button"
         size="sm"
         variant="outline"
-        className="h-auto max-w-full whitespace-normal py-1"
-        aria-label={`Choose clearance discount for ${line.name}, up to ${offer.value}%`}
+        className="h-auto max-w-full flex-wrap gap-x-1 gap-y-0 whitespace-normal py-1"
+        aria-label={`Choose clearance discount for ${line.name}, up to ${offer.value}% without approval, ${chosen}% chosen`}
         onClick={() => setOpen(true)}
       >
-        Up to {offer.value}% off · {chosen}% chosen
+        <span>Up to {offer.value}% off without approval</span>
+        <span className="font-normal text-muted-foreground">· {chosen}% chosen</span>
       </Button>
       {open && (
         <DiscountPad

@@ -1,6 +1,7 @@
 import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
 import { importWorksheetRows } from "@/lib/import-worksheet-rows";
+import { formatImportTemplate } from "@/lib/import-template-format";
 import { importSourceLine } from "@/lib/import-row-source";
 import { planImportReview, readNumber, reviewRowToImport, updateReviewRow } from "@/lib/product-import";
 
@@ -20,6 +21,29 @@ describe("raw workbook values and stable column mapping", () => {
     expect(reviewRowToImport(planImportReview(records, []).rows[0]!)?.price).toBe(12.3456);
     sheet.C2!.z = "yyyy-mm-dd";
     expect(importWorksheetRows(roundtrip(sheet))[0]!.price).toBe(12.3456);
+  });
+  it("flattens wrapped text and headers and keeps populated incomplete rows in review", () => {
+    const sheet = XLSX.utils.aoa_to_sheet([["Bar\nCode", "Item\nName", "Category", "Unit", "Price"],
+      ["00025", "Green\r\n  Tea", "Hot\nDrinks", "gift\nbox", 12.3456], [], [null,null,null,null,6.125]]);
+    const records = importWorksheetRows(roundtrip(sheet));
+    const review = planImportReview(records, []);
+    expect(review.blankRows).toBe(0);
+    expect(review.rows[0]).toMatchObject({barcode:"00025", name:"Green Tea", category:"Hot Drinks", unit:"gift box", price:12.3456});
+    expect(review.rows[1]).toMatchObject({line:4, price:6.125, status:"missing_information"});
+    sheet.A2 = {t:"s", v:"00\n025"};
+    expect(() => importWorksheetRows(roundtrip(sheet))).toThrow(/A2.*identifier/);
+    sheet.A2 = {t:"s", v:"00025"};
+    sheet.E2 = {t:"s", v:"12\n345"};
+    expect(() => importWorksheetRows(roundtrip(sheet))).toThrow(/E2.*digits/);
+  });
+  it("round trips the template and preserves numeric barcode and SKU padding in all shared import paths", () => {
+    const sheet = XLSX.utils.aoa_to_sheet([["barcode", "sku", "price"], [25, 91, 12.34]]);
+    formatImportTemplate(sheet);
+    expect(sheet.A1001.z).toBe("@");
+    expect(sheet.B1001.z).toBe("@");
+    sheet.A2.z = "000000;[Red]-000000";
+    sheet.B2.z = "0000";
+    expect(importWorksheetRows(roundtrip(sheet))).toEqual([{ barcode: "000025", sku: "0091", price: 12.34 }]);
   });
   it("does not guess percentage notation as currency or tax percentage points", () => {
     const sheet = XLSX.utils.aoa_to_sheet([["barcode", "tax_rate_percent"], ["001", .06]]);

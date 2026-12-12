@@ -12,7 +12,7 @@ import { productClassification } from "./product-classification";
  */
 import type { Product } from "@/core/types/pos-types";
 import { normaliseCode, productCodes } from "@/lib/product-lookup";
-import { importSourceLine } from "./import-row-source";
+import { IMPORT_SOURCE_ROW, importSourceLine } from "./import-row-source";
 
 /** A row that passed every check and is ready to be saved. */
 export type ImportRow = {
@@ -184,6 +184,8 @@ export async function persistBatchWithIsolation<T>(
 
 const headerKey = (h: string) => h.trim().toLowerCase().replace(/\s+/g, "_");
 
+const hasImportData = (row: Record<string, unknown>) => Object.entries(row).some(([key, value]) =>
+  key !== IMPORT_SOURCE_ROW && value != null && String(value).trim() !== "");
 const textValue = (value: unknown) => String(value ?? "").trim();
 
 const equalText = (a: string | undefined, b: string | undefined) =>
@@ -343,8 +345,8 @@ export function planImportReview(
     const line = importSourceLine(raw, index);
     const field = fieldReader(raw);
     const barcode = textValue(field("barcode", "sku", "code"));
-    const importedName = textValue(field("name", "product", "description"));
-    if (!barcode && !importedName) {
+    const importedName = textValue(field("name", "product_name", "item_name", "product", "description"));
+    if (!barcode && !importedName && !hasImportData(raw)) {
       blankRows += 1;
       return;
     }
@@ -449,9 +451,9 @@ export function planImport(records: Record<string, unknown>[], catalogue: Produc
     const line = importSourceLine(raw, index);
     const field = fieldReader(raw);
     const barcode = String(field("barcode", "sku") ?? "").trim();
-    const name = String(field("name") ?? "").trim();
+    const name = String(field("name", "product_name", "item_name", "product", "description") ?? "").trim();
 
-    if (!barcode && !name) return; // a blank trailing line is not an error
+    if (!barcode && !name && !hasImportData(raw)) return; // a blank trailing line is not an error
     if (!barcode) {
       skipped.push({ line, barcode, name, reason: "Missing barcode" });
       return;

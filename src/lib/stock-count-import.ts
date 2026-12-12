@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { formatImportTemplate } from "./import-template-format";
 
 /** Preserve existing row positions and the last entered quantity, in one batch. */
 export function mergeStockCountRows<T extends { productId: string }>(existing: T[], incoming: T[]): T[] {
@@ -11,15 +12,15 @@ export function mergeStockCountRows<T extends { productId: string }>(existing: T
   return [...added.reverse().map(id => byId.get(id)!), ...existing.map(row => byId.get(row.productId)!)];
 }
 
-export function stockCountTemplate() {
+export function stockCountTemplate(prepareEntryRows = true) {
   const book = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([["barcode", "sku", "counted"]]);
-  sheet["!cols"] = [{ wch: 24 }, { wch: 24 }, { wch: 16 }];
+  formatImportTemplate(sheet, prepareEntryRows);
   XLSX.utils.book_append_sheet(book, sheet, "Stock count");
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
     ["Stock count instructions"],
     ["Fill the first sheet. Enter either barcode or SKU for each product."],
-    ["Format barcode and SKU cells as Text before entering codes to preserve leading zeros."],
+    ["Barcode and SKU entry cells are formatted as Text to preserve leading zeros."],
     ["counted is the physical quantity: a whole number of zero or more. Blank counts are rejected."],
     ["Use one row per product. Review imported counts before posting."],
     ["Only listed products are counted; products omitted from the file are not set to zero."],

@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ClearanceCartOffer } from "@/platforms/web/components/pos/ClearanceCartOffer";
 import { expect, it } from "vitest";
 import { applyRounding } from "@/core/pricing/rounding";
 import type { CartLine, Promotion } from "@/core/types/pos-types";
@@ -74,6 +77,25 @@ it("applies fixed prices, clamps upward overrides, and gives a discretionary cas
   const previous = priceItemSales([chosen(10)], upTo);
   expect(priceItemSales(previous, offers("up_to", 35, "new"))[0]).toMatchObject({ price: 100 });
   expect(priceItemSales(previous, new Map())).toEqual([item]);
+});
+it("shows each scanned item's approval limit and chosen percentage on its cart control", () => {
+  const rule = offers("up_to", 90).get("sku")!;
+  const scoped = itemSaleOffers([{
+    ...rule,
+    saleCampaign: {
+      ...rule.saleCampaign!, mode: "item_limits", productIds: ["tea", "mug"],
+      itemLimits: { tea: 30, mug: 50 },
+    },
+  }], "2026-12-10", "west", "A");
+  const lines = priceItemSales([
+    { ...item, productId: "tea", name: "Tea" },
+    { ...chosen(25), productId: "mug", name: "Mug" },
+  ], scoped);
+  const labels = lines.map(line => renderToStaticMarkup(createElement(ClearanceCartOffer, {
+    line, offer: scoped.get(line.productId)!, onChoose: () => {},
+  })));
+  expect(labels[0]).toContain("Choose clearance discount for Tea, up to 30% without approval, 0% chosen");
+  expect(labels[1]).toContain("Choose clearance discount for Mug, up to 50% without approval, 25% chosen");
 });
 it.each([
   [0, 0, 0, null],
