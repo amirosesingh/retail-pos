@@ -2438,3 +2438,5 @@ For per-item clearance, managers enter or import each item's maximum. The campai
 The Marketing campaign workspace follows the full-page preview, with real campaign settings, selected items, clearance approval preview and save controls. Display the existing promotion types and free-item offers for both minimum spending and qualifying purchases. Continue to use the existing marketing permission and receipt workflow.
 
 Item-based gifts have configurable buy and free quantities and may award the same product or a different one. Show the operator the difference between a single award and repeating for each full set.
+
+Promotion rules share the clearance campaign list layout. Start with Create new promotion rule, then choose the offer type. Keep details, dates, status, the on/off switch and Edit together for each rule. Preserve the existing staff and display permissions.
