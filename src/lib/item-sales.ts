@@ -8,6 +8,7 @@ import {
   type Promotion,
 } from "@/core/types/pos-types";
 import { appliesAt, withinCampaign } from "./clearance-campaign";
+import { extendedGift } from "./promotion-gifts";
 import { recordId } from "./sale-identity";
 
 export function upToOffer(rule?: Promotion) {
@@ -69,15 +70,29 @@ function selectedOverLimit(line: CartLine, rule: Promotion) {
     : {};
 }
 
-export function clearanceTerms(lines: CartLine[], offers: Map<string, Promotion>) {
+// Only the existing single spend gift is exempt in both sale writers.
+// A configured item or multi-gift on clearance is a zero-priced sale line.
+function reviewGift(line: CartLine, rules: Promotion[]) {
+  return line.foc && rules.some(p => p.id === line.promoId && extendedGift(p));
+}
+
+export function clearanceTerms(
+  lines: CartLine[],
+  offers: Map<string, Promotion>,
+  rules: Promotion[] = [],
+  products: Product[] = [],
+) {
   return lines.flatMap((line, index) => {
     const rule = offers.get(recordId(line.productId));
+    if (!rule?.saleCampaign) return [];
+    const gift = reviewGift(line, rules);
+    const base = gift
+      ? products.find((p) => recordId(p.id) === recordId(line.productId))?.price
+      : line.itemSaleBasePrice;
     if (
-      !rule?.saleCampaign ||
-      rule.id !== line.promoId ||
-      line.itemSaleBasePrice === undefined ||
+      (!gift && (line.foc || rule.id !== line.promoId)) ||
+      base === undefined || (gift && base === 0) ||
       line.credit ||
-      line.foc ||
       line.bookingId ||
       line.bookingRef ||
       line.qty <= 0
@@ -87,7 +102,7 @@ export function clearanceTerms(lines: CartLine[], offers: Map<string, Promotion>
       {
         index,
         sku: line.productId,
-        base: line.itemSaleBasePrice,
+        base,
         limit: rule.value!,
         campaign: rule.id,
         revision: rule.saleCampaign.revision,
@@ -103,13 +118,14 @@ export function clearanceAtSale(
   sale: Pick<Sale, "lines" | "subtotal" | "discount">,
   offers: Map<string, Promotion>,
   products: Product[],
+  rules: Promotion[] = [],
 ) {
   const terms = sale.lines.flatMap((line, index) => {
     const offer = offers.get(recordId(line.productId));
     if (
       !offer?.saleCampaign ||
       line.credit ||
-      line.foc ||
+      (line.foc && !reviewGift(line, rules)) ||
       line.bookingId ||
       line.bookingRef ||
       line.qty <= 0

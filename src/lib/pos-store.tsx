@@ -2246,7 +2246,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
             } else {
               const live = stateRef.current;
               const offers = itemSaleOffers(live.promotions, posDayKey(), live.stores.find(s => s.id === branchId)?.groupId, branchId);
-              const review = clearanceAtSale(input, offers, live.products);
+              const review = clearanceAtSale(input, offers, live.products, live.promotions);
               const permit = review.breaches.length ? await verifyClearance?.(sale.receiptNo, JSON.stringify(review.terms)) : undefined;
               if (review.breaches.length && !permit)
                 throw new Error("A current manager approval for this exact clearance bill is required.");
@@ -3716,6 +3716,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const upsertPromotion = useCallback(async (promotion: Promotion): Promise<CommitTarget> => {
+    if (!can("can_manage_promotions")) throw new Error("Promotion management permission is required.");
     const previous = stateRef.current.promotions.find((p) => p.id === promotion.id);
     const target = await db.commitPromotion(promotion);
     logger.log("promotion", previous ? "Promotion updated" : "Promotion created", "promotions", {
@@ -3731,7 +3732,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         : [promotion, ...s.promotions],
     }));
     return target;
-  }, []);
+  }, [can]);
 
   const saveClearanceCampaign = useCallback(async (edit: ClearanceEdit) => {
     if (!can("can_manage_promotions")) throw new Error("Promotion management permission is required.");
@@ -3758,6 +3759,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
   }, [can]);
 
   const removePromotion = useCallback(async (id: string) => {
+    if (!can("can_manage_promotions")) throw new Error("Promotion management permission is required.");
     const promotion = stateRef.current.promotions.find((p) => p.id === id);
     await db.deletePromotion(id);
     logger.log("promotion", "Promotion deleted", "promotions", {
@@ -3766,24 +3768,26 @@ export function PosProvider({ children }: { children: ReactNode }) {
       name: promotion?.name ?? null,
     });
     setState((s) => ({ ...s, promotions: s.promotions.filter((p) => p.id !== id) }));
-  }, []);
+  }, [can]);
 
   const togglePromotion = useCallback(async (id: string, active: boolean) => {
+    if (!can("can_manage_promotions")) throw new Error("Promotion management permission is required.");
     {
       const p = stateRef.current.promotions.find((x) => x.id === id);
       if (p) {
+        if (p.focInvalid) throw new Error("Check the gift settings before changing this offer.");
+        await db.commitPromotion({ ...p, active });
         logger.log("promotion", active ? "Promotion enabled" : "Promotion disabled", "promotions", {
           promotionId: id,
           name: p.name,
         });
-        await db.commitPromotion({ ...p, active });
       }
     }
     setState((s) => ({
       ...s,
       promotions: s.promotions.map((p) => (p.id === id ? { ...p, active } : p)),
     }));
-  }, []);
+  }, [can]);
 
   const writeGlobalSettings = useCallback((patch: Partial<AppSettings>) => {
     const latestGroup = settingsWriteGroup(patch as Record<string, unknown>);

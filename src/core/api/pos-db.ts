@@ -1,3 +1,4 @@
+import { giftFields, readGiftFields } from "@/lib/promotion-gifts";
 import { CLEARANCE_BUCKETS, clearanceFromBuckets } from "@/lib/clearance-campaign";
 import { productReadColumns, canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { readShiftSharing } from '@/lib/shift-sharing-policy';
@@ -403,6 +404,7 @@ const rowToPromotion = (r: Row): Promotion => normalizeUuidFields({
   valueType: num(r.discount_percent) ? "percent" : "amount",
   tierRates: (r.tier_rates ?? undefined) as Record<MemberTier, number> | undefined,
   partner: r.partner ?? undefined,
+  ...(r.promo_type === "foc_offer" ? readGiftFields(r.tier_rates) : {}),
 });
 
 export const rowToStore = (r: Row): Store => normalizeUuidFields({
@@ -456,7 +458,8 @@ const promotionToRow = (p: Promotion): Row => ({
   foc_product_id: (p.type === "item_sale" ? p.saleProductId : p.focProductId) ?? null,
   discount_percent: p.valueType === "percent" ? (p.value ?? 0) : 0,
   discount_amount: p.valueType === "amount" ? (p.value ?? 0) : 0,
-  tier_rates: p.tierRates ?? null,
+  tier_rates: p.type === "foc" ? null : p.tierRates ?? null,
+  ...giftFields(p),
   partner: p.partner?.trim() || "",
   ...(p.type === "item_sale" ? { code_scope: "item", code_cluster_id: p.codeClusterId || null } : {}),
   ...(p.type === "code" ? { code_scope: p.codeScope ?? "bill", code_cluster_id: p.codeClusterId || null } : {}),

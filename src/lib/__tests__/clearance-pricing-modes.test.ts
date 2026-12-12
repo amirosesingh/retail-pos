@@ -200,3 +200,24 @@ it("uses the advertised unit-price precision even when rounding the payment down
     clearanceApprovalPercent(bill(above), JSON.stringify(clearanceTerms(above, optional))),
   ).toBe(43);
 });
+
+it("checks gift items on clearance consistently at the register and sale commit", () => {
+  const active = offers("up_to", 30);
+  const products = [{ id: "sku", price: 100 }] as Parameters<typeof clearanceAtSale>[2];
+  const gift: Promotion = {
+    type: "foc", id: "gift", name: "Gift", active: true, focProductId: "sku",
+    focPurchase: { productId: "paid", quantity: 2, repeat: false }, focQty: 1,
+  };
+  const lines = [
+    { ...item, productId: "paid", qty: 2 },
+    { ...item, price: 0, foc: true, promoId: "gift" },
+  ];
+  const sale = { lines, subtotal: 200, discount: 0 };
+  const terms = clearanceTerms(lines, active, [gift], products);
+  const review = clearanceAtSale(sale, active, products, [gift]);
+  expect(review.terms).toEqual(terms);
+  expect(review.breaches).toEqual([{ index: 1, limit: 30, percent: 100 }]);
+  const singleSpend = { ...gift, focPurchase: undefined, minBill: 50 };
+  expect(clearanceAtSale(sale,active,products,[singleSpend]).terms).toEqual([]);
+  expect(clearanceTerms(lines,active,[singleSpend],products)).toEqual([]);
+});

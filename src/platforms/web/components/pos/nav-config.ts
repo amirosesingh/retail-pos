@@ -110,8 +110,8 @@ const originalGroups: NavGroup[] = [
         icon: Percent,
         adminOnly: true,
         flag: "can_manage_promotions",
-        keywords: "foc birthday tier threshold",
-        blurb: "FOC items, birthday and threshold offers.",
+        keywords: "clearance sale Excel FOC gift buy get free birthday tier threshold",
+        blurb: "Clearance campaigns, free items and discount rules.",
       },
       {
         to: "/promotions",

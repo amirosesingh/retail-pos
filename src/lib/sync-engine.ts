@@ -274,7 +274,7 @@ export async function runOpLive(context: string, op: SyncOp): Promise<void> {
   // error names and retry until the core row saves, exactly like the queued
   // path does, so a direct (online-first) write never fails on schema drift.
   if ((op.kind === "upsert" || op.kind === "insert") &&
-      !(op.table === "promotions" && op.rows.some(row => row.promo_type === "item_sale"))) {
+      !(op.table === "promotions" && op.rows.some(row => row.promo_type === "item_sale" || row.promo_type === "foc_offer"))) {
     const dropped: string[] = [];
     let guard = 0;
     while (res.error?.code === "PGRST204" && guard++ < 12) {

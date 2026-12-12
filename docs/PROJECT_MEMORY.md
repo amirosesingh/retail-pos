@@ -2434,3 +2434,7 @@ The main Inventory product table uses the compact Total products, Active and Arc
 The shared Beta Inventory compact totals and branch verification dialog were checked on Beta Demo Shop after #540. Draft #534 requires exact-bill approval at both authoritative writers. A passing register simulation alone is insufficient. Retain the ordinary checkout routes for sales outside active clearance campaigns. A web cashier who loses the payment response can check the original submitted receipt in the open register. After a reload, use Sales history to confirm payment. The hosted and Windows transaction paths were exercised with disposable databases. Shared Beta and installed-device acceptance require their own evidence.
 
 For per-item clearance, managers enter or import each item's maximum. The campaign editor shows a searchable catalogue and a selected-items table with distinct barcode, name and SKU columns. Cashiers see the applicable maximum and their chosen rate on the cart line.
+
+The Marketing campaign workspace follows the full-page preview, with real campaign settings, selected items, clearance approval preview and save controls. Display the existing promotion types and free-item offers for both minimum spending and qualifying purchases. Continue to use the existing marketing permission and receipt workflow.
+
+Item-based gifts have configurable buy and free quantities and may award the same product or a different one. Show the operator the difference between a single award and repeating for each full set.

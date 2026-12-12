@@ -112,45 +112,48 @@ export function ClearanceItemImport({ target, selected, limits, onAdd, onPending
   return (
     <div className="space-y-2">
       {worksheetDialog}
-      <div className="flex flex-wrap gap-2">
-        {isMobileShell() ? (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={async () => {
-              try {
-                setMessage(await saveNativeTemplate());
-              } catch {
-                setMessage("Could not save the Excel template to Documents.");
-              }
-            }}
-          >
-            Download Excel template
-          </Button>
-        ) : (
-          <Button asChild variant="outline">
-            <a href={templateUrl} download={filename}>
+      <div className="campaign-actions">
+        <h2>Campaign items</h2>
+        <div className="flex flex-wrap gap-2">
+          {isMobileShell() ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  setMessage(await saveNativeTemplate());
+                } catch {
+                  setMessage("Could not save the Excel template to Documents.");
+                }
+              }}
+            >
               Download Excel template
-            </a>
+            </Button>
+          ) : (
+            <Button asChild variant="outline">
+              <a href={templateUrl} download={filename}>
+                Download Excel template
+              </a>
+            </Button>
+          )}
+          <Button type="button" onClick={() => input.current?.click()}>
+            Import Excel
           </Button>
-        )}
-        <Button type="button" variant="outline" onClick={() => input.current?.click()}>
-          Import Excel
-        </Button>
-        <input
-          hidden
-          ref={input}
-          type="file"
-          accept=".xlsx"
-          aria-label="Clearance item workbook"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void read(file);
-          }}
-        />
+          <input
+            hidden
+            ref={input}
+            type="file"
+            accept=".xlsx"
+            aria-label="Clearance item workbook"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void read(file);
+            }}
+          />
+        </div>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-sm text-muted-foreground">
         Use Barcode, Product name and Discount. Each percentage sets the approval limit for that
         item in the selected catalogue.
       </p>
