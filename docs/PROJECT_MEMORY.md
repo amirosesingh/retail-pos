@@ -2433,6 +2433,8 @@ Clearance policy (10 December 2026): authorize a fixed published rate or a cashi
 
 The main Inventory product table uses the compact Total products, Active and Archived summary. The separate Verify catalogue totals action retains its location selector and its database results.
 
+The owner requested broader speed improvements including database reads. Limit daily report reads to verified business-day boundaries when possible and retain the wider read plus exact filter whenever the bounds are uncertain.
+
 The shared Beta Inventory compact totals and branch verification dialog were checked on Beta Demo Shop after #540. Draft #534 requires exact-bill approval at both authoritative writers. A passing register simulation alone is insufficient. Retain the ordinary checkout routes for sales outside active clearance campaigns. A web cashier who loses the payment response can check the original submitted receipt in the open register. After a reload, use Sales history to confirm payment. The hosted and Windows transaction paths were exercised with disposable databases. Shared Beta and installed-device acceptance require their own evidence.
 
 Inventory should offer profit per unit alongside margin. Export the current permitted column choices in order across the selected catalogue scope. Hiding a field also excludes it from the workbook.
