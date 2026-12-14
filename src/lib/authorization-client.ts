@@ -16,6 +16,7 @@ import {
   decideAuthorizationRequest as decideAuthorizationRequestFn,
   getAuthorizationRules as getAuthorizationRulesFn,
   listAuthorizationRequests as listAuthorizationRequestsFn,
+  listApprovalHistory as listApprovalHistoryFn,
   listAuthorizationPeople as listAuthorizationPeopleFn,
   saveAuthorizationRule as saveAuthorizationRuleFn,
   setStaffAuthorizationPin as setStaffAuthorizationPinFn,
@@ -55,6 +56,12 @@ export const submitAuthorizationRequest = (
     input.data,
     submitAuthorizationRequestFn as DirectCall,
   );
+
+export const listApprovalHistory = (
+  input: NonNullable<Parameters<typeof listApprovalHistoryFn>[0]>,
+) => callHosted<Awaited<ReturnType<typeof listApprovalHistoryFn>>>(
+  "history", input.data, listApprovalHistoryFn as DirectCall,
+);
 
 export const listAuthorizationRequests = (
   input: NonNullable<Parameters<typeof listAuthorizationRequestsFn>[0]>,
