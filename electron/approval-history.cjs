@@ -1,5 +1,19 @@
 "use strict";
 
+// Match the request decision fields displayed in approved bill history.
+// No context, credentials, routing evidence or arbitrary audit fields cross IPC.
+function requestDisplayFields(detail) {
+  const amount = value => Number.isFinite(value) ? value : null;
+  return {
+    requested_by_name: typeof detail?.requested_by_name === "string" ? detail.requested_by_name : "",
+    requested_amount: amount(detail?.requested_amount),
+    approved_amount: amount(detail?.approved_amount),
+    requester_direct_limit: amount(detail?.requester_direct_limit),
+    value_unit: ["currency", "percent", "quantity"].includes(detail?.value_unit) ? detail.value_unit : "",
+    note: typeof detail?.note === "string" ? detail.note.slice(0, 400) : "",
+  };
+}
+
 // Only used by the history dialog. Keep authorization_log outside the generic renderer allowlist.
 async function readLocalApprovalHistory({ manager, session, branch, options, trusted }) {
   const denied = () => { throw Object.assign(new Error("Approval history is unavailable for this session."), { code: "PERMISSION_DENIED" }); };
@@ -36,7 +50,8 @@ async function readLocalApprovalHistory({ manager, session, branch, options, tru
     const text = value => typeof value === "string" ? value : undefined;
     return { id: row.id, created_at: row.created_at, store_id: shop,
       authorized_by: row.authorized_by, action_key: row.action_key, mode_used: row.mode_used,
-      detail: { approved_by_name: text(detail?.approved_by_name), credential_method: text(detail?.credential_method),
+      detail: { ...(row.mode_used === "request" ? requestDisplayFields(detail) : {}),
+        approved_by_name: text(detail?.approved_by_name), credential_method: text(detail?.credential_method),
         offline: detail?.offline === true, ticket_reference: text(detail?.ticket_reference) || text(detail?.bill_no) ||
           text(detail?.receipt_no) || text(detail?.reference) || text(detail?.transaction) ||
           text(detail?.context?.bill_no) || text(detail?.context?.receipt_no) || text(detail?.context?.transaction) } };

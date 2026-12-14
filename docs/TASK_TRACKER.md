@@ -11592,6 +11592,10 @@ The live Beta test on 140916c0 confirmed delivery, withdrawal and no stock effec
 
 The proposed fix separates paged requester records from decisions, aligns the Bill history shortcut, reconciles assigned badges on verified queue changes and distinguishes disabled POS sessions from rejected credentials. Keep legacy product permissions as configured. Isolated checks covered own cancellations, duplicates, audit, private actions and denied routes at widths 390, 800 and 1440. Deployed Beta retesting and account cleanup are still required before the production draft.
 
+### 14 December — Windows approved bill display
+
+The owner wants the same Details experience on the supported layouts. In the local approval reader, preserve only the recorded request fields used by the authorized decision dialog. Check a zero grant, missing fields, private audit exclusions, access revocation and separate reviewer and administrator pagination in disposable SQL Server. Verify together with the reviewed screen changes. No installation or new local privileges.
+
 ### 14 December — Cashier verification and transfer labels
 
 Beta #563 passed the full 9,338 tests and deployed web checks. The temporary cashier at Synthetic beta store A received the intended Inventory access, denied Receipts and Marketing routes and private requester history at 390, 800 and 1440 pixels. One marked request reached the administrator and the badge. Withdrawal cleared both queues, showed both own cancellations and preserved five products, 62 units, one transfer and two sales. The temporary account is disabled with zero active POS or Auth sessions. Staff verification loaded without the previous warning.
