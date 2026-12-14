@@ -58,7 +58,6 @@ import { sameBranchId } from "@/lib/branch-id";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { Switch } from "@/components/ui/switch";
 import { downloadInventoryTemplate } from "@/lib/inventory-import-template";
-import { BulkImportDialog } from "@/platforms/web/components/pos/BulkImportDialog";
 import { MergeProductsDialog } from "@/platforms/web/components/pos/MergeProductsDialog";
 import { loadProductMergeClient } from "@/lib/stock-history-product-merge-browser";
 import type { StockHistoryProductMergeRequest } from "@/lib/stock-history-product-merge";
@@ -104,6 +103,35 @@ import { InventoryDatabaseCatalogue } from "@/platforms/web/components/pos/Inven
 import { catalogueCountLocations } from "@/lib/inventory-catalogue-locations";
 import { totalUnitCost } from "@/lib/total-unit-cost";
 import { TotalUnitCostDialog } from "@/platforms/web/components/pos/TotalUnitCostDialog";
+
+// The spreadsheet reader is large. Load it only when an authorized operator
+// opens Import, and let a cancelled or failed download be retried from the menu.
+const loadImporter = () => import("@/platforms/web/components/pos/BulkImportDialog");
+
+function InventoryImportDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+  const [module, setModule] = useState<Awaited<ReturnType<typeof loadImporter>> | null>(null);
+  useEffect(() => {
+    let current = true;
+    void loadImporter().then(
+      loaded => { if (current) setModule(loaded); },
+      error => {
+        if (!current) return;
+        onOpenChange(false);
+        notifyError(error, "Loading Excel import");
+      },
+    );
+    return () => { current = false; };
+  }, [onOpenChange]);
+  if (module) return <module.BulkImportDialog open onOpenChange={onOpenChange} />;
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Loading Excel import…</DialogTitle></DialogHeader>
+        <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export const Route = createFileRoute("/inventory")({
   head: () => ({
@@ -440,9 +468,10 @@ function InventoryPage() {
   const lowStockCount = useMemo(() => catalogProducts.filter(product => isLowStock(stockAt(product, currentStore.id), product.reorderLevel)).length, [catalogProducts, currentStore.id]);
   const negativeProducts = useMemo(() => negativeStockProducts(catalogProducts, currentStore.id, catalogueVisible), [catalogProducts, currentStore.id, catalogueVisible]);
   const negativePager = usePagination(negativeProducts, 10);
-  const negativeWarningCount = searchingBothViews || allProducts
+  const negativeWarningCount = useMemo(() => searchingBothViews || allProducts
     ? rows.filter(product => stockAt(product, currentStore.id) < 0).length
-    : (showArchived ? branchCounts.negative : 0);
+    : (showArchived ? branchCounts.negative : 0),
+  [searchingBothViews, allProducts, rows, currentStore.id, showArchived, branchCounts.negative]);
   const metrics = useMemo(
     () => inventoryMetrics(catalogProducts, currentStore.id),
     [catalogProducts, currentStore.id],
@@ -1501,7 +1530,7 @@ function InventoryPage() {
           />
         </div>
       </div>
-      {canBulk && <BulkImportDialog open={importOpen} onOpenChange={setImportOpen} />}
+      {canBulk && importOpen && <InventoryImportDialog onOpenChange={setImportOpen} />}
       {canMerge && (
         <MergeProductsDialog
           open={mergeOpen}

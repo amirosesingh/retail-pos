@@ -4,6 +4,10 @@ import { currentBranchStockColumnQuantity, inventoryColumnsMatch } from "../inve
 import { branchInventoryArchived } from "../inventory-branch-view";
 import { displayedStockQuantity } from "../stock-quantity-display";
 describe("Inventory column filtering", () => {
+  it("matches the normalized filters even with irregular headings", () => {
+    const filters = { "  Other   stores  ": "1", "Price ": " ", "  Margin": "0", "Stock ·  HC": "-1" };
+    expect(inventoryColumnsMatch({ "Other stores": "1", Margin: "10%", "Stock · HC": "-1 in stock" }, filters)).toBe(true);
+  });
   it("matches the actual JSX heading's extra spaces without skipping stock filtering", () => {
     const rows = [1, 2, 10, -1, 0].map(qty => ({ "Stock · HC": `${qty} in stock` }));
     expect(rows.filter(row => inventoryColumnsMatch(row, { "Stock ·  HC": "2" }))).toEqual([{ "Stock · HC": "2 in stock" }]);
