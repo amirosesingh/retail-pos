@@ -1,3 +1,4 @@
+import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
 import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -127,6 +128,14 @@ export function ApprovalHistoryDialog({
       if (current === generation.current) setBusy(false);
     }
   }
+  const history=useListSearch(loaded===identity?rows:[],{
+    "Bill or ticket": r=>r.reference,
+    Shop:r=>r.store_id?branchDisplayName(stores,r.store_id):"All branches",
+    "Approved by":r=>r.name,
+    Action:r=>AUTH_ACTION_LABEL[String(r.action_key)]??String(r.action_key).replaceAll("_"," "),
+    Date:r=>formatDateTime(new Date(r.created_at)),
+    Method:r=>[r.method,r.offline?"Offline":"Online"],
+  },{name:"Approval history",scope:identity+String(open),hint:"loaded approvals"});
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-3xl">
@@ -151,16 +160,17 @@ export function ApprovalHistoryDialog({
             {error}
           </p>
         )}
-        <Table>
+        {history.controls}
+        <Table clientDataControls={false}>
           <TableHeader>
             <TableRow>
               {["Bill or ticket", "Shop", "Approved by", "Action"].map((title) => (
-                <TableHead key={title}>{title}</TableHead>
+                <TableHead key={title}><span className="list-heading">{title}{history.lens(title)}</span></TableHead>
               ))}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {loaded === identity && rows.map((row) => {
+            {loaded === identity && history.results.map((row) => {
               return (
                 <TableRow key={String(row.id)}>
                   <TableCell>
@@ -184,10 +194,10 @@ export function ApprovalHistoryDialog({
                 </TableRow>
               );
             })}
-            {!error && (!rows.length || loaded !== identity) && (
+            {!error && (!history.results.length || loaded !== identity) && (
               <TableRow>
                 <TableCell colSpan={4} className="text-center text-muted-foreground">
-                  {busy ? "Loading…" : "No completed approvals in this scope."}
+                  {busy ? "Loading…" : history.active ? "No matches in loaded approvals." : "No completed approvals in this scope."}
                 </TableCell>
               </TableRow>
             )}

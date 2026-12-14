@@ -1,11 +1,12 @@
+import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
 import { useReportSales } from "@/lib/use-report-sales";
 import { useViewedBranchShift } from "@/lib/use-viewed-branch-shift";
 import { posDayKey as storeDay } from "@/lib/time-zone";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
-import { branchReceiptHistory, filterReceipts, inspectedReceipt, latestReceiptShift, receiptMatchesShift } from "@/lib/receipt-history";
+import { branchReceiptHistory, inspectedReceipt, latestReceiptShift, receiptMatchesShift } from "@/lib/receipt-history";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Ban, Printer, ScrollText, Search, Wallet, Wrench } from "lucide-react";
+import { Ban, Printer, ScrollText, Wallet, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { notifyError } from "@/lib/notify";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
@@ -101,7 +102,6 @@ function ReceiptVault() {
   const receiptShift = viewedShift.shift ?? (viewedShift.checked ? latestReceiptShift(state.shifts, currentStore.id) : null);
   const { requirePermission } = useUserPermissions();
   const { authorize, rules: authorizationRules } = useManagerGate();
-  const [query, setQuery] = useState("");
   /** Cashiers land on their own shift; anything older needs a date range. */
   const [scope, setScope] = useState<"shift" | "range" | "all">("shift");
   const [fromDate, setFromDate] = useState(() => storeDay());
@@ -245,7 +245,26 @@ function ReceiptVault() {
     return true;
   }), [scope, periodSales, receiptShift?.id, rangeValid, fromDate, toDate]);
 
-  const rows = useMemo(() => filterReceipts(scoped, query), [scoped, query]);
+  const search = useListSearch(scoped, {
+    Receipt: sale => sale.receiptNo,
+    "Date and time": sale => posDisplayDateTime(new Date(sale.createdAt)),
+    Cashier: sale => sale.cashier,
+    Item: sale => sale.lines.map(line=>line.name),
+    Items: sale => sale.lines.length,
+    Payment: sale => sale.method.replaceAll("_"," "),
+    Total: sale => sale.total,
+    Status: sale => [sale.refunded?"Refunded":"",sale.correctedAt?"Corrected":"",cloudHistory.has(sale.id)?"Cloud history":""].filter(Boolean),
+    "Sale ID": sale => sale.id,
+    "Transaction ID": sale => sale.clientTxnId,
+  }, {
+    name:"Receipts",scope:JSON.stringify([user?.staffId,user?.permissions,currentStore.id]),
+    hint:scope==="all"&&!exhausted?"loaded receipts":"receipts",
+    exactFields:["Receipt","Sale ID","Transaction ID"],
+    exactInGlobal:["Sale ID","Transaction ID"],
+    onChange:()=>{lookupEpoch.current++},onEnter:()=>void searchExact()
+  });
+  const query = search.exact;
+  const rows = search.results;
   const selected = inspectedReceipt(scoped, selectedId);
   const inspect = useCallback((id: string) => {
     lookupEpoch.current++;
@@ -520,11 +539,11 @@ function ReceiptVault() {
                 const sale = rowToSale({ ...receipt.sale, sale_items: receipt.items });
                 setOlder(previous => [sale, ...previous.filter(existing => existing.id !== sale.id)]);
                 setCloudHistory(previous => new Set(previous).add(sale.id));
-                setQuery("");
+                search.reset();
                 setSelectedId(sale.id);
                 setScope("all");
               } else {
-                setQuery(result.receiptNo);
+                search.reset(result.receiptNo);
                 toast.info("Use Find exact to load the saved historical bill from cloud history.");
               }
             }} />
@@ -532,24 +551,13 @@ function ReceiptVault() {
         </header>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <div className="flex min-w-0 flex-1 basis-72 gap-2">
-            <div className="relative min-w-0 flex-1">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={query}
-                onChange={(e) => { lookupEpoch.current++; setQuery(e.target.value); }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void searchExact(); }
-                }}
-                type="search"
-                aria-label="Search by receipt number, sale ID, transaction ID, cashier or item"
-                placeholder="Receipt, ID, cashier or item"
-                className="w-full rounded-lg bg-card pl-9"
-              />
+          <div className="flex min-w-0 flex-1 basis-96 flex-wrap gap-2">
+            <div className="relative min-w-0 flex-[1_1_18rem]">
+              {search.controls}
             </div>
             <Button
               variant="outline"
-              disabled={findingExact || !query.trim()}
+              title="Enter one receipt number, sale ID or transaction ID to look up the full branch history" disabled={findingExact || !query.trim()}
               onClick={() => void searchExact()}
             >
               {findingExact ? "Finding…" : "Find exact"}
@@ -627,14 +635,15 @@ function ReceiptVault() {
         {(scope === "all" ? historyError : rangeHistory.error) && <p role="alert" className="text-sm text-destructive">{scope === "all" ? historyError : rangeHistory.error}</p>}
 
         <ReceiptHistoryList
-          key={JSON.stringify([currentStore.id, scope, periodFrom, periodTo, query])}
+          key={JSON.stringify([currentStore.id, scope, periodFrom, periodTo, search.key])}
+          lens={search.lens}
           rows={rows}
           cloudHistory={cloudHistory}
           onSelect={inspect}
           hasOlder={scope === "all" && !exhausted}
           loading={scope === "all" ? loadingOlder : rangeHistory.loading}
           onLoadOlder={() => void loadOlder()}
-          empty={scope === "shift" && !query.trim()
+          empty={scope === "shift" && !search.active
             ? "No receipts on this branch's selected shift."
             : "No receipts match this filter."}
         />

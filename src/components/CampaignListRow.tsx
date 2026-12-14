@@ -17,7 +17,7 @@ interface Props {
   invalidAction?: ReactNode;
 }
 
-function status(rule: Promotion, now: number) {
+export function campaignState(rule: Promotion, now: number) {
   if (rule.focInvalid) return "Needs review";
   if (!rule.active) return "Paused";
   const campaign = rule.saleCampaign;
@@ -33,6 +33,14 @@ function status(rule: Promotion, now: number) {
   return "Active";
 }
 
+export function campaignSchedule(rule: Promotion) {
+  const campaign=rule.saleCampaign;
+  const start=campaign?campaign.startsAt:rule.startDate;
+  const end=campaign?campaign.endsAt:rule.endDate;
+  const display=campaign?formatDateTime:formatDate;
+  return [start?display(start):"Immediate start",end?display(end):"No end time"];
+}
+
 export function CampaignListRow({
   rule,
   now,
@@ -46,10 +54,6 @@ export function CampaignListRow({
   invalidAction,
 }: Props) {
   const title = rule.name || "Untitled rule";
-  const campaign = rule.saleCampaign;
-  const start = campaign ? campaign.startsAt : rule.startDate;
-  const end = campaign ? campaign.endsAt : rule.endDate;
-  const display = campaign ? formatDateTime : formatDate;
   return (
     <article
       aria-label={title}
@@ -67,7 +71,7 @@ export function CampaignListRow({
         {details && <div className="text-sm">{details}</div>}
         {showDates && (
           <div className="text-xs text-muted-foreground">
-            {start ? display(start) : "Immediate start"} — {end ? display(end) : "No end time"}
+            {campaignSchedule(rule).join(" — ")}
           </div>
         )}
       </div>
@@ -75,7 +79,7 @@ export function CampaignListRow({
         {showStatus && (
           <>
             <span className="text-sm" aria-live="polite">
-              {status(rule, now)}
+              {campaignState(rule, now)}
             </span>
             <Switch
               checked={rule.active}

@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { ChevronRight, ReceiptText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,8 +47,9 @@ const ReceiptRow = memo(function ReceiptRow({ sale, cloud, onSelect }: {
 });
 
 // Reveal known rows locally. Only the explicit history button may fetch a database page.
-export function ReceiptHistoryList({ rows, cloudHistory, onSelect, hasOlder, loading, onLoadOlder, empty }: {
+export function ReceiptHistoryList({ rows, lens, cloudHistory, onSelect, hasOlder, loading, onLoadOlder, empty }: {
   rows: Sale[];
+  lens:(label:string)=>ReactNode;
   cloudHistory: ReadonlySet<string>;
   onSelect: (id: string) => void;
   hasOlder: boolean;
@@ -61,8 +62,8 @@ export function ReceiptHistoryList({ rows, cloudHistory, onSelect, hasOlder, loa
   const reveal = () => setLimit(current => current + batch);
   return (
     <section aria-label="Receipts" className="@container flex min-h-48 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground">
-      <div className={columns + " hidden shrink-0 border-b bg-muted/50 py-2.5 text-xs font-medium text-muted-foreground @3xl:grid"} aria-hidden>
-        <span>Receipt</span><span>Date and time</span><span>Cashier · Items</span><span>Payment</span><span className="text-right">Total</span>
+      <div className={columns + " hidden shrink-0 border-b bg-muted/50 py-2.5 text-xs font-medium text-muted-foreground @3xl:grid"}>
+        {["Receipt","Date and time","Cashier","Payment","Total"].map(label=><span key={label} className={"list-heading"+(label==="Total"?" justify-end":"")}>{label}{lens(label)}</span>)}
       </div>
       <div tabIndex={0} role="region" aria-label="Receipt list" aria-busy={loading}
         className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"

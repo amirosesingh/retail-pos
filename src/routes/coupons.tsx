@@ -1,3 +1,6 @@
+import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
+import { catalogColumnPositions, tableColumnHidden } from "@/lib/table-column-policy";
+import { usePersonalAppearance } from "@/lib/personal-appearance";
 import { copyText } from "@/platform-config/clipboard";
 import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { keepExistingMarketingOption, marketingSelectionError } from "@/lib/marketing-catalogue";
@@ -101,7 +104,7 @@ const toCountOrNull = (v: string): number | null => {
 };
 
 function CouponsPage() {
-  const { can, user } = useAuth();
+  const { can, user, isAdmin } = useAuth();
   const { state } = usePos();
   const mayManage = can("can_manage_promotions");
   const [tab, setTab] = useState("campaigns");
@@ -238,6 +241,25 @@ function CouponsPage() {
     }
   };
 
+  const {profile}=usePersonalAppearance();
+  const campaignTable="routes/coupons#1";
+  const selectors:Record<string,(c:Campaign)=>string[]|string|number>={
+    Campaign:c=>[c.name,c.slug],
+    Discount:c=>[discountLabel(c),scopeLabel(c)],
+    Validity:c=>[c.startsAt?posDisplayDate(new Date(c.startsAt)):"Now",c.expiresAt?posDisplayDate(new Date(c.expiresAt)):"No end"],
+    Claimed:c=>c.claimsCount,
+    Redeemed:c=>counts.get(c.id)?.redeemed??0,
+    Status:c=>[campaignStatus(c),c.isWelcome?"Welcome":""].filter(Boolean),
+  };
+  const positions=catalogColumnPositions(campaignTable,[...Object.keys(selectors),"Actions"]);
+  const allowed=Object.entries(selectors).filter((_,index)=>{
+    const position=positions[index];
+    return index===0 || (!profile.tableViews[campaignTable]?.includes(position)&&!tableColumnHidden(
+      (state.settings.visibility?.hidden??{}) as Record<string,string[]>,campaignTable,position,
+      isAdmin?"admin":user?.metaRole??user?.role??null,user?.staffId??null,user?.permissions));
+  });
+  const list=useListSearch(campaigns,Object.fromEntries(allowed),{name:"Coupon campaigns",scope:JSON.stringify([user?.staffId,user?.permissions,state.currentStoreId])});
+
   if (!can("can_manage_promotions")) {
     return (
       <AppShell>
@@ -300,6 +322,9 @@ function CouponsPage() {
               </p>
             </div>
           ) : (
+            <div className="space-y-3">
+            {list.controls}
+            {!list.results.length&&<p role="status" className="text-sm text-muted-foreground">No matching coupon campaigns.</p>}
             <Table tableId="routes/coupons#1">
               <TableHeader>
                 <TableRow>
@@ -313,7 +338,7 @@ function CouponsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {campaigns.map((c) => {
+                {list.results.map((c) => {
                   const stat = campaignStatus(c);
                   const tally = counts.get(c.id) ?? { issued: 0, redeemed: 0 };
                   return (
@@ -384,7 +409,7 @@ function CouponsPage() {
                   );
                 })}
               </TableBody>
-            </Table>
+            </Table></div>
           )}
         </div>
           </TabsContent>
