@@ -1,6 +1,6 @@
 import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
 import { useAuth } from "@/lib/pos-auth";
-import { ApprovalHistoryDialog } from "@/platforms/web/components/pos/ApprovalHistoryDialog";
+import { ApprovalHistoryPanel } from "@/platforms/web/components/pos/ApprovalHistoryPanel";
 import { Table } from "@/components/ui/table";
 import { reconcileLiveRows } from "@/lib/live-state";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
@@ -16,7 +16,7 @@ import { ApprovalDiscountReview } from "@/platforms/web/components/pos/ApprovalD
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Clock3, Eye, RefreshCw, X } from "lucide-react";
+import { Check, Clock3, Eye, Percent, ReceiptText, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
@@ -160,7 +160,9 @@ function ApprovalsPage() {
   const [rows, setRows] = useState<AuthorizationRequest[]>([]);
   const [me, setMe] = useState<{ id: string; role: string; canAccessAllBranches?: boolean; branchId?: string } | null>(null);
   const [namedWakeProject, setNamedWakeProject] = useState<string>();
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [showBills, setShowBills] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [requestType, setRequestType] = useState("all");
   const [allBranches, setAllBranches] = useState(false);
   const scopeDefaultedFor = useRef<string | null>(null);
   const [status, setStatus] = useState<AuthorizationRequest["status"] | "all">("pending");
@@ -208,7 +210,7 @@ function ApprovalsPage() {
       if (res.ok) {
         loadedScope.current = scope;
         setRows(previous => reconcileLiveRows(previous, Array.isArray(res.requests) ? res.requests as AuthorizationRequest[] : []));
-      } else { setRows([]); setHistoryOpen(false); }
+      } else { setRows([]); setShowBills(false); }
       const nextMe = res.ok ? (res.me ?? null) : null;
       setMe(nextMe);
       setNamedWakeProject(res.ok ? res.namedWakeProject : undefined);
@@ -338,7 +340,10 @@ function ApprovalsPage() {
   const isMine=(row:AuthorizationRequest)=>!!me && row.requestedBy.toLowerCase()===me.id.toLowerCase();
   const shop=(row:AuthorizationRequest)=>approvalBranchLabel(row.storeId,pos?.state.stores??[]);
   const action=(row:AuthorizationRequest)=>AUTH_ACTION_LABEL[row.actionKey]??row.actionKey;
-  const queue=useListSearch(mineOnly?rows.filter(isMine):rows,{
+  const inHistory = showBills || (!mineOnly && status !== "pending");
+  const visibleRows = mineOnly ? rows.filter(isMine) : rows;
+  const types = Array.from(new Set(visibleRows.map(action))).sort();
+  const queue=useListSearch(requestType === "all" ? visibleRows : visibleRows.filter(r=>action(r)===requestType),{
     Request: r=>[action(r),approvalReference(r)],
     "Bill number":requestBillNumber,
     Item: r=>r.snapshot?.lines?.map(line=>line.name),
@@ -348,12 +353,19 @@ function ApprovalsPage() {
     "After discount":r=>approvalOutcome(r).after,
     Reviewer:r=>r.decidedByName,
     Date:r=>posDisplayDateTime(new Date(r.createdAt)),
-  },{name:"Requests",scope:JSON.stringify([storeId,me?.id,allBranches]),hint:"on this page"});
+  },{name:"Requests",scope:JSON.stringify([storeId,me?.id,allBranches,mineOnly,status,showBills]),hint:"on this page"});
+  function selectQueue(next: typeof status | "bills", mine = false) {
+    setShowBills(next === "bills");
+    setMineOnly(mine);
+    setRequestType("all");
+    setStatus(next === "bills" ? "pending" : next);
+    setPage(1);
+    setOpenRequestId(null);
+  }
   const tabClass="min-h-11 shrink-0 border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-primary";
   const rowLayout="grid min-w-0 items-center gap-3 px-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_auto]";
   return (
     <AppShell>
-      <ApprovalHistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} storeId={me?.branchId || storeId} stores={pos?.state.stores ?? []} allBranches={allBranches && me?.canAccessAllBranches === true} />
       <div className="pos-page-container">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -368,41 +380,50 @@ function ApprovalsPage() {
               <Switch
                 id="all-branches"
                 checked={allBranches}
-                onCheckedChange={value => { setAllBranches(value); setPage(1); }}
+                onCheckedChange={value => { setAllBranches(value); setPage(1); setRequestType("all"); setOpenRequestId(null); }}
                 disabled={!me?.canAccessAllBranches}
               />
               <Label htmlFor="all-branches" className="text-xs">
                 All branches
               </Label>
             </div>
-            <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+            <Button variant="outline" size="sm" onClick={() => { if(showBills) setHistoryRevision(r=>r+1); else void load(); }} disabled={loading&&!showBills}>
               <RefreshCw className={`mr-1 size-4 ${loading ? "animate-spin" : ""}`} /> Refresh
             </Button>
           </div>
         </header>
 
         <section className="min-w-0 overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-sm">
-        <div className="flex max-w-full items-center gap-1 overflow-x-auto border-b px-2">
-          <button className={tabClass} aria-pressed={status==="pending"&&!mineOnly} onClick={()=>{setMineOnly(false);setStatus("pending");setPage(1)}}>Pending</button>
-          <button className={tabClass} aria-pressed={mineOnly} onClick={()=>{setMineOnly(true);setStatus("pending");setPage(1)}}>My requests</button>
-          <button className={tabClass} aria-label="Approval history" onClick={()=>setHistoryOpen(true)}>History</button>
-        </div>
-        <div className="flex flex-wrap items-start gap-3 border-b p-3">
-          <div className="min-w-0 flex-[1_1_22rem]">{queue.controls}</div>
-          <div className="space-y-1">
-            <Label className="sr-only" htmlFor="approval-status">Status</Label>
-            <Select value={status} onValueChange={value => {
-              setMineOnly(false);setStatus(value as typeof status); setPage(1); setOpenRequestId(null);
-            }}>
-              <SelectTrigger id="approval-status" className="w-44"><SelectValue /></SelectTrigger>
+        <div className="flex flex-wrap items-center justify-between gap-1 border-b px-2">
+          <div role="group" aria-label="Approval lists" className="flex max-w-full items-center gap-1 overflow-x-auto">
+            <button className={tabClass} aria-pressed={!inHistory&&!mineOnly} onClick={()=>selectQueue("pending")}>Pending</button>
+            <button className={tabClass} aria-pressed={mineOnly} onClick={()=>selectQueue("pending",true)}>My requests</button>
+            <button className={tabClass} aria-label="Approval history" aria-pressed={inHistory} onClick={()=>selectQueue("bills")}>History</button>
+          </div>
+          {(inHistory || mineOnly) && (
+            <Select value={showBills?"bills":status} onValueChange={value=>selectQueue(value as typeof status | "bills",mineOnly)}>
+              <SelectTrigger aria-label="Request status" className="my-1 w-48"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {(["pending", "approved", "rejected", "expired", "cancelled", "all"] as const).map(value =>
-                  <SelectItem key={value} value={value}>{value === "all" ? "All statuses" : value[0].toUpperCase() + value.slice(1)}</SelectItem>,
+                {mineOnly?<SelectItem value="pending">Pending</SelectItem>:<SelectItem value="bills">Approved bills</SelectItem>}
+                {(["approved", "rejected", "expired", "cancelled", "all"] as const).map(value =>
+                  <SelectItem key={value} value={value}>{value === "all" ? "All statuses" : value === "approved" ? "Approved requests" : value[0].toUpperCase()+value.slice(1)}</SelectItem>,
                 )}
               </SelectContent>
             </Select>
-          </div>
-
+          )}
+        </div>
+        {showBills ? (
+          <ApprovalHistoryPanel revision={historyRevision} storeId={me?.branchId || storeId} stores={pos?.state.stores ?? []} allBranches={allBranches && me?.canAccessAllBranches === true} />
+        ) : (<>
+        <div className="flex flex-wrap items-start gap-3 border-b p-3">
+          <div className="min-w-0 flex-[1_1_22rem]">{queue.controls}</div>
+          <Select value={requestType} onValueChange={setRequestType}>
+            <SelectTrigger aria-label="Request type on this page" className="w-full sm:w-48"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All types</SelectItem>
+              {Array.from(new Set(requestType==="all"?types:[requestType,...types])).map(type=><SelectItem key={type} value={type}>{type}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </div>
 
         {error ? (
@@ -416,22 +437,24 @@ function ApprovalsPage() {
             <CardContent className="flex flex-col items-center gap-2 px-4 py-8 text-center sm:py-10">
               <span className="mb-1 grid size-10 place-items-center rounded-full bg-muted"><Clock3 className="size-5 text-muted-foreground" /></span>
               <p className="text-sm font-medium">
-                {queue.active || mineOnly ? "No matches on this page" : status === "pending" ? "No pending approval requests" : `No ${status === "all" ? "approval" : status} requests`}
+                {queue.active || mineOnly || requestType !== "all" ? "No matches on this page" : status === "pending" ? "No pending approval requests" : `No ${status === "all" ? "approval" : status} requests`}
               </p>
               <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                {queue.active || mineOnly ? "Adjust the filters or check another page." : status === "pending" ? "New requests for this branch scope will appear here automatically." : "Try another status or branch scope to view other requests."}
+                {queue.active || mineOnly || requestType !== "all" ? "Adjust the filters or check another page." : status === "pending" ? "New requests for this branch scope will appear here automatically." : "Try another status or branch scope to view other requests."}
               </p>
             </CardContent>
           </Card>
         ) : null}
 
-        <div className={rowLayout+" hidden border-b bg-muted/50 py-2 text-xs font-medium text-muted-foreground lg:grid"}>
+        {!!queue.results.length && <div className={rowLayout+" hidden border-b bg-muted/50 py-2 text-xs font-medium text-muted-foreground lg:grid"}>
           {["Request","Requested by","Requested","Date"].map(label=><span key={label} className="list-heading">{label}{queue.lens(label)}</span>)}
           <span className="w-24 text-right">Details</span>
-        </div>
+        </div>}
         <div role="region" aria-label="Approval requests" tabIndex={queue.results.length ? 0 : undefined} className="max-h-[65dvh] divide-y overflow-y-auto overscroll-contain">
         {queue.results.map((row) => {
           const mine = isMine(row);
+          const Icon = row.actionKey === "discount_over_limit" ? Percent : ReceiptText;
+          const items = row.snapshot?.lines?.map(line=>line.name).filter(Boolean) ?? [];
           const reviewing = openRequestId === row.id;
           const discounts = reviewing ? ticketDiscounts(row.payload) : [];
           const payload = reviewing ? approvalDisplayFields(row.payload ?? {}) : [];
@@ -444,10 +467,13 @@ function ApprovalsPage() {
                 onOpenChange={(open) => setOpenRequestId(open ? row.id : null)}
               >
                 <article className={rowLayout+" grid-cols-2 py-4 text-sm hover:bg-primary/5 [&>*]:min-w-0 [&>*]:[overflow-wrap:anywhere]"}>
-                  <div className="col-span-2 lg:col-span-1">
-                    <p className="font-semibold">{action(row)}</p>
-                    <p className="text-xs text-muted-foreground">{requestBillNumber(row)} · {approvalReference(row)}</p>
-                    {row.reason&&<p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{row.reason}</p>}
+                  <div className="col-span-2 flex items-center gap-3 lg:col-span-1">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Icon className="size-4" aria-hidden/></span>
+                    <div className="min-w-0">
+                      <p className="font-semibold">{action(row)}</p>
+                      <p className="line-clamp-2 text-xs text-muted-foreground">{requestBillNumber(row)} · {items.length ? items.slice(0,2).join(" + ")+(items.length>2?" + "+(items.length-2):"") : approvalReference(row)}</p>
+                      {!items.length&&row.reason&&<p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{row.reason}</p>}
+                    </div>
                   </div>
                   <div><p className="font-medium">{row.requestedByName || "Staff member"}</p>
                     <p className="text-xs text-muted-foreground">{shop(row)}</p>
@@ -724,8 +750,7 @@ function ApprovalsPage() {
         })}
         </div>
 
-        </section>
-        <div className="flex flex-col gap-3 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between" aria-label="Approval pagination">
+        <div className="flex flex-col gap-3 border-t p-3 sm:flex-row sm:items-center sm:justify-between" aria-label="Approval pagination">
           <div className="flex items-center gap-2">
             <Label htmlFor="approval-page-size">Requests per page</Label>
             <Select value={String(pageSize)} onValueChange={value => { setPageSize(Number(value)); setPage(1); }}>
@@ -739,6 +764,8 @@ function ApprovalsPage() {
             <Button variant="outline" size="sm" disabled={loading || !hasMore} onClick={() => setPage(value => value + 1)}>Next</Button>
           </div>
         </div>
+        </>)}
+        </section>
       </div>
     </AppShell>
   );

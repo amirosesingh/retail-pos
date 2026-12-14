@@ -245,7 +245,7 @@ function Promotions() {
     ...(fields.configuration?{Offer:(p:Promotion)=>summary(p)}:{}),
     ...(fields.dates?{Schedule:campaignSchedule}:{}),
     ...(fields.status?{Status:(p:Promotion)=>campaignState(p,now)}:{}),
-  },{name:"Promotion rules",scope:JSON.stringify([ownBranch,currentStore.id,user?.staffId,user?.permissions])});
+  },{name:"Promotion rules",collapsible:true,scope:JSON.stringify([ownBranch,currentStore.id,user?.staffId,user?.permissions])});
 
   if (!can("can_manage_promotions")) {
     return (
@@ -269,10 +269,10 @@ function Promotions() {
             <div className="space-y-1">
               <p className="text-sm text-muted-foreground">Marketing</p>
               <h1>Promotions & discounts</h1>
-              <p className="text-sm text-muted-foreground">
+              {!!allRules.length && <p className="text-sm text-muted-foreground">
                 {allRules.filter((p) => isLive(p, new Date(now))).length} live · {allRules.length}{" "}
                 configured
-              </p>
+              </p>}
             </div>
             {visibleRoute("/coupons") && (
               <Button asChild variant="outline">
@@ -290,14 +290,7 @@ function Promotions() {
             now={now}
             draft={clearance}
             setDraft={setClearance}
-          />
-        )}
-        {!editorId && (
-          <section className="campaign-card space-y-3" aria-label="Promotion rules">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2>Promotion rules</h2>
-              <div className="flex flex-wrap items-center gap-2">
-                {!!rules.length && fields.controls}
+          >
                 <Button
                   type="button"
                   disabled={saving || updating}
@@ -307,9 +300,7 @@ function Promotions() {
                 >
                   {chooseType ? "Close choices" : "Create new promotion rule"}
                 </Button>
-              </div>
-            </div>
-            <div id="promotion-types" hidden={!chooseType}>
+            <div id="promotion-types" className="w-full basis-full" hidden={!chooseType}>
               {chooseType && (
                 <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
                   {shortcuts.map(([type, title, help, itemGift]) => {
@@ -345,8 +336,19 @@ function Promotions() {
                 </div>
               )}
             </div>
-            {!!rules.length&&ruleList.controls}
-            {ruleList.active&&!!rules.length&&!ruleList.results.length&&<p role="status" className="text-sm text-muted-foreground">No matching promotion rules.</p>}
+          </ClearanceCampaigns>
+        )}
+        {!editorId && rules.length > 0 && (
+          <section className="campaign-card space-y-3" aria-label="Promotion rules">
+            <div className="campaign-actions">
+              <h2>Promotion rules</h2>
+              <div className="flex items-center gap-2">
+                {fields.controls}
+                {ruleList.toggle}
+              </div>
+            </div>
+            {ruleList.controls}
+            {ruleList.active&&!ruleList.results.length&&<p role="status" className="text-sm text-muted-foreground">No matching promotion rules.</p>}
             {ruleList.results.map((p) => (
               <CampaignListRow
                 key={p.id}

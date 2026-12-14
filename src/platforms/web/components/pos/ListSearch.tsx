@@ -1,5 +1,5 @@
-import { useRef, useState, type KeyboardEvent } from "react";
-import { Search } from "lucide-react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { Search, X } from "lucide-react";
 import {
   activeTerms,
   allFields,
@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 
 type Options = {
   scope: string;
+  collapsible?: boolean;
   name: string;
   hint?: string;
   onChange?: () => void;
@@ -25,10 +26,21 @@ type Options = {
 
 export function useListSearch<T>(rows: T[], columns: ListColumns<T>, options: Options) {
   const labels = Object.keys(columns);
-  const scope = JSON.stringify([options.scope, labels]);
+  const collapsible = options.collapsible === true;
+  const scope = JSON.stringify([options.scope, labels, collapsible && rows.length === 0]);
+  const controlsId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState(() => ({ scope, field: allFields, state: emptySearch() }));
-  const current = draft.scope === scope ? draft : { scope, field: allFields, state: emptySearch() };
+  const [draft, setDraft] = useState(() => ({
+    scope,
+    field: allFields,
+    state: emptySearch(),
+    expanded: false,
+  }));
+  const current =
+    draft.scope === scope
+      ? draft
+      : { scope, field: allFields, state: emptySearch(), expanded: false };
   if (draft.scope !== scope) setDraft(current);
   const { field } = current;
   const state = allowedSearch(current.state, labels);
@@ -41,7 +53,7 @@ export function useListSearch<T>(rows: T[], columns: ListColumns<T>, options: Op
     options.onChange?.();
     const next = emptySearch();
     if (text) next.terms[allFields] = { op: "contains", value: text, end: "" };
-    setDraft({ scope, field: allFields, state: next });
+    setDraft({ scope, field: allFields, state: next, expanded: current.expanded });
   };
   const active = activeTerms(state);
   const issue = active.find(([, q]) => searchError(q));
@@ -68,8 +80,54 @@ export function useListSearch<T>(rows: T[], columns: ListColumns<T>, options: Op
       options.onEnter();
     }
   };
-  const controls = (
-    <div className="list-search min-w-0 flex-1 space-y-2" onKeyDownCapture={enter}>
+  const close = () => {
+    reset();
+    setDraft((prev) => ({ ...prev, expanded: false }));
+    trigger.current?.focus();
+  };
+  const toggle =
+    collapsible && rows.length > 0 ? (
+      <Button
+        type="button"
+        ref={trigger}
+        size="icon"
+        variant="outline"
+        className="size-10 shrink-0 rounded-xl"
+        aria-expanded={current.expanded}
+        aria-controls={current.expanded ? controlsId : undefined}
+        aria-label={
+          current.expanded
+            ? "Close and clear " + options.name.toLowerCase() + " search"
+            : "Search " + options.name.toLowerCase()
+        }
+        title={current.expanded ? "Close and clear search" : "Search " + options.name.toLowerCase()}
+        onClick={() => {
+          if (current.expanded) return close();
+          setDraft((prev) => ({ ...prev, expanded: true }));
+          requestAnimationFrame(() => input.current?.focus());
+        }}
+      >
+        {current.expanded ? <X aria-hidden /> : <Search aria-hidden />}
+      </Button>
+    ) : null;
+  const controls = (!collapsible || current.expanded) && (
+    <div
+      id={controlsId}
+      className="list-search min-w-0 flex-1 space-y-2"
+      onKeyDownCapture={enter}
+      onKeyDown={(e) => {
+        if (
+          collapsible &&
+          e.key === "Escape" &&
+          !e.defaultPrevented &&
+          !e.nativeEvent.isComposing &&
+          e.target === input.current
+        ) {
+          e.preventDefault();
+          close();
+        }
+      }}
+    >
       <InventorySearchBar
         {...shared}
         field={field}
@@ -120,6 +178,7 @@ export function useListSearch<T>(rows: T[], columns: ListColumns<T>, options: Op
   return {
     results,
     controls,
+    toggle,
     lens,
     exact,
     reset,

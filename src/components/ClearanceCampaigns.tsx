@@ -1,6 +1,6 @@
 import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
 import { CampaignListRow, campaignState, campaignSchedule } from "./CampaignListRow";
-import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { ClearanceItemImport } from "./ClearanceItemImport";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -60,7 +60,9 @@ export function ClearanceCampaigns({
   now,
   draft,
   setDraft,
+  children,
 }: {
+  children: ReactNode;
   rules: Promotion[];
   now: number;
   draft: ClearanceEdit | null;
@@ -296,17 +298,11 @@ export function ClearanceCampaigns({
     Items: rule=>rule.saleCampaign!.productIds.length,
     Location: rule=>{const c=rule.saleCampaign!;return [c.scope,locationName(c.scope,c.scopeId)]},
     Schedule: campaignSchedule,Status: rule=>campaignState(rule,now),
-  },{name:"Clearance",scope:JSON.stringify([ownBranch,canSwitchStores,user?.staffId,user?.permissions])});
+  },{name:"Clearance",collapsible:true,scope:JSON.stringify([ownBranch,canSwitchStores,user?.staffId,user?.permissions])});
   if (!draft)
     return (
-      <section className="campaign-card space-y-3" aria-label="Clearance campaigns">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2>Clearance campaigns</h2>
-            <p className="text-sm text-muted-foreground">
-              Fixed discounts, cashier limits or a different limit per item.
-            </p>
-          </div>
+      <>
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Create offers">
           <Button
             disabled={busy || !branches.length}
             onClick={() =>
@@ -332,12 +328,15 @@ export function ClearanceCampaigns({
           >
             New clearance campaign
           </Button>
+          {children}
         </div>
-        {!rules.length && (
-          <p className="text-sm text-muted-foreground">No clearance campaigns in your locations.</p>
-        )}
-        {!!rules.length&&list.controls}
-        {list.active && !!rules.length&&!list.results.length&&<p role="status" className="text-sm text-muted-foreground">No matching clearance campaigns.</p>}
+        {rules.length > 0 && <section className="campaign-card space-y-3" aria-label="Clearance campaigns">
+          <div className="campaign-actions">
+            <h2>Clearance campaigns</h2>
+            {list.toggle}
+          </div>
+          {list.controls}
+          {list.active && !list.results.length && <p role="status" className="text-sm text-muted-foreground">No matching clearance campaigns.</p>}
         {list.results.map((rule) => {
           const c = rule.saleCampaign!;
           return (
@@ -435,7 +434,8 @@ export function ClearanceCampaigns({
             )}
           </div>
         )}
-      </section>
+        </section>}
+      </>
     );
   return (
     <>
