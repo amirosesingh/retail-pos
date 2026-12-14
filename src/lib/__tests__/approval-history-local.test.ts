@@ -50,3 +50,36 @@ it("keeps a legacy refund receipt number without exposing the rest of its contex
   expect(rows[0].detail.ticket_reference).toBe("0007-A");
   expect(rows[0].detail.context).toBeUndefined();
 });
+
+it("passes only recorded request values to the approved bill dialog", async () => {
+  const { query, params } = fixture();
+  const detail = {
+    requested_by_name: "Cashier", requested_amount: 22.5, approved_amount: 0,
+    requester_direct_limit: 10, value_unit: "percent", note: "Decision",
+    credential: "private", context: { data: "private" }, approval_route: ["private"],
+  };
+  query.mockResolvedValueOnce({recordset: ["request", "pin"].map(mode_used => ({
+    store_id: "shop", authorized_by: "maya", mode_used, detail: JSON.stringify(detail),
+  }))});
+  const {rows} = await readLocalApprovalHistory(params);
+  expect(rows[0].detail).toMatchObject({
+    requested_by_name: "Cashier", requested_amount: 22.5, approved_amount: 0,
+    requester_direct_limit: 10, value_unit: "percent", note: "Decision",
+  });
+  expect(JSON.stringify(rows)).not.toContain("private");
+  expect(rows[1].detail.approved_amount).toBeUndefined();
+  expect(rows[1].detail.note).toBeUndefined();
+});
+
+it("does not coerce missing or malformed historical grants into zero", async () => {
+  const { query, params } = fixture();
+  query.mockResolvedValueOnce({recordset: ["null","{}",'{"approved_amount":"0","value_unit":"invalid","note":42}'].map(detail => ({
+    store_id: "shop", authorized_by: "maya", mode_used: "request", detail,
+  }))});
+  const {rows} = await readLocalApprovalHistory(params);
+  for (const row of rows) {
+    expect(row.detail.approved_amount).toBeNull();
+    expect(row.detail.value_unit).toBe("");
+    expect(row.detail.note).toBe("");
+  }
+});

@@ -28,6 +28,11 @@ async function checkPages(manager, level, count) {
       assert(!seen.has(row.id), "Repeated approval on a later page");
       seen.add(row.id);
       assert.equal(row.detail.extra, undefined);
+      assert.equal(row.detail.requested_amount, 24.5);
+      assert.equal(row.detail.approved_amount, 0);
+      assert.equal(row.detail.value_unit, "percent");
+      assert.equal(row.detail.requested_by_name, "QA staff");
+      assert.equal(row.detail.note, "Reviewed");
       bills.push(row.detail.ticket_reference);
     }
     const last = rows.at(-1);
@@ -53,7 +58,7 @@ async function main() {
       SELECT NEWID(), 'refund', 'request', CASE WHEN n<=55 THEN 'maya' ELSE 'other' END,
         CASE WHEN n<63 THEN @shop ELSE N'elsewhere' END,
         CASE WHEN n=62 THEN 'rejected' ELSE 'approved' END,
-        N'{"bill_no":"DS-' + CONVERT(nvarchar(3),n) + '","extra":"private"}',
+        N'{"bill_no":"DS-' + CONVERT(nvarchar(3),n) + '","extra":"private","requested_amount":24.5,"approved_amount":0,"value_unit":"percent","requested_by_name":"QA staff","note":"Reviewed"}',
         DATEADD(nanosecond, 100*(n/5), CAST('2026-12-12T16:00:00.0000000+08:00' AS datetimeoffset(7)))
       FROM numbers;
     `);
