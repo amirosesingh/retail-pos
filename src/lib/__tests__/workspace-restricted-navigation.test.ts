@@ -122,12 +122,14 @@ describe("restricted Retail workspace", () => {
     expect(html).toMatch(/Active\s*<strong[^>]*>1<\/strong>/);
     expect(html).not.toContain("Archived");
   });
-  it("shows bill history with reprint permission without granting reporting access", () => {
-    fixture.permissions.can_reprint_bill = true;
-    const html = renderToStaticMarkup(h(TerminalWorkspaceHome));
-    expect(html).toContain("Bill history");
-    expect(html).toContain('href="/receipts"');
-    expect(html).not.toContain("Today's revenue");
+  it.each([false, true])("matches Bill history entry to report access regardless of reprint=%s", reprint => {
+    fixture.permissions.can_reprint_bill = reprint;
+    const workspace = () => renderToStaticMarkup(h(TerminalWorkspaceHome));
+    expect(workspace()).not.toContain('href="/receipts"');
+    fixture.permissions.can_view_sales_reports = true;
+    expect(workspace()).toContain('href="/receipts"');
+    fixture.permissions["page:receipts"] = false;
+    expect(workspace()).not.toContain('href="/receipts"');
   });
   it("removes hidden card containers so low stock follows shift without empty slots", () => {
     fixture.permissions.can_view_inventory = true;

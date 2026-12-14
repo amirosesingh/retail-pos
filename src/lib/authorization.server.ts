@@ -268,6 +268,8 @@ const withExpiry = (r: AuthorizationRequest): AuthorizationRequest =>
 
 export async function listRequests(opts: {
   requestId?: string;
+  requestedBy?: string;
+  badgeStore?: string;
   storeId?: string;
   allBranches: boolean;
   status?: string;
@@ -275,7 +277,8 @@ export async function listRequests(opts: {
   offset?: number;
 }): Promise<AuthorizationRequest[]> {
   const parts = [
-    "select=*",
+    opts.badgeStore === undefined ? "select=*" :
+      "select=id,action_key,requested_by,store_id,status,created_at,expires_at,approval_route,requested_amount,requester_direct_limit",
     `order=created_at.desc,id.desc`,
     `limit=${Math.min(Math.max(opts.limit ?? 100, 1), 300)}`,
   ];
@@ -284,6 +287,11 @@ export async function listRequests(opts: {
     parts.push(`or=(store_id.eq.${encodeURIComponent(opts.storeId)},store_id.eq.)`);
   }
   if (opts.status && opts.status !== "all") parts.push(`status=eq.${opts.status}`);
+  if (opts.badgeStore !== undefined) {
+    parts.push("expires_at=gt." + encodeURIComponent(new Date().toISOString()));
+    if (opts.badgeStore) parts.push("store_id=eq." + encodeURIComponent(opts.badgeStore));
+  }
+  if (opts.requestedBy) parts.push("requested_by=eq." + encodeURIComponent(opts.requestedBy));
   if (opts.requestId) parts.push(`id=eq.${encodeURIComponent(opts.requestId)}`);
   const rows = await readRows(`authorization_requests?${parts.join("&")}`);
   return rows.map(normalizeRequest).map(withExpiry);

@@ -34,6 +34,7 @@ import { hasStaffSession } from "@/core/api/sync-relay";
 import { localDb } from "@/core/local-db/local-db";
 import { APP_RESUME_EVENT } from "@/core/activation/connection-health";
 import { subscribeDesktopPinActivityWake, subscribeMobilePinActivityWake } from "@/lib/pin-approval-wake";
+import { loadRoleApprovalBadge, subscribeApprovals } from "@/lib/approval-centre";
 import { subscribeNamedApprovalBadge } from "@/lib/named-approval-badge";
 
 const PIN_POLL_MS = 15_000;
@@ -50,7 +51,7 @@ const when = (iso: string) => {
 
 export function ActivityBell({ compact: _compact }: { compact?: boolean }) {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isAdmin, isSupervisor } = useAuth();
   const pos = usePosOptional();
   const refs = useMemo(
     () => ({
@@ -78,6 +79,7 @@ export function ActivityBell({ compact: _compact }: { compact?: boolean }) {
   const [rows, setRows] = useState<ActivityEvent[]>([]);
   const [rowsScope, setRowsScope] = useState<string | null>(null);
   const [namedApprovals, setNamedApprovals] = useState<{ scope: string; ids: string[] }>();
+  const [roleApprovals, setRoleApprovals] = useState<{ scope: string; ids: string[] }>();
   const [displayLimit, setDisplayLimit] = useState(30);
   const [, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
@@ -92,6 +94,35 @@ export function ActivityBell({ compact: _compact }: { compact?: boolean }) {
   const preferenceScope = `${meKey}:${branchId ?? ""}`;
   const preferenceScopeRef = useRef(preferenceScope);
   preferenceScopeRef.current = preferenceScope;
+  // Reuse the queue channel. A wake carries no authority and a previous
+  // operator's or branch's response cannot repopulate the bell.
+  const roleBadge = Boolean((isAdmin || isSupervisor) && user?.staffId &&
+    user.permissions?.["page:approvals"] !== false);
+  useEffect(() => {
+    setRoleApprovals(undefined);
+    if (!roleBadge) return;
+    let stopped = false;
+    // Poll without any branch subscription until the first verified response.
+    // This also covers a background tab or an offline start.
+    let subscribed = "";
+    let off: () => void;
+    const refreshBadge = async () => {
+      if (stopped || document.visibilityState === "hidden" || navigator.onLine === false) return;
+      const result = await loadRoleApprovalBadge(branchId).catch(() => null);
+      if (stopped || preferenceScopeRef.current !== preferenceScope) return;
+      const current = result?.staffId === meKey ? result : null;
+      setRoleApprovals({ scope: preferenceScope, ids: current?.ids ?? [] });
+      const next = current?.allBranches ? "*" : current?.branchId || "";
+      if (next === subscribed) return;
+      subscribed = next;
+      off();
+      off = subscribeApprovals(refreshBadge, {
+        branchId: current?.branchId || null, allBranches: current?.allBranches === true,
+      });
+    };
+    off = subscribeApprovals(refreshBadge, { branchId: null, refreshOnMount: true });
+    return () => { stopped = true; off(); };
+  }, [roleBadge, meKey, branchId, preferenceScope]);
   const [preferenceBusy, setPreferenceBusy] = useState<Set<string>>(() => new Set());
   const preferenceBusyRef = useRef(new Set<string>());
   const announcedIdsRef = useRef(new Set<string>());
@@ -356,7 +387,10 @@ export function ActivityBell({ compact: _compact }: { compact?: boolean }) {
   const unseen = unseenEvents(visibleRows, meKey);
   const unseenApprovalIds = new Set(unseen.filter(row => row.type === "approval_requested" &&
     row.entityType === "authorization_request").map(row => row.entityId));
-  const assignedApprovals = namedApprovals?.scope === preferenceScope ? namedApprovals.ids : [];
+  const assignedApprovals = [...new Set([
+    ...(namedApprovals?.scope === preferenceScope ? namedApprovals.ids : []),
+    ...(roleBadge && roleApprovals?.scope === preferenceScope ? roleApprovals.ids : []),
+  ])];
   const badge = unseen.length + assignedApprovals.filter(id => !unseenApprovalIds.has(id)).length;
   const saving = [...preferenceBusy].some(key => key.startsWith(`${preferenceScope}:`));
 
@@ -401,7 +435,7 @@ export function ActivityBell({ compact: _compact }: { compact?: boolean }) {
             setOpen(false);
             void navigate({ to: "/approvals" });
           }}>
-            Cross-store approvals awaiting your decision ({assignedApprovals.length === 10 ? "9+" : assignedApprovals.length})
+            Approvals awaiting your decision ({assignedApprovals.length >= 10 ? "9+" : assignedApprovals.length})
           </Button>
         )}
         <div className="relative mx-3 mt-3">

@@ -28,6 +28,7 @@ vi.mock("@/lib/external-supabase-config", () => ({
   }),
 }));
 
+import { notifySessionExpired, onSessionExpired } from "@/lib/session-expiry";
 import { verifySessionServer } from "@/lib/session-verify.server";
 
 describe("session verification after resume", () => {
@@ -162,6 +163,24 @@ describe("logout scope", () => {
     const client = readFileSync("src/integrations/supabase/external-client.ts", "utf8");
     expect(client).toContain('new URL(requestUrl).pathname.endsWith("/auth/v1/logout")');
     expect(client).toContain('await client.auth.signOut({ scope: "local" })');
+  });
+
+  it("distinguishes operator deactivation from a rejected token and coalesces concurrent failures", () => {
+    vi.useFakeTimers();
+    const listener = vi.fn();
+    const unsubscribe = onSessionExpired(listener);
+    try {
+      notifySessionExpired(undefined, "operator");
+      notifySessionExpired();
+      expect(listener.mock.calls).toEqual([["operator"]]);
+      vi.advanceTimersByTime(8001);
+      notifySessionExpired();
+      expect(listener.mock.calls).toEqual([["operator"], ["auth"]]);
+    } finally {
+      unsubscribe();
+      vi.advanceTimersByTime(8001);
+      vi.useRealTimers();
+    }
   });
 
   it("validates restored browser sessions behind the app server boundary", () => {

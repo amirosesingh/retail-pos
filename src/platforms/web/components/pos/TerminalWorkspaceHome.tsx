@@ -63,10 +63,10 @@ const ACTIONS: WorkspaceAction[] = [
     },
     {
       label: "Bill history",
-      description: "Find and reprint completed sales.",
+      description: "Find and review completed sales.",
       to: "/receipts",
       icon: PackageSearch,
-      permission: "can_reprint_bill",
+      permission: "can_view_sales_reports",
     },
   ];
 

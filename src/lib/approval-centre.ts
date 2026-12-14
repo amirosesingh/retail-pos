@@ -132,13 +132,26 @@ export async function claimMatchingApproval(input: {
   return claimed.ok && claimed.status === "approved" ? claimed : null;
 }
 
+/** The server returns only IDs of live, routed requests the current operator can review. */
+export async function loadRoleApprovalBadge(storeId: string | null | undefined) {
+  const result = await listAuthorizationRequests({
+    data: { ...(await getPosCallerAuth()), storeId: storeId || undefined,
+      status: "pending", allBranches: false, badgeOnly: true },
+  });
+  if (!result.ok || !result.me || !result.badgeOnly) return null;
+  // An empty array may be omitted on the wire. Keep the verified wake scope.
+  const ids = Array.isArray(result.badgeIds) ? result.badgeIds : [];
+  return { ids, staffId: result.me.id, allBranches: result.me.canAccessAllBranches,
+    branchId: result.me.branchId };
+}
+
 /**
  * Live delivery of decisions and new requests. Falls back silently when the
  * database has no realtime — the poll still reconciles.
  */
 export function subscribeApprovals(onChange: () => void | Promise<void>, {
-  allBranches = false, branchId = activeBranchId(), namedWakeProject,
-}: { allBranches?: boolean; branchId?: string | null; namedWakeProject?: string } = {}): () => void {
+  allBranches = false, branchId = activeBranchId(), namedWakeProject, refreshOnMount = false,
+}: { allBranches?: boolean; branchId?: string | null; namedWakeProject?: string; refreshOnMount?: boolean } = {}): () => void {
   const cleanups: Array<() => void> = [];
   let stopped = false;
   let live = false;
@@ -223,5 +236,6 @@ export function subscribeApprovals(onChange: () => void | Promise<void>, {
     cleanups.push(() => stopRealtime?.());
     updateRealtime();
   }
+  if (refreshOnMount) changed();
   return () => cleanups.forEach((cleanup) => cleanup());
 }
