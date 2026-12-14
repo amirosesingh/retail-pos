@@ -6,6 +6,7 @@
  * authorisation log.
  */
 import { createServerFn } from "@tanstack/react-start";
+import { approvalTicketReference } from "./approval-history";
 import { approverActionAllowed } from "./approval-action-permissions";
 import { z } from "zod";
 import { loadRequesterDirectLimit } from "./approval-baseline.server";
@@ -1203,7 +1204,7 @@ export const decideAuthorizationRequest = createServerFn({ method: "POST" })
             existing.requesterDirectLimit,
           ),
           snapshot_hash: existing.snapshotHash,
-          ticket_reference: existing.snapshot?.billNo || existing.payload["bill_no"] || existing.payload["transaction"] || null,
+          ticket_reference: approvalTicketReference(existing.snapshot?.billNo, existing.payload),
           held_order_id: existing.heldOrderId,
           approval_route: existing.approvalRoute,
           escalated: usedEscalation,

@@ -2482,3 +2482,7 @@ Merge the completed Beta features on current passing revisions. Verify the deplo
 The owner confirmed that approval History belongs inline beside Pending and My requests. Keep individual request review, approval privacy, branch scope, pagination and access to each decision status. On Promotions and discounts, show a search icon on each populated list. Open its own column search on demand and restore the full list on close. Hide empty clearance and promotion sections, keeping authorized creation available even when both lists are empty. Verify all combinations at phone, tablet and desktop widths. Start from Beta `90511ad5`. Production release and installer publication remain on hold.
 
 Live acceptance must compare the deployed Beta Inventory, receipts, marketing offers and approvals with the same authorized Beta database scope. Demonstrate request delivery to an intended reviewer and preserve requester visibility and reviewer privacy. A synthetic preview or signed-out page is insufficient. Keep any new test operations on the approved isolated branch through normal application workflows.
+
+### 14 December — Receipt references in Approvals
+
+Receipts supplies receipt_no for a posted refund. Preserve it as text in approval search, review and new decision history, including leading zeros. Use a saved bill or ticket reference when present. Never derive a receipt number from the sale ID or invent links for older approvals. Keep the authorization rules, bill binding, branch access and native journal unchanged.
