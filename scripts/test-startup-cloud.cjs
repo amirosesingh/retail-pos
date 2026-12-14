@@ -67,22 +67,37 @@ test("public flags recover after SQL readiness failure and share concurrent forc
         { key: "member_domain_enabled", enabled: false },
         { key: "item_sale_clients_ready", enabled: true },
         { key: "clearance_item_limits_clients_ready", enabled: true },
+        { key: "clearance_5000_clients_ready", enabled: true },
       ];
     },
   }, ["loadPublicFlags"]);
   const defaults = {
-    member: true, redeem: true, itemSaleClientsReady: false, clearanceReady: false, itemLimitsReady: false,
+    member: true, redeem: true, itemSaleClientsReady: false, clearanceReady: false, itemLimitsReady: false, largeClearanceReady: false,
   };
   assert.deepEqual(await loadPublicFlags(), defaults);
   const first = loadPublicFlags();
   const second = loadPublicFlags(true);
   assert.equal(calls, 2);
   release();
-  const confirmed = { ...defaults, member: false, itemSaleClientsReady: true, itemLimitsReady: true };
+  const confirmed = { ...defaults, member: false, itemSaleClientsReady: true, itemLimitsReady: true, largeClearanceReady: true };
   assert.deepEqual(await first, confirmed);
   assert.deepEqual(await second, confirmed);
   assert.deepEqual(await loadPublicFlags(), confirmed);
   assert.equal(calls, 2);
+});
+
+test("older settings and per-item support never enroll devices for larger campaigns", async () => {
+  const { loadPublicFlags } = load("src/lib/public-flags.ts", {
+    useEffect() {}, useState() {}, commitOps() {}, relayOp() {}, platformName: () => "electron",
+    routedQuery: async () => [
+      { key: "clearance_pricing_modes_clients_ready", enabled: true },
+      { key: "clearance_item_limits_clients_ready", enabled: true },
+    ],
+  }, ["loadPublicFlags"]);
+  const flags = await loadPublicFlags();
+  assert.equal(flags.clearanceReady, true);
+  assert.equal(flags.itemLimitsReady, true);
+  assert.equal(flags.largeClearanceReady, false);
 });
 
 function terminalFixture(error=null, savedProject=config.url) {
