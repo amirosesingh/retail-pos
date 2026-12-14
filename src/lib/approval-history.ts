@@ -26,7 +26,19 @@ export function approvalHistorySummary(row: Record<string, unknown>) {
         : row.mode_used === "admin_auto"
           ? "administrator authority"
           : "approval PIN";
+  // Request decisions carry a reviewed set of display fields. Never forward the audit payload.
+  const unit = detail.value_unit;
+  const amount = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : null;
+  const decision = row.mode_used === "request" ? {
+    requester: typeof detail.requested_by_name === "string" ? detail.requested_by_name.trim() : "",
+    requested: amount(detail.requested_amount),
+    granted: amount(detail.approved_amount),
+    limit: amount(detail.requester_direct_limit),
+    unit: unit === "currency" || unit === "percent" || unit === "quantity" ? unit : "",
+    note: typeof detail.note === "string" ? detail.note.slice(0, 400) : "",
+  } : null;
   return {
+    ...(decision ? { decision } : {}),
     name,
     method,
     reference: String(

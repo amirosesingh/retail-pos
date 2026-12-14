@@ -3,7 +3,8 @@
  * section can be opened as its own page instead of only expanding a list.
  */
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight } from "lucide-react";
+import "./review-workspace.css";
+import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { navGroups, navItemKey, type NavItem } from "@/platforms/web/components/pos/nav-config";
 import { useAuth } from "@/lib/pos-auth";
@@ -12,6 +13,8 @@ import { useVisibility } from "@/lib/ui-visibility";
 export function SectionHub({ groupId }: { groupId: string }) {
   const { can, isAdmin } = useAuth();
   const { visibleRoute } = useVisibility();
+  const marketing = groupId === "marketing";
+  const Arrow = marketing ? ChevronRight : ArrowUpRight;
   const group = navGroups.find((g) => g.id === groupId);
   if (!group) return null;
 
@@ -26,7 +29,7 @@ export function SectionHub({ groupId }: { groupId: string }) {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className={marketing ? "pos-page-container review-workspace" : "pos-page-container"}>
         <header className="flex items-start gap-3">
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold tracking-tight">{group.label}</h1>
@@ -60,7 +63,7 @@ export function SectionHub({ groupId }: { groupId: string }) {
                       <span className="block text-xs text-muted-foreground">{item.blurb}</span>
                     )}
                   </span>
-                  <ArrowUpRight
+                  <Arrow
                     aria-hidden="true"
                     className="ml-auto mt-1 size-4 shrink-0 text-muted-foreground group-hover:text-primary"
                   />

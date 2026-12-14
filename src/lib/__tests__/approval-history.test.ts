@@ -40,3 +40,18 @@ it("preserves the receipt number for refunds, without changing the original auth
   }
   expect(approvalHistorySummary({ detail: { sale_id: "internal" } }).reference).toBe("—");
 });
+
+it("only exposes recorded request decision fields, including a zero grant, for local and hosted rows", () => {
+  const detail = {
+    requested_by_name: "Casey", requested_amount: 30, approved_amount: 0,
+    requester_direct_limit: 12, value_unit: "percent", note: "Verified",
+    credential: "private", context: { other: "private" }, approval_route: ["private"],
+  };
+  for (const value of [detail, JSON.stringify(detail)]) {
+    const result = approvalHistorySummary({mode_used: "request", detail: value});
+    expect(result.decision).toEqual({requester:"Casey", requested:30, granted:0, limit:12, unit:"percent", note:"Verified"});
+    expect(JSON.stringify(result)).not.toContain("private");
+    expect(approvalHistorySummary({mode_used:"pin", detail:value}).decision).toBeUndefined();
+  }
+  expect(approvalHistorySummary({ mode_used: "request", detail: {} }).decision?.granted).toBeNull();
+});

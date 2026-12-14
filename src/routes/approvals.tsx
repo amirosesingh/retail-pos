@@ -1,9 +1,12 @@
+import "@/platforms/web/components/pos/review-workspace.css";
+import { previewDecision } from "@/lib/approval-decision-preview";
+import { ApprovalDiscountEditor } from "@/platforms/web/components/pos/ApprovalDiscountEditor";
 import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
 import { useAuth } from "@/lib/pos-auth";
 import { ApprovalHistoryPanel } from "@/platforms/web/components/pos/ApprovalHistoryPanel";
 import { Table } from "@/components/ui/table";
 import { reconcileLiveRows } from "@/lib/live-state";
-import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
+import { formatDateTime as posDisplayDateTime, formatTime } from "@/lib/time-zone";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { approvalTicketReference } from "@/lib/approval-history";
 import { approvalBillLabel, approvalBranchLabel, approvalDisplayFields, approvalDecisionText, approvalQueueEmptyState } from "@/lib/approval-display";
@@ -17,7 +20,7 @@ import { ApprovalDiscountReview } from "@/platforms/web/components/pos/ApprovalD
  */
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Clock3, Eye, Percent, ReceiptText, RefreshCw, X } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, Clock3, Percent, ReceiptText, RefreshCw, Tag, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
@@ -175,6 +178,7 @@ function ApprovalsPage() {
   const [amountMode, setAmountMode] = useState<Record<string, "total" | "extra">>({});
   const [amountInvalid, setAmountInvalid] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const reviewTitle = useRef<HTMLHeadingElement>(null);
   const [openRequestId, setOpenRequestId] = useState<string | null>(null);
   const displayText = useMemo(() => lazyTextHumanizer({
     stores: pos?.stores,
@@ -278,7 +282,7 @@ function ApprovalsPage() {
       const discounts = ticketDiscounts(row.payload);
       const discountDecisions = discounts.map((entry) => ({
         index: entry.index,
-        value: Number(discountAmounts[row.id]?.[entry.index] ?? entry.value),
+        value: discountAmounts[row.id]?.[entry.index]?.trim() === "" ? NaN : Number(discountAmounts[row.id]?.[entry.index] ?? entry.value),
       }));
       if (
         approve &&
@@ -339,7 +343,11 @@ function ApprovalsPage() {
 
   const isMine=(row:AuthorizationRequest)=>!!me && row.requestedBy.toLowerCase()===me.id.toLowerCase();
   const shop=(row:AuthorizationRequest)=>approvalBranchLabel(row.storeId,pos?.state.stores??[]);
-  const action=(row:AuthorizationRequest)=>AUTH_ACTION_LABEL[row.actionKey]??row.actionKey;
+  const action = (row: AuthorizationRequest) => {
+    if (row.payload.discount_scope === "clearance") return "Clearance discount";
+    if (row.payload.discount_scope === "ticket") return "Item & bill discounts";
+    return AUTH_ACTION_LABEL[row.actionKey] ?? row.actionKey;
+  };
   const inHistory = showBills || (!mineOnly && status !== "pending");
   const visibleRows = mineOnly ? rows.filter(isMine) : rows;
   const types = Array.from(new Set(visibleRows.map(action))).sort();
@@ -365,15 +373,17 @@ function ApprovalsPage() {
     setOpenRequestId(null);
   }
   const tabClass="min-h-11 shrink-0 border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-primary";
-  const rowLayout="grid min-w-0 items-center gap-3 px-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_auto]";
+  const count = !loading && !error && !showBills && page === 1
+    ? <small aria-hidden title={hasMore ? "More results available" : "Requests in this list"}>{visibleRows.length}{hasMore ? "+" : ""}</small>
+    : null;
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className="pos-page-container review-workspace">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-semibold">Approvals</h1>
             <p className="text-sm text-muted-foreground page-description">
-              Review pending requests and completed decisions.
+              Review requests from your branch and follow up on decisions.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -395,12 +405,12 @@ function ApprovalsPage() {
           </div>
         </header>
 
-        <section className="min-w-0 overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-1 border-b px-2">
-          <div role="group" aria-label="Approval lists" className="flex max-w-full items-center gap-1 overflow-x-auto">
-            <button className={tabClass} aria-pressed={!inHistory&&!mineOnly} onClick={()=>selectQueue("pending")}>Pending</button>
-            <button className={tabClass} aria-pressed={mineOnly} onClick={()=>selectQueue("pending",true)}>My requests</button>
-            <button className={tabClass} aria-label="Approval history" aria-pressed={inHistory} onClick={()=>selectQueue("bills")}>History</button>
+        <section className="approval-panel min-w-0 overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-1 border-b px-3 sm:px-5">
+          <div role="group" aria-label="Approval lists" className="approval-tabs flex max-w-full items-center gap-1 overflow-x-auto">
+            <button className={tabClass} aria-pressed={!inHistory&&!mineOnly} onClick={()=>selectQueue("pending")}>Pending{!inHistory && !mineOnly && count}</button>
+            <button className={tabClass} aria-pressed={mineOnly} onClick={()=>selectQueue("pending",true)}>My requests{mineOnly && count}</button>
+            <button className={tabClass} aria-label="Approval history" aria-pressed={inHistory} onClick={()=>selectQueue("bills")}>History{inHistory && count}</button>
           </div>
           {(inHistory || mineOnly) && (
             <Select value={showBills?"bills":status} onValueChange={value=>selectQueue(value as typeof status | "bills",mineOnly)}>
@@ -417,10 +427,10 @@ function ApprovalsPage() {
         {showBills ? (
           <ApprovalHistoryPanel revision={historyRevision} storeId={me?.branchId || storeId} stores={pos?.state.stores ?? []} allBranches={allBranches && me?.canAccessAllBranches === true} />
         ) : (<>
-        <div className="flex flex-wrap items-start gap-3 border-b p-3">
+        <div className="approval-tools">
           <div className="min-w-0 flex-[1_1_22rem]">{queue.controls}</div>
           <Select value={requestType} onValueChange={setRequestType}>
-            <SelectTrigger aria-label="Request type on this page" className="w-full sm:w-48"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Request type on this page" className="w-full sm:w-44"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All types</SelectItem>
               {Array.from(new Set(requestType==="all"?types:[requestType,...types])).map(type=><SelectItem key={type} value={type}>{type}</SelectItem>)}
@@ -448,74 +458,194 @@ function ApprovalsPage() {
           </Card>
         ) : null}
 
-        {!!queue.results.length && <div className={rowLayout+" hidden border-b bg-muted/50 py-2 text-xs font-medium text-muted-foreground lg:grid"}>
-          {["Request","Requested by","Requested","Date"].map(label=><span key={label} className="list-heading">{label}{queue.lens(label)}</span>)}
-          <span className="w-24 text-right">Details</span>
+        <div role="region" aria-label="Approval requests" tabIndex={queue.results.length ? 0 : undefined} className="approval-scroll">
+        {!!queue.results.length && <div className="approval-row approval-head">
+          {["Request","Requested by","Requested","Date"].map(label=><span key={label} className="list-heading">
+            {label === "Requested" ? "Change" : label === "Date" && status === "pending" ? "Waiting" : label}{queue.lens(label)}
+          </span>)}
+          <span className="approval-action" aria-hidden="true" />
         </div>}
-        <div role="region" aria-label="Approval requests" tabIndex={queue.results.length ? 0 : undefined} className="max-h-[65dvh] divide-y overflow-y-auto overscroll-contain">
         {queue.results.map((row) => {
           const mine = isMine(row);
-          const Icon = row.actionKey === "discount_over_limit" ? Percent : ReceiptText;
+          const Icon = row.actionKey === "refund" ? Undo2 : row.actionKey === "stock_transfer" ? ArrowLeftRight
+            : row.actionKey === "price_override" ? Tag : row.actionKey === "discount_over_limit" && row.payload.discount_scope !== "ticket" ? Percent : ReceiptText;
           const items = row.snapshot?.lines?.map(line=>line.name).filter(Boolean) ?? [];
           const reviewing = openRequestId === row.id;
           const discounts = reviewing ? ticketDiscounts(row.payload) : [];
+          const canDecide = row.status === "pending" && !mine;
+          const clearance = row.payload.discount_scope === "clearance";
+          const editDiscounts = canDecide && !clearance && discounts.length > 0;
+          const draft = discountAmounts[row.id] ?? {};
+          const preview = editDiscounts ? previewDecision(discounts, draft, row.snapshot) : null;
           const payload = reviewing ? approvalDisplayFields(row.payload ?? {}) : [];
           const outcome = approvalOutcome(row);
           const decisionText = approvalDecisionText(row);
           return (
-            <div key={row.id}>
-              <Dialog
+              <Dialog key={row.id}
                 open={reviewing}
                 onOpenChange={(open) => setOpenRequestId(open ? row.id : null)}
               >
-                <article className={rowLayout+" grid-cols-2 py-4 text-sm hover:bg-primary/5 [&>*]:min-w-0 [&>*]:[overflow-wrap:anywhere]"}>
-                  <div className="col-span-2 flex items-center gap-3 lg:col-span-1">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Icon className="size-4" aria-hidden/></span>
+                <article className="approval-row hover:bg-primary/5">
+                  <div className="flex items-center gap-3">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Icon className="size-4" aria-hidden/></span>
                     <div className="min-w-0">
                       <p className="font-semibold">{action(row)}</p>
                       <p className="line-clamp-2 text-xs text-muted-foreground">{[requestBillNumber(row), items.length ? items.slice(0,2).join(" + ")+(items.length>2?" + "+(items.length-2):"") : approvalReference(row)].filter(Boolean).join(" · ")}</p>
-                      {!items.length&&row.reason&&<p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{row.reason}</p>}
+                      {decisionText && <p className="mt-1 text-xs text-primary">{decisionText} · {shop(row)}</p>}
+                      {(!items.length || clearance) && row.reason && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{row.reason}</p>}
                     </div>
                   </div>
                   <div><p className="font-medium">{row.requestedByName || "Staff member"}</p>
                     <p className="text-xs text-muted-foreground">{shop(row)}</p>
                   </div>
                   <div className="tabular-nums">
-                    <p className="font-semibold text-primary">{row.status==="approved"?"Granted ":""}{approvalValue(outcome.grant??row.requestedAmount,row.valueUnit)}</p>
+                    <p className="font-semibold">{row.status==="approved"?"Granted ":""}{approvalValue(outcome.grant??row.requestedAmount,row.valueUnit)}</p>
                     {outcome.after!==null&&<p className="text-xs text-muted-foreground">After discount {formatMoney(outcome.after)}</p>}
-                    {row.status==="pending"&&row.requesterDirectLimit!=null&&<p className="text-xs text-muted-foreground">Limit {approvalValue(row.requesterDirectLimit,row.valueUnit)}</p>}
-                    {decisionText&&<p className="text-xs">{decisionText}</p>}
+                    {row.status==="pending" && !clearance && row.requesterDirectLimit!=null && <p className="text-xs text-muted-foreground">Cashier limit {approvalValue(row.requesterDirectLimit,row.valueUnit)}</p>}
+                    {clearance && <p className="text-xs text-muted-foreground">Including coupons</p>}
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    <button type="button" aria-label={`Open ${row.status} approval details`} onClick={()=>setOpenRequestId(row.id)}>
-                      <Badge status={row.status} className={STATUS_TONE[row.status]??""} variant="secondary">{row.status}</Badge>
+                    <button type="button" className="text-left" aria-label={`Open ${row.status} approval details`} onClick={()=>setOpenRequestId(row.id)}>
+                      {row.status === "pending"
+                        ? <span className="flex items-center gap-2 text-foreground"><Clock3 className="size-4"/>{ago(row.createdAt)}</span>
+                        : <Badge status={row.status} className={STATUS_TONE[row.status]??""} variant="secondary">{row.status}</Badge>}
                     </button>
-                    <p className="mt-1">{row.decidedAt?posDisplayDateTime(new Date(row.decidedAt)):ago(row.createdAt)}</p>
+                    <p className="mt-1">{row.status === "pending"
+                      ? "Until " + formatTime(row.expiresAt,{hour:"2-digit",minute:"2-digit"})
+                      : posDisplayDateTime(new Date(row.decidedAt ?? row.createdAt))}</p>
                   </div>
-                  <Button className="justify-self-end" variant={row.status==="pending"&&!mine?"default":"outline"} size="sm" onClick={()=>setOpenRequestId(row.id)}>
-                    <Eye className="size-4"/>{row.status==="pending"&&!mine?"Review":"Details"}
-                  </Button>
+                  <div className="approval-action"><Button variant={canDecide ? "default" : "outline"} size="sm" aria-haspopup="dialog" onClick={()=>setOpenRequestId(row.id)}>
+                    {canDecide ? "Review" : "Details"} <ChevronRight className="size-4"/>
+                  </Button></div>
                 </article>
-                {reviewing && <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
-                  <DialogHeader className="shrink-0 px-5 pb-4 pt-5 pr-12 sm:px-6 sm:pr-12">
-                    <DialogTitle>
-                      {AUTH_ACTION_LABEL[row.actionKey] ?? row.actionKey} · {row.status}
-                    </DialogTitle>
+                {reviewing && <DialogContent className="review-dialog flex flex-col overflow-hidden" overlayClassName="backdrop-blur-sm"
+                  onOpenAutoFocus={event => {
+                    event.preventDefault();
+                    reviewTitle.current?.focus({preventScroll:true});
+                  }}>
+                  <DialogHeader className="review-heading shrink-0">
+                    <DialogTitle className="outline-none" tabIndex={-1} ref={reviewTitle}>{action(row)}</DialogTitle>
+                    <p className="line-clamp-2 text-sm text-muted-foreground">
+                      {[requestBillNumber(row) || approvalReference(row), row.requestedByName || "Staff member", shop(row)].join(" · ")}
+                    </p>
                   </DialogHeader>
-                  <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-5 sm:p-6">
+                  <div className="review-body min-h-0 space-y-4 overflow-y-auto overscroll-contain">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <Badge status={row.status} className={STATUS_TONE[row.status] ?? ""} variant="secondary">{row.status}</Badge>
+                      {row.status === "pending" && <span>Expires {posDisplayDateTime(new Date(row.expiresAt))}</span>}
+                      {editDiscounts && row.requesterDirectLimit != null && <span>Cashier limit {approvalValue(row.requesterDirectLimit,row.valueUnit)}</span>}
+                    </div>
                     {decisionText && <section className="space-y-2 rounded-xl border border-border/60 bg-muted/20 p-4" aria-label="Approval decision">
                       <p className="break-words font-semibold [overflow-wrap:anywhere]">{decisionText}</p>
                       {row.decidedAt && <p className="text-sm text-muted-foreground">{posDisplayDateTime(new Date(row.decidedAt))}</p>}
                       {row.decisionNote && <p className="whitespace-pre-wrap break-words text-sm">{row.decisionNote}</p>}
                     </section>}
 
-                    <div className="text-sm">
-                      <p className="font-medium">{row.requestedByName || "Staff member"} · {shop(row)}</p>
-                      {row.reason && <p className="mt-1 break-words text-muted-foreground">{row.reason}</p>}
-                      {row.status==="pending" && <p className="mt-1 text-xs text-muted-foreground">Expires {posDisplayDateTime(new Date(row.expiresAt))}</p>}
-                    </div>
-                    <details className="rounded-xl border p-3">
-                      <summary className="cursor-pointer text-sm font-medium">Request details · {approvalReference(row)}</summary>
+                    {row.reason && <p className="text-sm"><span className="mr-2 text-muted-foreground">Reason</span>{row.reason}</p>}
+                    {editDiscounts ? (
+                      <ApprovalDiscountEditor id={row.id} entries={discounts} draft={draft} preview={preview}
+                        onChange={(index, value) => setDiscountAmounts(current => ({
+                          ...current, [row.id]: {...current[row.id], [index]: value},
+                        }))} />
+                    ) : (
+                      <ApprovalAmountReview row={row} draft={amount[row.id] ?? ""} mode={amountMode[row.id] ?? "total"} />
+                    )}
+                    {canDecide && (clearance ? (
+                      <p className="text-sm">Approve this bill as shown, or decline so the cashier can change the discounts.</p>
+                    ) : !editDiscounts && (
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Label htmlFor={`approval-amount-${row.id}`} className="text-xs">
+                            {(amountMode[row.id] ?? "total") === "extra"
+                              ? "Extra above cashier limit"
+                              : "Total approval to grant"}
+                          </Label>
+                          <div className="flex rounded-md border border-border p-0.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={
+                                (amountMode[row.id] ?? "total") === "total"
+                                  ? "secondary"
+                                  : "ghost"
+                              }
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() =>
+                                setAmountMode((current) => ({
+                                  ...current,
+                                  [row.id]: "total",
+                                }))
+                              }
+                            >
+                              Total
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={
+                                amountMode[row.id] === "extra" ? "secondary" : "ghost"
+                              }
+                              className="h-6 px-2 text-[11px]"
+                              disabled={row.requesterDirectLimit === null}
+                              onClick={() =>
+                                setAmountMode((current) => ({
+                                  ...current,
+                                  [row.id]: "extra",
+                                }))
+                              }
+                            >
+                              Extra
+                            </Button>
+                          </div>
+                        </div>
+                        <Input
+                          id={`approval-amount-${row.id}`}
+                          className="h-9"
+                          type="number"
+                          min="0"
+                          step="any"
+                          placeholder={
+                            (amountMode[row.id] ?? "total") === "extra"
+                              ? approvalValue(
+                                  row.requestedAmount !== null &&
+                                    row.requesterDirectLimit !== null
+                                    ? Math.max(
+                                        0,
+                                        row.requestedAmount - row.requesterDirectLimit,
+                                      )
+                                    : null,
+                                  row.valueUnit,
+                                )
+                              : typeof row.requestedAmount === "number"
+                                ? approvalValue(row.requestedAmount, row.valueUnit)
+                                : "No amount requested"
+                          }
+                          value={amount[row.id] ?? ""}
+                          aria-invalid={amountInvalid[row.id] || undefined}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            const invalid = e.target.validity.badInput || value.length > 12;
+                            setAmountInvalid((current) => ({
+                              ...current,
+                              [row.id]: invalid,
+                            }));
+                            setAmount((current) => ({
+                              ...current,
+                              [row.id]: value,
+                            }));
+                          }}
+                        />
+                        <p className="text-[11px] text-muted-foreground">
+                          Leave blank to grant the requested total. The extra above the
+                          cashier's limit is shown above.
+                        </p>
+                      </div>
+                    ))}
+                    {!editDiscounts && <TicketReview row={row} stores={pos?.stores ?? []} />}
+                    <details className="space-y-3">
+                      <summary className="font-medium">{editDiscounts ? "Bill & audit details" : "Request details"} · {approvalReference(row)}</summary>
+                      {editDiscounts && <TicketReview row={row} stores={pos?.stores ?? []} />}
+                      {row.approvalRoute && <ApprovalRouteReview row={row} />}
                     <dl className="grid gap-4 rounded-xl border border-border/60 bg-muted/15 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3 [&_dd]:break-words [&_dd]:[overflow-wrap:anywhere] [&_dt]:mb-1 [&_dt]:text-xs">
                       <div>
                         <dt className="text-muted-foreground">Request ID</dt>
@@ -549,205 +679,32 @@ function ApprovalsPage() {
                       </dl>
                     ) : null}
                     </details>
-                    {row.approvalRoute ? <ApprovalRouteReview row={row} /> : null}
-                    <ApprovalAmountReview
-                      row={row}
-                      draft={amount[row.id] ?? ""}
-                      mode={amountMode[row.id] ?? "total"}
-                    />
-                    <TicketReview row={row} stores={pos?.stores ?? []} />
-                    {row.status === "pending" ? (
-                      mine ? (
-                        <div className="flex items-center justify-between gap-3">
-                          <p className="text-xs text-muted-foreground">
-                            Waiting for someone else to decide this.
-                          </p>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={busy === row.id}
-                            onClick={() => void withdraw(row)}
-                          >
-                            Withdraw
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="space-y-4 rounded-xl border border-border/60 bg-muted/15 p-4">
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <div className="space-y-1">
-                              <Label htmlFor={`approval-note-${row.id}`} className="text-xs">
-                                Decision note
-                              </Label>
-                              <Input
-                                id={`approval-note-${row.id}`}
-                                className="h-9"
-                                placeholder="Optional note for the cashier"
-                                value={note[row.id] ?? ""}
-                                onChange={(e) =>
-                                  setNote((n) => ({ ...n, [row.id]: e.target.value.slice(0, 400) }))
-                                }
-                              />
-                            </div>
-                            {row.payload.discount_scope === "clearance" ? (
-                              <p className="self-center text-sm">Approve this bill as shown, or decline so the cashier can change the discounts.</p>
-                            ) : discounts.length > 0 ? (
-                              <div className="space-y-2">
-                                <p className="text-xs font-semibold">Discounts on this bill</p>
-                                {discounts.map((entry) => (
-                                  <div key={entry.index} className="space-y-1">
-                                    <Label
-                                      htmlFor={`discount-${row.id}-${entry.index}`}
-                                      className="text-xs"
-                                    >
-                                      {entry.name} · requested{" "}
-                                      {entry.type === "percent"
-                                        ? `${entry.value}%`
-                                        : money(entry.value)}
-                                      {entry.index >= 0 ? " per unit" : ""} ·{" "}
-                                      {entry.requiresApproval
-                                        ? "Needs approval"
-                                        : "Within cashier limit"}
-                                    </Label>
-                                    <Input
-                                      id={`discount-${row.id}-${entry.index}`}
-                                      type="number"
-                                      min="0"
-                                      max={entry.value}
-                                      step="0.01"
-                                      value={
-                                        discountAmounts[row.id]?.[entry.index] ??
-                                        String(entry.value)
-                                      }
-                                      onChange={(event) =>
-                                        setDiscountAmounts((current) => ({
-                                          ...current,
-                                          [row.id]: {
-                                            ...current[row.id],
-                                            [entry.index]: event.target.value,
-                                          },
-                                        }))
-                                      }
-                                    />
-                                    <p className="text-[11px] text-muted-foreground">
-                                      Enter 0 to reject this discount.
-                                    </p>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="space-y-1">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <Label htmlFor={`approval-amount-${row.id}`} className="text-xs">
-                                    {(amountMode[row.id] ?? "total") === "extra"
-                                      ? "Extra above cashier limit"
-                                      : "Total approval to grant"}
-                                  </Label>
-                                  <div className="flex rounded-md border border-border p-0.5">
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant={
-                                        (amountMode[row.id] ?? "total") === "total"
-                                          ? "secondary"
-                                          : "ghost"
-                                      }
-                                      className="h-6 px-2 text-[11px]"
-                                      onClick={() =>
-                                        setAmountMode((current) => ({
-                                          ...current,
-                                          [row.id]: "total",
-                                        }))
-                                      }
-                                    >
-                                      Total
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant={
-                                        amountMode[row.id] === "extra" ? "secondary" : "ghost"
-                                      }
-                                      className="h-6 px-2 text-[11px]"
-                                      disabled={row.requesterDirectLimit === null}
-                                      onClick={() =>
-                                        setAmountMode((current) => ({
-                                          ...current,
-                                          [row.id]: "extra",
-                                        }))
-                                      }
-                                    >
-                                      Extra
-                                    </Button>
-                                  </div>
-                                </div>
-                                <Input
-                                  id={`approval-amount-${row.id}`}
-                                  className="h-9"
-                                  type="number"
-                                  min="0"
-                                  step="any"
-                                  placeholder={
-                                    (amountMode[row.id] ?? "total") === "extra"
-                                      ? approvalValue(
-                                          row.requestedAmount !== null &&
-                                            row.requesterDirectLimit !== null
-                                            ? Math.max(
-                                                0,
-                                                row.requestedAmount - row.requesterDirectLimit,
-                                              )
-                                            : null,
-                                          row.valueUnit,
-                                        )
-                                      : typeof row.requestedAmount === "number"
-                                        ? approvalValue(row.requestedAmount, row.valueUnit)
-                                        : "No amount requested"
-                                  }
-                                  value={amount[row.id] ?? ""}
-                                  aria-invalid={amountInvalid[row.id] || undefined}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
-                                    const invalid = e.target.validity.badInput || value.length > 12;
-                                    setAmountInvalid((current) => ({
-                                      ...current,
-                                      [row.id]: invalid,
-                                    }));
-                                    setAmount((current) => ({
-                                      ...current,
-                                      [row.id]: value,
-                                    }));
-                                  }}
-                                />
-                                <p className="text-[11px] text-muted-foreground">
-                                  Leave blank to grant the requested total. The extra above the
-                                  cashier's limit is shown above.
-                                </p>
-                              </div>
-                            )}
-                          </div>
-                          <div className="flex flex-col-reverse gap-2 border-t border-border/60 pt-4 sm:flex-row sm:justify-end">
-                            <Button
-                              size="sm"
-                              disabled={busy === row.id || Boolean(amountInvalid[row.id])}
-                              onClick={() => void decide(row, true)}
-                            >
-                              <Check className="mr-1 size-4" /> Approve
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={busy === row.id}
-                              onClick={() => void decide(row, false)}
-                            >
-                              <X className="mr-1 size-4" /> Reject
-                            </Button>
-                          </div>
-                        </div>
-                      )
-                    ) : !decisionText && row.decisionNote ? <p className="text-sm">{row.decisionNote}</p> : null}
+                    {canDecide && <div className="space-y-1.5">
+                      <Label htmlFor={`approval-note-${row.id}`} className="text-sm">Decision note · optional</Label>
+                      <textarea id={`approval-note-${row.id}`} className="block min-h-11 w-full border border-input bg-card px-3 py-2 text-sm"
+                        rows={1} maxLength={400} placeholder="Add context for the cashier"
+                        value={note[row.id] ?? ""} onChange={e=>{
+                          const value = e.target.value.slice(0,400);
+                          setNote(current=>({...current,[row.id]:value}));
+                        }} />
+                    </div>}
+                    {!decisionText && row.decisionNote && <p className="text-sm">{row.decisionNote}</p>}
+                    {mine && row.status === "pending" && <p className="text-xs text-muted-foreground">Waiting for someone else to decide this.</p>}
                   </div>
+                  <footer>
+                    {canDecide ? <>
+                      <Button size="sm" variant="outline" disabled={busy === row.id} onClick={()=>void decide(row,false)}>Reject</Button>
+                      <Button size="sm" aria-label="Approve"
+                        disabled={busy === row.id || Boolean(amountInvalid[row.id]) || (editDiscounts && !preview)}
+                        onClick={()=>void decide(row,true)}>
+                        Approve{preview?.totals && " " + formatMoney(preview.totals.total)}
+                      </Button>
+                    </> : row.status === "pending" ? (
+                      <Button variant="outline" size="sm" disabled={busy === row.id} onClick={()=>void withdraw(row)}>Withdraw</Button>
+                    ) : <Button variant="outline" onClick={()=>setOpenRequestId(null)}>Done</Button>}
+                  </footer>
                 </DialogContent>}
               </Dialog>
-            </div>
           );
         })}
         </div>
@@ -1043,7 +1000,7 @@ function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: read
         )}
       </div>
       <div className="responsive-table-region overflow-x-auto">
-        <Table tableId="routes/approvals.native#1" clientDataControls={false} data-mobile-cards="true" className="responsive-table w-full text-xs">
+        <Table tableId="routes/approvals.native#1" clientDataControls={false} mobileCards={false} className="responsive-table w-full min-w-[30rem] text-xs">
           <thead className="text-muted-foreground">
             <tr>
               <th className="px-3 py-1 text-left font-normal">Item</th>

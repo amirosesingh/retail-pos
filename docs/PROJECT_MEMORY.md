@@ -2494,3 +2494,9 @@ My requests must show the current person's scoped pending and completed requests
 ### 14 December — Transfer approval wording
 
 The live Beta test exposed bill wording on a stock transfer with no receipt and filter advice on an empty unfiltered My requests list. Preserve the visible request ID, actor, shop, reason, quantity, decision and audit details. Change presentation only. Use the existing cancellation for live readback without requesting another transaction.
+
+### 14 December — Match the reviewed page designs
+
+The owner confirmed that the live pages still differ from the reviewed previews. Use the latest Inventory search view and the reviewed Approvals, Receipts and Marketing screens as references, including spacing, row actions, decision and receipt detail interactions. Preserve the live navigation, operator theme, authorized controls and real scoped data. Demo fixtures and preview switches stay outside the application.
+
+The owner wants horizontal table scrolling by default on smaller screens and a Details button in approval history. Receipts is accepted as it is. Preserve the user-selectable Inventory layouts.

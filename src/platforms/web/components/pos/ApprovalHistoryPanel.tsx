@@ -2,7 +2,16 @@ import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ClipboardCheck } from "lucide-react";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { formatMoney } from "@/lib/currency";
+import { ChevronRight, ClipboardCheck } from "lucide-react";
 import { routedQueryWithSource } from "@/core/api/db-query";
 import { effectiveDatabaseMode } from "@/core/local-db/db-mode";
 import { isManagementDevice } from "@/lib/management-device";
@@ -21,6 +30,93 @@ type Row = ReturnType<typeof approvalHistorySummary> & {
   action_key: string;
   created_at: string;
 };
+function HistoryDetails({ row, action, branch }: { row: Row; action: string; branch: string }) {
+  const decision = row.decision;
+  function amount(value: number | null) {
+    if (value == null) return "Not recorded";
+    if (decision?.unit === "currency") return formatMoney(value);
+    if (decision?.unit === "percent") return value + "%";
+    if (decision?.unit === "quantity") return value + (value === 1 ? " item" : " items");
+    return String(value);
+  }
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm">
+          Details <ChevronRight className="size-4" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        className="review-dialog flex flex-col overflow-hidden"
+        overlayClassName="backdrop-blur-sm"
+      >
+        <DialogHeader className="review-heading">
+          <DialogTitle>{action}</DialogTitle>
+          <p className="text-sm text-muted-foreground">
+            {row.reference === "—" ? "No bill reference recorded" : row.reference} · {branch}
+          </p>
+        </DialogHeader>
+        <div className="review-body min-h-0 space-y-4 overflow-y-auto text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Badge variant="secondary">Approved</Badge>
+            <time dateTime={row.created_at}>{formatDateTime(new Date(row.created_at))}</time>
+          </div>
+          <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 rounded-xl bg-primary/5 p-4 [&_dd]:text-right [&_dd]:font-semibold [&_dt]:text-muted-foreground">
+            <dt>Approved by</dt>
+            <dd>{row.name}</dd>
+            <dt>Shop</dt>
+            <dd>{branch}</dd>
+            {decision?.requester && (
+              <>
+                <dt>Requested by</dt>
+                <dd>{decision.requester}</dd>
+              </>
+            )}
+            {decision?.requested != null && (
+              <>
+                <dt>Requested</dt>
+                <dd>{amount(decision.requested)}</dd>
+              </>
+            )}
+            {decision?.limit != null && (
+              <>
+                <dt>Cashier limit</dt>
+                <dd>{amount(decision.limit)}</dd>
+              </>
+            )}
+            {decision?.granted != null && (
+              <>
+                <dt>Granted</dt>
+                <dd>{amount(decision.granted)}</dd>
+              </>
+            )}
+            <dt>Method</dt>
+            <dd>
+              {row.method}
+              {row.offline && " · Offline"}
+            </dd>
+          </dl>
+          {decision?.note && (
+            <p className="whitespace-pre-wrap">
+              <span className="text-muted-foreground">Decision note </span>
+              {decision.note}
+            </p>
+          )}
+          <details>
+            <summary>Audit details</summary>
+            <p className="mt-2 text-xs">Approval log ID · {row.id}</p>
+          </details>
+        </div>
+        <footer>
+          <DialogClose asChild>
+            <Button variant="outline">Done</Button>
+          </DialogClose>
+        </footer>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function ApprovalHistoryPanel({
   revision,
   storeId,
@@ -141,16 +237,16 @@ export function ApprovalHistoryPanel({
       "Approved by": (r) => r.name,
       Action: (r) =>
         AUTH_ACTION_LABEL[String(r.action_key)] ?? String(r.action_key).replaceAll("_", " "),
+      "Requested by": (r) => r.decision?.requester,
+      Granted: (r) => r.decision?.granted,
       Date: (r) => formatDateTime(new Date(r.created_at)),
       Method: (r) => [r.method, r.offline ? "Offline" : "Online"],
     },
     { name: "Approval history", scope: identity, hint: "loaded approvals" },
   );
-  const grid =
-    "grid min-w-0 items-center gap-2 px-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)]";
   return (
     <section aria-label="Approval history" aria-busy={busy}>
-      <div className="flex flex-wrap items-center gap-3 border-b p-3">
+      <div className="approval-tools">
         <div className="min-w-0 flex-[1_1_22rem]">{history.controls}</div>
         <p className="text-xs text-muted-foreground">
           {isAdmin ? "Your permitted shops" : "Only bills you approved"} ·{" "}
@@ -163,70 +259,57 @@ export function ApprovalHistoryPanel({
         </p>
       )}
       {!!history.results.length && (
-        <>
-          <div
-            className={
-              grid + " hidden border-b bg-muted/50 py-2 text-xs text-muted-foreground lg:grid"
-            }
-          >
+        <div className="approval-scroll" tabIndex={0} role="region" aria-label="Approved bills">
+          <div className="approval-row approval-head">
             {["Action", "Approved by", "Shop", "Date"].map((label) => (
               <span key={label} className="list-heading">
                 {label}
                 {history.lens(label)}
               </span>
             ))}
+            <span className="approval-action" aria-hidden="true" />
           </div>
-          <div
-            className="max-h-[65dvh] divide-y overflow-y-auto overscroll-contain"
-            tabIndex={0}
-            role="region"
-            aria-label="Approved bills"
-          >
-            {history.results.map((row) => {
-              const branch = row.store_id
-                ? branchDisplayName(stores, row.store_id)
-                : "All branches";
-              return (
-                <article
-                  key={row.id}
-                  className={
-                    grid +
-                    " grid-cols-2 py-4 text-sm hover:bg-primary/5 [&>*]:min-w-0 [&>*]:[overflow-wrap:anywhere]"
-                  }
-                >
-                  <div className="col-span-2 flex items-center gap-3 lg:col-span-1">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                      <ClipboardCheck className="size-4" aria-hidden />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-semibold">
-                        {AUTH_ACTION_LABEL[String(row.action_key)] ??
-                          String(row.action_key).replaceAll("_", " ")}
+          {history.results.map((row) => {
+            const branch = row.store_id ? branchDisplayName(stores, row.store_id) : "All branches";
+            const action =
+              AUTH_ACTION_LABEL[String(row.action_key)] ??
+              String(row.action_key).replaceAll("_", " ");
+            return (
+              <article key={row.id} className="approval-row hover:bg-primary/5">
+                <div className="flex items-center gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                    <ClipboardCheck className="size-4" aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-semibold">{action}</p>
+                    <p className="text-xs text-muted-foreground">{row.reference}</p>
+                    {row.decision?.requester && (
+                      <p className="text-xs text-muted-foreground">
+                        Requested by {row.decision.requester}
                       </p>
-                      <p className="text-xs text-muted-foreground">{row.reference}</p>
-                    </div>
+                    )}
                   </div>
-                  <div>
-                    <p className="font-medium">
-                      <span className="lg:sr-only">Approved by </span>
-                      {row.name}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {row.method} {row.offline && <Badge variant="outline">Offline</Badge>}
-                    </p>
-                  </div>
-                  <div>{branch}</div>
-                  <time
-                    className="col-span-2 text-xs text-muted-foreground lg:col-span-1"
-                    dateTime={row.created_at}
-                  >
-                    {formatDateTime(new Date(row.created_at))}
-                  </time>
-                </article>
-              );
-            })}
-          </div>
-        </>
+                </div>
+                <div>
+                  <p className="font-medium">
+                    <span className="sr-only">Approved by </span>
+                    {row.name}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {row.method} {row.offline && <Badge variant="outline">Offline</Badge>}
+                  </p>
+                </div>
+                <div>{branch}</div>
+                <time className="text-xs text-muted-foreground" dateTime={row.created_at}>
+                  {formatDateTime(new Date(row.created_at))}
+                </time>
+                <div className="approval-action">
+                  <HistoryDetails row={row} action={action} branch={branch} />
+                </div>
+              </article>
+            );
+          })}
+        </div>
       )}
       {!error && !history.results.length && (
         <p role="status" className="py-10 text-center text-sm text-muted-foreground">

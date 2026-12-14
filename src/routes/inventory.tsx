@@ -1314,7 +1314,7 @@ function InventoryPage() {
             </label>
           )}
           <div className="inventory-results">
-          <Table key={tableFilterVersion} tableId="routes/inventory#1" className="inventory-products" columnControls layoutControls controlsTarget={columnControlsTarget} catalogue={controls}>
+          <Table key={tableFilterVersion} tableId="routes/inventory#1" className="inventory-products" columnControls layoutControls initialLayout="table" controlsTarget={columnControlsTarget} catalogue={controls}>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">

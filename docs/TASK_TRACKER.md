@@ -11597,3 +11597,9 @@ The proposed fix separates paged requester records from decisions, aligns the Bi
 Beta #563 passed the full 9,338 tests and deployed web checks. The temporary cashier at Synthetic beta store A received the intended Inventory access, denied Receipts and Marketing routes and private requester history at 390, 800 and 1440 pixels. One marked request reached the administrator and the badge. Withdrawal cleared both queues, showed both own cancellations and preserved five products, 62 units, one transfer and two sales. The temporary account is disabled with zero active POS or Auth sessions. Staff verification loaded without the previous warning.
 
 Remove the misleading draft bill label and sale explanation for transfer requests and show filter advice only when a search or type filter is active. Retest with synthetic views and the existing cancelled request. Do not create another live request, edit staff again or change the authorization path. Keep the Production draft separate.
+
+### 14 December — Verify visual and interaction parity before promotion
+
+Compare the current Beta implementation against the owner-reviewed designs at phone, tablet and desktop widths, including approval review and history, receipt opening, campaign actions, inventory columns, spacing and overflow. Check long records and permission-limited views. Keep actions working with live data. Previous delivery and withdrawal evidence does not establish visual acceptance. Hold the production draft until Beta verification.
+
+The owner clarified the review. Restore a working Details action on each approved bill, consistent spacing and decision dialogs in all three approval lists, and scroll tables horizontally on narrow screens. Keep the optional Inventory cards in View. Leave Receipts unchanged and retest it. Use only decision information already recorded for the authorized viewer.

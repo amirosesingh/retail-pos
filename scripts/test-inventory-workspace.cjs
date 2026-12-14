@@ -194,6 +194,10 @@ async function exercise(browser, assets, width, height) {
     await page.getByRole("menuitem", { name, exact: true }).click();
   };
   const close = async () => {
+    // Exercise Escape on the active surface after its focus trap has mounted.
+    const active = page.getByRole("dialog");
+    await expect(active).toBeVisible();
+    await expect.poll(() => active.evaluate(el => el.contains(document.activeElement))).toBe(true);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
   };
@@ -246,6 +250,17 @@ async function exercise(browser, assets, width, height) {
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(page.locator("th").getByText("Purchase Cost", { exact: true })).toHaveCount(1);
     if (width < 920) {
+      const table = page.locator("table.inventory-products");
+      await expect(table).toHaveAttribute("data-mobile-cards", "false");
+      await expect(table.locator("thead")).toBeVisible();
+      assert(await table.evaluate(t => {
+        const region = t.closest(".responsive-table-region");
+        return region.scrollWidth > region.clientWidth && getComputedStyle(t.querySelector("tbody tr")).display === "table-row";
+      }), "Narrow Inventory should scroll inside its table");
+      await click("View");
+      await page.getByRole("menuitemcheckbox", {name:"Responsive cards"}).click();
+      await page.keyboard.press("Escape");
+      await expect(table).toHaveAttribute("data-mobile-cards", "true");
       await click("More details for Trail runner");
       await expect(rows.first()).toContainText("Clothing");
       await expect(rows.first().getByText("Clothing")).toBeVisible();
@@ -458,6 +473,10 @@ async function exercise(browser, assets, width, height) {
     ])
       await expect(button(name)).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: "Select Trail runner" })).toHaveCount(0);
+    if (width === 1440) {
+      await button(/^Other sources for Trail runner:/).hover();
+      await expect(page.getByText(/Available stock in this cluster/)).toBeVisible();
+    }
     await click("View activity for Trail runner");
     await expect(page.getByRole("dialog")).toContainText("Demo staff");
     await expect(page.getByRole("dialog")).not.toContainText("177.00");
