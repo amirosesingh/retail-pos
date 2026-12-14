@@ -6,7 +6,7 @@ import { reconcileLiveRows } from "@/lib/live-state";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { approvalTicketReference } from "@/lib/approval-history";
-import { approvalBranchLabel, approvalDisplayFields, approvalDecisionText } from "@/lib/approval-display";
+import { approvalBillLabel, approvalBranchLabel, approvalDisplayFields, approvalDecisionText, approvalQueueEmptyState } from "@/lib/approval-display";
 import { ApprovalDiscountReview } from "@/platforms/web/components/pos/ApprovalDiscountReview";
 /**
  * Pending approvals.
@@ -91,8 +91,7 @@ const approvalValue = (value: number | null, unit: AuthorizationRequest["valueUn
 
 function requestBillNumber(row: AuthorizationRequest): string {
   if(row.actionKey==="sponsorship")return String(row.payload["sponsorship_reference"]??row.snapshot?.ticketId??"Sponsorship");
-  return approvalTicketReference(row.snapshot?.billNo, row.payload, row.approvedPayload)
-    ?? (row.actionKey === "refund" ? "Receipt number unavailable" : "Draft bill");
+  return approvalBillLabel(row.actionKey, approvalTicketReference(row.snapshot?.billNo, row.payload, row.approvedPayload));
 }
 
 function approvalOutcome(row: AuthorizationRequest) {
@@ -355,6 +354,7 @@ function ApprovalsPage() {
     Reviewer:r=>r.decidedByName,
     Date:r=>posDisplayDateTime(new Date(r.createdAt)),
   },{name:"Requests",scope:JSON.stringify([storeId,me?.id,allBranches,mineOnly,status,showBills]),hint:"on this page"});
+  const [emptyTitle, emptyHint] = approvalQueueEmptyState(status, mineOnly, queue.active || requestType !== "all");
   function selectQueue(next: typeof status | "bills", mine = false) {
     if (mine !== mineOnly || (next === "bills" ? "pending" : next) !== status) setRows([]);
     setShowBills(next === "bills");
@@ -439,10 +439,10 @@ function ApprovalsPage() {
             <CardContent className="flex flex-col items-center gap-2 px-4 py-8 text-center sm:py-10">
               <span className="mb-1 grid size-10 place-items-center rounded-full bg-muted"><Clock3 className="size-5 text-muted-foreground" /></span>
               <p className="text-sm font-medium">
-                {queue.active || mineOnly || requestType !== "all" ? "No matches on this page" : status === "pending" ? "No pending approval requests" : `No ${status === "all" ? "approval" : status} requests`}
+                {emptyTitle}
               </p>
               <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                {queue.active || mineOnly || requestType !== "all" ? "Adjust the filters or check another page." : status === "pending" ? "New requests for this branch scope will appear here automatically." : "Try another status or branch scope to view other requests."}
+                {emptyHint}
               </p>
             </CardContent>
           </Card>
@@ -473,7 +473,7 @@ function ApprovalsPage() {
                     <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Icon className="size-4" aria-hidden/></span>
                     <div className="min-w-0">
                       <p className="font-semibold">{action(row)}</p>
-                      <p className="line-clamp-2 text-xs text-muted-foreground">{requestBillNumber(row)} · {items.length ? items.slice(0,2).join(" + ")+(items.length>2?" + "+(items.length-2):"") : approvalReference(row)}</p>
+                      <p className="line-clamp-2 text-xs text-muted-foreground">{[requestBillNumber(row), items.length ? items.slice(0,2).join(" + ")+(items.length>2?" + "+(items.length-2):"") : approvalReference(row)].filter(Boolean).join(" · ")}</p>
                       {!items.length&&row.reason&&<p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{row.reason}</p>}
                     </div>
                   </div>
@@ -949,6 +949,7 @@ function ApprovalRouteReview({ row }: { row: AuthorizationRequest }) {
  */
 function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: readonly { id: string; name: string; code?: string }[] }) {
   const t = row.snapshot;
+  if (!t && row.actionKey === "stock_transfer") return null;
   if (!t && row.actionKey === "refund") {
     const reference = approvalTicketReference(null, row.payload, row.approvedPayload);
     return (

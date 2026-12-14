@@ -1,7 +1,7 @@
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { approvalBranchLabel, approvalDisplayFields, approvalDecisionText } from "../approval-display";
+import { approvalBillLabel, approvalBranchLabel, approvalDisplayFields, approvalDecisionText, approvalQueueEmptyState } from "../approval-display";
 import { ApprovalDiscountReview } from "@/platforms/web/components/pos/ApprovalDiscountReview";
 import type { TicketDiscount } from "../authorization";
 const id = "a611a328-2217-4d77-944a-5f6a637d123b";
@@ -10,6 +10,20 @@ const entries: TicketDiscount[] = [
  { index: -1, productId: "", name: "Bill discount", qty: 1, price: 200, base: 200, type: "amount", value: 5, requiresApproval: true },
 ];
 describe("readable approval details", () => {
+ it("shows real references and reserves bill fallbacks for bill requests", () => {
+  expect(approvalBillLabel("stock_transfer", null)).toBe("");
+  expect(approvalBillLabel("stock_transfer", "0007-A")).toBe("0007-A");
+  expect(approvalBillLabel("refund", null)).toBe("Receipt number unavailable");
+  expect(approvalBillLabel("refund", "0007-A")).toBe("0007-A");
+  expect(approvalBillLabel("manual_discount", null)).toBe("Draft bill");
+ });
+ it("distinguishes an empty personal queue from an unsuccessful search", () => {
+  expect(approvalQueueEmptyState("pending", true, false)[0]).toBe("You have no pending requests");
+  expect(approvalQueueEmptyState("pending", false, false)[0]).toBe("No pending approval requests");
+  expect(approvalQueueEmptyState("cancelled", true, false)[0]).toBe("No cancelled requests");
+  expect(approvalQueueEmptyState("all", true, false)[0]).toBe("No approval requests");
+  expect(approvalQueueEmptyState("pending", true, true)[0]).toBe("No matches on this page");
+ });
  it("identifies the requesting branch without labelling an unknown ID all branches", () => {
   const stores = [{id, name:"Main store", code:"STR1"}];
   expect(approvalBranchLabel(id.toUpperCase(), stores)).toBe("Main store (STR1)");
