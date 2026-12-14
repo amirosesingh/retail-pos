@@ -1,4 +1,5 @@
-import { CampaignListRow } from "./CampaignListRow";
+import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
+import { CampaignListRow, campaignState, campaignSchedule } from "./CampaignListRow";
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { ClearanceItemImport } from "./ClearanceItemImport";
 import { Button } from "./ui/button";
@@ -289,6 +290,13 @@ export function ClearanceCampaigns({
           );
         }).length
       : 0;
+  const list = useListSearch(rules, {
+    Campaign: rule=>rule.name || "Untitled rule",
+    Discount: rule=>rule.saleCampaign!.mode==="item_limits"?"Per-item limits":(rule.saleCampaign!.mode==="up_to"?"Up to ":"Fixed ")+rule.value+"% off",
+    Items: rule=>rule.saleCampaign!.productIds.length,
+    Location: rule=>{const c=rule.saleCampaign!;return [c.scope,locationName(c.scope,c.scopeId)]},
+    Schedule: campaignSchedule,Status: rule=>campaignState(rule,now),
+  },{name:"Clearance",scope:JSON.stringify([ownBranch,canSwitchStores,user?.staffId,user?.permissions])});
   if (!draft)
     return (
       <section className="campaign-card space-y-3" aria-label="Clearance campaigns">
@@ -328,7 +336,9 @@ export function ClearanceCampaigns({
         {!rules.length && (
           <p className="text-sm text-muted-foreground">No clearance campaigns in your locations.</p>
         )}
-        {rules.map((rule) => {
+        {!!rules.length&&list.controls}
+        {list.active && !!rules.length&&!list.results.length&&<p role="status" className="text-sm text-muted-foreground">No matching clearance campaigns.</p>}
+        {list.results.map((rule) => {
           const c = rule.saleCampaign!;
           return (
             <CampaignListRow
@@ -341,7 +351,7 @@ export function ClearanceCampaigns({
                   {c.mode === "item_limits"
                     ? "Per-item limits"
                     : (c.mode === "up_to" ? "Up to " : "") + rule.value + "% off"}{" "}
-                  · {c.productIds.length} items · {c.scope === "BRANCH" ? "Branch" : "Cluster"} ·{" "}
+                  · {c.productIds.length.toLocaleString()} {c.productIds.length === 1 ? "item" : "items"} · {c.scope === "BRANCH" ? "Branch" : "Cluster"} ·{" "}
                   {locationName(c.scope, c.scopeId)}
                 </>
               }

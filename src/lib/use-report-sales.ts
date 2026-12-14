@@ -12,7 +12,8 @@ import { uniqueSales } from "./sale-identity";
 import { canonicalBranchId } from "./branch-id";
 import { useAuth } from "./pos-auth";
 
-import { effectiveTimeZone, inPosDayRange, reportScanStart as dayStart, reportScanEnd as dayEnd } from "./time-zone";
+import { effectiveTimeZone, inPosDayRange } from "./time-zone";
+import { reportSalesBounds } from "./report-sales-bounds";
 
 const reportReaders = new WeakMap<QueryClient, Map<string, number>>();
 function retainReportRead(client: QueryClient, key: string) {
@@ -51,18 +52,17 @@ export function useReportSales(
   const managementReplica = source === "auto" && isManagementDevice();
   const offlineRead = source === "auto" && (managementReplica || effectiveDatabaseMode() === "local");
   const storeKey = storeIds.filter(Boolean).map(canonicalBranchId).sort().join("|");
+  const { start, end } = useMemo(() => reportSalesBounds(from, to, reportZone), [from, to, reportZone]);
   const seedRows = useMemo(() => {
-    if (source === "cloud" || managementReplica) return [];
-    const start = dayStart(from);
-    const end = dayEnd(to);
-    const stores = new Set(storeIds.filter(Boolean).map(canonicalBranchId));
+    if (!enabled || source === "cloud" || managementReplica) return [];
+    const stores = new Set(storeKey ? storeKey.split("|") : []);
     return seed.filter((sale) => {
       const at = Date.parse(sale.createdAt);
       return (
         at >= start && at <= end && inPosDayRange(sale.createdAt, from, to, reportZone) && (!stores.size || stores.has(canonicalBranchId(sale.storeId)))
       );
     });
-  }, [seed, storeIds, from, to, reportZone, source, managementReplica]);
+  }, [enabled, seed, storeKey, start, end, from, to, reportZone, source, managementReplica]);
   const [revision, setRevision] = useState(0);
   const completedRevision = useRef(0);
   const refreshState = useRef({ running: false, queued: false });
@@ -104,8 +104,6 @@ export function useReportSales(
     if (!enabled) return;
     const releaseRead = retainReportRead(queryClient, rangeKey);
     const ids = storeKey ? storeKey.split("|") : [""];
-    const start = dayStart(from);
-    const end = dayEnd(to);
     const work = { running: true, queued: false };
     refreshState.current = work;
     setReadState({ key: rangeKey, loading: true, error: "" });
@@ -183,7 +181,7 @@ export function useReportSales(
       cancelled = true;
       releaseRead();
     };
-  }, [from, to, storeKey, rangeKey, revision, enabled, reportZone, queryClient, source, managementReplica, offlineRead]);
+  }, [from, to, start, end, storeKey, rangeKey, revision, enabled, reportZone, queryClient, source, managementReplica, offlineRead]);
 
   const sales = useMemo(() => {
     // Live committed state wins over an older page snapshot (for example a refund).
