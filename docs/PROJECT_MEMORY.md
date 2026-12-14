@@ -2490,3 +2490,7 @@ Receipts supplies receipt_no for a posted refund. Preserve it as text in approva
 ### 14 December — Live cashier acceptance follow-up
 
 My requests must show the current person's scoped pending and completed requests. Reviewer history stays separate. Match Bill history entry to the page read permission and keep reprinting independent. The owner requested a further temporary cashier acceptance test on deployed Beta. Prepare the production draft after all checks pass. No production release or schema approval is included.
+
+### 14 December — Transfer approval wording
+
+The live Beta test exposed bill wording on a stock transfer with no receipt and filter advice on an empty unfiltered My requests list. Preserve the visible request ID, actor, shop, reason, quantity, decision and audit details. Change presentation only. Use the existing cancellation for live readback without requesting another transaction.

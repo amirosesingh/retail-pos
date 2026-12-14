@@ -464,8 +464,9 @@ export function AuthorizationDialog({
   const requestPane = (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        This will wait in the approvals queue until someone allowed to decide it approves or rejects
-        it. Nothing happens to the sale until then.
+        {prompt?.actionKey === "stock_transfer"
+          ? "An approver can review this request in Approvals. Sending it does not move stock."
+          : "This will wait in the approvals queue until someone allowed to decide it approves or rejects it. Nothing happens to the sale until then."}
       </p>
       {prompt?.snapshot ? (
         <div className="space-y-2 rounded-xl border border-border/60 bg-muted/30 p-4 text-sm">
