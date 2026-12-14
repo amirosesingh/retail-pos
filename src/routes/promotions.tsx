@@ -1,7 +1,8 @@
+import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
 import { useCampaignTime } from "@/lib/use-campaign-time";
 import { ClearanceCampaigns } from "@/components/ClearanceCampaigns";
 import { useMembershipTiers } from "@/lib/membership-tiers";
-import { CampaignListRow } from "@/components/CampaignListRow";
+import { CampaignListRow, campaignState, campaignSchedule } from "@/components/CampaignListRow";
 import { usePromotionRuleFields } from "@/components/PromotionRuleFields";
 import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -238,6 +239,14 @@ function Promotions() {
     }
   }
 
+  const ruleList = useListSearch(rules,{
+    Rule: p=>p.name || "Untitled rule",
+    ...(fields.type?{Type:(p:Promotion)=>typeLabel[p.type]}:{}),
+    ...(fields.configuration?{Offer:(p:Promotion)=>summary(p)}:{}),
+    ...(fields.dates?{Schedule:campaignSchedule}:{}),
+    ...(fields.status?{Status:(p:Promotion)=>campaignState(p,now)}:{}),
+  },{name:"Promotion rules",scope:JSON.stringify([ownBranch,currentStore.id,user?.staffId,user?.permissions])});
+
   if (!can("can_manage_promotions")) {
     return (
       <AppShell>
@@ -336,7 +345,9 @@ function Promotions() {
                 </div>
               )}
             </div>
-            {rules.map((p) => (
+            {!!rules.length&&ruleList.controls}
+            {ruleList.active&&!!rules.length&&!ruleList.results.length&&<p role="status" className="text-sm text-muted-foreground">No matching promotion rules.</p>}
+            {ruleList.results.map((p) => (
               <CampaignListRow
                 key={p.id}
                 rule={p}

@@ -1,3 +1,4 @@
+import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
 import { useAuth } from "@/lib/pos-auth";
 import { ApprovalHistoryDialog } from "@/platforms/web/components/pos/ApprovalHistoryDialog";
 import { Table } from "@/components/ui/table";
@@ -21,7 +22,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -155,6 +156,7 @@ function ScopedApprovals() {
 function ApprovalsPage() {
   const pos = usePosOptional();
   const storeId = pos?.currentStore?.id ?? "";
+  const [mineOnly, setMineOnly] = useState(false);
   const [rows, setRows] = useState<AuthorizationRequest[]>([]);
   const [me, setMe] = useState<{ id: string; role: string; canAccessAllBranches?: boolean; branchId?: string } | null>(null);
   const [namedWakeProject, setNamedWakeProject] = useState<string>();
@@ -333,6 +335,22 @@ function ApprovalsPage() {
     setBusy(null);
   };
 
+  const isMine=(row:AuthorizationRequest)=>!!me && row.requestedBy.toLowerCase()===me.id.toLowerCase();
+  const shop=(row:AuthorizationRequest)=>approvalBranchLabel(row.storeId,pos?.state.stores??[]);
+  const action=(row:AuthorizationRequest)=>AUTH_ACTION_LABEL[row.actionKey]??row.actionKey;
+  const queue=useListSearch(mineOnly?rows.filter(isMine):rows,{
+    Request: r=>[action(r),approvalReference(r)],
+    "Bill number":requestBillNumber,
+    Item: r=>r.snapshot?.lines?.map(line=>line.name),
+    "Requested by":r=>r.requestedByName,
+    Shop:shop, Purpose:r=>r.reason, Status:r=>r.status,
+    Requested:r=>r.requestedAmount, Granted:r=>r.approvedAmount,
+    "After discount":r=>approvalOutcome(r).after,
+    Reviewer:r=>r.decidedByName,
+    Date:r=>posDisplayDateTime(new Date(r.createdAt)),
+  },{name:"Requests",scope:JSON.stringify([storeId,me?.id,allBranches]),hint:"on this page"});
+  const tabClass="min-h-11 shrink-0 border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-primary";
+  const rowLayout="grid min-w-0 items-center gap-3 px-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_auto]";
   return (
     <AppShell>
       <ApprovalHistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} storeId={me?.branchId || storeId} stores={pos?.state.stores ?? []} allBranches={allBranches && me?.canAccessAllBranches === true} />
@@ -345,7 +363,7 @@ function ApprovalsPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Button variant="outline" size="sm" onClick={() => setHistoryOpen(true)}>Approval history</Button>
+
             <div className="flex items-center gap-2">
               <Switch
                 id="all-branches"
@@ -363,11 +381,18 @@ function ApprovalsPage() {
           </div>
         </header>
 
-        <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border p-3">
+        <section className="min-w-0 overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-sm">
+        <div className="flex max-w-full items-center gap-1 overflow-x-auto border-b px-2">
+          <button className={tabClass} aria-pressed={status==="pending"&&!mineOnly} onClick={()=>{setMineOnly(false);setStatus("pending");setPage(1)}}>Pending</button>
+          <button className={tabClass} aria-pressed={mineOnly} onClick={()=>{setMineOnly(true);setStatus("pending");setPage(1)}}>My requests</button>
+          <button className={tabClass} aria-label="Approval history" onClick={()=>setHistoryOpen(true)}>History</button>
+        </div>
+        <div className="flex flex-wrap items-start gap-3 border-b p-3">
+          <div className="min-w-0 flex-[1_1_22rem]">{queue.controls}</div>
           <div className="space-y-1">
-            <Label htmlFor="approval-status">Status</Label>
+            <Label className="sr-only" htmlFor="approval-status">Status</Label>
             <Select value={status} onValueChange={value => {
-              setStatus(value as typeof status); setPage(1); setOpenRequestId(null);
+              setMineOnly(false);setStatus(value as typeof status); setPage(1); setOpenRequestId(null);
             }}>
               <SelectTrigger id="approval-status" className="w-44"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -377,7 +402,7 @@ function ApprovalsPage() {
               </SelectContent>
             </Select>
           </div>
-          <p className="pb-2 text-sm text-muted-foreground">Showing {status === "all" ? "all" : status} requests</p>
+
         </div>
 
         {error ? (
@@ -386,26 +411,30 @@ function ApprovalsPage() {
           </p>
         ) : null}
 
-        {!loading && !error && rows.length === 0 ? (
+        {!loading && !error && queue.results.length === 0 ? (
           <Card role="status" className="border-dashed bg-muted/10 shadow-none">
             <CardContent className="flex flex-col items-center gap-2 px-4 py-8 text-center sm:py-10">
               <span className="mb-1 grid size-10 place-items-center rounded-full bg-muted"><Clock3 className="size-5 text-muted-foreground" /></span>
               <p className="text-sm font-medium">
-                {status === "pending" ? "No pending approval requests" : `No ${status === "all" ? "approval" : status} requests`}
+                {queue.active || mineOnly ? "No matches on this page" : status === "pending" ? "No pending approval requests" : `No ${status === "all" ? "approval" : status} requests`}
               </p>
               <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                {status === "pending" ? "New requests for this branch scope will appear here automatically." : "Try another status or branch scope to view other requests."}
+                {queue.active || mineOnly ? "Adjust the filters or check another page." : status === "pending" ? "New requests for this branch scope will appear here automatically." : "Try another status or branch scope to view other requests."}
               </p>
             </CardContent>
           </Card>
         ) : null}
 
-        <div role="region" aria-label="Approval requests" tabIndex={rows.length ? 0 : undefined} className="no-scrollbar max-h-[65dvh] space-y-3 overflow-y-auto overscroll-contain scroll-smooth motion-reduce:scroll-auto">
-        {rows.map((row) => {
-          const mine = !!me && row.requestedBy.toLowerCase() === me.id.toLowerCase();
+        <div className={rowLayout+" hidden border-b bg-muted/50 py-2 text-xs font-medium text-muted-foreground lg:grid"}>
+          {["Request","Requested by","Requested","Date"].map(label=><span key={label} className="list-heading">{label}{queue.lens(label)}</span>)}
+          <span className="w-24 text-right">Details</span>
+        </div>
+        <div role="region" aria-label="Approval requests" tabIndex={queue.results.length ? 0 : undefined} className="max-h-[65dvh] divide-y overflow-y-auto overscroll-contain">
+        {queue.results.map((row) => {
+          const mine = isMine(row);
           const reviewing = openRequestId === row.id;
-          const payload = reviewing ? approvalDisplayFields(row.payload ?? {}) : [];
           const discounts = reviewing ? ticketDiscounts(row.payload) : [];
+          const payload = reviewing ? approvalDisplayFields(row.payload ?? {}) : [];
           const outcome = approvalOutcome(row);
           const decisionText = approvalDecisionText(row);
           return (
@@ -414,63 +443,31 @@ function ApprovalsPage() {
                 open={reviewing}
                 onOpenChange={(open) => setOpenRequestId(open ? row.id : null)}
               >
-                <Card>
-                  <CardHeader className="flex flex-col items-start justify-between gap-3 pb-2 sm:flex-row">
-                    <div>
-                      <CardTitle className="text-base">
-                        {AUTH_ACTION_LABEL[row.actionKey] ?? row.actionKey}
-                      </CardTitle>
-                      <p className="text-xs text-muted-foreground">
-                        {approvalReference(row)} · {row.requestedByName || "Staff member"} ·{" "}
-                        {approvalBranchLabel(row.storeId, pos?.state.stores ?? [])}{" "}
-                        · {ago(row.createdAt)}
-                      </p>
-                      {decisionText && <p className="mt-2 break-words text-sm font-medium [overflow-wrap:anywhere]">{decisionText}</p>}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        aria-label={`Open ${row.status} approval details`}
-                        onClick={() => setOpenRequestId(row.id)}
-                      >
-                        <Badge status={row.status} className={STATUS_TONE[row.status] ?? ""} variant="secondary">
-                          {row.status}
-                        </Badge>
-                      </button>
-                      <Button variant="outline" size="sm" onClick={() => setOpenRequestId(row.id)}>
-                        <Eye className="mr-1 size-4" /> View details
-                      </Button>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="grid grid-cols-2 gap-3 pt-0 text-xs lg:grid-cols-4 [&>div]:min-w-0 [&_p]:break-words">
-                    <div>
-                      <p className="text-muted-foreground">Bill number</p>
-                      <p className="font-semibold">{requestBillNumber(row)}</p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground">Purpose</p>
-                      <p className="font-semibold">{row.reason || "No reason provided"}</p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground">
-                        {row.status === "pending" ? "Requested" : "Decision"}
-                      </p>
-                      <p className="font-semibold text-primary">
-                        {row.status === "approved"
-                          ? `Approved ${approvalValue(outcome.grant, row.valueUnit)}`
-                          : row.status === "pending"
-                            ? approvalValue(row.requestedAmount, row.valueUnit)
-                            : row.status}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground">After discount</p>
-                      <p className="font-semibold">
-                        {outcome.after === null ? "—" : `$${money(outcome.after)}`}
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
+                <article className={rowLayout+" grid-cols-2 py-4 text-sm hover:bg-primary/5 [&>*]:min-w-0 [&>*]:[overflow-wrap:anywhere]"}>
+                  <div className="col-span-2 lg:col-span-1">
+                    <p className="font-semibold">{action(row)}</p>
+                    <p className="text-xs text-muted-foreground">{requestBillNumber(row)} · {approvalReference(row)}</p>
+                    {row.reason&&<p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{row.reason}</p>}
+                  </div>
+                  <div><p className="font-medium">{row.requestedByName || "Staff member"}</p>
+                    <p className="text-xs text-muted-foreground">{shop(row)}</p>
+                  </div>
+                  <div className="tabular-nums">
+                    <p className="font-semibold text-primary">{row.status==="approved"?"Granted ":""}{approvalValue(outcome.grant??row.requestedAmount,row.valueUnit)}</p>
+                    {outcome.after!==null&&<p className="text-xs text-muted-foreground">After discount {formatMoney(outcome.after)}</p>}
+                    {row.status==="pending"&&row.requesterDirectLimit!=null&&<p className="text-xs text-muted-foreground">Limit {approvalValue(row.requesterDirectLimit,row.valueUnit)}</p>}
+                    {decisionText&&<p className="text-xs">{decisionText}</p>}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    <button type="button" aria-label={`Open ${row.status} approval details`} onClick={()=>setOpenRequestId(row.id)}>
+                      <Badge status={row.status} className={STATUS_TONE[row.status]??""} variant="secondary">{row.status}</Badge>
+                    </button>
+                    <p className="mt-1">{row.decidedAt?posDisplayDateTime(new Date(row.decidedAt)):ago(row.createdAt)}</p>
+                  </div>
+                  <Button className="justify-self-end" variant={row.status==="pending"&&!mine?"default":"outline"} size="sm" onClick={()=>setOpenRequestId(row.id)}>
+                    <Eye className="size-4"/>{row.status==="pending"&&!mine?"Review":"Details"}
+                  </Button>
+                </article>
                 {reviewing && <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
                   <DialogHeader className="shrink-0 px-5 pb-4 pt-5 pr-12 sm:px-6 sm:pr-12">
                     <DialogTitle>
@@ -484,16 +481,14 @@ function ApprovalsPage() {
                       {row.decisionNote && <p className="whitespace-pre-wrap break-words text-sm">{row.decisionNote}</p>}
                     </section>}
 
-                    {row.reason ? <p className="text-sm">“{row.reason}”</p> : null}
+                    <div className="text-sm">
+                      <p className="font-medium">{row.requestedByName || "Staff member"} · {shop(row)}</p>
+                      {row.reason && <p className="mt-1 break-words text-muted-foreground">{row.reason}</p>}
+                      {row.status==="pending" && <p className="mt-1 text-xs text-muted-foreground">Expires {posDisplayDateTime(new Date(row.expiresAt))}</p>}
+                    </div>
+                    <details className="rounded-xl border p-3">
+                      <summary className="cursor-pointer text-sm font-medium">Request details · {approvalReference(row)}</summary>
                     <dl className="grid gap-4 rounded-xl border border-border/60 bg-muted/15 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3 [&_dd]:break-words [&_dd]:[overflow-wrap:anywhere] [&_dt]:mb-1 [&_dt]:text-xs">
-                      <div className="sm:col-span-2 lg:col-span-3">
-                        <dt className="text-muted-foreground">Requesting branch</dt>
-                        <dd className="text-base font-semibold">{approvalBranchLabel(row.storeId, pos?.stores ?? [])}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted-foreground">Approval number</dt>
-                        <dd className="font-mono font-semibold">{approvalReference(row)}</dd>
-                      </div>
                       <div>
                         <dt className="text-muted-foreground">Request ID</dt>
                         <dd className="break-all font-mono">{row.id}</dd>
@@ -503,19 +498,9 @@ function ApprovalsPage() {
                         <dd>{posDisplayDateTime(new Date(row.createdAt))}</dd>
                       </div>
                       <div>
-                        <dt className="text-muted-foreground">Expires</dt>
-                        <dd>{posDisplayDateTime(new Date(row.expiresAt))}</dd>
-                      </div>
-                      <div>
                         <dt className="text-muted-foreground">Terminal</dt>
                         <dd>{row.terminalId || "—"}</dd>
                       </div>
-                      {row.decidedAt ? (
-                        <div>
-                          <dt className="text-muted-foreground">Decision time</dt>
-                          <dd>{posDisplayDateTime(new Date(row.decidedAt))}</dd>
-                        </div>
-                      ) : null}
                       {row.consumedAt ? (
                         <div>
                           <dt className="text-muted-foreground">Grant used</dt>
@@ -523,7 +508,6 @@ function ApprovalsPage() {
                         </div>
                       ) : null}
                     </dl>
-                    {row.approvalRoute ? <ApprovalRouteReview row={row} /> : null}
                     {payload.length ? (
                       <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] gap-x-4 gap-y-3 rounded-xl bg-muted/30 p-4 text-sm">
                         {payload.map(([k, v]) => (
@@ -536,6 +520,8 @@ function ApprovalsPage() {
                         ))}
                       </dl>
                     ) : null}
+                    </details>
+                    {row.approvalRoute ? <ApprovalRouteReview row={row} /> : null}
                     <ApprovalAmountReview
                       row={row}
                       draft={amount[row.id] ?? ""}
@@ -729,21 +715,7 @@ function ApprovalsPage() {
                           </div>
                         </div>
                       )
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        {row.decidedByName || row.decidedBy
-                          ? `${row.status} by ${row.decidedByName || row.decidedBy}`
-                          : row.status}
-                        {row.decisionNote ? ` — ${row.decisionNote}` : ""}
-                        {typeof row.requestedAmount === "number"
-                          ? ` · asked ${approvalValue(row.requestedAmount, row.valueUnit)}`
-                          : ""}
-                        {typeof row.approvedAmount === "number"
-                          ? ` · granted ${approvalValue(row.approvedAmount, row.valueUnit)}`
-                          : ""}
-                        {row.consumedAt ? " · used" : ""}
-                      </p>
-                    )}
+                    ) : !decisionText && row.decisionNote ? <p className="text-sm">{row.decisionNote}</p> : null}
                   </div>
                 </DialogContent>}
               </Dialog>
@@ -752,6 +724,7 @@ function ApprovalsPage() {
         })}
         </div>
 
+        </section>
         <div className="flex flex-col gap-3 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between" aria-label="Approval pagination">
           <div className="flex items-center gap-2">
             <Label htmlFor="approval-page-size">Requests per page</Label>
@@ -959,11 +932,8 @@ function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: read
     <div className="rounded-md border border-border/60">
       <div className="border-b border-border/60 px-3 py-2">
         <p className="text-sm font-semibold">Bill {t.billNo || t.ticketId || "—"}</p>
+        <details><summary className="mt-1 cursor-pointer text-xs text-muted-foreground">Ticket information</summary>
         <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <dt className="text-muted-foreground">Bill number</dt>
-            <dd>{t.billNo || "Draft bill"}</dd>
-          </div>
           <div>
             <dt className="text-muted-foreground">Ticket ID</dt>
             <dd className="break-all">{t.ticketId || "—"}</dd>
@@ -990,7 +960,7 @@ function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: read
               <dd className="break-all">{row.heldOrderId}</dd>
             </div>
           ) : null}
-        </dl>
+        </dl></details>
       </div>
       <div className="border-b border-border/60 px-3 py-2 text-xs">
         <p className="mb-2 font-medium">Member</p>

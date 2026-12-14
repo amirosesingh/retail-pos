@@ -25,9 +25,11 @@ import {
   withoutValue,
   type Condition,
   type SearchState,
-} from "@/lib/inventory-search";
+} from "@/lib/list-search";
+import "./list-search.css";
 
 type Editor = {
+  name?:string;
   field: string;
   state: SearchState;
   apply: (next: SearchState) => void;
@@ -60,6 +62,7 @@ function Inputs({
   state,
   apply,
   input,
+  name,
   done,
 }: { input: RefObject<HTMLInputElement | null>; done?: () => void } & Editor) {
   const condition = state.terms[field] ?? initialCondition(field);
@@ -68,7 +71,7 @@ function Inputs({
   const global = field === allFields;
   const invalid = searchError(condition);
   const placeholder = global
-    ? "Search or scan…"
+    ? name ? "Search "+name.toLowerCase()+"…" : "Search or scan…"
     : op === "between"
       ? "Min"
       : field === "Barcode"
@@ -123,7 +126,7 @@ function Inputs({
             autoComplete="off"
             spellCheck={false}
             inputMode={numericField(field) && op !== "auto" ? "decimal" : "text"}
-            aria-label={global ? "Search products" : `Search ${field} values`}
+            aria-label={global ? name ? "Search "+name.toLowerCase() : "Search products" : `Search ${field} values`}
             aria-invalid={!!invalid}
             placeholder={placeholder}
             value={value}
@@ -183,6 +186,7 @@ function Inputs({
 }
 
 export function InventorySearchBar({
+  name,
   labels,
   field,
   setField,
@@ -209,7 +213,7 @@ export function InventorySearchBar({
   return (
     <div
       role="search"
-      aria-label="Inventory search"
+      aria-label={(name??"Inventory")+" search"}
       className="inv-search"
       data-specific={field !== allFields}
     >
@@ -265,7 +269,7 @@ export function InventorySearchBar({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Inputs {...{ input, field, state, apply }} />
+      <Inputs {...{ input, field, state, apply, name }} />
       {active.length > 0 && (
         <button
           type="button"

@@ -2466,3 +2466,11 @@ The owner approved the responsive Inventory preview for Beta on 13 December. Pre
 ## 14 December 2026 — Inventory search
 
 Keep the approved Inventory layout. The top bar and individual column magnifiers should operate on the same conditions, using one compact, theme-aware control. Allow product name, barcode, category, subcategory and cost to narrow results together. Use demo data for the walkthrough. #557 was merged into Beta and its deployment passed. Signed-in verification remains pending.
+
+## 14 December 2026 — Search on approvals, receipts and campaigns
+
+Use the same column controls on Inventory, Approvals, Receipts and Marketing lists. Keep inactive conditions out of the results. Presentation changes never grant access, approve a request or modify offers. The approved Beta approval-history policy file from #558 was applied at version 20261214022142 and matched SHA-256 aeb108d838577278da81ae408ea2f4f138f809f9825cb0534e2469ef91f4a105. The ten log rows retained the same content digest. Hosted admin and cashier acceptance remains separate.
+
+### 14 December — Current Beta integration and release boundary
+
+Merge the completed Beta features on current passing revisions. Verify the deployed workflows with staff roles before proposing Production. The owner approved the exact #554 capacity migration only on isolated Beta (SHA-256 `72299c46f734509cdafcc256772a3ec21babbe09f8789dcd7f5f0fc01f0c898c`) after checks. Leave the 5,000-item device gate off. #558 merged at `16297423` after the approved Beta privacy migration. All ten log records retained their content. Production migrations, main promotion and installers remain separate.
