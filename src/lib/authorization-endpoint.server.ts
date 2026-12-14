@@ -5,6 +5,7 @@ const bodySchema = z.object({
     "authorize_pin",
     "submit",
     "list",
+    "history",
     "decide",
     "claim",
     "cancel",
@@ -30,6 +31,9 @@ export async function handleAuthorizationRequest(request: Request): Promise<Resp
       return handleApprovalCredentials(new Request(request.url, { method: "POST", body: JSON.stringify(body.data) }));
     }
     const functions = await import("@/lib/authorization.functions");
+    if (body.action === "history") {
+      return Response.json(await functions.listApprovalHistory({ data: body.data as never }));
+    }
     const result =
       body.action === "authorize_pin"
         ? await functions.authorizeWithPin({ data: body.data as never })
