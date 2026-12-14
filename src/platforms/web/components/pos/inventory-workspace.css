@@ -242,7 +242,7 @@
   display: none;
 }
 @container (max-width: 900px) {
-  .inventory-workspace .inv-select-page {
+  .inventory-workspace:has(.inventory-products[data-mobile-cards="true"]) .inv-select-page {
     display: flex;
   }
   .inventory-results .responsive-table.inventory-products[data-mobile-cards="true"] thead {
@@ -337,7 +337,8 @@
     justify-content: flex-start;
     flex-wrap: wrap;
   }
-  .inventory-results .inventory-actions .inventory-details-toggle {
+  .inventory-results .inventory-products[data-mobile-cards="true"] .inventory-actions .inventory-details-toggle {
+    display: inline-flex;
     margin-inline-end: auto;
   }
   .inventory-results
@@ -470,6 +471,36 @@
 }
 
 /* Release the nested list's pointer lock before its parent dialog can close on Enter. */
+.inventory-sources-popover[data-state="closed"],
 .inventory-nested-select[data-state="closed"] {
   animation: none !important;
+}
+
+/* Keep the same column order and button group when a sidebar or device narrows the page. */
+.inventory-results .inventory-products[data-mobile-cards="false"] {
+  min-width: max-content;
+}
+.inventory-results .inventory-products[data-mobile-cards="false"] .inventory-name {
+  width: clamp(11rem, 16vw, 21rem);
+  white-space: normal;
+}
+.inventory-results .inventory-products[data-mobile-cards="false"] .inventory-actions {
+  white-space: nowrap;
+  padding-inline: .5rem;
+}
+.inventory-results .inventory-products[data-mobile-cards="false"] .inventory-details-toggle { display: none; }
+.inventory-results .inventory-products[data-mobile-cards="false"] :is(td, th) {
+  vertical-align: middle;
+}
+.inventory-results .inventory-products[data-mobile-cards="false"] th { background: var(--muted); }
+@container (min-width: 56rem) {
+  .inventory-products[data-mobile-cards="false"] :is(.inventory-actions, th:last-child) {
+    position: sticky;
+    right: 0;
+    background: var(--card);
+    box-shadow: -1px 0 var(--border);
+  }
+  .inventory-results .inventory-products[data-mobile-cards="false"] th:last-child {
+    background: var(--muted);
+  }
 }
