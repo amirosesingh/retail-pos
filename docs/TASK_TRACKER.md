@@ -11477,6 +11477,10 @@ An authorized marketer selects multiple catalogue products and a dated percentag
 
 Verified mixed-basket pricing, return values and scoped promotion sync in disposable tests. The Marketing selection form passed in Chrome at 390 and 1280 pixels. Offer authoring requires a one-time administrator confirmation that the selling fleet supports selected-item sales. A disposable SQL Server check saved the rule without a stock movement, then saved the discounted receipt and payment through the native repositories. Reconnect and exact retry preserved one stock deduction and the pending journal. Installed device and hosted Beta acceptance remain pending.
 
+### 12 December — Approval history by reviewer
+
+The owner wants completed history restricted to the signed-in reviewer’s own decisions. Admins can review all decisions within their allowed branches. Identify the shop and reviewer on each record. Keep pending routes, branch restrictions, requester follow-up and claims working. Check the hosted and Windows read paths, pagination and staff changes. No live schema rollout included.
+
 ## 10 December 2026 — Fixed and up-to clearance at checkout
 
 Show the eligible offer on the cart item. Fixed applies the published rate. Up to starts at zero and lets the cashier choose the percentage. Require approval for a reduction beyond the campaign ceiling, including item and bill coupons. Use the pre-tax, pre-rounding price and preserve all existing branch, approval and checkout permissions. Verify legacy campaigns, scope, expiry, held carts, mixed bills, offline pricing and actual tender rounding. Shared Beta campaign activation remains under operator control.
@@ -11498,6 +11502,10 @@ The reviewed web sale writer and the Windows local SQL Server writer both refuse
 Use a campaign-wide rate only for fixed or uniform up-to clearance. Show each item’s approval limit on scan. Keep catalogue suggestions behind search, show five rows at a time and align barcode, product name, SKU and item rate. Verify removing and adding items, per-item imports and mixed-rate carts. Check that current Excel templates preserve identifiers and row-specific error messages across catalogue, receiving, transfer and stock count. Track deployed and installed acceptance separately in the Beta PR.
 
 For Excel files with several worksheets, the operator chooses a tab before preview. Review reports the selected clearance sheet, populated item rows, unused columns and invalid cell addresses. Prices retain their underlying decimal values and zero-padded barcodes remain searchable.
+
+### 12 December — Inventory columns and Excel
+
+The owner wants the complete selected product set exported with exactly the visible data columns, including every permitted column when selected. Keep authorization restrictions and catalogue scope, distinguish loss and profit per unit from margin percentage and keep the total unit cost basis. Check workbooks with hidden fields, archived products, multiple pages, decimal amounts and padded codes.
 
 ## 12 December 2026 — Marketing campaign workspace
 
@@ -11524,3 +11532,15 @@ Older readers reject larger campaigns even while paused. Protect the first large
 A Production comparison found that Inventory also recognizes items with verified posted receipts. Include the same evidence for clearance search, workbook matching and saving. Test branch, cluster, unrelated locations, missing acceptance, deleted products and unchanged stock. Keep the shared checkout and sync catalogue rules intact. Track separate database approvals, Beta acceptance and release evidence in the follow-up PR.
 
 The archived Excel check also found stored names with embedded line breaks. Compare workbook and catalogue names using the same single-line format. Keep meaningful name mismatches and collisions visible. Test all archived products with both barcode and product name before release. Verify the revised file against the approved digest before each deployment. Compare all 2,292 items through the Excel import workflow in bounded batches and confirm that product and stock records are unchanged.
+
+## 13 December 2026 — Inventory on desktop, tablet and phone
+
+Implement the approved Inventory demo in Beta. Keep the established catalogue and stock writers, receipt evidence, cluster scope, personal column choices, page entry and individual action rights. Check the summary, Active, Archived and All views, fast search, per-column search before pagination, combined filters, edit controls, stock report, assignments, counts, duplicates, Excel, cost calculations, transfer and bulk tools. Verify denied actions and visible-column export. Use demo data only for the preview. No live schema, Production or installer changes.
+
+Local verification for #557 on Windows used the Inventory route with synthetic sessions and 2,292 eligible products. The browser exercise in `scripts/test-inventory-workspace.cjs` passed at 320, 390, 800 and 1,440 pixels, including touch and keyboard input, hidden costs and a real workbook download. It isolates the shell, hosted reads and external operations. The initial broader run found missing related entries in the staff editor. After correction, 234 focused tests passed, including the permission editor. Track the final full run, CI and deployed checks on #557. No live catalogue writes or installed-device acceptance. Roll back by reverting this Inventory PR on Beta. No schema rollback is required.
+
+## 14 December 2026 — Direct Inventory search
+
+Extend #557 on Beta with an All columns picker, direct header search and multiple removable conditions for product name, identifiers, classifications, cost, price and stock. Default to matching every condition. Support a deliberate Match any, ranges, text comparisons, scan/Enter, dependent subcategories and visit-only saved searches. Verify filters and Excel use the same rows across pages. Check phone, tablet, desktop, role and scope changes with realistic demo products. The demo is isolated from live catalogue writes. Product photos are future work. No schema, installer or Production changes.
+
+Local verification against Beta baseline f44c78fb used the route, table, pricing and workbook with synthetic products and stubbed external operations. The four browser layouts (320, 390, 800 and 1,440 pixels) passed with 2,292 eligible products. The separate 3,200-product demo also exercised combined search, device switching, barcode input and page navigation. An early run found the comparison menu could lose focus on rapid changes. A later check caught a missing negative-stock warning label. Both were corrected. The broad local run during development passed 9,284 tests with 11 skipped. After adding legacy search coverage, 211 focused tests passed. Track final revision checks in the Beta PR. Hosted staff and installed-device acceptance remain separate. Revert the search PR to restore the prior Inventory controls without a data rollback.

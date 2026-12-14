@@ -2423,6 +2423,8 @@ approval. Preserve separate authorization for protected database actions,
 installer publication and production. The local rules reconciliation preserves
 the owner's existing sections and has a byte-verified prior copy.
 
+Completed approval history belongs to the actual reviewer, identified by staff ID. Administrators may review their permitted shops. Keep the shop and approver visible, pending approvals routed to recipients and requester status separate. Never infer identity from a display name.
+
 ## 9 December 2026 — Selected-item clearance promotions
 
 An authorized marketer selects multiple catalogue products and a dated percentage offer. Inventory shows the active offer and checkout applies it to qualifying items. Preserve branch eligibility, manual approval rules, historic receipts and the existing sale/stock transaction. Offer maintenance changes pricing configuration only. Verify mixed baskets, expiry, competing offers, refunds and existing clients before rollout.
@@ -2432,6 +2434,8 @@ Clearance policy (10 December 2026): authorize a fixed published rate or a cashi
 The main Inventory product table uses the compact Total products, Active and Archived summary. The separate Verify catalogue totals action retains its location selector and its database results.
 
 The shared Beta Inventory compact totals and branch verification dialog were checked on Beta Demo Shop after #540. Draft #534 requires exact-bill approval at both authoritative writers. A passing register simulation alone is insufficient. Retain the ordinary checkout routes for sales outside active clearance campaigns. A web cashier who loses the payment response can check the original submitted receipt in the open register. After a reload, use Sales history to confirm payment. The hosted and Windows transaction paths were exercised with disposable databases. Shared Beta and installed-device acceptance require their own evidence.
+
+Inventory should offer profit per unit alongside margin. Export the current permitted column choices in order across the selected catalogue scope. Hiding a field also excludes it from the workbook.
 
 For per-item clearance, managers enter or import each item's maximum. The campaign editor shows a searchable catalogue and a selected-items table with distinct barcode, name and SKU columns. Cashiers see the applicable maximum and their chosen rate on the cart line.
 
@@ -2448,3 +2452,9 @@ The owner wants a higher clearance selection limit. Retain one campaign and one 
 For clearance, match Inventory's verified purchase receipts at the actual receiving branch and its cluster. A purchase reference or a zero balance alone does not establish membership. Keep ordinary checkout and native replication rules separate.
 
 Clearance Excel matching compares wrapped names in the same single-line form as the workbook reader. Preserve stored names and reject different names or ambiguous matches. Verify the full Inventory catalogue, including archived items, before promoting this change.
+
+The owner approved the responsive Inventory preview for Beta on 13 December. Preserve the established workflows behind the compact cards, filters, visible-column export and grouped actions. Give each visible data column a direct search control and provide the same field choice on compact screens. Keep inventory changes in the authorized application workflows. Preview data remains synthetic.
+
+## 14 December 2026 — Inventory search
+
+Keep the approved Inventory layout. The top bar and individual column magnifiers should operate on the same conditions, using one compact, theme-aware control. Allow product name, barcode, category, subcategory and cost to narrow results together. Use demo data for the walkthrough. #557 was merged into Beta and its deployment passed. Signed-in verification remains pending.

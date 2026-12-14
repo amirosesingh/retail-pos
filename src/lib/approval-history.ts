@@ -17,8 +17,10 @@ export function approvalHistorySummary(row: Record<string, unknown>) {
     reference: String(
       detail.ticket_reference ||
         detail.bill_no ||
+        detail.receipt_no ||
         detail.reference ||
         context.bill_no ||
+        context.receipt_no ||
         context.transaction ||
         "—",
     ),
