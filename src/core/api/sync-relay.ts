@@ -95,8 +95,10 @@ async function relayHeaders(): Promise<Record<string, string>> {
 async function inspectRelay(res: Response, body: { code?: string } | null, startedAt: number): Promise<void> {
   if (res.status !== 401 && res.status !== 403) return;
   const { notifySessionExpired } = await import("@/lib/session-expiry");
-  if (body?.code === "SESSION_INVALID" || body?.code === "BRANCH_MISSING" || res.status === 401)
-    notifySessionExpired(startedAt);
+  // A POS session or branch can be revoked while Auth is still valid.
+  if (body?.code === "SESSION_INVALID" || body?.code === "BRANCH_MISSING")
+    notifySessionExpired(startedAt, "operator");
+  else if (res.status === 401) notifySessionExpired(startedAt);
 }
 
 /** True when a staff account is signed in to the central database in this browser. */

@@ -9,7 +9,8 @@
 
 import { isCurrentEpoch, sessionEpoch } from "./session-epoch";
 
-type Listener = () => void;
+export type ExpirySource = "auth" | "operator";
+type Listener = (source: ExpirySource) => void;
 
 const listeners = new Set<Listener>();
 let announcing = false;
@@ -20,7 +21,7 @@ export function onSessionExpired(cb: Listener): () => void {
 }
 
 /** Fire once per burst — a dead token usually fails several calls at a time. */
-export function notifySessionExpired(startedAt = sessionEpoch()): void {
+export function notifySessionExpired(startedAt = sessionEpoch(), source: ExpirySource = "auth"): void {
   if (!isCurrentEpoch(startedAt)) return;
   if (announcing) return;
   announcing = true;
@@ -29,7 +30,7 @@ export function notifySessionExpired(startedAt = sessionEpoch()): void {
   }, 8000);
   for (const cb of listeners) {
     try {
-      cb();
+      cb(source);
     } catch {
       /* a listener must never break the others */
     }

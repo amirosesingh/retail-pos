@@ -132,6 +132,8 @@ const listInput = caller.extend({
   requestId: z.string().uuid().optional(),
   storeId: z.string().max(64).optional(),
   allBranches: z.boolean().default(false),
+  mineOnly: z.boolean().optional(),
+  badgeOnly: z.boolean().optional(),
   status: z.enum(["pending", "approved", "rejected", "expired", "cancelled", "all"]).default("pending"),
   page: z.number().int().min(1).max(10000).optional(),
   pageSize: z.union([z.literal(10), z.literal(25), z.literal(50), z.literal(100)]).default(25),
@@ -926,8 +928,16 @@ export const listAuthorizationRequests = createServerFn({ method: "POST" })
       const who = await assertCaller(data);
       const { expirePendingRequests, listRequests, loadRuleRows, writeLog } =
         await import("./authorization.server");
-      const { resolveRules, canViewAuthorizationRequest, isRoutedApprover } = await import("./authorization");
-      const expired = await expirePendingRequests(data.requestId);
+      const { resolveRules, canViewAuthorizationRequest, isRoutedApprover, canAuthorize, canAuthorizeEscalated } =
+        await import("./authorization");
+      const badge = data.badgeOnly === true;
+      if ((data.mineOnly || badge) && (!who.staffId || who.permissions["page:approvals"] === false)) {
+        throw new Error("Your account cannot open Approvals");
+      }
+      if (badge && (data.status !== "pending" || data.mineOnly || data.requestId || data.page)) {
+        throw new Error("Badges only cover pending assignments");
+      }
+      const expired = badge ? [] : await expirePendingRequests(data.requestId);
       await Promise.all(
         expired.map(async (request) => {
           await writeLog({
@@ -965,7 +975,7 @@ export const listAuthorizationRequests = createServerFn({ method: "POST" })
       // existing routed-recipient filter return only their assigned requests
       // instead of rejecting the whole page. No general branch is inferred
       // from an unbound caller's request-body store selection.
-      const requestedStoreId = data.allBranches ? ""
+      const requestedStoreId = data.allBranches || (badge && allApprovalBranches) ? ""
         : approvalScopeConfigured(who.permissions) && !who.storeId && !allApprovalBranches ? approvalSelectedBranch(who.permissions)
           : !who.storeId ? (allApprovalBranches ? data.storeId ?? "" : "")
             : callerStore(who, data.storeId);
@@ -973,7 +983,14 @@ export const listAuthorizationRequests = createServerFn({ method: "POST" })
       // explicitly routed rows. This lets a named cross-branch approver see
       // their ticket without granting general cross-branch browsing.
       const rulesByStore = new Map<string, ReturnType<typeof resolveRules>>();
-      const filterVisible = async (all: import("./authorization").AuthorizationRequest[]) => {
+      const actor = { userId: who.id, role: who.role };
+      const filterVisible = async (rows: import("./authorization").AuthorizationRequest[]) => {
+        const all = badge ? rows.filter(r => r.status === "pending" &&
+          approvalBranchAllowed(who, r.storeId) && (allApprovalBranches || r.storeId === requestedStoreId) &&
+          Date.parse(r.expiresAt) > Date.now() && r.requestedBy.toLowerCase() !== who.id.toLowerCase() &&
+          isRoutedApprover(r, actor) && approverActionAllowed(r.actionKey, {
+            role: who.isAdmin ? "admin" : who.role, permissions: who.permissions,
+          })) : rows;
         // Completed rows use recorded identities. No need to load today's rules for those.
         for (const branch of new Set(all.filter(request => request.status === "pending").map(request => request.storeId))) {
           if (!rulesByStore.has(branch))
@@ -983,7 +1000,21 @@ export const listAuthorizationRequests = createServerFn({ method: "POST" })
           if (data.status !== "all" && r.status !== data.status) return false;
           if ((approvalScopeConfigured(who.permissions) || who.branchRestricted) && !approvalBranchAllowed(who,r.storeId)) return false;
           const sameBranch = r.storeId === requestedStoreId;
-          const branchVisible = ((data.allBranches && allApprovalBranches) || sameBranch) && approvalBranchAllowed(who,r.storeId);
+          const branchVisible = (((data.allBranches || badge) && allApprovalBranches) || sameBranch) && approvalBranchAllowed(who,r.storeId);
+          if (badge) {
+            // The role badge is branch-bound. The existing named cross-store
+            // reader keeps its own eligibility, project and device checks.
+            const rule = rulesByStore.get(r.storeId)?.[r.actionKey];
+            return branchVisible && canViewAuthorizationRequest(rule, actor, r, branchVisible) && !!rule?.isEnabled &&
+              (rule.mode === "request" || rule.mode === "either") &&
+              (canAuthorize(rule, actor) || canAuthorizeEscalated(rule, actor, r.createdAt));
+          }
+          // My requests is separate from reviewer history. Check the verified
+          // owner and branch even if the storage adapter returns extra rows.
+          if (data.mineOnly) {
+            return !!who.staffId && who.permissions["page:approvals"] !== false &&
+              branchVisible && r.requestedBy === who.staffId;
+          }
           if (r.status !== "pending") {
             if (!who.staffId) return false;
             // Register follow-up is separate from paged reviewer history.
@@ -1002,17 +1033,23 @@ export const listAuthorizationRequests = createServerFn({ method: "POST" })
       };
       const read = (offset: number, limit: number) => listRequests({
         allBranches: true, status: data.status, requestId: data.requestId, offset, limit,
+        ...(data.mineOnly && who.staffId ? { requestedBy: who.staffId } : {}),
+        ...(badge ? { badgeStore: requestedStoreId } : {}),
       });
       const { readApprovalPage } = await import("./approval-pagination");
-      const result = data.page
+      const result = badge
+        ? await readApprovalPage(read, filterVisible, 1, 10)
+        : data.page
         ? await readApprovalPage(read, filterVisible, data.page, data.pageSize)
         : { requests: await filterVisible(await read(0, 100)), pageInfo: undefined };
-      const visible = result.requests;
+      const visible = badge ? [] : result.requests;
       const visibleBranches = new Set(visible.map((request) => request.storeId));
       return {
         ok: true as const,
         requests: visible,
-        pageInfo: result.pageInfo,
+        pageInfo: badge ? undefined : result.pageInfo,
+        badgeOnly: badge || undefined,
+        badgeIds: badge ? result.requests.map(row => row.id) : undefined,
         namedWakeProject: namedApprovalWakeProject(),
         me: { id: who.id, role: who.role, canAccessAllBranches: allApprovalBranches, branchId: requestedStoreId },
         rules: Array.from(rulesByStore.entries())

@@ -30,7 +30,12 @@ it("retains explicit permission status without expiring a valid session", async 
 });
 it("preserves existing session expiry handling and browser route selection", async () => {
   mocks.origin = ""; mocks.fetch.mockResolvedValue(Response.json({ ok: false, code: "SESSION_INVALID" }, { status: 401 }));
-  await relayOp(op); expect(mocks.fetch.mock.calls[0][0]).toBe("/api/v1/pos/sync"); expect(mocks.expired).toHaveBeenCalledWith(7);
+  await relayOp(op); expect(mocks.fetch.mock.calls[0][0]).toBe("/api/v1/pos/sync"); expect(mocks.expired).toHaveBeenCalledWith(7, "operator");
+});
+it("keeps a plain bearer rejection on the rejected-token cleanup path", async () => {
+  mocks.fetch.mockResolvedValue(Response.json({ ok: false }, { status: 401 }));
+  await relayOp(op);
+  expect(mocks.expired).toHaveBeenCalledWith(7);
 });
 it("does not alter success for existing void-operation callers", async () => {
   mocks.fetch.mockResolvedValue(Response.json({ ok: true }));
@@ -50,7 +55,7 @@ it("reads native approval reconciliation through the same verified central trans
 it("keeps approval-read diagnostics private and preserves existing session expiry handling", async () => {
   mocks.fetch.mockResolvedValue(Response.json({ ok: false, code: "SESSION_INVALID", error: "PRIVATE backend SQL" }, { status: 401 }));
   const result = await relayTransferRequestApprovalState("request"); expect(result).toMatchObject({ ok: false, code: "SESSION_INVALID" });
-  expect(result.error).not.toContain("PRIVATE"); expect(mocks.expired).toHaveBeenCalledWith(7);
+  expect(result.error).not.toContain("PRIVATE"); expect(mocks.expired).toHaveBeenCalledWith(7, "operator");
 });
 it("refuses a late approval-read response from an earlier signed-in session", async () => {
   mocks.fetch.mockImplementation(async () => { mocks.epoch++; return Response.json({ ok: true, row: { request: { id: "request" } } }); });

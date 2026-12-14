@@ -189,7 +189,7 @@ function ApprovalsPage() {
   const loadedScope = useRef("");
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
-    const scope = JSON.stringify([storeId, allBranches, status, page, pageSize]);
+    const scope = JSON.stringify([storeId, allBranches, mineOnly, status, page, pageSize]);
     setLoading(loadedScope.current !== scope);
     try {
       const auth = await getPosCallerAuth();
@@ -198,7 +198,7 @@ function ApprovalsPage() {
           ...auth,
           storeId,
           allBranches,
-          status, page, pageSize,
+          status, page, pageSize, mineOnly,
         },
       });
       if (sequence !== loadSequence.current) return;
@@ -232,7 +232,7 @@ function ApprovalsPage() {
       setError((e as Error).message);
     }
     if (sequence === loadSequence.current) setLoading(false);
-  }, [storeId, allBranches, status, page, pageSize]);
+  }, [storeId, allBranches, mineOnly, status, page, pageSize]);
 
   useEffect(() => { setPage(1); setOpenRequestId(null); }, [storeId]);
 
@@ -327,7 +327,10 @@ function ApprovalsPage() {
       const auth = await getPosCallerAuth();
       const res = await cancelAuthorizationRequest({ data: { ...auth, id: row.id } });
       if (!res.ok) toast.error(res.error ?? "Could not cancel");
-      else void syncNow(`approval-cancelled:${row.id}`);
+      else {
+        if (res.changed) toast.success("Request withdrawn. Find it in My requests → Cancelled.");
+        void syncNow(`approval-cancelled:${row.id}`);
+      }
       await load();
     } catch (e) {
       notifyError(e, "Could not cancel");
@@ -353,6 +356,7 @@ function ApprovalsPage() {
     Date:r=>posDisplayDateTime(new Date(r.createdAt)),
   },{name:"Requests",scope:JSON.stringify([storeId,me?.id,allBranches,mineOnly,status,showBills]),hint:"on this page"});
   function selectQueue(next: typeof status | "bills", mine = false) {
+    if (mine !== mineOnly || (next === "bills" ? "pending" : next) !== status) setRows([]);
     setShowBills(next === "bills");
     setMineOnly(mine);
     setRequestType("all");

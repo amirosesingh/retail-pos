@@ -2486,3 +2486,7 @@ Live acceptance must compare the deployed Beta Inventory, receipts, marketing of
 ### 14 December — Receipt references in Approvals
 
 Receipts supplies receipt_no for a posted refund. Preserve it as text in approval search, review and new decision history, including leading zeros. Use a saved bill or ticket reference when present. Never derive a receipt number from the sale ID or invent links for older approvals. Keep the authorization rules, bill binding, branch access and native journal unchanged.
+
+### 14 December — Live cashier acceptance follow-up
+
+My requests must show the current person's scoped pending and completed requests. Reviewer history stays separate. Match Bill history entry to the page read permission and keep reprinting independent. The owner requested a further temporary cashier acceptance test on deployed Beta. Prepare the production draft after all checks pass. No production release or schema approval is included.

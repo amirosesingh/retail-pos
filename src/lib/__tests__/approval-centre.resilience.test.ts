@@ -22,9 +22,19 @@ vi.mock("../authorization.functions", () => ({
   claimAuthorizationRequest: vi.fn(),
 }));
 
-import { loadApprovalCentre, splitRequests } from "../approval-centre";
+import { loadApprovalCentre, loadRoleApprovalBadge, splitRequests } from "../approval-centre";
 
 describe("approvals resilience", () => {
+  it("keeps the verified badge subscription when an empty ID list is omitted", async () => {
+    const me = { id: "admin", canAccessAllBranches: true, branchId: "" };
+    listMock.mockResolvedValueOnce({ ok: true, me, badgeOnly: true });
+    expect(await loadRoleApprovalBadge("home")).toEqual({ staffId: "admin", ids: [], allBranches: true, branchId: "" });
+    expect(listMock).toHaveBeenLastCalledWith({ data: expect.objectContaining({
+      storeId: "home", status: "pending", badgeOnly: true, allBranches: false,
+    }) });
+    listMock.mockResolvedValueOnce({ ok: true, me, requests: [{ id: "legacy-row" }] });
+    expect(await loadRoleApprovalBadge("home")).toBeNull();
+  });
   it("loads only the requested approval when resuming one parked bill", async () => {
     listMock.mockResolvedValue({ ok: true, me: { id: "me" }, requests: [] });
     await loadApprovalCentre("s1", "11111111-1111-4111-8111-111111111111");
