@@ -1,6 +1,6 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, ArrowUpDown, Search, Filter, Loader2, Columns3, Tickets, Shapes, CalendarClock, WalletCards, X, Maximize2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Filter, Loader2, Columns3, Tickets, Shapes, CalendarClock, WalletCards, X, Maximize2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
@@ -19,8 +19,8 @@ type ColumnWidths = Record<number, number>;
 
 export type CatalogueControls = {
   initialHidden: number[];
-  filters: Record<string, string>;
-  search: (label: string) => void;
+  search: (label: string) => React.ReactNode;
+  onHide: (label: string) => void;
   sort: { label: string; direction: TableSortDirection } | null;
   sortBy: (label: string) => void;
 };
@@ -110,7 +110,7 @@ const TableHead = React.forwardRef<HTMLTableCellElement, TableHeadProps>(
       Number(props.colSpan ?? 1) === 1;
     const dataControls = sortable && controls.clientDataControls;
     const catalogue = controls?.catalogue;
-    const term = catalogue ? catalogue.filters[label] : controls?.filters[column];
+    const term = controls?.filters[column];
     const active = dataControls && (catalogue ? catalogue.sort?.label === label : controls.sort?.column === column);
     const direction = active ? (catalogue ? catalogue.sort?.direction : controls.sort?.direction) : null;
     const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowUpDown;
@@ -161,21 +161,19 @@ const TableHead = React.forwardRef<HTMLTableCellElement, TableHeadProps>(
                       )}
                     />
                   </button>
-                  <button
-                    type="button"
-                    className={cn(
-                      "grid size-7 shrink-0 place-items-center rounded-md hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      term && "bg-primary/10 text-primary",
-                    )}
-                    aria-label={catalogue ? `Search ${label} column` : `Filter ${label}`}
-                    title={catalogue ? `Search ${label} column` : undefined}
-                    aria-pressed={catalogue ? !!term : undefined}
-                    onClick={() =>
-                      catalogue ? catalogue.search(label) : controls.setActiveFilter(controls.activeFilter === column ? null : column)
-                    }
-                  >
-                    {catalogue ? <Search aria-hidden="true" className="size-3.5" /> : <Filter aria-hidden="true" className="size-3.5" />}
-                  </button>
+                  {catalogue ? catalogue.search(label) : (
+                    <button
+                      type="button"
+                      className={cn(
+                        "grid size-7 shrink-0 place-items-center rounded-md hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        term && "bg-primary/10 text-primary",
+                      )}
+                      aria-label={`Filter ${label}`}
+                      onClick={() => controls.setActiveFilter(controls.activeFilter === column ? null : column)}
+                    >
+                      <Filter aria-hidden="true" className="size-3.5" />
+                    </button>
+                  )}
                 </>
               ) : (
                 <span className={cn("min-h-8 flex-1 px-1 leading-8", rightAligned && "text-right")}>
@@ -772,9 +770,7 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
                 saveHiddenColumns(checked ? personalHidden.filter(value => value !== position) : [...personalHidden, position]);
                 if (!checked) {
                   if (catalogue) {
-                    const next = { ...catalogue.filters };
-                    delete next[label.replace(/\s+/g, " ").trim()];
-                    onColumnFiltersChange?.(next);
+                    catalogue.onHide(label.replace(/\s+/g, " ").trim());
                   } else setFilter(column, "");
                   if (activeFilter === column) setActiveFilter(null);
                 }
