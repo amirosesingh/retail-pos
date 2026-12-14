@@ -93,6 +93,7 @@ describe("canonical Supabase SQL", () => {
       "supabase/migrations/20260928183500_sync_activity_notification_preferences.sql",
       "supabase/migrations/20260928194500_fix_manager_override_audit_history.sql",
       "supabase/migrations/20260928213000_complete_authorization_history.sql",
+      "supabase/migrations/20261212125000_approval_history_scope.sql",
       "supabase/migrations/20260929001126_approval_route_audit_snapshot.sql",
       "supabase/migrations/20260929060000_local_first_authorization_rules.sql",
       "supabase/migrations/20260929062541_harden_scoped_settings_sync.sql",
@@ -302,7 +303,7 @@ describe("canonical Supabase SQL", () => {
       "supabase/sql/payment_commit_upgrade.sql",
       "supabase/sql/trigger_sync_upgrade.sql",
       "supabase/sql/verify_purchase_order_uuid_sync.sql",
-    ]);
+    ].sort());
   });
   it("keeps unfinished stock-history preparation outside the canonical installer", () => {
     expect(read("supabase/migrations/20261105113916_stock_history_effective_ledger.sql"))
