@@ -2449,6 +2449,8 @@ The Marketing campaign workspace follows the full-page preview, with real campai
 
 Item-based gifts have configurable buy and free quantities and may award the same product or a different one. Show the operator the difference between a single award and repeating for each full set.
 
+The owner wants Bills & Search History to use all available space for a scrolling list, with responsive receipt review and rounded menus in the selected theme. Keep the existing receipt actions and permission boundaries. Look for avoidable work across the web app and database, including repeated reads, without weakening checks or changing operator configuration.
+
 Promotion rules share the clearance campaign list layout. Start with Create new promotion rule, then choose the offer type. Keep details, dates, status, the on/off switch and Edit together for each rule. Preserve the existing staff and display permissions.
 
 Clearance catalogue membership is independent of quantity. Show matching archived items in the selected catalogue and allow managers to plan clearance for them. Selection and save never unarchive a product, adjust stock or waive checkout restrictions. Continue to exclude deleted and out-of-scope products.
@@ -2456,6 +2458,8 @@ Clearance catalogue membership is independent of quantity. Show matching archive
 For clearance, match Inventory's verified purchase receipts at the actual receiving branch and its cluster. A purchase reference or a zero balance alone does not establish membership. Keep ordinary checkout and native replication rules separate.
 
 Clearance Excel matching compares wrapped names in the same single-line form as the workbook reader. Preserve stored names and reject different names or ambiguous matches. Verify the full Inventory catalogue, including archived items, before promoting this change.
+
+Marketing has two menu destinations. Keep Point rules within Promotions. Use the user's theme for campaign controls and preserve the warning color for attention states.
 
 The owner approved the responsive Inventory preview for Beta on 13 December. Preserve the established workflows behind the compact cards, filters, visible-column export and grouped actions. Give each visible data column a direct search control and provide the same field choice on compact screens. Keep inventory changes in the authorized application workflows. Preview data remains synthetic.
 
