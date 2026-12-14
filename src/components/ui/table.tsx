@@ -600,6 +600,7 @@ type TableProps = React.HTMLAttributes<HTMLTableElement> & {
   columnControls?: boolean;
   /** Inventory opts into layout choices without changing other tables. */
   layoutControls?: boolean;
+  initialLayout?: "auto" | "table" | "compact";
   controlsTarget?: HTMLElement | null;
   summaryFormats?: Record<string, (value: number) => string>;
   /** Collapse each row into a labelled card below tablet width. */
@@ -612,8 +613,8 @@ type TableProps = React.HTMLAttributes<HTMLTableElement> & {
 };
 
 const Table = React.forwardRef<HTMLTableElement, TableProps>(
-  ({ className, children, loading = false, loadingLabel, mobileCards = true, clientDataControls = true, catalogue, onColumnFiltersChange, managed = false, columnControls = false, layoutControls = false, controlsTarget, summaryFormats = {}, tableId, ...props }, ref) => {
-    const [layout, setLayout] = React.useState<"auto" | "table" | "compact">("auto");
+  ({ className, children, loading = false, loadingLabel, mobileCards = true, clientDataControls = true, catalogue, onColumnFiltersChange, managed = false, columnControls = false, layoutControls = false, initialLayout = "auto", controlsTarget, summaryFormats = {}, tableId, ...props }, ref) => {
+    const [layout, setLayout] = React.useState<"auto" | "table" | "compact">(initialLayout);
     const [expanded, setExpanded] = React.useState(false);
     const expandButtonRef = React.useRef<HTMLButtonElement>(null);
     const { profile, editable, update } = usePersonalAppearance();
@@ -775,7 +776,7 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
                   if (activeFilter === column) setActiveFilter(null);
                 }
               }}>{label}</DropdownMenuCheckboxItem>)}
-              <DropdownMenuSeparator /><DropdownMenuItem disabled={!editable} onSelect={() => { saveHiddenColumns(catalogue?.initialHidden ?? []); if (layoutControls) { setLayout("auto"); setWidths({}); } }}>{layoutControls ? "Reset view" : "Show all columns"}</DropdownMenuItem>
+              <DropdownMenuSeparator /><DropdownMenuItem disabled={!editable} onSelect={() => { saveHiddenColumns(catalogue?.initialHidden ?? []); if (layoutControls) { setLayout(initialLayout); setWidths({}); } }}>{layoutControls ? "Reset view" : "Show all columns"}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>);
     const tableContent = (

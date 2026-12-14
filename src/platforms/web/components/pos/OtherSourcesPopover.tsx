@@ -87,7 +87,7 @@ export function OtherSourcesPopover({ product, stores, currentStoreId, className
       <PopoverContent
         align="end"
         sideOffset={6}
-        className="w-[min(22rem,calc(100vw-2rem))] p-0"
+        className="inventory-sources-popover w-[min(22rem,calc(100vw-2rem))] p-0"
         onPointerEnter={cancelClose}
         onPointerLeave={scheduleClose}
       >
