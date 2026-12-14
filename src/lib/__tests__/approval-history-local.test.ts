@@ -40,3 +40,13 @@ it("rejects a changed session, wrong branch, hidden page and untrusted window", 
   params.session.epoch = () => 2;
   await expect(reading).rejects.toThrow();
 });
+
+it("keeps a legacy refund receipt number without exposing the rest of its context", async () => {
+  const { query, params } = fixture();
+  query.mockResolvedValueOnce({ recordset: [
+    { store_id: "shop", authorized_by: "maya", detail: '{"context":{"receipt_no":"0007-A","sale_id":"private"}}' },
+  ] });
+  const { rows } = await readLocalApprovalHistory(params);
+  expect(rows[0].detail.ticket_reference).toBe("0007-A");
+  expect(rows[0].detail.context).toBeUndefined();
+});

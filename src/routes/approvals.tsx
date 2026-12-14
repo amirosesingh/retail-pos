@@ -5,6 +5,7 @@ import { Table } from "@/components/ui/table";
 import { reconcileLiveRows } from "@/lib/live-state";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { approvalTicketReference } from "@/lib/approval-history";
 import { approvalBranchLabel, approvalDisplayFields, approvalDecisionText } from "@/lib/approval-display";
 import { ApprovalDiscountReview } from "@/platforms/web/components/pos/ApprovalDiscountReview";
 /**
@@ -90,11 +91,8 @@ const approvalValue = (value: number | null, unit: AuthorizationRequest["valueUn
 
 function requestBillNumber(row: AuthorizationRequest): string {
   if(row.actionKey==="sponsorship")return String(row.payload["sponsorship_reference"]??row.snapshot?.ticketId??"Sponsorship");
-  return (
-    row.snapshot?.billNo ||
-    String(row.approvedPayload["bill_no"] ?? row.payload["bill_no"] ?? "") ||
-    "Draft bill"
-  );
+  return approvalTicketReference(row.snapshot?.billNo, row.payload, row.approvedPayload)
+    ?? (row.actionKey === "refund" ? "Receipt number unavailable" : "Draft bill");
 }
 
 function approvalOutcome(row: AuthorizationRequest) {
@@ -947,6 +945,15 @@ function ApprovalRouteReview({ row }: { row: AuthorizationRequest }) {
  */
 function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: readonly { id: string; name: string; code?: string }[] }) {
   const t = row.snapshot;
+  if (!t && row.actionKey === "refund") {
+    const reference = approvalTicketReference(null, row.payload, row.approvedPayload);
+    return (
+      <div className="rounded-md border p-3 text-sm [overflow-wrap:anywhere]">
+        <p className="font-semibold">{reference ? "Receipt " + reference : "Receipt number unavailable"}</p>
+        <p className="text-xs text-muted-foreground">No item snapshot was attached to this refund.</p>
+      </div>
+    );
+  }
   if (!t)
     return (
       <p className="rounded-md border border-dashed border-border/60 p-3 text-xs text-muted-foreground">

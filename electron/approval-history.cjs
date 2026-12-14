@@ -38,7 +38,8 @@ async function readLocalApprovalHistory({ manager, session, branch, options, tru
       authorized_by: row.authorized_by, action_key: row.action_key, mode_used: row.mode_used,
       detail: { approved_by_name: text(detail?.approved_by_name), credential_method: text(detail?.credential_method),
         offline: detail?.offline === true, ticket_reference: text(detail?.ticket_reference) || text(detail?.bill_no) ||
-          text(detail?.receipt_no) || text(detail?.reference) || text(detail?.context?.bill_no) || text(detail?.context?.transaction) } };
+          text(detail?.receipt_no) || text(detail?.reference) || text(detail?.transaction) ||
+          text(detail?.context?.bill_no) || text(detail?.context?.receipt_no) || text(detail?.context?.transaction) } };
   });
   return { ok: true, rows };
 }
