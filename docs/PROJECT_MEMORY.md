@@ -2449,6 +2449,8 @@ For clearance, match Inventory's verified purchase receipts at the actual receiv
 
 Clearance Excel matching compares wrapped names in the same single-line form as the workbook reader. Preserve stored names and reject different names or ambiguous matches. Verify the full Inventory catalogue, including archived items, before promoting this change.
 
+Marketing has two menu destinations. Keep Point rules within Promotions. Use the user's theme for campaign controls and preserve the warning color for attention states.
+
 The owner approved the responsive Inventory preview for Beta on 13 December. Preserve the established workflows behind the compact cards, filters, visible-column export and grouped actions. Give each visible data column a direct search control and provide the same field choice on compact screens. Keep inventory changes in the authorized application workflows. Preview data remains synthetic.
 
 ## 14 December 2026 — Inventory search

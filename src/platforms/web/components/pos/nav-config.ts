@@ -14,7 +14,6 @@ import {
   ScanEye,
   ScrollText,
   ShieldCheck,
-  Sparkles,
   Store,
   Truck,
   Users,
@@ -110,18 +109,8 @@ const originalGroups: NavGroup[] = [
         icon: Percent,
         adminOnly: true,
         flag: "can_manage_promotions",
-        keywords: "clearance sale Excel FOC gift buy get free birthday tier threshold",
+        keywords: "clearance sale Excel FOC gift buy get free birthday tier threshold loyalty points per dollar policy",
         blurb: "Clearance campaigns, free items and discount rules.",
-      },
-      {
-        to: "/promotions",
-        label: "Point Rules",
-        icon: Sparkles,
-        adminOnly: true,
-        flag: "can_manage_promotions",
-        hash: "points",
-        keywords: "loyalty points per dollar policy",
-        blurb: "Loyalty points earned per dollar spent.",
       },
       {
         to: "/coupons",
@@ -480,7 +469,7 @@ export const navGroups: NavGroup[] = [
   { id: "approvals", label: "Approvals", icon: ShieldCheck, hubTo: "/approvals",
     blurb: "Assigned decisions and your authorization requests.", items: items("inventory", ["/approvals"]) },
   { id: "marketing", label: "Marketing", icon: Percent, hubTo: "/marketing",
-    blurb: "Promotions, coupons and loyalty rules.", items: items("register", ["/promotions", "/coupons"]) },
+    blurb: "Clearance, promotions and coupon campaigns.", items: items("register", ["/promotions", "/coupons"]) },
   { ...group("company"), label: "Home", blurb: "Business analytics and all shops.",
     items: group("company").items.filter(item => !["/audit", "/stores"].includes(item.to)).map(item => ({ ...item, label: item.to === "/all-shops" ? "All Shops" :
       item.to === "/stores" ? "Locations & Warehouses" : item.to === "/dashboard" ? "Dashboard" :

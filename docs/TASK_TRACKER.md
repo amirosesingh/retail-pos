@@ -11523,6 +11523,10 @@ A Production comparison found that Inventory also recognizes items with verified
 
 The archived Excel check also found stored names with embedded line breaks. Compare workbook and catalogue names using the same single-line format. Keep meaningful name mismatches and collisions visible. Test all archived products with both barcode and product name before release. Verify the revised file against the approved digest before each deployment. Compare all 2,292 items through the Excel import workflow in bounded batches and confirm that product and stock records are unchanged.
 
+### 12 December — Marketing menu and theme
+
+Remove only the redundant Point Rules entry in Marketing. Retain Promotions & Discounts and Coupon Campaigns, the Point rules option inside Promotions and the existing anchor. Keep management and visibility permissions unchanged. Check that campaign buttons and highlights use personal appearance settings and test all seven palettes.
+
 ## 13 December 2026 — Inventory on desktop, tablet and phone
 
 Implement the approved Inventory demo in Beta. Keep the established catalogue and stock writers, receipt evidence, cluster scope, personal column choices, page entry and individual action rights. Check the summary, Active, Archived and All views, fast search, per-column search before pagination, combined filters, edit controls, stock report, assignments, counts, duplicates, Excel, cost calculations, transfer and bulk tools. Verify denied actions and visible-column export. Use demo data only for the preview. No live schema, Production or installer changes.
