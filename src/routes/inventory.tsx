@@ -8,7 +8,7 @@ import { useDebounced } from "@/hooks/use-debounced";
 
 import {
   Archive,
-  MoreHorizontal, Download, FileDown, PanelTopClose, PanelTopOpen, SearchCheck, X, CheckCheck, Boxes, ListChecks, Calculator, Copy, FileUp,
+  MoreHorizontal, Download, FileDown, PanelTopClose, PanelTopOpen, X, CheckCheck, Boxes, ListChecks, Calculator, Copy, FileUp,
   ArrowLeftRight,
   Combine,
   FileSpreadsheet,
@@ -16,7 +16,6 @@ import {
   History,
   Pencil,
   Plus,
-  Search,
   SlidersHorizontal,
   Loader2,
 } from "lucide-react";
@@ -52,9 +51,8 @@ import { useVisibility } from "@/lib/ui-visibility";
 import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { clusterAvailableStockLocations } from "@/lib/all-shops-stock";
 import { branchInventoryArchived, branchInventoryCounts } from "@/lib/inventory-branch-view";
-import { currentBranchStockColumnQuantity, inventoryColumnsMatch } from "@/lib/inventory-column-filter";
+import { activeTerms, allFields, allowedSearch, barcodeValues, changeCondition, compileInventorySearch, emptySearch, searchError, type SearchState } from "@/lib/inventory-search";
 import { negativeStockProducts } from "@/lib/inventory-negative-stock";
-import { displayedStockQuantity } from "@/lib/stock-quantity-display";
 import { companyStoreScope } from "@/lib/company-store-scope";
 import { sameBranchId } from "@/lib/branch-id";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
@@ -84,8 +82,6 @@ import {
 import {
   checkCodeAvailable,
   findDuplicateProductCodes,
-  normaliseProductSearchText,
-  productCodes,
   productCodeProblems,
   type DuplicateProductCode,
 } from "@/lib/product-lookup";
@@ -98,7 +94,8 @@ import { localTerminalId } from "@/lib/shift-hours";
 import { cn } from "@/lib/utils";
 import { inventoryMetrics, inventoryUnitMargin, isLowStock, needsCostReview } from "@/lib/inventory-metrics";
 import { InventoryOverview } from "@/platforms/web/components/pos/InventoryOverview";
-import { InventoryColumnSearch, InventoryFilterPanel } from "@/platforms/web/components/pos/InventoryFilterPanel";
+import { InventorySearchBar, InventorySearchChips, InventoryHeaderSearch } from "@/platforms/web/components/pos/InventorySearch";
+import { InventoryFilterPanel } from "@/platforms/web/components/pos/InventoryFilterPanel";
 import { defaultFilters, filterChips, inRange, matchesOffer, sortInventory, type InventoryFilters, type InventorySort } from "@/lib/inventory-filters";
 import "@/platforms/web/components/pos/inventory-workspace.css";
 import { InventoryCatalogueStatus } from "@/platforms/web/components/pos/InventoryCatalogueStatus";
@@ -204,7 +201,7 @@ function InventoryPage() {
   const canEcom = canUseEcommerceDevice() && state.settings.integrations.ecommerceEnabled !== false && canPublish && visible("inventory.ecommerce");
   const canOpenEditor = canCreate || canEditDetails || canPrice || canAdjustStock || canLinkBarcode;
   const navigate = useNavigate();
-  const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<Product | null>(null);
   const [aliasDraft, setAliasDraft] = useState("");
   const [variantLabel, setVariantLabel] = useState("");
@@ -263,14 +260,16 @@ function InventoryPage() {
   useEffect(() => { setNegativeReviewOpen(false); }, [currentStore.id]);
   const [allProducts, setAllProducts] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(true);
-  const [field, setField] = useState<string | null>(null);
+  const [field, setField] = useState(allFields);
   const [order, setOrder] = useState<InventorySort | null>(null);
-  const [terms, setColumnFilters] = useState<Record<string, string>>({});
+  const [searchState, setSearchState] = useState<SearchState>(emptySearch);
   const [filters, setFilters] = useState<InventoryFilters>(defaultFilters);
   const columnKey = JSON.stringify(exportColumns.map(column => inventoryHeading(column, currentStore.code)));
   const labels = useMemo<string[]>(() => JSON.parse(columnKey), [columnKey]);
-  const columnFilters = useMemo(() => Object.fromEntries(Object.entries(terms).filter(
-    ([label,term]) => labels.includes(label) && term.trim())), [terms, labels]);
+  const permissionKey = JSON.stringify(permittedColumns.map(column => inventoryHeading(column, currentStore.code)));
+  const searchable = useMemo<string[]>(() => JSON.parse(permissionKey), [permissionKey]);
+  const draftSearch = useMemo(() => allowedSearch(searchState, searchable), [searchState, searchable]);
+  const searchField = searchable.includes(field) ? field : allFields;
   const sort = order && labels.includes(order.label) ? order : null;
   const tableFilterVersion = currentStore.id;
   const stockFilter = filters.stock;
@@ -339,19 +338,34 @@ function InventoryPage() {
 
   // A big catalogue must not be re-scanned on every keystroke or re-render:
   // the search text settles first, then one pass produces the visible rows.
-  const settledQuery = useDebounced(query, 200);
-  const currentStockColumnQuantity = currentBranchStockColumnQuantity(columnFilters, currentStore.code);
+  const settledSearch = useDebounced(draftSearch, 180);
   const skuNeedle = skuFilter.trim().toLowerCase();
-  const searchingProducts = Boolean(settledQuery.trim() || skuNeedle || columnFilters.Product?.trim() || columnFilters.SKU?.trim() || columnFilters.Barcode?.trim());
-  const searchingBothViews = currentStockColumnQuantity !== null || searchingProducts;
+  const canSearchSku = searchable.includes("SKU");
+  const canSearchBarcode = searchable.includes("Barcode");
+  const search = useMemo(() => compileInventorySearch(settledSearch, searchable, {
+    storeCode: currentStore.code,
+    sourceLabels: otherLocations.flatMap(store => [store.name, store.code]),
+    settings: state.settings.integrations.totalUnitCost,
+    quantity: product => stockAt(product, currentStore.id),
+    sources: product => {
+      const names: string[] = [];
+      let quantity = 0;
+      for (const store of otherLocations) {
+        if (!catalogueVisible(product, store.id)) continue;
+        const available = stockAt(product, store.id);
+        if (available <= 0) continue;
+        names.push(store.name, store.code);
+        quantity += available;
+      }
+      return { quantity, names };
+    },
+  }), [settledSearch, searchable, currentStore.code, currentStore.id, state.settings.integrations.totalUnitCost, otherLocations, catalogueVisible]);
+  const searchingBothViews = search.crossesViews || !!skuNeedle;
   const rows = useMemo(() => {
-    const needle = normaliseProductSearchText(settledQuery);
-    const columns = new Set(Object.keys(columnFilters));
+    if (search.error) return [];
     const settings = state.settings.integrations.totalUnitCost;
     const { bounds, categories, groups, subs, location, promotion } = filters;
     const matchLocations = location === "any" ? otherLocations : otherLocations.filter(s => s.id === location);
-    const needsSources = columns.has("Other stores");
-    const needsCodes = needle || skuNeedle;
     const match = catalogProducts.filter((p) => {
       if (!allProducts && !searchingBothViews && branchInventoryArchived(p, state.currentStoreId) !== showArchived) return false;
       if (categories.length && !categories.includes(p.category)) return false;
@@ -361,9 +375,9 @@ function InventoryPage() {
       if (!matchesOffer(promotion,offer)) return false;
       const sellingPrice = offer && !upToOffer(offer) ? itemSalePrice(p.price, offer.value!) : p.price;
       if (!inRange(bounds.price,sellingPrice)) return false;
-      const codes = needsCodes ? productCodes(p) : [];
-      if (skuNeedle && !codes.some(code => code.includes(skuNeedle))) return false;
-      const branchStock = stockFilter !== "all" || bounds.quantity.some(Boolean) || columns.size ? stockAt(p, state.currentStoreId) : 0;
+      if (skuNeedle && !(canSearchSku && p.sku?.toLowerCase().includes(skuNeedle))
+        && !(canSearchBarcode && barcodeValues(p).some(code => code.toLowerCase().includes(skuNeedle)))) return false;
+      const branchStock = stockFilter !== "all" || bounds.quantity.some(Boolean) ? stockAt(p, state.currentStoreId) : 0;
       if (!inRange(bounds.quantity,branchStock)) return false;
       if (stockFilter === "in" && branchStock <= 0) return false;
       if (stockFilter === "out" && branchStock !== 0) return false;
@@ -371,41 +385,20 @@ function InventoryPage() {
       if (stockFilter === "negative" && branchStock >= 0) return false;
       if (location && !matchLocations.some(s=>catalogueVisible(p,s.id) && stockAt(p,s.id)>0)) return false;
       if (costReviewOnly && !needsCostReview(p.cost)) return false;
-      const margin = showMoney && (columns.has("Margin") || bounds.margin.some(Boolean))
+      const margin = showMoney && bounds.margin.some(Boolean)
         ? inventoryUnitMargin(p,settings,sellingPrice) : null;
-      const profit = showMoney && (columns.has("Profit / unit") || bounds.profit.some(Boolean))
+      const profit = showMoney && bounds.profit.some(Boolean)
         ? unitProfit(p,sellingPrice,settings) : null;
       if (showMoney && (!inRange(bounds.cost,p.cost) || !inRange(bounds.margin,margin) || !inRange(bounds.profit,profit))) return false;
-      if (columns.size) {
-        const sources = needsSources ? otherLocations.filter(s=>catalogueVisible(p,s.id) && stockAt(p,s.id)>0) : [];
-        const available = displayedStockQuantity(sources.reduce((sum,s)=>sum+stockAt(p,s.id),0));
-        const unit = columns.has("Total Unit Cost") ? totalUnitCost(p.cost,p.id,settings) : null;
-        const columnValues: Record<string,string> = {
-          Product: p.name, SKU: p.sku ?? "", Category:p.category ?? "", "Sub-category":p.subCategory || "—",
-          Barcode: columns.has("Barcode") ? [p.barcode, ...(p.barcodes ?? []), ...(p.variants ?? []).map(v=>v.code)].join(" ") : "",
-          "Purchase Cost": columns.has("Purchase Cost") ? `${p.cost} ${money(p.cost)} ${needsCostReview(p.cost)?"Review":""}` : "",
-          "Total Unit Cost": unit===null ? "—" : `${unit} ${money(unit)} ${settings?.overrides?.[p.id]?"Custom":"Default"}`,
-          Price: columns.has("Price") ? `${sellingPrice} ${money(sellingPrice)}` : "",
-          Margin: margin===null ? "—" : `${Math.round(margin)}%`,
-          "Profit / unit": profit===null ? "—" : `${profit} ${money(profit)}`,
-          "On web": p.ecomVisible ? "Yes":"No",
-          [`Stock · ${currentStore.code}`]: branchStock<0?"Negative stock":branchStock===0?"Out of stock":"In stock",
-          "Other stores": sources.length ? `${available} ${p.unit ?? "pcs"} ${sources.map(s=>s.name+" "+s.code).join(" ")}`:"No available sources",
-        };
-        if (!inventoryColumnsMatch(columnValues, columnFilters, {
-          [`Stock · ${currentStore.code}`]: branchStock, "Other stores": available,
-        })) return false;
-      }
-      return !needle || normaliseProductSearchText(`${p.name} ${codes.join(" ")} ${(p.variants ?? [])
-        .map(v=>v.label??"").join(" ")} ${p.category} ${p.group??""} ${p.subCategory??""}`).includes(needle);
+      return search.matches(p, sellingPrice);
     });
     return sortInventory(match,sort,{
       settings,offers:saleOffers,quantity:p=>stockAt(p,currentStore.id),
       other:p=>otherLocations.reduce((sum,s)=>sum+(catalogueVisible(p,s.id)?Math.max(0,stockAt(p,s.id)):0),0),
     });
   }, [catalogProducts, state.settings.integrations.totalUnitCost, catalogueVisible, state.currentStoreId,
-    showArchived, allProducts, searchingBothViews, saleOffers, columnFilters, currentStore.code, currentStore.id,
-    filters, otherLocations, settledQuery, skuNeedle, stockFilter, costReviewOnly, showMoney, sort]);
+    showArchived, allProducts, searchingBothViews, saleOffers, search, canSearchSku, canSearchBarcode, currentStore.id,
+    filters, otherLocations, skuNeedle, stockFilter, costReviewOnly, showMoney, sort]);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
   const selectedProducts = useMemo(
     () => selectedSet.size ? catalogProducts.filter((p) => selectedSet.has(p.id)) : [],
@@ -474,7 +467,7 @@ function InventoryPage() {
   }, [catalogProducts, currentStore.id, state.settings.integrations.totalUnitCost, showStockValue]);
 
   function exportCatalogue(scope: ProductExportScope | "filtered" | "selected") {
-    if (!canExport || !inventoryReady || query !== settledQuery) return;
+    if (!canExport || !inventoryReady || pendingSearch) return;
     if (!exportColumns.length) { toast.info("Choose at least one data column in View."); return; }
     const products = scope === "selected" ? selectedProducts : scope === "filtered" ? rows : scope === "all" ? catalogProducts : catalogProducts.filter(product =>
       branchInventoryArchived(product, currentStore.id) === (scope === "archived"));
@@ -502,12 +495,13 @@ function InventoryPage() {
     setShowArchived(index===1);
     setSelected([]); pager.setPage(1);
     if (reset) {
-      setQuery(""); setFilters(defaultFilters()); setColumnFilters({}); setOrder(null);
+      setField(allFields); setFilters(defaultFilters()); setSearchState(emptySearch()); setOrder(null);
     } else if ((index===1 && ["in","low"].includes(stockFilter)) || (index===0 && ["out","negative"].includes(stockFilter))) {
       setFilters({...filters,stock:"all"});
     }
   }
-  function applyFilters(next:InventoryFilters) {
+  function applyFilters(next:InventoryFilters, saved?:SearchState) {
+    if(saved){ setSearchState(allowedSearch(saved, searchable)); setField(allFields); }
     if (next.stock !== "all") {
       setAllProducts(false);
       setShowArchived(next.stock === "out" || next.stock === "negative");
@@ -520,12 +514,24 @@ function InventoryPage() {
     changeView(action==="review"?2:action==="low"?0:1,true);
     setFilters(action==="review"?{...defaultFilters(),review:true}:{...defaultFilters(),stock:action});
   }
-  function searchColumn(next:Record<string,string>) {
-    setColumnFilters(next); pager.setPage(1); setSelected([]);
+  function applySearch(next:SearchState) {
+    setSearchState(next);
+    setSelected([]);
+    pager.setPage(1);
   }
+  const searchProps = {
+    state: draftSearch, apply: applySearch, sort,
+    sortBy: (next:InventorySort|null) => {setOrder(next);pager.setPage(1)},
+  };
   const [templateBusy,setTemplateBusy]=useState(false);
   const controls = {
-    initialHidden, filters:columnFilters, search:setField,sort,
+    initialHidden, sort,
+    search: (label:string) => searchable.includes(label) ? <InventoryHeaderSearch {...searchProps} field={label} /> : null,
+    onHide: (label:string) => {
+      applySearch(changeCondition(draftSearch, label, null));
+      if(searchField===label) setField(allFields);
+      if(sort?.label===label) setOrder(null);
+    },
     sortBy:(label:string)=>{
       setOrder({label,direction:sort?.label===label&&sort.direction==="asc"?"desc":"asc"});
       pager.setPage(1);
@@ -535,8 +541,10 @@ function InventoryPage() {
   const allowCostRules = isAdmin && showMoney;
   const canStartCount = canAdjustStock && user?.permissions?.["page:stock"] !== false;
   const canReport = can("can_view_inventory") && user?.permissions?.["page:reports"] !== false;
-  const pendingSearch = query!==settledQuery;
-  const activeCount = chips.length + Object.keys(columnFilters).length;
+  const conditions = activeTerms(draftSearch);
+  const invalidSearch = conditions.find(([, condition]) => searchError(condition));
+  const pendingSearch = draftSearch !== settledSearch || !!invalidSearch;
+  const activeCount = chips.length + conditions.length;
   return (
     <AppShell>
       <div className="pos-page-container inventory-workspace">
@@ -1111,9 +1119,8 @@ function InventoryPage() {
         </Dialog>
 
         <InventoryFilterPanel value={filters} open={advanced} changeOpen={setAdvanced} apply={applyFilters}
+          search={draftSearch} products={catalogProducts}
           locations={otherLocations} permitted={permittedColumns} choices={{categories:categoryNames,groups:groupNames,subs:subNames}}/>
-        {field && labels.includes(field) && <InventoryColumnSearch field={field} labels={labels} terms={columnFilters}
-          apply={searchColumn} close={()=>setField(null)} sort={sort} sortBy={next=>{setOrder(next);pager.setPage(1)}}/>}
 
         {canSelect && selected.length > 0 && (
           <div className="inventory-selection-bar flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-card p-3 shadow-sm">
@@ -1210,20 +1217,15 @@ function InventoryPage() {
         <div className="inventory-panel rounded-2xl border border-border bg-card shadow-sm">
           <div className="inv-tabs">
             {tabs.map(([label,count],index)=><button key={label} disabled={searchingBothViews}
-              title={searchingBothViews?"Clear product or exact stock searches to switch views":index===1?"Show archived":index===0?"Show active":"Show all"}
+              title={searchingBothViews?"Clear product or stock searches to switch views":index===1?"Show archived":index===0?"Show active":"Show all"}
               aria-pressed={activeTab===index} onClick={()=>changeView(index)}>
               {label} {inventoryReady&&<span>{count.toLocaleString()}</span>}
             </button>)}
-            <small className="ml-auto hidden text-muted-foreground sm:block" role="status">{inventoryReady?`${rows.length.toLocaleString()} matching products`:"Loading products…"}</small>
+            <small className="ml-auto hidden text-muted-foreground sm:block" role="status">{inventoryReady?`${rows.length.toLocaleString()} matching ${rows.length===1?"product":"products"}`:"Loading products…"}</small>
           </div>
           <div className="inv-tools">
-            <div className="inv-search">
-              <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/>
-              <Input type="search" value={query} onChange={e=>{setQuery(e.target.value);setSelected([]);pager.setPage(1)}}
-                aria-label="Search products" placeholder="Search products, SKU or barcode" className="h-10 pl-9 pr-12"/>
-              {!!labels.length&&<Button size="icon" variant="ghost" className="absolute right-1 top-1/2 size-8 -translate-y-1/2"
-                title="Search a column" aria-label="Search a column" onClick={()=>setField(labels.includes("Product")?"Product":labels[0])}><SearchCheck/></Button>}
-            </div>
+            <InventorySearchBar {...searchProps} labels={searchable} sortable={labels}
+              field={searchField} setField={setField} input={searchInput} />
             <Button variant={activeCount?"secondary":"outline"} aria-label="Advanced product filters" onClick={()=>setAdvanced(true)}><SlidersHorizontal/> Filters{activeCount?` (${activeCount})`:""}</Button>
             <div ref={setColumnControlsTarget} className="inv-view"/>
             {canExport&&<Button variant="outline" aria-label="Export to Excel" disabled={!inventoryReady||pendingSearch} onClick={()=>setExportOpen(true)}><Download/><span className="hidden xl:inline">Export</span> Excel</Button>}
@@ -1264,19 +1266,17 @@ function InventoryPage() {
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-          {(activeCount>0||sort||query)&&<div className="flex min-w-0 flex-wrap items-center gap-2 px-3 pb-2">
+          {(activeCount>0||sort)&&<div className="flex min-w-0 flex-wrap items-center gap-2 px-3 pb-2">
             {chips.map(({label,clear},index)=><Button key={index} size="sm" variant="secondary" className="h-auto max-w-full whitespace-normal break-all" onClick={()=>applyFilters(clear)}>{label}<X/></Button>)}
-            {Object.entries(columnFilters).map(([name,term])=><span className="flex max-w-full items-center rounded-lg bg-primary/10 text-xs text-primary" key={name}>
-              <button className="break-all p-2" onClick={()=>setField(name)}>{name} · {term}</button>
-              <button className="p-2" aria-label={`Clear ${name} column`} onClick={()=>{const next={...columnFilters};delete next[name];searchColumn(next)}}><X className="size-4"/></button>
-            </span>)}
+            <InventorySearchChips {...searchProps} setField={setField} input={searchInput} />
             {sort&&<Button size="sm" variant="ghost" onClick={()=>setOrder(null)}>{sort.label} {sort.direction==="asc"?"↑":"↓"}<X/></Button>}
             <Button size="sm" variant="ghost" className="text-primary" onClick={()=>changeView(0,true)}>Clear all</Button>
           </div>}
+          {invalidSearch && <p className="px-4 pb-2 text-sm text-destructive" role="alert">{invalidSearch[0]} · {searchError(invalidSearch[1])}</p>}
           {searchingBothViews&&<p role="status" className="px-4 pb-2 text-xs text-muted-foreground">Searching Active and Archive at {currentStore.name}. Other filters still apply.</p>}
           {costReviewOnly&&<p role="status" className="px-4 pb-2 text-xs text-muted-foreground">Review missing, zero or invalid costs. A free item may have zero cost.</p>}
           {negativeWarningCount>0&&<div role="status" className="flex flex-wrap items-center gap-2 px-4 pb-2 text-xs text-destructive">
-            Warning: {negativeWarningCount} products have negative stock. <Button variant="outline" size="sm" onClick={()=>setNegativeReviewOpen(true)}>Review negative stock</Button>
+            Warning: {negativeWarningCount} {negativeWarningCount===1?"product has":"products have"} negative stock. <Button variant="outline" size="sm" onClick={()=>setNegativeReviewOpen(true)}>Review negative stock</Button>
           </div>}
           {canSelect && pageRows.length > 0 && (
             <label className="inv-select-page items-center gap-2 px-4 pb-2 text-sm">
@@ -1285,7 +1285,7 @@ function InventoryPage() {
             </label>
           )}
           <div className="inventory-results">
-          <Table key={tableFilterVersion} tableId="routes/inventory#1" className="inventory-products" columnControls layoutControls controlsTarget={columnControlsTarget} catalogue={controls} onColumnFiltersChange={setColumnFilters}>
+          <Table key={tableFilterVersion} tableId="routes/inventory#1" className="inventory-products" columnControls layoutControls controlsTarget={columnControlsTarget} catalogue={controls}>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">
@@ -1361,7 +1361,7 @@ function InventoryPage() {
                     </details> : money(p.price)}
                   </TableCell>
                   {showMoney && (
-                    <TableCell className="numeric text-right text-accent">
+                    <TableCell className="numeric text-right text-foreground">
                       {margin === null ? "—" : `${Math.round(margin)}%`}
                     </TableCell>
                   )}
@@ -1487,7 +1487,7 @@ function InventoryPage() {
             </TableBody>
           </Table>
           </div>
-          {inventoryReady&&!rows.length&&<div role="status" className="p-6 text-center text-sm">No matching products. <Button variant="ghost" onClick={()=>changeView(0,true)}>Clear filters</Button></div>}
+          {inventoryReady&&!pendingSearch&&!rows.length&&<div role="status" className="p-6 text-center text-sm">No matching products. <Button variant="ghost" onClick={()=>changeView(0,true)}>Clear filters</Button></div>}
           <TablePagination
             page={pager.page}
             pageCount={pager.pageCount}

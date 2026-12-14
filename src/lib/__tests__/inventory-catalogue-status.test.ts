@@ -58,7 +58,7 @@ describe("inventory catalogue table totals", () => {
     expect(source.match(/<InventoryCatalogueStatus/g)).toHaveLength(1);
     expect(source).toContain("branchInventoryCounts(catalogProducts, currentStore.id)");
     expect(source).toContain("activeCount={branchCounts.active} archivedCount={archivedCount}");
-    expect(source).toContain('aria-label="Search products"');
+    expect(source).toContain("<InventorySearchBar");
     expect(source).toContain('["Archived",archivedCount]');
     expect(source).toContain('["All",catalogProducts.length]');
     expect(source).toContain("aria-pressed={activeTab===index}");

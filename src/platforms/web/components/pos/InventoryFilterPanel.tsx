@@ -1,12 +1,7 @@
-import { useState } from "react";
-import { ArrowDown, ArrowUp, Bookmark, Check, ChevronDown, Search, X } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { useMemo, useState } from "react";
+import { Bookmark, Check, ChevronDown, X } from "lucide-react";
+import type { Product } from "@/core/types/pos-types";
+import { activeTerms, searchError, type SearchState } from "@/lib/inventory-search";
 import {
   Sheet,
   SheetContent,
@@ -26,122 +21,17 @@ import {
   rangeKeys,
   stockOptions,
   type InventoryFilters,
-  type InventorySort,
 } from "@/lib/inventory-filters";
 
-type Named = { name: string; filters: InventoryFilters };
+type Named = { name: string; filters: InventoryFilters; search: SearchState };
 type Choice = { id: string; name: string };
 const options = (map: Record<string, string>) =>
   Object.entries(map).map(([value, label]) => ({ value, label }));
 
-export function InventoryColumnSearch({
-  field,
-  labels,
-  terms,
-  sort,
-  apply,
-  sortBy,
-  close,
-}: {
-  field: string;
-  labels: string[];
-  terms: Record<string, string>;
-  sort: InventorySort | null;
-  apply: (terms: Record<string, string>) => void;
-  sortBy: (sort: InventorySort | null) => void;
-  close: () => void;
-}) {
-  const [name, setName] = useState(field);
-  const [text, setText] = useState(terms[field] ?? "");
-  const label = labels.includes(name) ? name : labels[0];
-  if (!label) return null;
-  function submit(value: string) {
-    if (!labels.includes(name)) return;
-    const next = { ...terms };
-    if (value.trim()) next[name] = value.trim();
-    else delete next[name];
-    apply(next);
-    close();
-  }
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <DialogContent className="rounded-2xl sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Search a column</DialogTitle>
-          <DialogDescription>
-            Search all matching pages. Other filters stay in place.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          className="grid min-w-0 gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit(text);
-          }}
-        >
-          <ThemedSelect
-            contentClassName="inventory-nested-select"
-            ariaLabel="Column to search"
-            value={label}
-            options={labels.map((value) => ({ value, label: value }))}
-            onChange={(next) => {
-              setName(next);
-              setText(terms[next] ?? "");
-            }}
-          />
-          <Input
-            autoFocus
-            type="search"
-            aria-label={`Search ${label} values`}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={
-              label.startsWith("Stock ·") ? "Exact quantity or status" : `Search ${label}`
-            }
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            {(["asc", "desc"] as const).map((direction) => {
-              const Icon = direction === "asc" ? ArrowUp : ArrowDown;
-              const current = sort?.label === label && sort.direction === direction;
-              return (
-                <Button
-                  key={direction}
-                  type="button"
-                  size="sm"
-                  aria-pressed={current}
-                  variant={current ? "secondary" : "outline"}
-                  onClick={() => {
-                    sortBy(current ? null : { label, direction });
-                    close();
-                  }}
-                >
-                  <Icon className="size-4" />
-                  {direction === "asc" ? "Ascending" : "Descending"}
-                </Button>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap justify-between gap-2">
-            <Button type="button" variant="ghost" onClick={() => submit("")}>
-              Clear column
-            </Button>
-            <Button type="submit">
-              <Search className="size-4" />
-              Search
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
+type SearchContext = { search: SearchState; products: Product[] };
 export function InventoryFilterPanel({
+  search,
+  products,
   value,
   apply,
   open,
@@ -149,9 +39,9 @@ export function InventoryFilterPanel({
   permitted,
   locations,
   choices,
-}: {
+}: SearchContext & {
   value: InventoryFilters;
-  apply: (v: InventoryFilters) => void;
+  apply: (v: InventoryFilters, saved?: SearchState) => void;
   open: boolean;
   changeOpen: (v: boolean) => void;
   permitted: readonly string[];
@@ -167,13 +57,13 @@ export function InventoryFilterPanel({
       >
         <SheetHeader className="border-b px-5 py-4 pr-12 text-left">
           <SheetTitle>Filters</SheetTitle>
-          <SheetDescription>Match all selected conditions in this branch.</SheetDescription>
+          <SheetDescription>Filters narrow the search within this branch.</SheetDescription>
         </SheetHeader>
         {open && (
           <FilterForm
-            {...{ value, choices, locations, permitted, saved, setSaved }}
-            apply={(next) => {
-              apply(next);
+            {...{ value, choices, locations, permitted, saved, setSaved, search, products }}
+            apply={(next, savedSearch) => {
+              apply(next, savedSearch);
               changeOpen(false);
             }}
           />
@@ -184,6 +74,8 @@ export function InventoryFilterPanel({
 }
 
 function FilterForm({
+  search,
+  products,
   value,
   choices,
   locations,
@@ -191,18 +83,45 @@ function FilterForm({
   saved,
   setSaved,
   apply,
-}: {
+}: SearchContext & {
   value: InventoryFilters;
   choices: Record<"categories" | "groups" | "subs", string[]>;
   locations: Choice[];
   permitted: readonly string[];
   saved: Named[];
   setSaved: (entries: Named[]) => void;
-  apply: (f: InventoryFilters) => void;
+  apply: (f: InventoryFilters, saved?: SearchState) => void;
 }) {
   const [f, set] = useState(value);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+  const subcategories = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const p of products) {
+      if (!p.category || !p.subCategory) continue;
+      let subs = map.get(p.category);
+      if (!subs) {
+        subs = new Set();
+        map.set(p.category, subs);
+      }
+      subs.add(p.subCategory);
+    }
+    return map;
+  }, [products]);
+  function offered(selected: string[]) {
+    return selected.length
+      ? choices.subs.filter((sub) => selected.some((c) => subcategories.get(c)?.has(sub)))
+      : choices.subs;
+  }
+  const groups = { ...choices, subs: offered(f.categories) };
+  function toggle(key: "categories" | "groups" | "subs", item: string, on: boolean) {
+    const next = { ...f, [key]: on ? [...f[key], item] : f[key].filter((x) => x !== item) };
+    if (key === "categories") {
+      const eligible = new Set(offered(next.categories));
+      next.subs = next.subs.filter((sub) => eligible.has(sub));
+    }
+    set(next);
+  }
   function submit(save = false) {
     const invalid = rangeKeys.find((key) => {
       const [min, max] = f.bounds[key];
@@ -217,7 +136,9 @@ function FilterForm({
       if (!name.trim()) return setError("Enter a filter name to save it for this visit.");
       if (saved.some((entry) => entry.name === name.trim()))
         return setError("Choose a different filter name.");
-      setSaved([...saved, { name: name.trim(), filters: f }]);
+      if (activeTerms(search).some(([, q]) => !!searchError(q)))
+        return setError("Complete the search conditions first.");
+      setSaved([...saved, { name: name.trim(), filters: f, search }]);
     }
     apply(f);
   }
@@ -234,7 +155,12 @@ function FilterForm({
           <div className="flex flex-wrap gap-1">
             {saved.map((s) => (
               <div key={s.name} className="flex items-center rounded-lg bg-primary/10">
-                <Button variant="ghost" size="sm" type="button" onClick={() => apply(s.filters)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={() => apply(s.filters, s.search)}
+                >
                   <Bookmark className="size-4" />
                   {s.name}
                 </Button>
@@ -275,39 +201,42 @@ function FilterForm({
             />
           </div>
         </div>
-        <Input
-          aria-label="SKU or barcode"
-          placeholder="SKU or barcode"
-          value={f.sku}
-          onChange={(e) => set({ ...f, sku: e.target.value })}
-        />
-        {(["categories", "groups", "subs"] as const).map((key, index) => (
-          <details key={key} className="rounded-xl border bg-card">
-            <summary className="flex cursor-pointer items-center justify-between p-3 text-sm font-medium">
-              {["Category", "Group", "Sub-category"][index]} {f[key].length || ""}
-              <ChevronDown className="size-4" />
-            </summary>
-            <div className="grid max-h-48 gap-1 overflow-auto px-3 pb-2 sm:grid-cols-2">
-              {choices[key].map((item) => (
-                <label className="flex min-h-10 items-center gap-2 break-words text-sm" key={item}>
-                  <Checkbox
-                    checked={f[key].includes(item)}
-                    onCheckedChange={(on) =>
-                      set({
-                        ...f,
-                        [key]: on ? [...f[key], item] : f[key].filter((x) => x !== item),
-                      })
-                    }
-                  />
-                  {item}
-                </label>
-              ))}
-              {!choices[key].length && (
-                <p className="text-sm text-muted-foreground">No entries at this branch.</p>
-              )}
-            </div>
-          </details>
-        ))}
+        {(permitted.includes("SKU") || permitted.includes("Barcode")) && (
+          <Input
+            aria-label="SKU or barcode"
+            placeholder="SKU or barcode"
+            value={f.sku}
+            onChange={(e) => set({ ...f, sku: e.target.value })}
+          />
+        )}
+        {(["categories", "groups", "subs"] as const).map(
+          (key, index) =>
+            permitted.includes(key === "subs" ? "Sub-category" : "Category") && (
+              <details key={key} className="rounded-xl border bg-card">
+                <summary className="flex cursor-pointer items-center justify-between p-3 text-sm font-medium">
+                  {["Category", "Group", "Sub-category"][index]} {f[key].length || ""}
+                  <ChevronDown className="size-4" />
+                </summary>
+                <div className="grid max-h-48 gap-1 overflow-auto px-3 pb-2 sm:grid-cols-2">
+                  {groups[key].map((item) => (
+                    <label
+                      className="flex min-h-10 items-center gap-2 break-words text-sm"
+                      key={item}
+                    >
+                      <Checkbox
+                        checked={f[key].includes(item)}
+                        onCheckedChange={(on) => toggle(key, item, on === true)}
+                      />
+                      {item}
+                    </label>
+                  ))}
+                  {!groups[key].length && (
+                    <p className="text-sm text-muted-foreground">No matching entries.</p>
+                  )}
+                </div>
+              </details>
+            ),
+        )}
         {permitted.includes("Other stores") && !!locations.length && (
           <ThemedSelect
             contentClassName="inventory-nested-select"
@@ -366,6 +295,9 @@ function FilterForm({
           </label>
         )}
         <Label htmlFor="filter-name">Save for this visit</Label>
+        {activeTerms(search).length > 0 && (
+          <span className="text-xs text-muted-foreground">Includes current search conditions</span>
+        )}
         <Input
           id="filter-name"
           placeholder="Filter name"

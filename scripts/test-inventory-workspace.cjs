@@ -120,7 +120,7 @@ function fixture() {
     barcodes: i === 2291 ? ["ALIAS-011"] : [],
     ownerStoreId: i === 2292 ? "c" : "a",
     category: i % 2 ? "Shoes" : "Clothing",
-    subCategory: "Sports",
+    subCategory: i % 2 ? "Running" : "Sports",
     group: "Outdoor",
     unit: "pcs",
     price: 25 + i / 10,
@@ -185,6 +185,14 @@ async function exercise(browser, assets, width, height) {
   const rows = page.locator("table.inventory-products tbody tr");
   const button = (name) => page.getByRole("button", { name, exact: typeof name === "string" });
   const click = async (name) => button(name).click();
+  const pickField = async (name) => {
+    await click(/^Search in /);
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+  const addField = async (name) => {
+    await click("Add condition");
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
   const close = async () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -224,9 +232,8 @@ async function exercise(browser, assets, width, height) {
     await expect(rows).toHaveCount(25);
     await click("Clear all");
     if (width === 390) {
-      await button("Search a column").tap();
-      await page.getByLabel("Column to search").click();
-      await page.getByRole("option", { name: "Barcode", exact: true }).click();
+      await button("Search in All columns").tap();
+      await page.getByRole("menuitem", { name: "Barcode", exact: true }).click();
       await page.getByLabel("Search Barcode values").fill("ALIAS-011");
       await page.getByLabel("Search Barcode values").press("Enter");
       await expect(rows).toHaveCount(1);
@@ -248,12 +255,66 @@ async function exercise(browser, assets, width, height) {
       await expect(page.getByRole("checkbox", { name: "Select Trail runner" })).toBeChecked();
       await page.getByRole("checkbox", { name: "Select page" }).click();
     }
-    await click(width >= 920 ? "Search Product column" : "Search a column");
+    if (width >= 920) await click("Search Product column");
+    else await pickField("Product");
     await page.getByLabel("Search Product values").fill("Orchid");
-    await click("Search");
+    if (width >= 920) await click("Done");
     await expect(rows).toHaveCount(2);
     await expect(rows.last()).toContainText("Orchid runner");
     await expect(rows.first()).toContainText("Orchid jersey");
+    await addField("Category");
+    await page.getByLabel("Search Category values").fill("Shoes");
+    await expect(rows).toHaveCount(1);
+    await addField("Total Unit Cost");
+    await click("Comparison for Total Unit Cost");
+    await page.getByRole("menuitem", { name: "Between", exact: true }).click();
+    await page.getByLabel("Search Total Unit Cost values").fill("11.50");
+    await page.getByLabel("Maximum Total Unit Cost").fill("12.01");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("Orchid runner");
+    await fits();
+    await snap("combined");
+    await page.getByLabel("Maximum Total Unit Cost").fill("11.80");
+    await expect(rows).toHaveCount(0);
+    await click("Match conditions");
+    await page.getByRole("menuitem", { name: "Match any" }).click();
+    await expect(rows).toHaveCount(25);
+    await click("Match conditions");
+    await page.getByRole("menuitem", { name: "Match all" }).click();
+    await expect(rows).toHaveCount(0);
+    await click("Clear Total Unit Cost column");
+    await expect(rows).toHaveCount(1);
+    await click("Clear Category column");
+    await expect(rows).toHaveCount(2);
+    await addField("Barcode");
+    await page.getByLabel("Search Barcode values").fill("ALIAS-011");
+    await expect(rows).toHaveCount(1);
+    await click("Advanced product filters");
+    await page.getByText("Category", { exact: true }).and(page.locator("summary")).click();
+    await page.getByRole("checkbox", { name: "Shoes", exact: true }).click();
+    await page.locator("summary").filter({ hasText: "Sub-category" }).click();
+    await expect(page.getByRole("checkbox", { name: "Running" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Sports" })).toHaveCount(0);
+    await page.getByRole("checkbox", { name: "Running" }).click();
+    await page.getByLabel("Save for this visit").fill("Combined");
+    await click("Save filter");
+    await expect(rows).toHaveCount(1);
+    await click("Clear all");
+    await expect(rows).toHaveCount(25);
+    await click("Advanced product filters");
+    await click("Combined");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("Orchid runner");
+    if (width >= 920) {
+      await expect(button("Export to Excel")).toBeEnabled();
+      await click("Export to Excel");
+      const results = page.waitForEvent("download");
+      await click("Current results (1)");
+      const book = XLSX.readFile(await (await results).path());
+      const data = XLSX.utils.sheet_to_json(book.Sheets.Products);
+      assert.equal(data.length, 1);
+      assert.equal(data[0].Product, "Orchid runner");
+    }
     await click("Clear all");
     await page.getByTitle("Show archived").click();
     const restore = button("Restore shared product status");
@@ -332,19 +393,28 @@ async function exercise(browser, assets, width, height) {
     if (width >= 920) {
       await click("Search Stock · N column");
       await page.getByLabel("Search Stock · N values").fill("-2");
-      await click("Search");
+      await page
+        .getByRole("dialog", { name: "Filter Stock · N" })
+        .getByRole("button", { name: "Done" })
+        .click();
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText("Orchid runner");
       await click("Clear all");
       await click("Search SKU column");
       await page.getByLabel("Search SKU values").fill("Orchid");
-      await click("Search");
+      await page
+        .getByRole("dialog", { name: "Filter SKU" })
+        .getByRole("button", { name: "Done" })
+        .click();
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText("Training shirt 3");
       await click("Clear all");
       await click("Search Barcode column");
       await page.getByLabel("Search Barcode values").fill("ALIAS-011");
-      await click("Search");
+      await page
+        .getByRole("dialog", { name: "Filter Barcode" })
+        .getByRole("button", { name: "Done" })
+        .click();
       await expect(rows).toHaveCount(1);
       await click("Clear all");
       await click(/^Price, .*Sort ascending/);
@@ -402,6 +472,7 @@ async function exercise(browser, assets, width, height) {
     await click("Advanced product filters");
     await expect(page.getByLabel("Purchase cost minimum")).toHaveCount(0);
     await expect(page.getByText("High price")).toHaveCount(0);
+    await expect(page.getByText("Combined")).toHaveCount(0);
     await fits();
     await close();
     await page.evaluate(() => {
@@ -417,6 +488,10 @@ async function exercise(browser, assets, width, height) {
     });
     await expect(button("Export to Excel")).toBeVisible();
     await expect(button("Search Purchase Cost column")).toHaveCount(0);
+    await click("Search in All columns");
+    await expect(page.getByRole("menuitem", { name: "Purchase Cost" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
     await click("Advanced product filters");
     await expect(page.getByLabel("Purchase cost minimum")).toHaveCount(0);
     await expect(page.getByLabel("Margin % minimum")).toBeVisible();

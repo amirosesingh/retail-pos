@@ -2450,3 +2450,7 @@ For clearance, match Inventory's verified purchase receipts at the actual receiv
 Clearance Excel matching compares wrapped names in the same single-line form as the workbook reader. Preserve stored names and reject different names or ambiguous matches. Verify the full Inventory catalogue, including archived items, before promoting this change.
 
 The owner approved the responsive Inventory preview for Beta on 13 December. Preserve the established workflows behind the compact cards, filters, visible-column export and grouped actions. Give each visible data column a direct search control and provide the same field choice on compact screens. Keep inventory changes in the authorized application workflows. Preview data remains synthetic.
+
+## 14 December 2026 — Inventory search
+
+Keep the approved Inventory layout. The top bar and individual column magnifiers should operate on the same conditions, using one compact, theme-aware control. Allow product name, barcode, category, subcategory and cost to narrow results together. Use demo data for the walkthrough. #557 was merged into Beta and its deployment passed. Signed-in verification remains pending.
