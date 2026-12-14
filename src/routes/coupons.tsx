@@ -297,8 +297,8 @@ function CouponsPage() {
           </p>
         ) : null}
 
-        <Tabs value={tab} onValueChange={setTab}>
-          <TabsList>
+        <Tabs value={tab} onValueChange={setTab} className="min-w-0 max-w-full">
+          <TabsList className="max-w-full justify-start overflow-x-auto [&>button]:shrink-0">
             <TabsTrigger value="campaigns">Voucher campaigns</TabsTrigger>
             <TabsTrigger value="reusable">Reusable codes</TabsTrigger>
             <TabsTrigger value="vouchers">Issued vouchers & codes</TabsTrigger>

@@ -320,7 +320,7 @@ export function ClearanceCampaigns({
                   {c.mode === "item_limits"
                     ? "Per-item limits"
                     : (c.mode === "up_to" ? "Up to " : "") + rule.value + "% off"}{" "}
-                  · {c.productIds.length} items · {c.scope === "BRANCH" ? "Branch" : "Cluster"} ·{" "}
+                  · {c.productIds.length.toLocaleString()} {c.productIds.length === 1 ? "item" : "items"} · {c.scope === "BRANCH" ? "Branch" : "Cluster"} ·{" "}
                   {locationName(c.scope, c.scopeId)}
                 </>
               }
