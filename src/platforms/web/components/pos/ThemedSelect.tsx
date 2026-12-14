@@ -26,6 +26,7 @@ export function ThemedSelect({
   onChange,
   options,
   className,
+  contentClassName,
   placeholder,
   ariaLabel,
   id,
@@ -35,6 +36,7 @@ export function ThemedSelect({
   onChange: (value: string) => void;
   options: ThemedSelectOption[];
   className?: string;
+  contentClassName?: string;
   placeholder?: string;
   ariaLabel?: string;
   id?: string;
@@ -110,7 +112,7 @@ export function ThemedSelect({
       <SelectTrigger id={id} aria-label={ariaLabel} className={cn("h-9 text-sm", className)}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className={contentClassName}>
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value}>
             {o.label}
