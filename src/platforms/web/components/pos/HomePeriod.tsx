@@ -33,6 +33,12 @@ export function HomePeriod({
   const [open, setOpen] = useState(false);
   const [draft, edit] = useState(value);
   const [error, setError] = useState("");
+  const options = periodOptions(today);
+  const preset = options.find(
+    ({ value: p }) =>
+      p.from === value.from && p.to === value.to && p.start === value.start && p.end === value.end,
+  )?.label;
+  const caption = !preset ? "Custom period" : /^\d/.test(preset) ? "Last " + preset : preset;
   function apply(p: TradingWindow) {
     try {
       windowBounds(p);
@@ -55,7 +61,7 @@ export function HomePeriod({
     const to = month
       ? shiftCalendarDay(monthStart(from, 1), -1)
       : shiftCalendarDay(value.to, days * direction);
-    const next = { ...value, from, to };
+    const next = { ...value, from, to: to > today ? today : to };
     edit(next);
     setOpen(true);
     apply(next);
@@ -91,11 +97,16 @@ export function HomePeriod({
           <DialogTrigger asChild>
             <Button
               variant="ghost"
-              className="min-w-0 gap-2 px-1"
+              className="h-auto min-w-0 gap-2 px-1 py-1.5"
               aria-label={"Trading period · " + periodLabel(value)}
             >
               <CalendarRange className="size-4 text-primary" />
-              <span className="truncate">{periodLabel(value)}</span>
+              <span className="grid min-w-0 gap-0.5 text-left">
+                <strong className="text-xs leading-tight">{caption}</strong>
+                <span className="whitespace-normal text-[11px] leading-tight text-muted-foreground">
+                  {periodLabel(value)}
+                </span>
+              </span>
               <ChevronDown className="size-4" />
             </Button>
           </DialogTrigger>
@@ -107,7 +118,7 @@ export function HomePeriod({
               </DialogDescription>
             </DialogHeader>
             <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
-              {periodOptions(today).map((p) => (
+              {options.map((p) => (
                 <Button
                   key={p.label}
                   type="button"

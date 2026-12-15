@@ -320,11 +320,7 @@ function LiveBoard() {
           })}
         </HomeCards>}
 
-        {allowDetails && confirmedBoard && !!confirmedBoard.bills.length && <div className="flex flex-wrap items-center gap-2">
-          {!loadDetails && <Button variant="outline" onClick={()=>setInspect(true)}>Explore bills by hour</Button>}
-          {loadDetails && detail.loading && <span role="status">Loading bills…</span>}
-          {complete && <HomeBills key={JSON.stringify(period)} sales={selectedBills} label={periodLabel(period)}/>}
-        </div>}
+
         {loading && (
           <p role="status" className="rounded-lg border border-border p-6 text-sm text-muted-foreground">
             Loading live figures…
@@ -337,8 +333,8 @@ function LiveBoard() {
           </p>
         )}
 
-        {confirmedBoard && !empty && (
-          <>
+        {confirmedBoard && !empty && (combinedCategories.length>0||categoryShops.length>0) && (
+          <details className="hg-more"><summary>Category performance</summary>
 
             {combinedCategories.length > 0 && <div className="min-w-0">
               <section className="min-w-0 rounded-lg border border-border p-4 xl:col-span-7 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300">
@@ -484,9 +480,11 @@ function LiveBoard() {
               </SummaryCardRail>
             </section>}
 
-          </>
+          </details>
         )}
             {graphFrame && <ShopComparisonCharts rows={graphFrame.board.storeDays} collections={graphFrame.board.bills} directory={allStores}
+              home={{period,stores:allStores,receipts:allowDetails&&complete?selectedBills:undefined,
+                loadReceipts:allowDetails?()=>setInspect(true):undefined,receiptError:detail.error||undefined}}
               selectedIds={filter ? [...filter] : storeIds} showProfit={showCostMargin}
               range={graphFrame.range} requestedRange={{from,to}}
               billAction={allowDetails && complete?<HomeBills sales={selectedBills} label={periodLabel(period)}/>:undefined}

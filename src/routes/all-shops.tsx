@@ -15,7 +15,7 @@ import { FinancialBreakdown, FinancialInfoTip, GrossProfitInfo, SalesTotalInfo }
 import { salesReconciliation } from "@/lib/sales-reconciliation";
 
 import { HomeShortcuts } from "@/platforms/web/components/pos/HomeShortcuts";
-import { effectiveTimeZone, formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
+import { effectiveTimeZone, shiftCalendarDay, formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { inventoryMetrics, isLowStock } from "@/lib/inventory-metrics";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState, type ReactNode } from "react";
@@ -99,7 +99,7 @@ function AllShops() {
   const periodStoreIds = useMemo(() => totalStores.map(store=>store.id),[totalStores]);
   const today = isoDay(new Date());
   const [selectedPeriod,setPeriod]=useState<ReturnType<typeof fullDays>|null>(null);
-  const period=useMemo(()=>selectedPeriod??fullDays(today,today),[today,selectedPeriod]);
+  const period=useMemo(()=>selectedPeriod??fullDays(shiftCalendarDay(today,-29),today),[today,selectedPeriod]);
   const {from,to}=period;
   const history = useReportSales(state.sales, periodStoreIds, from, to, isAdmin && periodStoreIds.length > 0);
   const lifetime = useAllShopsLifetime(storeIds,today,showMoney,showCostMargin);
@@ -351,17 +351,10 @@ function AllShops() {
         </HomeCards>}
 
         {isAdmin && (
-          <section className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold">Sales performance · {scopeLabel}</h2>
-              <span className="text-[11px] text-muted-foreground">
-                Visible to administrators only
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <span className="text-xs text-muted-foreground">{periodLabel(period)} · Stock and lifetime figures are labelled separately.</span>
-            </div>
-            <p className="text-xs text-muted-foreground">Net sales exclude tax and are before saved receipt adjustments. Collected is the final bill total after those adjustments. Refunded bills are excluded.</p>
+          <section aria-label={"Sales performance · "+scopeLabel} className="min-w-0 space-y-3">
+          {confirmedLive && <details className="hg-more">
+            <summary>Receipt history · {confirmedLive.bills} bills</summary>
+            <p className="text-xs text-muted-foreground">{periodLabel(period)} · Completed bills only</p>
 
 
             {confirmedLive && <div className="overflow-auto rounded-md border border-border bg-card">
@@ -412,7 +405,9 @@ function AllShops() {
                 onPageSize={billPager.setPageSize}
               />
             </div>}
+          </details>}
             {graphFrame && <ShopComparisonCharts rows={comparisonDays} collections={comparisonFeed} directory={stores}
+              home={{period,stores,receipts:confirmedLive?.feed}}
               selectedIds={periodStoreIds} showProfit={showCostMargin}
               range={graphFrame.range} requestedRange={{from,to}}
               transactionHours={comparisonHours} profitHours={comparisonHours} financialRows={comparisonFinancial}

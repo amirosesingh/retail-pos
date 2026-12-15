@@ -9,7 +9,7 @@ import { chromium } from "@playwright/test";
 assert.deepEqual(process.argv.slice(2), ["--run"]);
 const root = process.cwd(), fixture = resolve(root, ".tmp/trading-chart-browser");
 await mkdir(fixture, { recursive: true });
-await writeFile(resolve(fixture, "money.ts"), `export const money=(value:number)=>'B$'+value.toFixed(2);export const useAuth=()=>({ready:true,user:{staffId:'fixture',permissions:{}}});export const pageDataScope=()=>['fixture'];`);
+await writeFile(resolve(fixture, "money.ts"), `export const money=(value:number)=>'B$'+value.toFixed(2);export const useAuth=()=>({ready:true,user:{staffId:'fixture',permissions:{}}});export const HomeTradingPanel=()=>{throw Error("Unexpected Home panel in standalone chart")};export const pageDataScope=()=>['fixture'];`);
 await writeFile(resolve(fixture, "index.html"), `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/fixture.tsx"></script></body></html>`);
 await writeFile(resolve(fixture, "fixture.tsx"), `
 import React,{useState} from 'react';import{createRoot}from'react-dom/client';
@@ -42,7 +42,7 @@ let server, browser;
 try {
   server = await createServer({ configFile: false, envDir: false, root: fixture,
     cacheDir: resolve(fixture, "vite-cache"), plugins: [tailwind(), react()],
-    resolve: { alias: [ ...["@/lib/pos-store","@/lib/pos-auth","@/lib/page-data-cache"].map(find=>({find,replacement:resolve(fixture,"money.ts")})), { find: "@", replacement: resolve(root, "src") }] },
+    resolve: { alias: [ ...["./HomeTradingPanel","@/lib/pos-store","@/lib/pos-auth","@/lib/page-data-cache"].map(find=>({find,replacement:resolve(fixture,"money.ts")})), { find: "@", replacement: resolve(root, "src") }] },
     server: { host: "127.0.0.1", port: 0, fs: { allow: [resolve(root, "../.."), root, fixture] } },
   });
   await server.listen(); const url = server.resolvedUrls.local[0];
