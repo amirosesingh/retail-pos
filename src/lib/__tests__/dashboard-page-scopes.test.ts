@@ -76,15 +76,19 @@ describe("dashboard page adapter scope and zero cards", () => {
     render(Dashboard); expect(fixture.salesIds).toEqual(["A2"]);
     render(Board); expect(fixture.boardIds).toEqual(["A2"]);
   });
-  it("shows zero-valued cards only within the selected cluster and offers explicit All clusters", () => {
+  it("defaults to all authorized clusters with zero-sales shops and respects a fixed branch", () => {
     const html = render(AllShops);
-    expect(fixture.lifetimeIds).toEqual(["A", "A2"]);
-    expect(html).toContain("Airport"); expect(html).toContain("Town"); expect(html).not.toContain("Riverside");
+    expect(fixture.lifetimeIds).toEqual(["A", "A2", "B"]);
+    expect(fixture.salesIds).toEqual(["A", "A2", "B"]);
+    for(const shop of ["Airport","Town","Riverside"])expect(html).toContain(shop);
+    expect(html).toContain("All locations");
     expect(html).toContain("All authorized clusters");
     fixture.branch = "B";
+    fixture.assigned = "B";
     const other = render(AllShops);
     expect(fixture.lifetimeIds).toEqual(["B"]);
-    expect(other).toContain("Riverside"); expect(other).not.toContain(">Airport</p>");
+    expect(fixture.salesIds).toEqual(["B"]);
+    expect(other).toContain("Riverside"); expect(other).not.toContain("Airport");
   });
   it("keeps period totals hidden on initial loading or failure rather than showing temporary zero KPIs", () => {
     fixture.loading = true;

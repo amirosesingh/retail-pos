@@ -1,5 +1,12 @@
 import { TradingTooltip, TradingChartCard } from "@/platforms/web/components/pos/TradingChartLayout";
-import { TradingRangePresets } from "@/platforms/web/components/pos/TradingRangePresets";
+import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
+import { periodLabel } from "@/lib/home-trading";
+import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
+import { HomeCards, HomeLocations } from "@/platforms/web/components/pos/HomeCards";
+import { fullDays, homeStores, wholeDays, withinPeriod } from "@/lib/home-trading";
+import { useReportSales } from "@/lib/use-report-sales";
+import { useVisibility } from "@/lib/ui-visibility";
+import { timedBoard } from "@/lib/home-timed-board";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
 import { dashboardPageStores } from "@/lib/dashboard-scope";
 import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
@@ -28,9 +35,7 @@ import {
 } from "recharts";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { StatCard, downloadReport, isoDay, ReportFilters } from "@/platforms/web/components/pos/report-kit";
+import { StatCard, downloadReport, isoDay } from "@/platforms/web/components/pos/report-kit";
 import { money, usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import { AnalyticsErrorPanel } from "@/platforms/web/components/pos/AnalyticsErrorPanel";
@@ -71,27 +76,36 @@ const shift = (days: number) => isoDay(new Date(Date.now() - days * 86_400_000))
 const hasMoney = (value: number) => Number.isFinite(value) && Math.abs(value) >= 0.005;
 
 function LiveBoard() {
-  const { allStores: directoryStores, currentStore } = usePos();
+  const { allStores: directoryStores, currentStore, state, ready: inventoryReady } = usePos();
+  const {visibleRoute}=useVisibility();
   const { can, isAdmin, user, terminalStoreId, canSwitchStores } = useAuth();
   const stores = useMemo(() => dashboardPageStores(directoryStores, currentStore.id, terminalStoreId, user?.storeId, canSwitchStores, "company"),
   [directoryStores, terminalStoreId, user?.storeId, currentStore.id, canSwitchStores]);
   const allStores = stores;
   const shopColors = useMemo(() => new Map(comparisonShopSeries(allStores).map(shop => [shop.id, shop.color])), [allStores]);
-  const storeIds = useMemo(() => stores.map(store => store.id), [stores]);
+  const [picked,setPicked]=useState<string[]>([]);
+  const selectedStores=useMemo(()=>homeStores(stores,picked),[stores,picked]);
+  const storeIds=useMemo(()=>selectedStores.map(store=>store.id),[selectedStores]);
   const allowed = isAdmin || can("can_view_sales_reports");
   const canExport = can("can_export_reports");
   const showCostMargin = isAdmin || can("can_view_cost_margin");
 
-  const [from, setFrom] = useState(shift(29));
-  const [to, setTo] = useState(isoDay(new Date()));
+  const [period,setPeriod]=useState(()=>fullDays(shift(29),isoDay(new Date())));
+  const {from,to}=period;
+  const timed=!wholeDays(period);
+  const [inspect,setInspect]=useState(false);
+  const allowDetails=allowed && !!visibleRoute?.("/receipts");
+  const loadDetails=allowed && (timed || (allowDetails && inspect)) && storeIds.length>0;
+  const detail=useReportSales(state.sales,storeIds,from,to,loadDetails);
+  const selectedBills=useMemo(()=>withinPeriod(detail.sales,period).filter(s=>!s.refunded),[detail.sales,period]);
+  const complete=loadDetails && inventoryReady && !detail.loading && !detail.error;
   const [topBy, setTopBy] = useState<"revenue" | "units">("revenue");
-  const [picked, setPicked] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
   const query = useQuery({
-    queryKey: ["analytics-board", pageDataScope(user), currentStore.id, stores.map(store => store.id).sort().join("|"), effectiveTimeZone(), from, to],
+    queryKey: ["analytics-board", pageDataScope(user), currentStore.id, storeIds.slice().sort().join("|"), effectiveTimeZone(), from, to, showCostMargin],
     queryFn: () => fetchBoard(from, to, storeIds, { includeHourlyProfit: showCostMargin }),
-    enabled: allowed && storeIds.length > 0,
+    enabled: allowed && !timed && storeIds.length > 0,
     meta: {
       tables: [
         "sales",
@@ -114,7 +128,11 @@ function LiveBoard() {
     },
     [picked, storeIds],
   );
-  const data = query.data;
+  const data=useMemo(()=>timed?(complete?timedBoard(selectedBills,state.products,selectedStores,showCostMargin):undefined):query.data,
+    [timed,complete,selectedBills,state.products,selectedStores,showCostMargin,query.data]);
+  const loading=timed?detail.loading||!inventoryReady:query.isLoading;
+  const failed=timed?!!detail.error:query.isError;
+  const collected=useMemo(()=>data?.bills.reduce((sum,b)=>sum+b.total,0)??0,[data]);
   const nameOf = useCallback(
     (id: string) => {
       const canonicalId = canonicalBranchId(id);
@@ -214,6 +232,7 @@ function LiveBoard() {
     ["Total given away", money(totals.given)],
   ]}><p>Already reflected in revenue. Do not deduct these values again; free-item value is not cash received.</p></FinancialBreakdown>;
   const summaryCards = [
+    hasMoney(collected) && <StatCard key="collected" label="Sales collected" value={money(collected)} hint="Final bill totals" />,
     hasMoney(totals.revenue) && <StatCard key="revenue" label="Net revenue before adjustments" value={money(totals.revenue)} hint={`${totals.bills} bills`} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)]]}>
       <p>Completed sales after discounts, excluding tax and before saved receipt adjustments. Refunded bills are excluded.</p>
       {giveawayInfo}
@@ -224,15 +243,15 @@ function LiveBoard() {
     hasMoney(totals.basket) && <StatCard key="basket" label="Avg basket" value={money(totals.basket)} hint="Per bill" info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Completed bills", String(totals.bills)], ["Average basket", money(totals.basket)]]}><p>Net revenue ÷ completed bills for these shops and dates.</p></FinancialBreakdown>} />,
     hasMoney(totals.perDay) && <StatCard key="day" label="Avg / day" value={money(totals.perDay)} hint={`${totals.days} trading days`} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Trading days", String(totals.days)], ["Average per day", money(totals.perDay)]]}><p>Net revenue ÷ trading days represented in this report.</p></FinancialBreakdown>} />,
     hasMoney(totals.perMonth) && <StatCard key="month" label="Avg / month" value={money(totals.perMonth)} hint="Across the range" info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Trading months", String(totals.months)], ["Average per month", money(totals.perMonth)]]}><p>Net revenue ÷ trading months represented in this report.</p></FinancialBreakdown>} />,
-    !hasMoney(totals.revenue) && totals.bills !== 0 && <StatCard key="bills" label="Bills" value={String(totals.bills)} hint="Completed bills" />,
+    totals.bills !== 0 && <StatCard key="bills" label="Bills" value={String(totals.bills)} hint="Completed bills" />,
   ].filter(Boolean);
-  const confirmedCards = useConfirmedPresentation(allowed ? JSON.stringify([pageDataScope(user), storeIds, from, to, effectiveTimeZone(), filter ? [...filter].sort() : null]) : null,
-    summaryCards, !!data && !query.isLoading && !query.isError);
+  const confirmedCards = useConfirmedPresentation(allowed ? JSON.stringify([pageDataScope(user), storeIds, period, effectiveTimeZone(), filter ? [...filter].sort() : null, showCostMargin]) : null,
+    summaryCards, !!data && !loading && !failed);
 
   const confirmedBoard = useConfirmedPresentation(allowed && storeIds.length > 0
-    ? JSON.stringify([pageDataScope(user), storeIds, from, to, effectiveTimeZone(), filter ? [...filter].sort() : null, showCostMargin]) : null,
-    data, !!data && !query.isLoading && !query.isError);
-  const graphAuthority=allowed&&storeIds.length>0?JSON.stringify([pageDataScope(user),storeIds,effectiveTimeZone(),filter?[...filter].sort():null,showCostMargin]):null;
+    ? JSON.stringify([pageDataScope(user), storeIds, period, effectiveTimeZone(), filter ? [...filter].sort() : null, showCostMargin]) : null,
+    data, !!data && !loading && !failed);
+  const graphAuthority=allowed&&storeIds.length>0?JSON.stringify([pageDataScope(user),storeIds,effectiveTimeZone(),period.start,period.end,filter?[...filter].sort():null,showCostMargin]):null;
   const graphPayload=useMemo(()=>confirmedBoard?{board:confirmedBoard,shops:shopSlices(confirmedBoard,nameOf,filter),range:{from,to}}:null,[confirmedBoard,nameOf,filter,from,to]);
   const graphFrame=useConfirmedPresentation(graphAuthority,graphPayload,!!confirmedBoard);
   const transactionHours = useMemo(() => comparisonHeaderHours(graphFrame?.board.bills ?? []), [graphFrame]);
@@ -252,7 +271,7 @@ function LiveBoard() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className="pos-page-container home-overview">
         <header className="min-w-0 space-y-3">
           <div>
             <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
@@ -266,79 +285,35 @@ function LiveBoard() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-<ReportFilters title="Live Business Board filters"><div className="flex flex-wrap items-end gap-4">
-          <TradingRangePresets today={isoDay(new Date())} from={from} to={to} onChange={range => { setFrom(range.from); setTo(range.to); }} />
-          <div className="space-y-1">
-            <Label className="text-xs">From</Label>
-            <Input
-              type="date"
-              value={from}
-              onChange={(e) => {
-                setFrom(e.target.value);
-              }}
-              className="h-9 w-40"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">To</Label>
-            <Input
-              type="date"
-              value={to}
-              onChange={(e) => {
-                setTo(e.target.value);
-              }}
-              className="h-9 w-40"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Shops</Label>
-            <div className="flex flex-wrap gap-1">
-              <Button
-                size="sm"
-                variant={!filter ? "default" : "outline"}
-                onClick={() => setPicked([])}
-              >
-                All
-              </Button>
-              {allStores.map((s) => (
-                <Button
-                  key={s.id}
-                  size="sm"
-                  variant={picked.includes(s.id) ? "default" : "outline"}
-                  onClick={() =>
-                    setPicked((prev) =>
-                      prev.includes(s.id) ? prev.filter((x) => x !== s.id) : [...prev, s.id],
-                    )
-                  }
-                >
-                  {nameOf(s.id)}
-                </Button>
-              ))}
-            </div>
-          </div>
-        </div></ReportFilters>
-            <Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}>
-              <RefreshCw className={`mr-2 h-4 w-4 ${query.isFetching ? "animate-spin" : ""}`} />
-              Refresh
-            </Button>
-            {canExport && (
+            <HomePeriod today={isoDay(new Date())} value={period} onChange={p=>{setPeriod(p);setInspect(false);setSelectedCategory(null)}}/>
+            {!timed && <Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}>
+              <RefreshCw className={query.isFetching?"size-4 animate-spin":"size-4"} /> Refresh
+            </Button>}
+            {canExport && data && !loading && !failed && (
               <Button variant="outline" onClick={exportRows}>
                 Export Excel
               </Button>
             )}
           </div>
+          <HomeLocations stores={stores} picked={picked} onChange={ids=>{setPicked(ids);setInspect(false);setSelectedCategory(null)}}/>
         </header>
 
-        {query.isError && (
+        {loadDetails && detail.error && <p role="alert" className="text-sm text-destructive">{detail.error}</p>}
+        {!timed && query.isError && (
           <AnalyticsErrorPanel error={query.error} onRetry={() => void query.refetch()} />
         )}
 
-        {query.isError && confirmedCards && <p role="status" className="text-xs text-muted-foreground">Showing last confirmed summary; the refresh did not complete.</p>}
-        {confirmedCards && (confirmedCards.length ? <SummaryCardRail label="Business totals">
+        {failed && confirmedCards && <p role="status" className="text-xs text-muted-foreground">Showing last confirmed summary; the refresh did not complete.</p>}
+        {confirmedCards && (confirmedCards.length ? <HomeCards label="Business totals">
           {confirmedCards}
-        </SummaryCardRail> : !empty && <p role="status" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">No financial totals to show for these shops and dates.</p>)}
+        </HomeCards> : !empty && <p role="status" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">No financial totals to show for these shops and dates.</p>)}
 
-        {query.isLoading && (
+        {allowDetails && confirmedBoard && !!confirmedBoard.bills.length && <div className="flex flex-wrap items-center gap-2">
+          {!loadDetails && <Button variant="outline" onClick={()=>setInspect(true)}>Explore bills by hour</Button>}
+          {loadDetails && detail.loading && <span role="status">Loading bills…</span>}
+          {complete && <HomeBills key={JSON.stringify(period)} sales={selectedBills} label={periodLabel(period)}/>}
+        </div>}
+        {loading && (
           <p role="status" className="rounded-lg border border-border p-6 text-sm text-muted-foreground">
             Loading live figures…
           </p>
@@ -349,31 +324,6 @@ function LiveBoard() {
             No sales in this range yet. Pick a wider date range or another shop.
           </p>
         )}
-
-            {graphFrame && <ShopComparisonCharts rows={graphFrame.board.storeDays} directory={allStores}
-              selectedIds={filter ? [...filter] : storeIds} showProfit={showCostMargin}
-              range={graphFrame.range} requestedRange={{from,to}}
-              transactionHours={transactionHours} profitHours={graphFrame.board.hourlyRows ?? null}
-              hourlyError={showCostMargin && !graphFrame.board.hourlyRows ? (graphFrame.board.hourlyIssue ?? "A verified hourly cost report has not loaded.") : undefined}
-              financialRows={graphFinancial}
-              scopeLabel={filter ? "Selected authorized shops" : "All authorized company shops"}>
-              {graphFrame.shops.some(shop => Math.abs(shop.revenue) >= 0.005) && <TradingChartCard title="Revenue share by shop" description="Net revenue share for the selected authorized shops and dates.">
-                <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={graphFrame.shops} dataKey="revenue" nameKey="name" innerRadius={64} outerRadius={88} paddingAngle={2} cornerRadius={4}>
-                  {graphFrame.shops.map(shop => <Cell key={shop.storeId} fill={shopColors.get(canonicalBranchId(shop.storeId)) ?? branchChartColor(shop.storeId)} />)}
-                </Pie><TradingTooltip formatter={value => money(Number(value ?? 0))} /><Legend /></PieChart></ResponsiveContainer>
-              </TradingChartCard>}
-              {graphFrame.shops.some(shop => Math.abs(shop.givenAway) >= 0.005) && <TradingChartCard title="Where the money went" description="Discounts, coupons and free-item value are already reflected in revenue.">
-                <ResponsiveContainer width="100%" height="100%"><BarChart data={graphFrame.shops} barCategoryGap="30%">
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="name" fontSize={11} /><YAxis fontSize={11} width={58} />
-                  <TradingTooltip formatter={value => money(Number(value ?? 0))} /><Legend />
-                  {showCostMargin && <Bar dataKey="profit" stackId="giveaway" name="Kept as profit" fill="var(--analytics-profit)" isAnimationActive={false} radius={4} />}
-                  <Bar dataKey="itemDiscount" stackId="giveaway" name="Item discounts" fill="var(--analytics-revenue)" isAnimationActive={false} radius={4} />
-                  <Bar dataKey="billDiscount" stackId="giveaway" name="Bill discounts" fill="var(--analytics-cost)" isAnimationActive={false} radius={4} />
-                  <Bar dataKey="coupon" stackId="giveaway" name="Coupons" fill="var(--analytics-discount)" isAnimationActive={false} radius={4} />
-                  <Bar dataKey="focValue" stackId="giveaway" name="Free items" fill="var(--analytics-margin)" isAnimationActive={false} radius={4} />
-                </BarChart></ResponsiveContainer>
-              </TradingChartCard>}
-            </ShopComparisonCharts>}
 
         {confirmedBoard && !empty && (
           <>
@@ -524,6 +474,32 @@ function LiveBoard() {
 
           </>
         )}
+            {graphFrame && <ShopComparisonCharts rows={graphFrame.board.storeDays} collections={graphFrame.board.bills} directory={allStores}
+              selectedIds={filter ? [...filter] : storeIds} showProfit={showCostMargin}
+              range={graphFrame.range} requestedRange={{from,to}}
+              billAction={allowDetails && complete?<HomeBills sales={selectedBills} label={periodLabel(period)}/>:undefined}
+              transactionHours={transactionHours} profitHours={graphFrame.board.hourlyRows ?? null}
+              hourlyError={showCostMargin && !graphFrame.board.hourlyRows ? (graphFrame.board.hourlyIssue ?? "A verified hourly cost report has not loaded.") : undefined}
+              financialRows={graphFinancial}
+              scopeLabel={filter ? "Selected authorized shops" : "All authorized company shops"}>
+              {graphFrame.shops.length > 1 && graphFrame.shops.some(shop => Math.abs(shop.revenue) >= 0.005) && <TradingChartCard title="Revenue share by shop" description="Net revenue share for the selected authorized shops and dates.">
+                <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={graphFrame.shops} dataKey="revenue" nameKey="name" innerRadius="48%" outerRadius="78%" paddingAngle={2} cornerRadius={4}>
+                  {graphFrame.shops.map(shop => <Cell key={shop.storeId} fill={shopColors.get(canonicalBranchId(shop.storeId)) ?? branchChartColor(shop.storeId)} />)}
+                </Pie><TradingTooltip formatter={value => money(Number(value ?? 0))} /><Legend /></PieChart></ResponsiveContainer>
+              </TradingChartCard>}
+              {graphFrame.shops.some(shop => Math.abs(shop.givenAway) >= 0.005) && <TradingChartCard title="Where the money went" description="Discounts, coupons and free-item value are already reflected in revenue.">
+                <ResponsiveContainer width="100%" height="100%"><BarChart data={graphFrame.shops} barCategoryGap="30%">
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="name" fontSize={11} /><YAxis fontSize={11} width={58} />
+                  <TradingTooltip formatter={value => money(Number(value ?? 0))} /><Legend />
+                  {showCostMargin && <Bar dataKey="profit" stackId="giveaway" name="Kept as profit" fill="var(--analytics-profit)" isAnimationActive={false} radius={4} />}
+                  <Bar dataKey="itemDiscount" stackId="giveaway" name="Item discounts" fill="var(--analytics-revenue)" isAnimationActive={false} radius={4} />
+                  <Bar dataKey="billDiscount" stackId="giveaway" name="Bill discounts" fill="var(--analytics-cost)" isAnimationActive={false} radius={4} />
+                  <Bar dataKey="coupon" stackId="giveaway" name="Coupons" fill="var(--analytics-discount)" isAnimationActive={false} radius={4} />
+                  <Bar dataKey="focValue" stackId="giveaway" name="Free items" fill="var(--analytics-margin)" isAnimationActive={false} radius={4} />
+                </BarChart></ResponsiveContainer>
+              </TradingChartCard>}
+            </ShopComparisonCharts>}
+
       </div>
     </AppShell>
   );
