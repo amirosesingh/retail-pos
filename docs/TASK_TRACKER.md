@@ -18,8 +18,12 @@ Vitest cases and 16 isolated PostgreSQL cases passed. The application service
 test uses mocked authentication and an in-memory database. It loses the first
 reply after commit, recovers the same receipt, and checks the cashier,
 administrator, stock movement, payment ledger and denied audit access.
-Pending exact Beta migration approval, hosted admin acceptance and installed
-device checks. Keep Production and installer publication separate.
+The owner approved only the exact Beta file after checks and one synthetic
+cash receipt through the admin workflow in Beta Demo Shop with no stock
+movement. The first full run caught a missing entry in the SQL file list.
+Register the migration in that test without altering its approved contents.
+Pending CI, hosted admin acceptance and installed device checks.
+Keep Production and installer publication separate.
 
 ## 30 November — Automatic Stock History on Web Management
 
