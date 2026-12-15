@@ -80,19 +80,20 @@ describe("financial summary visibility", () => {
     expect(html).not.toContain("Less cost of goods sold");
   });
 
-  it("hides loaded zero cards with an explanatory empty summary", () => {
+  it("omits zero trading cards and empty messages", () => {
     fixture.revenue = 0; fixture.cost = 0; fixture.bills = 0; fixture.given = 0;
     const html = render();
-    expect(html).toContain("No financial totals to show");
+    expect(html).not.toContain("No financial totals");
+    expect(html).not.toContain("No sales in this range");
     expect(html).not.toContain("<article");
   });
 
-  it("preserves negative money and reveals the same cards as values change", () => {
+  it("suppresses negative amounts on the summary without hiding a positive bill count", () => {
     fixture.revenue = -20; fixture.cost = 0; fixture.given = 0; fixture.costs = true;
     const html = render();
-    expect(html).toContain("<p>Net revenue before adjustments</p>");
-    expect(html).toContain("<p>Gross profit</p>");
-    expect(html).toContain("-20.00");
+    expect(html).not.toContain("<p>Net revenue before adjustments</p>");
+    expect(html).not.toContain("<p>Gross profit</p>");
+    expect(html).toContain("<p>Bills</p>");
     expect(html).not.toContain("<p>Given away</p>");
     expect(html).not.toContain("No financial totals");
   });

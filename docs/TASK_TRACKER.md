@@ -1,3 +1,11 @@
+## 15 December 2026 — First sale and empty periods
+
+#582 reached Beta. Verify no trading placeholder before the first sale,
+positive sales cards on confirmed changes, reduced motion and retained
+report errors. Exercise sales arrival in isolation without posting live bills.
+Measure the tab underline and color between positions in both directions
+on phone, tablet and desktop. Keep the reduced motion setting effective.
+
 ## 15 December 2026 — Home card interactions
 
 #581 merged to Beta. Verify tap versus drag, receipt scope, location focus

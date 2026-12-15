@@ -26,7 +26,7 @@ import { periodLabel } from "@/lib/home-trading";
 import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
 import { HomeCardBreakdown } from "@/platforms/web/components/pos/HomeCardBreakdown";
 import { HomeCards } from "@/platforms/web/components/pos/HomeCards";
-import { fullDays, wholeDays, withinPeriod } from "@/lib/home-trading";
+import { positiveHomeAmount as hasMoney, fullDays, wholeDays, withinPeriod } from "@/lib/home-trading";
 import {
   Bar,
   BarChart,
@@ -82,8 +82,6 @@ export const Route = createFileRoute("/dashboard")({
   }),
   component: Dashboard,
 });
-
-const hasMoney = (value: number) => Number.isFinite(value) && Math.abs(value) >= 0.005;
 
 function Dashboard() {
   const { state, currentStore, ready: inventoryReady, loadPhase } = usePos();
@@ -211,7 +209,7 @@ function Dashboard() {
     includeSponsorship && !sponsorship.loading && !sponsorship.error && hasMoney(todaySponsorship) && <Kpi key="sponsorship" label="Sponsorship value included" value={money(todaySponsorship)} info={<FinancialBreakdown rows={[["Sponsorship value", money(todaySponsorship)]]}><p>Included under the saved daily-sales policy. Stock value is separate from customer payments.</p></FinancialBreakdown>} />,
     hasMoney(revenue) && <Kpi key="collected" label="Sales collected today" value={money(revenue)} highlight info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} />} />,
     live.length !== 0 && <Kpi key="bills" label="Bills" hint={"Avg. bill "+money(revenue/live.length)} value={<HomeBills sales={live} label={today} inline trigger={String(live.length)}/>} />,
-    showCostMargin && Math.abs(margin) >= 0.05 && <Kpi key="margin" label="Gross margin" hint={"Gross profit "+money(profit.profit)} value={`${margin.toFixed(1)}%`} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} marginPct={margin} />} />,
+    showCostMargin && Number.isFinite(margin) && margin >= 0.05 && <Kpi key="margin" label="Gross margin" hint={"Gross profit "+money(profit.profit)} value={`${margin.toFixed(1)}%`} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} marginPct={margin} />} />,
     hasMoney(profit.revenue) && <Kpi key="net" label="Net sales before receipt adjustments (ex tax)" hint="Before tax and rounding" value={money(profit.revenue)} info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} />} />,
     showCostMargin && hasMoney(profit.profit) && <Kpi key="profit" label="Gross profit today" value={money(profit.profit)} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} />} />,
     showCostMargin && hasMoney(profit.cogs) && <Kpi key="cogs" label="Total COGS" value={money(profit.cogs)} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} />} />,
@@ -238,11 +236,11 @@ function Dashboard() {
         {reportLoading && <p role="status" className="text-sm text-muted-foreground">Loading the complete sales history for these shops…</p>}
         {includeSponsorship && sponsorship.loading && <p role="status" className="text-sm text-muted-foreground">Sponsorship values are loading; the combined summary is not complete yet.</p>}
         {includeSponsorship && sponsorship.error && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Sponsorship totals could not be loaded. Sales collections remain separate.</p>}
-        <DisplayElement name="dashboard.revenueSummary">{confirmedCards && (confirmedCards.length ? <HomeCards label="Revenue summary" key={JSON.stringify([pageDataScope(user),storeIds,today])}
+        <DisplayElement name="dashboard.revenueSummary">{!!confirmedCards?.length && <HomeCards label="Revenue summary" key={JSON.stringify([pageDataScope(user),storeIds,today])}
           detail={title=>!reportLoading&&!reportError&&(title==="Sales collected today"||title==="Bills") ?
             <HomeCardBreakdown sales={live} period={today}/> : null}>
           {confirmedCards}
-        </HomeCards> : <p role="status" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">No trading totals to show today.</p>)}</DisplayElement>
+        </HomeCards>}</DisplayElement>
 
 
         <DisplayElement name="dashboard.inventorySummary">

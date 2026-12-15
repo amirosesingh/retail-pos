@@ -201,6 +201,7 @@ export function HomeCards({
             return (
               <div
                 className="home-tile"
+                data-trading-card={(!label.startsWith("Stock · ") && label !== "Shop summaries") || undefined}
                 data-location={location || undefined}
                 data-tone={
                   location

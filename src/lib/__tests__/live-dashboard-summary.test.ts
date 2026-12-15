@@ -53,9 +53,10 @@ describe("live dashboard summary", () => {
     fixture.sponsorLoading = false; fixture.sponsorError = true;
     expect(render()).not.toContain('aria-label="Revenue summary"');
   });
-  it("replaces loaded all-zero cards with a clear empty message", () => {
+  it("leaves no sales cards or placeholder after confirming zero activity", () => {
     const html = render();
-    expect(html).toContain("No trading totals to show today");
+    expect(html).not.toContain("No trading totals");
+    expect(html).not.toContain('aria-label="Revenue summary"');
     expect(html).not.toContain('class="summary-card');
     expect(html).not.toContain(">Bills</p>");
   });
@@ -82,22 +83,22 @@ describe("live dashboard summary", () => {
     expect(html).not.toContain("Total COGS");
   });
 
-  it("preserves meaningful negative monetary values", () => {
+  it("hides negative monetary cards while retaining the positive bill count", () => {
     fixture.sales = [sale({ subtotal: -10, discount: 0, tax: 0, roundingAdjustment: 0, total: -10, lines: [{ productId: "p", name: "Return", price: 10, cost: 4, qty: -1, discount: 0, taxRate: 0 }] })];
     const html = render();
-    expect(html).toContain("Sales collected today");
-    expect(html).toContain("-10.00");
-    expect(html).toContain("Total COGS");
-    expect(html).toContain("-4.00");
+    expect(html).not.toContain("Sales collected today");
+    expect(html).not.toContain("Total COGS");
+    expect(html).not.toContain("Gross profit today");
+    expect(html).toContain(">Bills</p>");
     expect(html).not.toContain("No trading totals");
   });
 
-  it("retains signed sponsorship under the saved inclusion policy", () => {
+  it("hides negative sponsorship cards without converting the sign", () => {
     fixture.sponsor = -20;
     const html = render();
-    expect(html).toContain("Sales value with sponsorship · not collections");
-    expect(html).toContain("Sponsorship value included");
-    expect(html).toContain("-20.00");
+    expect(html).not.toContain("Sales value with sponsorship · not collections");
+    expect(html).not.toContain("Sponsorship value included");
+    expect(html).not.toContain('aria-label="Revenue summary"');
   });
 
   it("does not describe loading or failed reports as loaded zero activity", () => {

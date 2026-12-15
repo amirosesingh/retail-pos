@@ -1,3 +1,12 @@
+## 15 December 2026 — Positive Home sales cards
+
+Show a summary card when its value is positive at display precision.
+Keep empty trading sections silent and animate new cards on arrival.
+Positive bill counts, stock and operational branch access remain independent.
+Keep signed values in graphs, reports and receipt breakdowns.
+Home tabs use stable label widths and carry the selection animation across
+route changes. Only the selected report runs.
+
 ## 15 December 2026 — Inspect Home cards
 
 Keep Home cards interactive like the reviewed preview. A tap reveals
