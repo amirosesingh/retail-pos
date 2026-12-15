@@ -25,6 +25,9 @@ permissions:
   contents: read
 jobs:
   ios:
+    # Routine PRs do not allocate a Mac. Preserve explicitly requested native
+    # test builds, manual builds and approved release callers.
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[native test v'))
     env:
       POS_RELEASE_CHANNEL: ${{ inputs.release_channel || 'beta' }}
     runs-on: xcode-27

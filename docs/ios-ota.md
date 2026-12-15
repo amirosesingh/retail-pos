@@ -16,7 +16,8 @@ Use the repository Node 22 and npm 11.4.2 toolchain, then `npm ci`.
 
 - `npm run ios:build`: package the offline React interface in capacitor-shell using iOS-only adapters.
 - `npm run ios:sync`: build plus official `cap sync ios`.
-- Push a beta PR: `.github/workflows/ios-beta-build.yml` builds the unsigned IPA on macOS in parallel with existing Android and Windows PR checks. Download the `Retail-iOS-Beta-unsigned-<commit>` Actions artifact.
+- Routine pull requests skip the Mac build. Keep the iPhone IPA check paused until the owner requests it. The security workflow still tests the update and release rules.
+- When the owner explicitly requests a native test, the existing same-repository Beta PR title marker `[native test vX.Y.Z]` opts into the unsigned IPA and simulator checks. For a manual build use `.github/workflows/ios-beta-build.yml`. Neither path publishes the app.
 - A future explicitly authorized beta installer release also starts the iOS artifact build. Existing Android/Windows publication gates are preserved; the iOS artifact is not uploaded to their update feeds.
 - Native beta identity: com.luckycharms.pos.beta, native build 4, marketing version 1.4.74. Increment the native build when native APIs change and explicitly choose matching manifest minBuild/maxBuild. OTA versions are separate semantic versions.
 
