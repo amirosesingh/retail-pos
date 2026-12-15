@@ -1,3 +1,11 @@
+## 15 December 2026 — Home card details
+
+Keep the Dashboard on today's sales and the current branch's stock.
+All Shops shows period totals, clusters when applicable and shop cards.
+The Business Board shows business totals and revenue share. Reuse the
+same card controls. Stock details use only the displayed branch metrics
+and permitted valuation rows. Preserve separate Inventory actions.
+
 ## 15 December 2026 — Positive Home sales cards
 
 Show a summary card when its value is positive at display precision.

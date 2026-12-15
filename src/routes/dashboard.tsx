@@ -204,6 +204,7 @@ function Dashboard() {
   // Drawer events are actual locally saved events, not a paged sales read.
   const confirmedDrawer = useConfirmedPresentation(activityScope, todayDrawer, inventoryReady);
   const flagged = confirmedActivity?.cashiers.filter((c) => c.flags.length) ?? [];
+  const refundAmount = money(refunds.reduce((sum, sale) => sum + Math.abs(sale.total), 0));
   const summaryCards = [
     includeSponsorship && !sponsorship.loading && !sponsorship.error && hasMoney(todaySponsorship) && hasMoney(revenue + todaySponsorship) && <Kpi key="daily-value" label="Sales value with sponsorship · not collections" value={money(revenue + todaySponsorship)} highlight info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} sponsorshipValue={todaySponsorship} />} />,
     includeSponsorship && !sponsorship.loading && !sponsorship.error && hasMoney(todaySponsorship) && <Kpi key="sponsorship" label="Sponsorship value included" value={money(todaySponsorship)} info={<FinancialBreakdown rows={[["Sponsorship value", money(todaySponsorship)]]}><p>Included under the saved daily-sales policy. Stock value is separate from customer payments.</p></FinancialBreakdown>} />,
@@ -213,8 +214,14 @@ function Dashboard() {
     hasMoney(profit.revenue) && <Kpi key="net" label="Net sales before receipt adjustments (ex tax)" hint="Before tax and rounding" value={money(profit.revenue)} info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} />} />,
     showCostMargin && hasMoney(profit.profit) && <Kpi key="profit" label="Gross profit today" value={money(profit.profit)} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} />} />,
     showCostMargin && hasMoney(profit.cogs) && <Kpi key="cogs" label="Total COGS" value={money(profit.cogs)} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} />} />,
-    refunds.length !== 0 && <Kpi key="refunds" label="Refunds" value={`${refunds.length} · ${money(refunds.reduce((a, s) => a + Math.abs(s.total), 0))}`} />,
-    todayDrawer.length !== 0 && <Kpi key="drawer" label="No-sale drawer opens" value={String(todayDrawer.length)} />,
+    refunds.length !== 0 && <Kpi key="refunds" label="Refunds" value={`${refunds.length} · ${refundAmount}`}
+      info={<FinancialBreakdown rows={[["Sale date", today], ["Refunded bills", String(refunds.length)], ["Bill totals", refundAmount]]}>
+        <p>These bills are excluded from sales collected.</p>
+      </FinancialBreakdown>} />,
+    todayDrawer.length !== 0 && <Kpi key="drawer" label="No-sale drawer opens" value={String(todayDrawer.length)}
+      info={<FinancialBreakdown rows={[["Date", today], ["Drawer opens without a sale", String(todayDrawer.length)]]}>
+        <p>These events add no sales or receipts.</p>
+      </FinancialBreakdown>} />,
   ].filter(Boolean);
   const confirmedCards = useConfirmedPresentation(
     authReady && user && storeIds.length > 0 ? JSON.stringify([pageDataScope(user), storeIds, today, effectiveTimeZone(), includeSponsorship]) : null,
@@ -244,7 +251,7 @@ function Dashboard() {
 
 
         <DisplayElement name="dashboard.inventorySummary">
-          <InventorySummaryCards homeLabel={"Stock · "+scopeLabel} metrics={stock} ready={inventoryReady && !!dashboardStore} loadPhase={loadPhase} showStockValue={showStockValue} totalUnitCostValue={unitValue} showPotentialProfit />
+          <InventorySummaryCards key={JSON.stringify([pageDataScope(user),storeIds])} homeLabel={"Stock · "+scopeLabel} metrics={stock} ready={inventoryReady && !!dashboardStore} loadPhase={loadPhase} showStockValue={showStockValue} totalUnitCostValue={unitValue} showPotentialProfit />
         </DisplayElement>
 
         {((visible("dashboard.cashierReview") && !!confirmedActivity?.cashiers.length) ||
