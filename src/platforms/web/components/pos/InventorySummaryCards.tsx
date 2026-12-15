@@ -5,6 +5,7 @@ import { formatMoney } from "@/lib/currency";
 import { AnimatedMetric } from "./AnimatedMetric";
 import { FinancialBreakdown, FinancialInfoTip } from "./FinancialInfo";
 import { SummaryCardRail } from "./SummaryCardRail";
+import { HomeCards } from "./HomeCards";
 
 type InventoryValue = {
   label: string;
@@ -19,7 +20,8 @@ const hasValue = ({ value, moneyValue }: InventoryValue) =>
   Number.isFinite(value) && (moneyValue ? Math.abs(value) >= 0.005 : value !== 0);
 
 /** Presentation only: values and visibility grants come from the current page. */
-export function InventorySummaryCards({ metrics, ready, loadPhase, showStockValue, totalUnitCostValue, showPotentialProfit = false, productLabel = "Products", onReviewNegativeStock, onReviewLowStock }: {
+export function InventorySummaryCards({ homeLabel, metrics, ready, loadPhase, showStockValue, totalUnitCostValue, showPotentialProfit = false, productLabel = "Products", onReviewNegativeStock, onReviewLowStock }: {
+  homeLabel?: string;
   metrics: InventoryMetrics;
   ready: boolean;
   loadPhase?: "loading" | "ready" | "stalled" | "failed";
@@ -45,7 +47,7 @@ export function InventorySummaryCards({ metrics, ready, loadPhase, showStockValu
     {!ready ? <p role={loadPhase === "failed" ? "alert" : "status"} className="col-span-full rounded-lg border border-border p-4 text-sm text-muted-foreground">
       {loadPhase === "failed" ? "Inventory summary unavailable. Reconnect to load the catalogue." : loadPhase === "stalled" ? "Inventory is taking longer to load…" : "Loading inventory summary…"}
     </p> : <>
-      <SummaryCardRail label="Inventory metrics">
+      <StockCards homeLabel={homeLabel}>
       {hasCatalogue && <div className="summary-card min-w-0 rounded-lg border border-primary/20 bg-linear-to-br from-primary/5 to-card px-4 py-3" aria-label="Products and categories">
         <p className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground"><Boxes className="size-3.5 shrink-0" aria-hidden="true" />Catalogue</p>
         <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-2">
@@ -62,15 +64,20 @@ export function InventorySummaryCards({ metrics, ready, loadPhase, showStockValu
           </div>)}
         </dl>
       </div>}
-      {visibleValues.map(({ label, value, moneyValue, fractional, tone, info }) => <div key={label} className="summary-card flex min-h-20 min-w-0 flex-col justify-center rounded-lg border border-border bg-card px-4 py-3">
+      {visibleValues.map(({ label, value, moneyValue, fractional, tone, info }) => <div key={label} aria-label={label} className="summary-card flex min-h-20 min-w-0 flex-col justify-center rounded-lg border border-border bg-card px-4 py-3">
         <div className="flex min-w-0 items-center justify-between gap-1"><p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>{info && <FinancialInfoTip label={label}>{info}</FinancialInfoTip>}</div>
         <p className={`min-w-0 text-xl font-semibold leading-tight [overflow-wrap:anywhere] ${tone === "danger" ? "text-destructive" : tone === "warning" ? "text-warning" : ""}`}>
           <AnimatedMetric value={value} format={moneyValue ? formatMoney : fractional ? current => current.toLocaleString(undefined, { maximumFractionDigits: 3 }) : undefined} />
         </p>
       </div>)}
-      </SummaryCardRail>
+      </StockCards>
       {!hasCatalogue && !visibleValues.length && <p role="status" className="col-span-full rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">No active products at this branch.</p>}
       {showStockValue && totalUnitCostValue === null && <p role="status" className="col-span-full text-sm text-muted-foreground">Total unit cost value unavailable: review product costs and Total Unit Cost rules.</p>}
     </>}
   </section>;
+}
+
+function StockCards({homeLabel,children}:{homeLabel?:string;children:ReactNode}){
+  return homeLabel ? <HomeCards label={homeLabel}>{children}</HomeCards> :
+    <SummaryCardRail label="Inventory metrics">{children}</SummaryCardRail>;
 }

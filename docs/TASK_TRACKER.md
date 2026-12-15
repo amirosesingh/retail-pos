@@ -1,3 +1,23 @@
+## 15 December 2026 — Home and Inventory follow-up
+
+Beta verification in progress. Match the reviewed Home layout and keep
+Inventory cards in a swipeable row. Compare all authorized shops by default
+on All Shops and Live Business Board. Use separate side-by-side bars in each
+period, consistent shop colors and a complete list of amounts for each date
+or hour. Retain current branch restrictions and cost visibility.
+
+Isolated checks on the Beta candidate based on 05b8478d covered 287 focused
+tests, the three Home pages, two- and fifteen-shop graphs, focus/reset, date
+ranges, cost denial and a 2,292-product Inventory fixture at 320/390/800/1440
+pixels. Confirm the reviewed commit, CI and deployed site before promotion.
+Hold Production #577 for separate approval. No installer publication.
+
+The single authorized Beta Demo Shop missed cash bill was accepted under
+MB01 for 14 December. Receipt, payment, audit and unchanged stock were
+checked. Navigating back to Home briefly reused the old report. Mark the
+three relevant report caches stale after confirmed entry. A local test
+checks the next read without entering another bill.
+
 ## 15 December 2026 — Daily receipt series for late entries
 
 Supersede MB-UUID on new entries from updated clients. Verify MB01 allocation

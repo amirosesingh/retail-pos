@@ -93,7 +93,7 @@ export function HomeShortcuts() {
         const content = (
           <>
             <item.icon className="size-4 shrink-0" aria-hidden="true" />
-            {item.label}
+            {item.to === "/dashboard" ? "Live Dashboard" : item.label}
           </>
         );
         const style =

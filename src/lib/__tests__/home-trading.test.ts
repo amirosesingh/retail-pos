@@ -148,6 +148,10 @@ it("pins the requested summary first and restores the original order", async () 
       }),
     ),
   );
+  await click("Hide summary · Sales");
+  expect(el.querySelector(".home-summary-row")).toBeNull();
+  await click("Show summary · Sales");
+  expect(el.querySelector(".home-summary-row")?.textContent).toBe("12");
   await click("Choose cards");
   await click("Pin Two");
   expect(el.querySelector(".home-summary-row")?.textContent).toBe("21");

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,7 @@ import {
 } from "@/lib/missed-bill-client";
 import { missedBillInput, type MissedBillInput } from "@/lib/missed-bill-input";
 import { matchesDailyReceipt } from "@/lib/missed-bill-reference";
-import { pageDataScope } from "@/lib/page-data-cache";
+import { invalidateMissedBillReports, pageDataScope } from "@/lib/page-data-cache";
 import { withReadDeadline } from "@/lib/read-retry";
 
 import {
@@ -55,6 +55,7 @@ export function AddMissedBillDialog({
 }
 
 function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
+  const queryClient = useQueryClient();
   const { state, currentStore } = usePos();
   const { isAdmin, user } = useAuth();
   const [open, setOpen] = useState(false);
@@ -269,6 +270,7 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
       reset();
       toast.success(`Missed bill ${result.receiptNo} recorded. No new payment was collected.`);
       try {
+        void invalidateMissedBillReports(queryClient);
         onSaved({ ...result, storeId: entry.storeId });
       } catch {
         toast.warning("Bill recorded. Reload receipt history to see it.");

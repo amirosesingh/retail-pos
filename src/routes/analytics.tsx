@@ -233,12 +233,12 @@ function LiveBoard() {
   ]}><p>Already reflected in revenue. Do not deduct these values again; free-item value is not cash received.</p></FinancialBreakdown>;
   const summaryCards = [
     hasMoney(collected) && <StatCard key="collected" label="Sales collected" value={money(collected)} hint="Final bill totals" />,
+    showCostMargin && hasMoney(totals.profit) && <StatCard key="profit" label="Gross profit" value={money(totals.profit)} hint={`${totals.marginPct.toFixed(1)}% margin`} info={<GrossProfitInfo revenue={totals.revenue} cost={totals.cost} profit={totals.profit} marginPct={totals.marginPct} />} />,
     hasMoney(totals.revenue) && <StatCard key="revenue" label="Net revenue before adjustments" value={money(totals.revenue)} hint={`${totals.bills} bills`} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)]]}>
       <p>Completed sales after discounts, excluding tax and before saved receipt adjustments. Refunded bills are excluded.</p>
       {giveawayInfo}
       <p>This summary does not contain original bill subtotals or separate tax and rounding amounts.</p>
     </FinancialBreakdown>} />,
-    showCostMargin && hasMoney(totals.profit) && <StatCard key="profit" label="Gross profit" value={money(totals.profit)} hint={`${totals.marginPct.toFixed(1)}% margin`} info={<GrossProfitInfo revenue={totals.revenue} cost={totals.cost} profit={totals.profit} marginPct={totals.marginPct} />} />,
     hasMoney(totals.given) && <StatCard key="given" label="Given away" value={money(totals.given)} hint="Discounts, coupons, free items" info={giveawayInfo} />,
     hasMoney(totals.basket) && <StatCard key="basket" label="Avg basket" value={money(totals.basket)} hint="Per bill" info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Completed bills", String(totals.bills)], ["Average basket", money(totals.basket)]]}><p>Net revenue ÷ completed bills for these shops and dates.</p></FinancialBreakdown>} />,
     hasMoney(totals.perDay) && <StatCard key="day" label="Avg / day" value={money(totals.perDay)} hint={`${totals.days} trading days`} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Trading days", String(totals.days)], ["Average per day", money(totals.perDay)]]}><p>Net revenue ÷ trading days represented in this report.</p></FinancialBreakdown>} />,
@@ -256,6 +256,7 @@ function LiveBoard() {
   const graphFrame=useConfirmedPresentation(graphAuthority,graphPayload,!!confirmedBoard);
   const transactionHours = useMemo(() => comparisonHeaderHours(graphFrame?.board.bills ?? []), [graphFrame]);
   const graphFinancial=useMemo(()=>graphFrame?.shops.map(shop=>({...shop,id:shop.storeId}))??[],[graphFrame]);
+  const shareByShop=useMemo(()=>new Map(graphFrame?.shops.map(s=>[canonicalBranchId(s.storeId),s])??[]),[graphFrame]);
 
   if (!allowed) {
     return (
@@ -307,6 +308,17 @@ function LiveBoard() {
         {confirmedCards && (confirmedCards.length ? <HomeCards label="Business totals">
           {confirmedCards}
         </HomeCards> : !empty && <p role="status" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">No financial totals to show for these shops and dates.</p>)}
+        {confirmedBoard && graphFrame && !empty && !!graphFrame.shops.length && <HomeCards label="Revenue share" location>
+          {selectedStores.map(store=>{
+            const id=canonicalBranchId(store.id);
+            const shop=shareByShop.get(id);
+            return <div key={id} aria-label={store.name} className="p-4">
+              <p className="truncate text-sm font-medium">{store.name}</p>
+              <b className="mt-2 block text-xl tabular-nums">{(shop?.sharePct??0).toFixed(1)}%</b>
+              <p className="mt-1 text-xs text-muted-foreground">{money(shop?.revenue??0)} net sales</p>
+            </div>;
+          })}
+        </HomeCards>}
 
         {allowDetails && confirmedBoard && !!confirmedBoard.bills.length && <div className="flex flex-wrap items-center gap-2">
           {!loadDetails && <Button variant="outline" onClick={()=>setInspect(true)}>Explore bills by hour</Button>}
