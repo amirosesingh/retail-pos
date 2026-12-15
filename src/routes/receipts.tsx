@@ -55,7 +55,8 @@ import { billCorrectionTotals } from "@/lib/bill-correction";
 import { canRequestApproval } from "@/lib/authorization";
 import { useManagerGate } from "@/lib/manager-gate";
 import { AddMissedBillDialog } from "@/platforms/web/components/pos/AddMissedBillDialog";
-import { HistoryDateNavigation } from "@/platforms/web/components/pos/HistoryDateNavigation";
+import { ReceiptPeriodFilter } from "@/platforms/web/components/pos/ReceiptPeriodFilter";
+import { MissedBillAudit } from "@/platforms/web/components/pos/MissedBillAudit";
 import { rowToSale } from "@/core/api/pos-db";
 import { isMissedBillReference } from "@/lib/missed-bill-reference";
 import { RefundApprovalRecovery } from "@/platforms/windows/components/RefundApprovalRecovery";
@@ -63,13 +64,13 @@ import { RefundApprovalRecovery } from "@/platforms/windows/components/RefundApp
 export const Route = createFileRoute("/receipts")({
   head: () => ({
     meta: [
-      { title: "Receipt History Log — Retail" },
+      { title: "Bill Search & History — Retail" },
       {
         name: "description",
         content:
           "Browse every processed receipt and reprint it as a standard customer receipt, a gift receipt or an internal Z-report.",
       },
-      { property: "og:title", content: "Receipt History Log — Retail" },
+      { property: "og:title", content: "Bill Search & History — Retail" },
       {
         property: "og:description",
         content: "Three receipt templates, one history log, native printing.",
@@ -525,7 +526,7 @@ function ReceiptVault() {
       <div className="flex h-full min-w-0 flex-col gap-3 p-3 sm:p-5">
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Receipt history log</h1>
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Bill Search &amp; History</h1>
             <p className="text-sm text-muted-foreground page-description">
               {currentStore.name} · {user?.name}
             </p>
@@ -563,69 +564,26 @@ function ReceiptVault() {
               {findingExact ? "Finding…" : "Find exact"}
             </Button>
           </div>
-          <div role="group" aria-label="Receipt period" className="flex max-w-full flex-wrap gap-1 rounded-xl border bg-card p-1">
-            {(
-              [
-                { id: "shift", label: viewedShift.shift ? "Current shift" : "Latest loaded shift" },
-                { id: "range", label: "Date range" },
-                { id: "all", label: "Branch history" },
-              ] as const
-            ).map((s) => (
-              <button
-                key={s.id}
-                aria-pressed={scope === s.id}
-                onClick={() => { lookupEpoch.current++; setScope(s.id); }}
-                className={`rounded-lg border px-2 py-2 text-xs sm:px-3 font-medium transition-colors ${
-                  scope === s.id
-                    ? "border-primary bg-primary/15 text-primary"
-                    : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-
-          {scope === "range" && (
-            <div className="flex w-full flex-wrap items-end gap-2">
-              <div className="min-w-0 max-w-full flex-1 basis-28 sm:max-w-44">
-                <Label htmlFor="from-date" className="text-[11px] uppercase text-muted-foreground">
-                  From
-                </Label>
-                <Input
-                  id="from-date"
-                  type="date"
-                  value={fromDate}
-                  max={toDate || undefined}
-                  onChange={(e) => setFromDate(e.target.value)}
-                  className="mt-1 h-9 w-full min-w-0 rounded-lg bg-card px-2"
-                />
-              </div>
-              <div className="min-w-0 max-w-full flex-1 basis-28 sm:max-w-44">
-                <Label htmlFor="to-date" className="text-[11px] uppercase text-muted-foreground">
-                  To
-                </Label>
-                <Input
-                  id="to-date"
-                  type="date"
-                  value={toDate}
-                  min={fromDate || undefined}
-                  onChange={(e) => setToDate(e.target.value)}
-                  className="mt-1 h-9 w-full min-w-0 rounded-lg bg-card px-2"
-                />
-              </div>
-              <HistoryDateNavigation from={fromDate} to={toDate} onChange={range => {
+          <ReceiptPeriodFilter
+            scope={scope}
+            currentShift={!!viewedShift.shift || !receiptShift}
+            from={fromDate}
+            to={toDate}
+            onChange={(next, range) => {
+              lookupEpoch.current++;
+              if (range) {
                 setFromDate(range.from);
                 setToDate(range.to);
-              }} />
-            </div>
-          )}
+              }
+              setScope(next);
+            }}
+          />
 
           <p className="w-full text-xs text-muted-foreground" role="status">
             {scope === "shift"
               ? !viewedShift.checked ? "Checking this branch's shift…"
                 : receiptShift ? `${viewedShift.shift ? "Open" : "Latest loaded"} shift · ${posDisplayDateTime(receiptShift.openedAt)} · ${rows.length} receipts`
-                  : "No shift loaded for this branch. Choose Date range or Branch history."
+                  : "No shift loaded for this branch. Choose Today or open History."
               : `${rows.length} receipt${rows.length === 1 ? "" : "s"} loaded${scope === "all" && !exhausted ? " · more history available below" : ""}`}
           </p>
         </div>
@@ -664,6 +622,7 @@ function ReceiptVault() {
               {selected.refunded && <span className="ml-2 text-destructive">Refunded</span>}
             </p>}
           </DialogHeader>
+          {selected && isAdmin && isMissedBillReference(selected.receiptNo) && <MissedBillAudit sale={selected} />}
           {selected && isMissedBillReference(selected.receiptNo) && (
             <p className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">
               Historical sale entered later. Payments were already received. This bill is outside today's drawer.

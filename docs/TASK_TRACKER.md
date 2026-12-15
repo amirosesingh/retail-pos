@@ -1,3 +1,30 @@
+## 15 December 2026 — Add missed bill from Bill Search & History
+
+Extend DEC-57 in Beta. The action belongs only to administrators on the
+receipts route. Use the branch catalogue, original quantities, price, cost,
+date, cashier and configured payment methods. Track cash handed over and
+change, card machine, configured card type and transfer reference. Keep each
+original cashier distinct from the administrator entering the bill.
+Verify single and split payments, audit and receipt read-back, branch limits,
+both stock choices, closed shifts, connection failure and exact retry.
+No new charge or offline sale. Live schema changes require exact approval.
+
+Owner clarification supersedes the sample card choices. Payment accounts
+alone define the list. Show no manual issuer or invented type. A configured
+machine with an empty list records the machine and bank only.
+
+From Beta 9068336f, the local web build, TypeScript, ESLint, 375 focused
+Vitest cases and 16 isolated PostgreSQL cases passed. The application service
+test uses mocked authentication and an in-memory database. It loses the first
+reply after commit, recovers the same receipt, and checks the cashier,
+administrator, stock movement, payment ledger and denied audit access.
+The owner approved only the exact Beta file after checks and one synthetic
+cash receipt through the admin workflow in Beta Demo Shop with no stock
+movement. The first full run caught a missing entry in the SQL file list.
+Register the migration in that test without altering its approved contents.
+Pending CI, hosted admin acceptance and installed device checks.
+Keep Production and installer publication separate.
+
 ## 30 November — Automatic Stock History on Web Management
 
 ### 7 December — Hosted background opening and verification
@@ -11627,3 +11654,17 @@ The owner clarified the review. Restore a working Details action on each approve
 ### 15 December - Prepare v1.4.95 for Windows and mobile
 
 The owner selected v1.4.95 for the corrected installers. Preserve the live v1.4.94 web tag and all four completed database updates. Address the eight moderate audit entries from the installer tooling on Beta. Verify a clean dependency tree, Windows NSIS packaging and startup, SQL and sync tests, mobile builds and runtime checks. Record what runs on an actual device separately. This is preparation and testing only. Keep Production promotion, installer publication, offer activation and the larger clearance limit on hold.
+
+### 15 December — Receipt period and Inventory summary
+
+Verify daily, historical, multi-day and whole-month selection, shift scope,
+paged branch history and store dates across calendar boundaries. Keep the
+rest of the receipt screen unchanged. Inventory needs a single touch-scroll
+row above the existing workspace with all permitted values and shortcuts.
+Check wide and narrow layouts, the hidden summary state and cost permissions.
+Track the complete Home preview separately, including all three Home views,
+date and time, scoped performance, graph navigation and bill export.
+
+The local Inventory browser suite passed at 320, 390, 800 and 1440 pixels
+with 2,292 synthetic branch products. The cards stay on one line and fit
+or scroll within their container. Verify the deployed pages after Beta CI.

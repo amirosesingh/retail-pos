@@ -221,6 +221,14 @@ async function exercise(browser, assets, width, height) {
     await expect(rows.first()).toContainText("Trail runner");
     await expect(page.locator(".inv-tabs")).toContainText("2,292");
     await fits();
+    const row = await page.locator(".inventory-overview").evaluate((rail) => ({
+      tops: [...rail.children].map((card) => card.offsetTop),
+      overflow: rail.scrollWidth > rail.clientWidth,
+      layout: getComputedStyle(rail).overflowX,
+    }));
+    assert.equal(new Set(row.tops).size, 1, "Summary cards share one row");
+    assert.equal(row.layout, "auto");
+    assert.equal(row.overflow, width < 920);
     await snap("home");
     if (width < 920) await button("Hide summary").tap();
     else await click("Hide summary");

@@ -78,7 +78,7 @@ export function InventoryOverview({
   );
   return (
     <>
-      <div className="inventory-overview" aria-label="Inventory summary">
+      <div className="inventory-overview" role="region" aria-label="Inventory summary" tabIndex={0}>
         {stat(
           <Boxes />,
           "Catalogue",
