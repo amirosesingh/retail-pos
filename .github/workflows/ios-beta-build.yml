@@ -36,6 +36,9 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      - name: Prepare opt-in native test version
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[native test v')
+        run: node scripts/native-test-version.cjs
       - name: Match the paired beta release version
         if: inputs.beta_version != ''
         env:
@@ -51,6 +54,11 @@ jobs:
           npx vitest run src/platforms/ios/__tests__/ota.test.ts
           node --test scripts/test-ios-ota-server.cjs scripts/test-ios-beta-publish.cjs scripts/test-ios-stable-release.cjs
           python3 scripts/test_ios_bundle_ids.py
+      - name: Match the iOS app version to the package
+        run: |
+          version=$(node -p "require('semver').parse(require('./package.json').version).version.split('-')[0]")
+          echo "IOS_APP_VERSION=$version" >> "$GITHUB_ENV"
+          sed -i '' -E "s/MARKETING_VERSION = [0-9.]+;/MARKETING_VERSION = $version;/" ios/App/App.xcodeproj/project.pbxproj
       - name: Build native iOS shell
         run: npm run ios:build
       - name: Sync native iOS dependencies
@@ -71,7 +79,12 @@ jobs:
         run: |
           xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ios/DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
       - name: Check embedded bundle identities before packaging
-        run: python3 scripts/verify-ios-bundle-ids.py ios/DerivedData/Build/Products/Release-iphoneos/App.app
+        run: |
+          app=ios/DerivedData/Build/Products/Release-iphoneos/App.app
+          python3 scripts/verify-ios-bundle-ids.py "$app"
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
+          test "$version" = "$IOS_APP_VERSION"
+          echo "Verified device app $version"
       - name: Package unsigned IPA (Sideloadly supplies signing)
         run: |
           mkdir -p ios/App/output/Payload
@@ -84,3 +97,6 @@ jobs:
           name: ${{ inputs.release_channel == 'stable' && 'Retail-iOS-unsigned' || 'Retail-iOS-Beta-unsigned' }}-${{ github.sha }}
           path: ios/App/output/*.ipa
           retention-days: 14
+      - name: Check iPhone simulator startup
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[native test v')
+        run: bash scripts/test-iphone-simulator.sh

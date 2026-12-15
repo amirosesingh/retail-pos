@@ -17,7 +17,7 @@ permissions:
 jobs:
   compile:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,6 +32,9 @@ jobs:
         with:
           packages: platform-tools
       - run: npm ci
+      - name: Prepare opt-in native test version
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[native test v')
+        run: node scripts/native-test-version.cjs
       - name: Generate native project without release signing or publishing
         run: |
           npm run mobile:build
@@ -55,6 +58,14 @@ jobs:
         working-directory: android
         run: bash gradlew :app:compileDebugJavaWithJavac --no-daemon
 
+      - name: Launch isolated Android phone and tablet test
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[native test v')
+        run: |
+          version=$(node -p "require('./package.json').version")
+          sed -i -E "s/versionName \"[^\"]+\"/versionName \"$version\"/" android/app/build.gradle
+          (cd android && bash gradlew :app:assembleDebug --no-daemon)
+          bash scripts/test-android-emulator.sh
+
   windows-renderer:
     runs-on: windows-latest
     timeout-minutes: 20
@@ -65,6 +76,9 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      - name: Prepare opt-in native test version
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[native test v')
+        run: node scripts/native-test-version.cjs
       - name: Build Windows renderer without publishing
         run: npm run build
         env:
