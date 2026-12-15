@@ -1,7 +1,7 @@
 import { importCellText } from "./import-cell-text";
 import type { CellObject } from "xlsx";
 import type { ImportMatch } from "./clearance-campaign";
-import { CLEARANCE_ITEM_LIMIT } from "./clearance-campaign";
+import { CLEARANCE_ITEM_LIMIT, clearanceCount } from "./clearance-campaign";
 
 import { selectImportWorksheet, type ChooseWorksheet } from "./import-worksheet-selection";
 
@@ -20,7 +20,12 @@ const maxRows = 10000;
 function identifier(cell: CellObject, address: string, field: Field): string {
   if (cell.f || cell.F)
     throw new Error(address + ": paste the identifier as a value instead of a formula.");
-  if (cell.t === "s") return importCellText(String(cell.v ?? ""), field === "Product name" ? "label" : "code", address);
+  if (cell.t === "s")
+    return importCellText(
+      String(cell.v ?? ""),
+      field === "Product name" ? "label" : "code",
+      address,
+    );
   if (
     cell.t === "n" &&
     typeof cell.v === "number" &&
@@ -260,7 +265,18 @@ export function reviewClearanceList(
       !existing.has(item.id) || (item.discount !== undefined && item.discount !== limits[item.id]),
   );
   skipped += items.size - additions.length;
-  if (new Set([...existing, ...items.keys()]).size > CLEARANCE_ITEM_LIMIT)
-    errors.push("A clearance campaign can contain up to " + CLEARANCE_ITEM_LIMIT + " items.");
+  const count = new Set([...existing, ...items.keys()]).size;
+  if (count > CLEARANCE_ITEM_LIMIT) {
+    const excess = count - CLEARANCE_ITEM_LIMIT;
+    errors.push(
+      clearanceCount(count) +
+        " unique items would exceed the " +
+        clearanceCount(CLEARANCE_ITEM_LIMIT) +
+        " item limit. Remove " +
+        clearanceCount(excess) +
+        (excess === 1 ? " item" : " items") +
+        " or use another campaign. No items were added.",
+    );
+  }
   return { additions, skipped, errors };
 }

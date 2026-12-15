@@ -1,9 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { branchDisplayName, createTextHumanizer, friendlyReference, humanizeText } from "../human-readable";
+import { branchDisplayName, createTextHumanizer, friendlyReference, humanizeText, lazyTextHumanizer } from "../human-readable";
 
 const stores = [{ id: "15a19c3f-1805-428b-8606-e82e474f0db3", name: "Guangdong 1" }];
 
 describe("human-readable references", () => {
+  it("defers catalogue reads and shares one lookup across open fields only", () => {
+    let reads = 0;
+    const display = lazyTextHumanizer({
+      get products() {
+        reads++;
+        return [{ id: "product.1", name: "Racket" }];
+      },
+    });
+    expect(reads).toBe(0);
+    expect(display("product.1")).toBe("Racket");
+    expect(display("Sold product.1")).toBe("Sold Racket");
+    expect(reads).toBe(1);
+    expect(lazyTextHumanizer({})("product.1")).toBe("product.1");
+    expect(lazyTextHumanizer({ products: [{ id: "product.1", name: "Shoes" }] })("product.1")).toBe("Shoes");
+  });
   it("reuses an isolated lookup without carrying names into another feed", () => {
     const first = createTextHumanizer({ products: [{ id: "product.1", name: "Racket" }] });
     expect(first("product.1 / product.1")).toBe("Racket / Racket");

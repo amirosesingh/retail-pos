@@ -1,9 +1,15 @@
-import { ApprovalHistoryDialog } from "@/platforms/web/components/pos/ApprovalHistoryDialog";
+import "@/platforms/web/components/pos/review-workspace.css";
+import { previewDecision } from "@/lib/approval-decision-preview";
+import { ApprovalDiscountEditor } from "@/platforms/web/components/pos/ApprovalDiscountEditor";
+import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
+import { useAuth } from "@/lib/pos-auth";
+import { ApprovalHistoryPanel } from "@/platforms/web/components/pos/ApprovalHistoryPanel";
 import { Table } from "@/components/ui/table";
 import { reconcileLiveRows } from "@/lib/live-state";
-import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
+import { formatDateTime as posDisplayDateTime, formatTime } from "@/lib/time-zone";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { approvalBranchLabel, approvalDisplayFields, approvalDecisionText } from "@/lib/approval-display";
+import { approvalTicketReference } from "@/lib/approval-history";
+import { approvalBillLabel, approvalBranchLabel, approvalDisplayFields, approvalDecisionText, approvalQueueEmptyState } from "@/lib/approval-display";
 import { ApprovalDiscountReview } from "@/platforms/web/components/pos/ApprovalDiscountReview";
 /**
  * Pending approvals.
@@ -13,21 +19,21 @@ import { ApprovalDiscountReview } from "@/platforms/web/components/pos/ApprovalD
  * authenticated. Everything decided here is written to the authorisation log.
  */
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Clock3, Eye, RefreshCw, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeftRight, ChevronRight, Clock3, Percent, ReceiptText, RefreshCw, Tag, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { notifyError } from "@/lib/notify";
 import { usePosOptional } from "@/lib/pos-store";
-import { humanizeText } from "@/lib/human-readable";
+import { lazyTextHumanizer } from "@/lib/human-readable";
 import { getPosCallerAuth } from "@/lib/pos-caller-auth";
 import {
   cancelAuthorizationRequest,
@@ -47,7 +53,7 @@ import { previewBillAfterDiscount } from "@/lib/ticket-snapshot";
 import { formatMoney } from "@/lib/currency";
 
 export const Route = createFileRoute("/approvals")({
-  component: ApprovalsPage,
+  component: ScopedApprovals,
   head: () => ({
     meta: [
       { title: "Approvals · Till" },
@@ -88,11 +94,7 @@ const approvalValue = (value: number | null, unit: AuthorizationRequest["valueUn
 
 function requestBillNumber(row: AuthorizationRequest): string {
   if(row.actionKey==="sponsorship")return String(row.payload["sponsorship_reference"]??row.snapshot?.ticketId??"Sponsorship");
-  return (
-    row.snapshot?.billNo ||
-    String(row.approvedPayload["bill_no"] ?? row.payload["bill_no"] ?? "") ||
-    "Draft bill"
-  );
+  return approvalBillLabel(row.actionKey, approvalTicketReference(row.snapshot?.billNo, row.payload, row.approvedPayload));
 }
 
 function approvalOutcome(row: AuthorizationRequest) {
@@ -142,13 +144,25 @@ const ago = (iso: string) => {
   return hrs < 24 ? `${hrs} h ago` : `${Math.round(hrs / 24)} d ago`;
 };
 
+function ScopedApprovals() {
+  const { user, isAdmin } = useAuth();
+  const pos = usePosOptional();
+  // Discard prior rows and open decisions before painting a different staff or store scope.
+  if (!user) return null;
+  const scope = JSON.stringify([user.staffId, isAdmin, user.metaRole, user.permissions, pos?.currentStore?.id]);
+  return <ApprovalsPage key={scope} />;
+}
+
 function ApprovalsPage() {
   const pos = usePosOptional();
   const storeId = pos?.currentStore?.id ?? "";
+  const [mineOnly, setMineOnly] = useState(false);
   const [rows, setRows] = useState<AuthorizationRequest[]>([]);
   const [me, setMe] = useState<{ id: string; role: string; canAccessAllBranches?: boolean; branchId?: string } | null>(null);
   const [namedWakeProject, setNamedWakeProject] = useState<string>();
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [showBills, setShowBills] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [requestType, setRequestType] = useState("all");
   const [allBranches, setAllBranches] = useState(false);
   const scopeDefaultedFor = useRef<string | null>(null);
   const [status, setStatus] = useState<AuthorizationRequest["status"] | "all">("pending");
@@ -164,14 +178,21 @@ function ApprovalsPage() {
   const [amountMode, setAmountMode] = useState<Record<string, "total" | "extra">>({});
   const [amountInvalid, setAmountInvalid] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const reviewTitle = useRef<HTMLHeadingElement>(null);
   const [openRequestId, setOpenRequestId] = useState<string | null>(null);
+  const displayText = useMemo(() => lazyTextHumanizer({
+    stores: pos?.stores,
+    products: pos?.state.products,
+    members: pos?.state.members,
+    sales: pos?.state.sales,
+  }), [pos?.stores, pos?.state.products, pos?.state.members, pos?.state.sales]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const loadSequence = useRef(0);
   const loadedScope = useRef("");
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
-    const scope = JSON.stringify([storeId, allBranches, status, page, pageSize]);
+    const scope = JSON.stringify([storeId, allBranches, mineOnly, status, page, pageSize]);
     setLoading(loadedScope.current !== scope);
     try {
       const auth = await getPosCallerAuth();
@@ -180,7 +201,7 @@ function ApprovalsPage() {
           ...auth,
           storeId,
           allBranches,
-          status, page, pageSize,
+          status, page, pageSize, mineOnly,
         },
       });
       if (sequence !== loadSequence.current) return;
@@ -190,7 +211,7 @@ function ApprovalsPage() {
       if (res.ok) {
         loadedScope.current = scope;
         setRows(previous => reconcileLiveRows(previous, Array.isArray(res.requests) ? res.requests as AuthorizationRequest[] : []));
-      } else setRows([]);
+      } else { setRows([]); setShowBills(false); }
       const nextMe = res.ok ? (res.me ?? null) : null;
       setMe(nextMe);
       setNamedWakeProject(res.ok ? res.namedWakeProject : undefined);
@@ -207,10 +228,14 @@ function ApprovalsPage() {
       }
     } catch (e) {
       if (sequence !== loadSequence.current) return;
+      setRows([]);
+      setMe(null);
+      setHasMore(false);
+      // The separately authorized local history remains usable during a queue network failure.
       setError((e as Error).message);
     }
     if (sequence === loadSequence.current) setLoading(false);
-  }, [storeId, allBranches, status, page, pageSize]);
+  }, [storeId, allBranches, mineOnly, status, page, pageSize]);
 
   useEffect(() => { setPage(1); setOpenRequestId(null); }, [storeId]);
 
@@ -257,7 +282,7 @@ function ApprovalsPage() {
       const discounts = ticketDiscounts(row.payload);
       const discountDecisions = discounts.map((entry) => ({
         index: entry.index,
-        value: Number(discountAmounts[row.id]?.[entry.index] ?? entry.value),
+        value: discountAmounts[row.id]?.[entry.index]?.trim() === "" ? NaN : Number(discountAmounts[row.id]?.[entry.index] ?? entry.value),
       }));
       if (
         approve &&
@@ -305,7 +330,10 @@ function ApprovalsPage() {
       const auth = await getPosCallerAuth();
       const res = await cancelAuthorizationRequest({ data: { ...auth, id: row.id } });
       if (!res.ok) toast.error(res.error ?? "Could not cancel");
-      else void syncNow(`approval-cancelled:${row.id}`);
+      else {
+        if (res.changed) toast.success("Request withdrawn. Find it in My requests → Cancelled.");
+        void syncNow(`approval-cancelled:${row.id}`);
+      }
       await load();
     } catch (e) {
       notifyError(e, "Could not cancel");
@@ -313,51 +341,101 @@ function ApprovalsPage() {
     setBusy(null);
   };
 
+  const isMine=(row:AuthorizationRequest)=>!!me && row.requestedBy.toLowerCase()===me.id.toLowerCase();
+  const shop=(row:AuthorizationRequest)=>approvalBranchLabel(row.storeId,pos?.state.stores??[]);
+  const action = (row: AuthorizationRequest) => {
+    if (row.payload.discount_scope === "clearance") return "Clearance discount";
+    if (row.payload.discount_scope === "ticket") return "Item & bill discounts";
+    return AUTH_ACTION_LABEL[row.actionKey] ?? row.actionKey;
+  };
+  const inHistory = showBills || (!mineOnly && status !== "pending");
+  const visibleRows = mineOnly ? rows.filter(isMine) : rows;
+  const types = Array.from(new Set(visibleRows.map(action))).sort();
+  const queue=useListSearch(requestType === "all" ? visibleRows : visibleRows.filter(r=>action(r)===requestType),{
+    Request: r=>[action(r),approvalReference(r)],
+    "Bill number":requestBillNumber,
+    Item: r=>r.snapshot?.lines?.map(line=>line.name),
+    "Requested by":r=>r.requestedByName,
+    Shop:shop, Purpose:r=>r.reason, Status:r=>r.status,
+    Requested:r=>r.requestedAmount, Granted:r=>r.approvedAmount,
+    "After discount":r=>approvalOutcome(r).after,
+    Reviewer:r=>r.decidedByName,
+    Date:r=>posDisplayDateTime(new Date(r.createdAt)),
+  },{name:"Requests",scope:JSON.stringify([storeId,me?.id,allBranches,mineOnly,status,showBills]),hint:"on this page"});
+  const [emptyTitle, emptyHint] = approvalQueueEmptyState(status, mineOnly, queue.active || requestType !== "all");
+  function selectQueue(next: typeof status | "bills", mine = false) {
+    if (mine !== mineOnly || (next === "bills" ? "pending" : next) !== status) setRows([]);
+    setShowBills(next === "bills");
+    setMineOnly(mine);
+    setRequestType("all");
+    setStatus(next === "bills" ? "pending" : next);
+    setPage(1);
+    setOpenRequestId(null);
+  }
+  const tabClass="min-h-11 shrink-0 border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-primary";
+  const count = !loading && !error && !showBills && page === 1
+    ? <small aria-hidden title={hasMore ? "More results available" : "Requests in this list"}>{visibleRows.length}{hasMore ? "+" : ""}</small>
+    : null;
   return (
     <AppShell>
-      <ApprovalHistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} storeId={storeId} stores={pos?.state.stores ?? []} allBranches={allBranches && me?.canAccessAllBranches === true} />
-      <div className="pos-page-container">
+      <div className="pos-page-container review-workspace">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-semibold">Approvals</h1>
             <p className="text-sm text-muted-foreground page-description">
-              Review pending requests and completed decisions.
+              Review requests from your branch and follow up on decisions.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Button variant="outline" size="sm" onClick={() => setHistoryOpen(true)}>Approval history</Button>
+
             <div className="flex items-center gap-2">
               <Switch
                 id="all-branches"
                 checked={allBranches}
-                onCheckedChange={value => { setAllBranches(value); setPage(1); }}
+                onCheckedChange={value => { setAllBranches(value); setPage(1); setRequestType("all"); setOpenRequestId(null); }}
                 disabled={!me?.canAccessAllBranches}
               />
               <Label htmlFor="all-branches" className="text-xs">
                 All branches
               </Label>
             </div>
-            <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+            <Button variant="outline" size="sm" onClick={() => { if(showBills) setHistoryRevision(r=>r+1); else void load(); }} disabled={loading&&!showBills}>
               <RefreshCw className={`mr-1 size-4 ${loading ? "animate-spin" : ""}`} /> Refresh
             </Button>
           </div>
         </header>
 
-        <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border p-3">
-          <div className="space-y-1">
-            <Label htmlFor="approval-status">Status</Label>
-            <Select value={status} onValueChange={value => {
-              setStatus(value as typeof status); setPage(1); setOpenRequestId(null);
-            }}>
-              <SelectTrigger id="approval-status" className="w-44"><SelectValue /></SelectTrigger>
+        <section className="approval-panel min-w-0 overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-1 border-b px-3 sm:px-5">
+          <div role="group" aria-label="Approval lists" className="approval-tabs flex max-w-full items-center gap-1 overflow-x-auto">
+            <button className={tabClass} aria-pressed={!inHistory&&!mineOnly} onClick={()=>selectQueue("pending")}>Pending{!inHistory && !mineOnly && count}</button>
+            <button className={tabClass} aria-pressed={mineOnly} onClick={()=>selectQueue("pending",true)}>My requests{mineOnly && count}</button>
+            <button className={tabClass} aria-label="Approval history" aria-pressed={inHistory} onClick={()=>selectQueue("bills")}>History{inHistory && count}</button>
+          </div>
+          {(inHistory || mineOnly) && (
+            <Select value={showBills?"bills":status} onValueChange={value=>selectQueue(value as typeof status | "bills",mineOnly)}>
+              <SelectTrigger aria-label="Request status" className="my-1 w-48"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {(["pending", "approved", "rejected", "expired", "cancelled", "all"] as const).map(value =>
-                  <SelectItem key={value} value={value}>{value === "all" ? "All statuses" : value[0].toUpperCase() + value.slice(1)}</SelectItem>,
+                {mineOnly?<SelectItem value="pending">Pending</SelectItem>:<SelectItem value="bills">Approved bills</SelectItem>}
+                {(["approved", "rejected", "expired", "cancelled", "all"] as const).map(value =>
+                  <SelectItem key={value} value={value}>{value === "all" ? "All statuses" : value === "approved" ? "Approved requests" : value[0].toUpperCase()+value.slice(1)}</SelectItem>,
                 )}
               </SelectContent>
             </Select>
-          </div>
-          <p className="pb-2 text-sm text-muted-foreground">Showing {status === "all" ? "all" : status} requests</p>
+          )}
+        </div>
+        {showBills ? (
+          <ApprovalHistoryPanel revision={historyRevision} storeId={me?.branchId || storeId} stores={pos?.state.stores ?? []} allBranches={allBranches && me?.canAccessAllBranches === true} />
+        ) : (<>
+        <div className="approval-tools">
+          <div className="min-w-0 flex-[1_1_22rem]">{queue.controls}</div>
+          <Select value={requestType} onValueChange={setRequestType}>
+            <SelectTrigger aria-label="Request type on this page" className="w-full sm:w-44"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All types</SelectItem>
+              {Array.from(new Set(requestType==="all"?types:[requestType,...types])).map(type=><SelectItem key={type} value={type}>{type}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </div>
 
         {error ? (
@@ -366,112 +444,209 @@ function ApprovalsPage() {
           </p>
         ) : null}
 
-        {!loading && !error && rows.length === 0 ? (
+        {!loading && !error && queue.results.length === 0 ? (
           <Card role="status" className="border-dashed bg-muted/10 shadow-none">
             <CardContent className="flex flex-col items-center gap-2 px-4 py-8 text-center sm:py-10">
               <span className="mb-1 grid size-10 place-items-center rounded-full bg-muted"><Clock3 className="size-5 text-muted-foreground" /></span>
               <p className="text-sm font-medium">
-                {status === "pending" ? "No pending approval requests" : `No ${status === "all" ? "approval" : status} requests`}
+                {emptyTitle}
               </p>
               <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                {status === "pending" ? "New requests for this branch scope will appear here automatically." : "Try another status or branch scope to view other requests."}
+                {emptyHint}
               </p>
             </CardContent>
           </Card>
         ) : null}
 
-        <div role="region" aria-label="Approval requests" tabIndex={rows.length ? 0 : undefined} className="no-scrollbar max-h-[65dvh] space-y-3 overflow-y-auto overscroll-contain scroll-smooth motion-reduce:scroll-auto">
-        {rows.map((row) => {
-          const mine = !!me && row.requestedBy.toLowerCase() === me.id.toLowerCase();
-          const payload = approvalDisplayFields(row.payload ?? {});
+        <div role="region" aria-label="Approval requests" tabIndex={queue.results.length ? 0 : undefined} className="approval-scroll">
+        {!!queue.results.length && <div className="approval-row approval-head">
+          {["Request","Requested by","Requested","Date"].map(label=><span key={label} className="list-heading">
+            {label === "Requested" ? "Change" : label === "Date" && status === "pending" ? "Waiting" : label}{queue.lens(label)}
+          </span>)}
+          <span className="approval-action" aria-hidden="true" />
+        </div>}
+        {queue.results.map((row) => {
+          const mine = isMine(row);
+          const Icon = row.actionKey === "refund" ? Undo2 : row.actionKey === "stock_transfer" ? ArrowLeftRight
+            : row.actionKey === "price_override" ? Tag : row.actionKey === "discount_over_limit" && row.payload.discount_scope !== "ticket" ? Percent : ReceiptText;
+          const items = row.snapshot?.lines?.map(line=>line.name).filter(Boolean) ?? [];
+          const reviewing = openRequestId === row.id;
+          const discounts = reviewing ? ticketDiscounts(row.payload) : [];
+          const canDecide = row.status === "pending" && !mine;
+          const clearance = row.payload.discount_scope === "clearance";
+          const editDiscounts = canDecide && !clearance && discounts.length > 0;
+          const draft = discountAmounts[row.id] ?? {};
+          const preview = editDiscounts ? previewDecision(discounts, draft, row.snapshot) : null;
+          const payload = reviewing ? approvalDisplayFields(row.payload ?? {}) : [];
           const outcome = approvalOutcome(row);
           const decisionText = approvalDecisionText(row);
           return (
-            <div key={row.id}>
-              <Dialog
-                open={openRequestId === row.id}
+              <Dialog key={row.id}
+                open={reviewing}
                 onOpenChange={(open) => setOpenRequestId(open ? row.id : null)}
               >
-                <Card>
-                  <CardHeader className="flex flex-col items-start justify-between gap-3 pb-2 sm:flex-row">
-                    <div>
-                      <CardTitle className="text-base">
-                        {AUTH_ACTION_LABEL[row.actionKey] ?? row.actionKey}
-                      </CardTitle>
-                      <p className="text-xs text-muted-foreground">
-                        {approvalReference(row)} · {row.requestedByName || "Staff member"} ·{" "}
-                        {approvalBranchLabel(row.storeId, pos?.stores ?? [])}{" "}
-                        · {ago(row.createdAt)}
-                      </p>
-                      {decisionText && <p className="mt-2 break-words text-sm font-medium [overflow-wrap:anywhere]">{decisionText}</p>}
+                <article className="approval-row hover:bg-primary/5">
+                  <div className="flex items-center gap-3">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Icon className="size-4" aria-hidden/></span>
+                    <div className="min-w-0">
+                      <p className="font-semibold">{action(row)}</p>
+                      <p className="line-clamp-2 text-xs text-muted-foreground">{[requestBillNumber(row), items.length ? items.slice(0,2).join(" + ")+(items.length>2?" + "+(items.length-2):"") : approvalReference(row)].filter(Boolean).join(" · ")}</p>
+                      {decisionText && <p className="mt-1 text-xs text-primary">{decisionText} · {shop(row)}</p>}
+                      {(!items.length || clearance) && row.reason && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{row.reason}</p>}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        aria-label={`Open ${row.status} approval details`}
-                        onClick={() => setOpenRequestId(row.id)}
-                      >
-                        <Badge status={row.status} className={STATUS_TONE[row.status] ?? ""} variant="secondary">
-                          {row.status}
-                        </Badge>
-                      </button>
-                      <Button variant="outline" size="sm" onClick={() => setOpenRequestId(row.id)}>
-                        <Eye className="mr-1 size-4" /> View details
-                      </Button>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="grid grid-cols-2 gap-3 pt-0 text-xs lg:grid-cols-4 [&>div]:min-w-0 [&_p]:break-words">
-                    <div>
-                      <p className="text-muted-foreground">Bill number</p>
-                      <p className="font-semibold">{requestBillNumber(row)}</p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground">Purpose</p>
-                      <p className="font-semibold">{row.reason || "No reason provided"}</p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground">
-                        {row.status === "pending" ? "Requested" : "Decision"}
-                      </p>
-                      <p className="font-semibold text-primary">
-                        {row.status === "approved"
-                          ? `Approved ${approvalValue(outcome.grant, row.valueUnit)}`
-                          : row.status === "pending"
-                            ? approvalValue(row.requestedAmount, row.valueUnit)
-                            : row.status}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground">After discount</p>
-                      <p className="font-semibold">
-                        {outcome.after === null ? "—" : `$${money(outcome.after)}`}
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-                <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
-                  <DialogHeader className="shrink-0 px-5 pb-4 pt-5 pr-12 sm:px-6 sm:pr-12">
-                    <DialogTitle>
-                      {AUTH_ACTION_LABEL[row.actionKey] ?? row.actionKey} · {row.status}
-                    </DialogTitle>
+                  </div>
+                  <div><p className="font-medium">{row.requestedByName || "Staff member"}</p>
+                    <p className="text-xs text-muted-foreground">{shop(row)}</p>
+                  </div>
+                  <div className="tabular-nums">
+                    <p className="font-semibold">{row.status==="approved"?"Granted ":""}{approvalValue(outcome.grant??row.requestedAmount,row.valueUnit)}</p>
+                    {outcome.after!==null&&<p className="text-xs text-muted-foreground">After discount {formatMoney(outcome.after)}</p>}
+                    {row.status==="pending" && !clearance && row.requesterDirectLimit!=null && <p className="text-xs text-muted-foreground">Cashier limit {approvalValue(row.requesterDirectLimit,row.valueUnit)}</p>}
+                    {clearance && <p className="text-xs text-muted-foreground">Including coupons</p>}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    <button type="button" className="text-left" aria-label={`Open ${row.status} approval details`} onClick={()=>setOpenRequestId(row.id)}>
+                      {row.status === "pending"
+                        ? <span className="flex items-center gap-2 text-foreground"><Clock3 className="size-4"/>{ago(row.createdAt)}</span>
+                        : <Badge status={row.status} className={STATUS_TONE[row.status]??""} variant="secondary">{row.status}</Badge>}
+                    </button>
+                    <p className="mt-1">{row.status === "pending"
+                      ? "Until " + formatTime(row.expiresAt,{hour:"2-digit",minute:"2-digit"})
+                      : posDisplayDateTime(new Date(row.decidedAt ?? row.createdAt))}</p>
+                  </div>
+                  <div className="approval-action"><Button variant={canDecide ? "default" : "outline"} size="sm" aria-haspopup="dialog" onClick={()=>setOpenRequestId(row.id)}>
+                    {canDecide ? "Review" : "Details"} <ChevronRight className="size-4"/>
+                  </Button></div>
+                </article>
+                {reviewing && <DialogContent className="review-dialog flex flex-col overflow-hidden" overlayClassName="backdrop-blur-sm"
+                  onOpenAutoFocus={event => {
+                    event.preventDefault();
+                    reviewTitle.current?.focus({preventScroll:true});
+                  }}>
+                  <DialogHeader className="review-heading shrink-0">
+                    <DialogTitle className="outline-none" tabIndex={-1} ref={reviewTitle}>{action(row)}</DialogTitle>
+                    <p className="line-clamp-2 text-sm text-muted-foreground">
+                      {[requestBillNumber(row) || approvalReference(row), row.requestedByName || "Staff member", shop(row)].join(" · ")}
+                    </p>
                   </DialogHeader>
-                  <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-5 sm:p-6">
+                  <div className="review-body min-h-0 space-y-4 overflow-y-auto overscroll-contain">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <Badge status={row.status} className={STATUS_TONE[row.status] ?? ""} variant="secondary">{row.status}</Badge>
+                      {row.status === "pending" && <span>Expires {posDisplayDateTime(new Date(row.expiresAt))}</span>}
+                      {editDiscounts && row.requesterDirectLimit != null && <span>Cashier limit {approvalValue(row.requesterDirectLimit,row.valueUnit)}</span>}
+                    </div>
                     {decisionText && <section className="space-y-2 rounded-xl border border-border/60 bg-muted/20 p-4" aria-label="Approval decision">
                       <p className="break-words font-semibold [overflow-wrap:anywhere]">{decisionText}</p>
                       {row.decidedAt && <p className="text-sm text-muted-foreground">{posDisplayDateTime(new Date(row.decidedAt))}</p>}
                       {row.decisionNote && <p className="whitespace-pre-wrap break-words text-sm">{row.decisionNote}</p>}
                     </section>}
 
-                    {row.reason ? <p className="text-sm">“{row.reason}”</p> : null}
+                    {row.reason && <p className="text-sm"><span className="mr-2 text-muted-foreground">Reason</span>{row.reason}</p>}
+                    {editDiscounts ? (
+                      <ApprovalDiscountEditor id={row.id} entries={discounts} draft={draft} preview={preview}
+                        onChange={(index, value) => setDiscountAmounts(current => ({
+                          ...current, [row.id]: {...current[row.id], [index]: value},
+                        }))} />
+                    ) : (
+                      <ApprovalAmountReview row={row} draft={amount[row.id] ?? ""} mode={amountMode[row.id] ?? "total"} />
+                    )}
+                    {canDecide && (clearance ? (
+                      <p className="text-sm">Approve this bill as shown, or decline so the cashier can change the discounts.</p>
+                    ) : !editDiscounts && (
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Label htmlFor={`approval-amount-${row.id}`} className="text-xs">
+                            {(amountMode[row.id] ?? "total") === "extra"
+                              ? "Extra above cashier limit"
+                              : "Total approval to grant"}
+                          </Label>
+                          <div className="flex rounded-md border border-border p-0.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={
+                                (amountMode[row.id] ?? "total") === "total"
+                                  ? "secondary"
+                                  : "ghost"
+                              }
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() =>
+                                setAmountMode((current) => ({
+                                  ...current,
+                                  [row.id]: "total",
+                                }))
+                              }
+                            >
+                              Total
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={
+                                amountMode[row.id] === "extra" ? "secondary" : "ghost"
+                              }
+                              className="h-6 px-2 text-[11px]"
+                              disabled={row.requesterDirectLimit === null}
+                              onClick={() =>
+                                setAmountMode((current) => ({
+                                  ...current,
+                                  [row.id]: "extra",
+                                }))
+                              }
+                            >
+                              Extra
+                            </Button>
+                          </div>
+                        </div>
+                        <Input
+                          id={`approval-amount-${row.id}`}
+                          className="h-9"
+                          type="number"
+                          min="0"
+                          step="any"
+                          placeholder={
+                            (amountMode[row.id] ?? "total") === "extra"
+                              ? approvalValue(
+                                  row.requestedAmount !== null &&
+                                    row.requesterDirectLimit !== null
+                                    ? Math.max(
+                                        0,
+                                        row.requestedAmount - row.requesterDirectLimit,
+                                      )
+                                    : null,
+                                  row.valueUnit,
+                                )
+                              : typeof row.requestedAmount === "number"
+                                ? approvalValue(row.requestedAmount, row.valueUnit)
+                                : "No amount requested"
+                          }
+                          value={amount[row.id] ?? ""}
+                          aria-invalid={amountInvalid[row.id] || undefined}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            const invalid = e.target.validity.badInput || value.length > 12;
+                            setAmountInvalid((current) => ({
+                              ...current,
+                              [row.id]: invalid,
+                            }));
+                            setAmount((current) => ({
+                              ...current,
+                              [row.id]: value,
+                            }));
+                          }}
+                        />
+                        <p className="text-[11px] text-muted-foreground">
+                          Leave blank to grant the requested total. The extra above the
+                          cashier's limit is shown above.
+                        </p>
+                      </div>
+                    ))}
+                    {!editDiscounts && <TicketReview row={row} stores={pos?.stores ?? []} />}
+                    <details className="space-y-3">
+                      <summary className="font-medium">{editDiscounts ? "Bill & audit details" : "Request details"} · {approvalReference(row)}</summary>
+                      {editDiscounts && <TicketReview row={row} stores={pos?.stores ?? []} />}
+                      {row.approvalRoute && <ApprovalRouteReview row={row} />}
                     <dl className="grid gap-4 rounded-xl border border-border/60 bg-muted/15 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3 [&_dd]:break-words [&_dd]:[overflow-wrap:anywhere] [&_dt]:mb-1 [&_dt]:text-xs">
-                      <div className="sm:col-span-2 lg:col-span-3">
-                        <dt className="text-muted-foreground">Requesting branch</dt>
-                        <dd className="text-base font-semibold">{approvalBranchLabel(row.storeId, pos?.stores ?? [])}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted-foreground">Approval number</dt>
-                        <dd className="font-mono font-semibold">{approvalReference(row)}</dd>
-                      </div>
                       <div>
                         <dt className="text-muted-foreground">Request ID</dt>
                         <dd className="break-all font-mono">{row.id}</dd>
@@ -481,19 +656,9 @@ function ApprovalsPage() {
                         <dd>{posDisplayDateTime(new Date(row.createdAt))}</dd>
                       </div>
                       <div>
-                        <dt className="text-muted-foreground">Expires</dt>
-                        <dd>{posDisplayDateTime(new Date(row.expiresAt))}</dd>
-                      </div>
-                      <div>
                         <dt className="text-muted-foreground">Terminal</dt>
                         <dd>{row.terminalId || "—"}</dd>
                       </div>
-                      {row.decidedAt ? (
-                        <div>
-                          <dt className="text-muted-foreground">Decision time</dt>
-                          <dd>{posDisplayDateTime(new Date(row.decidedAt))}</dd>
-                        </div>
-                      ) : null}
                       {row.consumedAt ? (
                         <div>
                           <dt className="text-muted-foreground">Grant used</dt>
@@ -501,241 +666,50 @@ function ApprovalsPage() {
                         </div>
                       ) : null}
                     </dl>
-                    {row.approvalRoute ? <ApprovalRouteReview row={row} /> : null}
                     {payload.length ? (
                       <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] gap-x-4 gap-y-3 rounded-xl bg-muted/30 p-4 text-sm">
                         {payload.map(([k, v]) => (
                           <div key={k} className="contents">
                             <dt className="text-muted-foreground">{k.replace(/_/g, " ")}</dt>
                             <dd className="min-w-0 break-words font-medium [overflow-wrap:anywhere]">
-                              {humanizeText(String(v), {
-                                stores: pos?.stores,
-                                products: pos?.state.products,
-                                members: pos?.state.members,
-                                sales: pos?.state.sales,
-                              })}
+                              {displayText(String(v))}
                             </dd>
                           </div>
                         ))}
                       </dl>
                     ) : null}
-                    <ApprovalAmountReview
-                      row={row}
-                      draft={amount[row.id] ?? ""}
-                      mode={amountMode[row.id] ?? "total"}
-                    />
-                    <TicketReview row={row} stores={pos?.stores ?? []} />
-                    {row.status === "pending" ? (
-                      mine ? (
-                        <div className="flex items-center justify-between gap-3">
-                          <p className="text-xs text-muted-foreground">
-                            Waiting for someone else to decide this.
-                          </p>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={busy === row.id}
-                            onClick={() => void withdraw(row)}
-                          >
-                            Withdraw
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="space-y-4 rounded-xl border border-border/60 bg-muted/15 p-4">
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <div className="space-y-1">
-                              <Label htmlFor={`approval-note-${row.id}`} className="text-xs">
-                                Decision note
-                              </Label>
-                              <Input
-                                id={`approval-note-${row.id}`}
-                                className="h-9"
-                                placeholder="Optional note for the cashier"
-                                value={note[row.id] ?? ""}
-                                onChange={(e) =>
-                                  setNote((n) => ({ ...n, [row.id]: e.target.value.slice(0, 400) }))
-                                }
-                              />
-                            </div>
-                            {row.payload.discount_scope === "clearance" ? (
-                              <p className="self-center text-sm">Approve this bill as shown, or decline so the cashier can change the discounts.</p>
-                            ) : ticketDiscounts(row.payload).length > 0 ? (
-                              <div className="space-y-2">
-                                <p className="text-xs font-semibold">Discounts on this bill</p>
-                                {ticketDiscounts(row.payload).map((entry) => (
-                                  <div key={entry.index} className="space-y-1">
-                                    <Label
-                                      htmlFor={`discount-${row.id}-${entry.index}`}
-                                      className="text-xs"
-                                    >
-                                      {entry.name} · requested{" "}
-                                      {entry.type === "percent"
-                                        ? `${entry.value}%`
-                                        : money(entry.value)}
-                                      {entry.index >= 0 ? " per unit" : ""} ·{" "}
-                                      {entry.requiresApproval
-                                        ? "Needs approval"
-                                        : "Within cashier limit"}
-                                    </Label>
-                                    <Input
-                                      id={`discount-${row.id}-${entry.index}`}
-                                      type="number"
-                                      min="0"
-                                      max={entry.value}
-                                      step="0.01"
-                                      value={
-                                        discountAmounts[row.id]?.[entry.index] ??
-                                        String(entry.value)
-                                      }
-                                      onChange={(event) =>
-                                        setDiscountAmounts((current) => ({
-                                          ...current,
-                                          [row.id]: {
-                                            ...current[row.id],
-                                            [entry.index]: event.target.value,
-                                          },
-                                        }))
-                                      }
-                                    />
-                                    <p className="text-[11px] text-muted-foreground">
-                                      Enter 0 to reject this discount.
-                                    </p>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="space-y-1">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <Label htmlFor={`approval-amount-${row.id}`} className="text-xs">
-                                    {(amountMode[row.id] ?? "total") === "extra"
-                                      ? "Extra above cashier limit"
-                                      : "Total approval to grant"}
-                                  </Label>
-                                  <div className="flex rounded-md border border-border p-0.5">
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant={
-                                        (amountMode[row.id] ?? "total") === "total"
-                                          ? "secondary"
-                                          : "ghost"
-                                      }
-                                      className="h-6 px-2 text-[11px]"
-                                      onClick={() =>
-                                        setAmountMode((current) => ({
-                                          ...current,
-                                          [row.id]: "total",
-                                        }))
-                                      }
-                                    >
-                                      Total
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant={
-                                        amountMode[row.id] === "extra" ? "secondary" : "ghost"
-                                      }
-                                      className="h-6 px-2 text-[11px]"
-                                      disabled={row.requesterDirectLimit === null}
-                                      onClick={() =>
-                                        setAmountMode((current) => ({
-                                          ...current,
-                                          [row.id]: "extra",
-                                        }))
-                                      }
-                                    >
-                                      Extra
-                                    </Button>
-                                  </div>
-                                </div>
-                                <Input
-                                  id={`approval-amount-${row.id}`}
-                                  className="h-9"
-                                  type="number"
-                                  min="0"
-                                  step="any"
-                                  placeholder={
-                                    (amountMode[row.id] ?? "total") === "extra"
-                                      ? approvalValue(
-                                          row.requestedAmount !== null &&
-                                            row.requesterDirectLimit !== null
-                                            ? Math.max(
-                                                0,
-                                                row.requestedAmount - row.requesterDirectLimit,
-                                              )
-                                            : null,
-                                          row.valueUnit,
-                                        )
-                                      : typeof row.requestedAmount === "number"
-                                        ? approvalValue(row.requestedAmount, row.valueUnit)
-                                        : "No amount requested"
-                                  }
-                                  value={amount[row.id] ?? ""}
-                                  aria-invalid={amountInvalid[row.id] || undefined}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
-                                    const invalid = e.target.validity.badInput || value.length > 12;
-                                    setAmountInvalid((current) => ({
-                                      ...current,
-                                      [row.id]: invalid,
-                                    }));
-                                    setAmount((current) => ({
-                                      ...current,
-                                      [row.id]: value,
-                                    }));
-                                  }}
-                                />
-                                <p className="text-[11px] text-muted-foreground">
-                                  Leave blank to grant the requested total. The extra above the
-                                  cashier's limit is shown above.
-                                </p>
-                              </div>
-                            )}
-                          </div>
-                          <div className="flex flex-col-reverse gap-2 border-t border-border/60 pt-4 sm:flex-row sm:justify-end">
-                            <Button
-                              size="sm"
-                              disabled={busy === row.id || Boolean(amountInvalid[row.id])}
-                              onClick={() => void decide(row, true)}
-                            >
-                              <Check className="mr-1 size-4" /> Approve
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={busy === row.id}
-                              onClick={() => void decide(row, false)}
-                            >
-                              <X className="mr-1 size-4" /> Reject
-                            </Button>
-                          </div>
-                        </div>
-                      )
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        {row.decidedByName || row.decidedBy
-                          ? `${row.status} by ${row.decidedByName || row.decidedBy}`
-                          : row.status}
-                        {row.decisionNote ? ` — ${row.decisionNote}` : ""}
-                        {typeof row.requestedAmount === "number"
-                          ? ` · asked ${approvalValue(row.requestedAmount, row.valueUnit)}`
-                          : ""}
-                        {typeof row.approvedAmount === "number"
-                          ? ` · granted ${approvalValue(row.approvedAmount, row.valueUnit)}`
-                          : ""}
-                        {row.consumedAt ? " · used" : ""}
-                      </p>
-                    )}
+                    </details>
+                    {canDecide && <div className="space-y-1.5">
+                      <Label htmlFor={`approval-note-${row.id}`} className="text-sm">Decision note · optional</Label>
+                      <textarea id={`approval-note-${row.id}`} className="block min-h-11 w-full border border-input bg-card px-3 py-2 text-sm"
+                        rows={1} maxLength={400} placeholder="Add context for the cashier"
+                        value={note[row.id] ?? ""} onChange={e=>{
+                          const value = e.target.value.slice(0,400);
+                          setNote(current=>({...current,[row.id]:value}));
+                        }} />
+                    </div>}
+                    {!decisionText && row.decisionNote && <p className="text-sm">{row.decisionNote}</p>}
+                    {mine && row.status === "pending" && <p className="text-xs text-muted-foreground">Waiting for someone else to decide this.</p>}
                   </div>
-                </DialogContent>
+                  <footer>
+                    {canDecide ? <>
+                      <Button size="sm" variant="outline" disabled={busy === row.id} onClick={()=>void decide(row,false)}>Reject</Button>
+                      <Button size="sm" aria-label="Approve"
+                        disabled={busy === row.id || Boolean(amountInvalid[row.id]) || (editDiscounts && !preview)}
+                        onClick={()=>void decide(row,true)}>
+                        Approve{preview?.totals && " " + formatMoney(preview.totals.total)}
+                      </Button>
+                    </> : row.status === "pending" ? (
+                      <Button variant="outline" size="sm" disabled={busy === row.id} onClick={()=>void withdraw(row)}>Withdraw</Button>
+                    ) : <Button variant="outline" onClick={()=>setOpenRequestId(null)}>Done</Button>}
+                  </footer>
+                </DialogContent>}
               </Dialog>
-            </div>
           );
         })}
         </div>
 
-        <div className="flex flex-col gap-3 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between" aria-label="Approval pagination">
+        <div className="flex flex-col gap-3 border-t p-3 sm:flex-row sm:items-center sm:justify-between" aria-label="Approval pagination">
           <div className="flex items-center gap-2">
             <Label htmlFor="approval-page-size">Requests per page</Label>
             <Select value={String(pageSize)} onValueChange={value => { setPageSize(Number(value)); setPage(1); }}>
@@ -749,6 +723,8 @@ function ApprovalsPage() {
             <Button variant="outline" size="sm" disabled={loading || !hasMore} onClick={() => setPage(value => value + 1)}>Next</Button>
           </div>
         </div>
+        </>)}
+        </section>
       </div>
     </AppShell>
   );
@@ -930,6 +906,16 @@ function ApprovalRouteReview({ row }: { row: AuthorizationRequest }) {
  */
 function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: readonly { id: string; name: string; code?: string }[] }) {
   const t = row.snapshot;
+  if (!t && row.actionKey === "stock_transfer") return null;
+  if (!t && row.actionKey === "refund") {
+    const reference = approvalTicketReference(null, row.payload, row.approvedPayload);
+    return (
+      <div className="rounded-md border p-3 text-sm [overflow-wrap:anywhere]">
+        <p className="font-semibold">{reference ? "Receipt " + reference : "Receipt number unavailable"}</p>
+        <p className="text-xs text-muted-foreground">No item snapshot was attached to this refund.</p>
+      </div>
+    );
+  }
   if (!t)
     return (
       <p className="rounded-md border border-dashed border-border/60 p-3 text-xs text-muted-foreground">
@@ -942,11 +928,8 @@ function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: read
     <div className="rounded-md border border-border/60">
       <div className="border-b border-border/60 px-3 py-2">
         <p className="text-sm font-semibold">Bill {t.billNo || t.ticketId || "—"}</p>
+        <details><summary className="mt-1 cursor-pointer text-xs text-muted-foreground">Ticket information</summary>
         <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <dt className="text-muted-foreground">Bill number</dt>
-            <dd>{t.billNo || "Draft bill"}</dd>
-          </div>
           <div>
             <dt className="text-muted-foreground">Ticket ID</dt>
             <dd className="break-all">{t.ticketId || "—"}</dd>
@@ -973,7 +956,7 @@ function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: read
               <dd className="break-all">{row.heldOrderId}</dd>
             </div>
           ) : null}
-        </dl>
+        </dl></details>
       </div>
       <div className="border-b border-border/60 px-3 py-2 text-xs">
         <p className="mb-2 font-medium">Member</p>
@@ -1017,7 +1000,7 @@ function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: read
         )}
       </div>
       <div className="responsive-table-region overflow-x-auto">
-        <Table tableId="routes/approvals.native#1" clientDataControls={false} data-mobile-cards="true" className="responsive-table w-full text-xs">
+        <Table tableId="routes/approvals.native#1" clientDataControls={false} mobileCards={false} className="responsive-table w-full min-w-[30rem] text-xs">
           <thead className="text-muted-foreground">
             <tr>
               <th className="px-3 py-1 text-left font-normal">Item</th>

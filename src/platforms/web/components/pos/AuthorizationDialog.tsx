@@ -1,3 +1,4 @@
+import { approvalTicketReference } from "@/lib/approval-history";
 import { nativeApprovalCredentials } from "@/platform-config/approval-token";
 /**
  * The one prompt shown when an action needs authorising.
@@ -214,7 +215,7 @@ export function AuthorizationDialog({
         credential_method: result.credentialMethod ?? "pin",
         approved_by_name: result.staff.full_name || result.staff.username,
         requested_by_name: me?.name ?? "",
-        ticket_reference: prompt.snapshot?.billNo || prompt.payload?.["bill_no"] || prompt.payload?.["transaction"] || null,
+        ticket_reference: approvalTicketReference(prompt.snapshot?.billNo, prompt.payload),
         self_authorization: identity.selfAuthorization,
         requested_amount: prompt.requestedAmount ?? null,
         approval_location: prompt.payload?.["approval_location"] ?? null,
@@ -319,7 +320,7 @@ export function AuthorizationDialog({
           pin,
           binding: prompt.binding,
           ...(prompt.payload?.discount_scope === "clearance" && prompt.snapshot ? { snapshot: prompt.snapshot } : {}),
-          auditContext: { ...prompt.payload, ticket_reference: prompt.snapshot?.billNo || prompt.payload?.["bill_no"] || prompt.payload?.["transaction"] || null },
+          auditContext: { ...prompt.payload, ticket_reference: approvalTicketReference(prompt.snapshot?.billNo, prompt.payload) },
           ...(prompt.storeId ? { storeId: prompt.storeId } : {}),
           ...(prompt.terminalId ? { terminalId: prompt.terminalId } : {}),
           ...(note.trim() ? { reason: note.trim() } : {}),
@@ -463,8 +464,9 @@ export function AuthorizationDialog({
   const requestPane = (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        This will wait in the approvals queue until someone allowed to decide it approves or rejects
-        it. Nothing happens to the sale until then.
+        {prompt?.actionKey === "stock_transfer"
+          ? "An approver can review this request in Approvals. Sending it does not move stock."
+          : "This will wait in the approvals queue until someone allowed to decide it approves or rejects it. Nothing happens to the sale until then."}
       </p>
       {prompt?.snapshot ? (
         <div className="space-y-2 rounded-xl border border-border/60 bg-muted/30 p-4 text-sm">
@@ -480,6 +482,9 @@ export function AuthorizationDialog({
     </div>
   );
 
+  const receipt = prompt?.actionKey === "refund"
+    ? approvalTicketReference(prompt.snapshot?.billNo, prompt.payload)
+    : null;
   return (
     <Dialog open={!!prompt} onOpenChange={(o) => !o && onFinish({ kind: "cancelled" })}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
@@ -488,6 +493,7 @@ export function AuthorizationDialog({
             <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" /> {prompt?.title ?? "Authorisation"}
           </DialogTitle>
           <DialogDescription>{prompt?.reason}</DialogDescription>
+          {receipt && <p className="text-sm font-medium [overflow-wrap:anywhere]">Receipt {receipt}</p>}
         </DialogHeader>
 
         <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-5 sm:p-6">

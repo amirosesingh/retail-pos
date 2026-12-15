@@ -312,7 +312,10 @@ export const TABLE_CATALOG = [
       "Margin",
       "On web",
       "Stock ·",
-      "Other stores"
+      "Other stores",
+      "SKU",
+      "Barcode",
+      "Profit / unit"
     ]
   },
   {

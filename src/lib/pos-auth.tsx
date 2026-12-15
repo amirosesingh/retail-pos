@@ -39,7 +39,7 @@ import { activeBranchId, activeBranchName, bindTerminalBranch } from "@/lib/acti
 import { verifyCachedPinResult } from "@/lib/offline-credentials";
 import { recordSignIn } from "@/lib/shift-attendance";
 import { endShiftSessions } from "@/lib/shift-sessions";
-import { notifySessionExpired, onSessionExpired } from "@/lib/session-expiry";
+import { notifySessionExpired, onSessionExpired, type ExpirySource } from "@/lib/session-expiry";
 import { validateStoredAuthSession } from "@/lib/auth-session-guard";
 import { resumedAuthProof } from "@/lib/resumed-auth-proof";
 import { usernamePasswordFailure } from "@/lib/username-password-failure";
@@ -550,7 +550,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         const row = (Array.isArray(data) ? data[0] : data) as unknown as AppUserProfile | undefined;
         setAppUser(normalizeUuidFields(row ?? null));
-        if (row?.is_active === false && isCurrentEpoch(profileEpoch)) notifySessionExpired(profileEpoch);
+        if (row?.is_active === false && isCurrentEpoch(profileEpoch)) notifySessionExpired(profileEpoch, "operator");
         setProfileReady(true);
         markStartupStage("profile");
       },
@@ -1075,7 +1075,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * person is signed out. `reason` names the state for the caller.
    */
   const finishSession = useCallback(
-    async (reason: "logged-out" | "locked" | "expired", startedAt = sessionEpoch()) => {
+    async (reason: "logged-out" | "locked" | "expired", startedAt = sessionEpoch(), source: ExpirySource = "auth") => {
       if (!isCurrentEpoch(startedAt)) return;
       if (reason !== "expired") {
         try { await preserveSessionDrafts(); }
@@ -1136,13 +1136,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         /* offline — the local purge below still applies */
       }
       if (!isCurrentEpoch(startedAt)) return;
-      if (reason === "expired") {
-        // This JWT was already rejected. Calling /logout with it only creates
-        // another expected 401/403 and cannot revoke anything further.
+      // POS revocation is independent of Auth token expiry. A disabled
+      // operator may still have a valid refresh session on this device.
+      if (reason === "expired" && source === "auth") {
         await discardRejectedExternalAuthSession();
       } else {
-        const result = await supabase.auth.signOut({ scope: "local" });
-        if (result.error && isCurrentEpoch(startedAt)) await discardRejectedExternalAuthSession();
+        try {
+          const result = await supabase.auth.signOut({ scope: "local" });
+          if (result.error && isCurrentEpoch(startedAt)) await discardRejectedExternalAuthSession();
+        } catch {
+          if (isCurrentEpoch(startedAt)) await discardRejectedExternalAuthSession();
+        }
       }
     },
     [setCentralSessionVerified, terminalUser?.userCode, appUser?.user_id],
@@ -1152,8 +1156,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // still pending. Keep its next login behind that entire teardown so the old
   // sign-out cannot erase the newly authenticated user's session.
   const endSession = useCallback(
-    (reason: "logged-out" | "locked" | "expired", startedAt = sessionEpoch()) =>
-      sessionTransition.end(() => finishSession(reason, startedAt)),
+    (reason: "logged-out" | "locked" | "expired", startedAt = sessionEpoch(), source: ExpirySource = "auth") =>
+      sessionTransition.end(() => finishSession(reason, startedAt, source)),
     [finishSession, sessionTransition],
   );
   const logout = useCallback(async () => {
@@ -1298,10 +1302,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // here rather than leaving a signed-out screen that still looks signed in.
   // Connectivity problems never reach this listener.
   useEffect(() => {
-    return onSessionExpired(() => {
+    return onSessionExpired((source) => {
       const startedAt = sessionEpoch();
       void (async () => {
-        await endSession("expired", startedAt);
+        await endSession("expired", startedAt, source);
         if (!isCurrentEpoch(startedAt)) return;
         void import("sonner").then(({ toast }) =>
           toast.error("Session ended", {
@@ -1353,7 +1357,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       apply: async (result) => {
         if (!result) return;
         if (result.status === "revoked" || result.status === "branch_changed") {
-          notifySessionExpired(startedAt);
+          notifySessionExpired(startedAt, "operator");
           return;
         }
         if (result.status !== "ok") return;
@@ -1412,7 +1416,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!alive || error) return;
         const profile = (Array.isArray(data) ? data[0] : null) as Record<string, unknown> | null;
         if (profile && profile["is_active"] === false) {
-          await endSession("expired", startedAt);
+          await endSession("expired", startedAt, "operator");
           if (!isCurrentEpoch(startedAt)) return;
           void import("sonner").then(({ toast }) =>
             toast.error("Account deactivated", {
@@ -1491,7 +1495,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const res = await verifySession({ data: creds, signal: AbortSignal.timeout(8_000) });
         if (!alive || res.ok || !isCurrentEpoch(startedAt)) return;
         if (res.reason === "revoked" || res.reason === "branch_missing") {
-          await endSession("expired", startedAt);
+          await endSession("expired", startedAt, "operator");
         }
       } catch {
         /* a failed check is a connectivity problem, never a sign-out */

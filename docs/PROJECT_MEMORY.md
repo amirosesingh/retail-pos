@@ -2423,6 +2423,8 @@ approval. Preserve separate authorization for protected database actions,
 installer publication and production. The local rules reconciliation preserves
 the owner's existing sections and has a byte-verified prior copy.
 
+Completed approval history belongs to the actual reviewer, identified by staff ID. Administrators may review their permitted shops. Keep the shop and approver visible, pending approvals routed to recipients and requester status separate. Never infer identity from a display name.
+
 ## 9 December 2026 — Selected-item clearance promotions
 
 An authorized marketer selects multiple catalogue products and a dated percentage offer. Inventory shows the active offer and checkout applies it to qualifying items. Preserve branch eligibility, manual approval rules, historic receipts and the existing sale/stock transaction. Offer maintenance changes pricing configuration only. Verify mixed baskets, expiry, competing offers, refunds and existing clients before rollout.
@@ -2431,18 +2433,74 @@ Clearance policy (10 December 2026): authorize a fixed published rate or a cashi
 
 The main Inventory product table uses the compact Total products, Active and Archived summary. The separate Verify catalogue totals action retains its location selector and its database results.
 
+The owner requested broader speed improvements including database reads. Limit daily report reads to verified business-day boundaries when possible and retain the wider read plus exact filter whenever the bounds are uncertain.
+
 The shared Beta Inventory compact totals and branch verification dialog were checked on Beta Demo Shop after #540. Draft #534 requires exact-bill approval at both authoritative writers. A passing register simulation alone is insufficient. Retain the ordinary checkout routes for sales outside active clearance campaigns. A web cashier who loses the payment response can check the original submitted receipt in the open register. After a reload, use Sales history to confirm payment. The hosted and Windows transaction paths were exercised with disposable databases. Shared Beta and installed-device acceptance require their own evidence.
 
+Inventory should offer profit per unit alongside margin. Export the current permitted column choices in order across the selected catalogue scope. Hiding a field also excludes it from the workbook.
+
 For per-item clearance, managers enter or import each item's maximum. The campaign editor shows a searchable catalogue and a selected-items table with distinct barcode, name and SKU columns. Cashiers see the applicable maximum and their chosen rate on the cart line.
+
+The owner wants faster web screens and a preview of the new Approvals and Inventory layouts first. Keep full audit evidence available, show each important fact once, distinguish decision from use and follow personal themes. Maintain current branch, staff and approval boundaries.
+
+Keep the existing Inventory and Approvals workflows available through the simpler design. Authorized staff retain purchase cost, total unit cost and margin. Show available stock from eligible locations in the same cluster separately from current stock. Preserve the complete bill, requested and granted amounts, editable item and bill discounts, total or extra controls where applicable and the exact-bill clearance rule.
 
 The Marketing campaign workspace follows the full-page preview, with real campaign settings, selected items, clearance approval preview and save controls. Display the existing promotion types and free-item offers for both minimum spending and qualifying purchases. Continue to use the existing marketing permission and receipt workflow.
 
 Item-based gifts have configurable buy and free quantities and may award the same product or a different one. Show the operator the difference between a single award and repeating for each full set.
 
+The owner wants Bills & Search History to use all available space for a scrolling list, with responsive receipt review and rounded menus in the selected theme. Keep the existing receipt actions and permission boundaries. Look for avoidable work across the web app and database, including repeated reads, without weakening checks or changing operator configuration.
+
 Promotion rules share the clearance campaign list layout. Start with Create new promotion rule, then choose the offer type. Keep details, dates, status, the on/off switch and Edit together for each rule. Preserve the existing staff and display permissions.
 
 Clearance catalogue membership is independent of quantity. Show matching archived items in the selected catalogue and allow managers to plan clearance for them. Selection and save never unarchive a product, adjust stock or waive checkout restrictions. Continue to exclude deleted and out-of-scope products.
 
+The owner wants a higher clearance selection limit. Retain one campaign and one decision per item limit. The 5,000-item proposal must preserve smaller campaigns and avoid unreadable settings on older clients. Track client readiness separately from campaign activation.
+
 For clearance, match Inventory's verified purchase receipts at the actual receiving branch and its cluster. A purchase reference or a zero balance alone does not establish membership. Keep ordinary checkout and native replication rules separate.
 
 Clearance Excel matching compares wrapped names in the same single-line form as the workbook reader. Preserve stored names and reject different names or ambiguous matches. Verify the full Inventory catalogue, including archived items, before promoting this change.
+
+Marketing has two menu destinations. Keep Point rules within Promotions. Use the user's theme for campaign controls and preserve the warning color for attention states.
+
+The owner approved the responsive Inventory preview for Beta on 13 December. Preserve the established workflows behind the compact cards, filters, visible-column export and grouped actions. Give each visible data column a direct search control and provide the same field choice on compact screens. Keep inventory changes in the authorized application workflows. Preview data remains synthetic.
+
+## 14 December 2026 — Inventory search
+
+Keep the approved Inventory layout. The top bar and individual column magnifiers should operate on the same conditions, using one compact, theme-aware control. Allow product name, barcode, category, subcategory and cost to narrow results together. Use demo data for the walkthrough. #557 was merged into Beta and its deployment passed. Signed-in verification remains pending.
+
+## 14 December 2026 — Search on approvals, receipts and campaigns
+
+Use the same column controls on Inventory, Approvals, Receipts and Marketing lists. Keep inactive conditions out of the results. Presentation changes never grant access, approve a request or modify offers. The approved Beta approval-history policy file from #558 was applied at version 20261214022142 and matched SHA-256 aeb108d838577278da81ae408ea2f4f138f809f9825cb0534e2469ef91f4a105. The ten log rows retained the same content digest. Hosted admin and cashier acceptance remains separate.
+
+### 14 December — Current Beta integration and release boundary
+
+Merge the completed Beta features on current passing revisions. Verify the deployed workflows with staff roles before proposing Production. The owner approved the exact #554 capacity migration only on isolated Beta (SHA-256 `72299c46f734509cdafcc256772a3ec21babbe09f8789dcd7f5f0fc01f0c898c`) after checks. Leave the 5,000-item device gate off. #558 merged at `16297423` after the approved Beta privacy migration. All ten log records retained their content. Production migrations, main promotion and installers remain separate.
+
+### 14 December — Align deployed Beta with the reviewed preview
+
+The owner confirmed that approval History belongs inline beside Pending and My requests. Keep individual request review, approval privacy, branch scope, pagination and access to each decision status. On Promotions and discounts, show a search icon on each populated list. Open its own column search on demand and restore the full list on close. Hide empty clearance and promotion sections, keeping authorized creation available even when both lists are empty. Verify all combinations at phone, tablet and desktop widths. Start from Beta `90511ad5`. Production release and installer publication remain on hold.
+
+Live acceptance must compare the deployed Beta Inventory, receipts, marketing offers and approvals with the same authorized Beta database scope. Demonstrate request delivery to an intended reviewer and preserve requester visibility and reviewer privacy. A synthetic preview or signed-out page is insufficient. Keep any new test operations on the approved isolated branch through normal application workflows.
+
+### 14 December — Receipt references in Approvals
+
+Receipts supplies receipt_no for a posted refund. Preserve it as text in approval search, review and new decision history, including leading zeros. Use a saved bill or ticket reference when present. Never derive a receipt number from the sale ID or invent links for older approvals. Keep the authorization rules, bill binding, branch access and native journal unchanged.
+
+### 14 December — Live cashier acceptance follow-up
+
+My requests must show the current person's scoped pending and completed requests. Reviewer history stays separate. Match Bill history entry to the page read permission and keep reprinting independent. The owner requested a further temporary cashier acceptance test on deployed Beta. Prepare the production draft after all checks pass. No production release or schema approval is included.
+
+### 14 December — Windows history consistency
+
+Keep approved request decisions consistent across authorized web and Windows history displays. Preserve the Main-owned reviewer, shop and session guards and keep raw audit details out of the renderer.
+
+### 14 December — Transfer approval wording
+
+The live Beta test exposed bill wording on a stock transfer with no receipt and filter advice on an empty unfiltered My requests list. Preserve the visible request ID, actor, shop, reason, quantity, decision and audit details. Change presentation only. Use the existing cancellation for live readback without requesting another transaction.
+
+### 14 December — Match the reviewed page designs
+
+The owner confirmed that the live pages still differ from the reviewed previews. Use the latest Inventory search view and the reviewed Approvals, Receipts and Marketing screens as references, including spacing, row actions, decision and receipt detail interactions. Preserve the live navigation, operator theme, authorized controls and real scoped data. Demo fixtures and preview switches stay outside the application.
+
+The owner wants horizontal table scrolling by default on smaller screens and a Details button in approval history. Receipts is accepted as it is. Preserve the user-selectable Inventory layouts.

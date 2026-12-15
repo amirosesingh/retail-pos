@@ -4,6 +4,10 @@ import { currentBranchStockColumnQuantity, inventoryColumnsMatch } from "../inve
 import { branchInventoryArchived } from "../inventory-branch-view";
 import { displayedStockQuantity } from "../stock-quantity-display";
 describe("Inventory column filtering", () => {
+  it("matches the normalized filters even with irregular headings", () => {
+    const filters = { "  Other   stores  ": "1", "Price ": " ", "  Margin": "0", "Stock ·  HC": "-1" };
+    expect(inventoryColumnsMatch({ "Other stores": "1", Margin: "10%", "Stock · HC": "-1 in stock" }, filters)).toBe(true);
+  });
   it("matches the actual JSX heading's extra spaces without skipping stock filtering", () => {
     const rows = [1, 2, 10, -1, 0].map(qty => ({ "Stock · HC": `${qty} in stock` }));
     expect(rows.filter(row => inventoryColumnsMatch(row, { "Stock ·  HC": "2" }))).toEqual([{ "Stock · HC": "2 in stock" }]);
@@ -77,13 +81,15 @@ describe("Inventory column filtering", () => {
   it("opts Inventory into complete-data filtering without changing the default table path", () => {
     const source = readFileSync("src/routes/inventory.tsx", "utf8");
     const table = readFileSync("src/components/ui/table.tsx", "utf8");
-    expect(source).toContain("onColumnFiltersChange={setColumnFilters}");
-    expect(source.indexOf("inventoryColumnsMatch(columnValues, columnFilters,")).toBeGreaterThan(-1);
-    expect(source.indexOf("inventoryColumnsMatch(columnValues, columnFilters,")).toBeLessThan(source.indexOf("usePagination(rows, 25)"));
+    expect(source).toContain("catalogue={controls}");
+    expect(source).toContain("compileInventorySearch(settledSearch");
+    expect(source.indexOf("search.matches(p, sellingPrice)")).toBeGreaterThan(-1);
+    expect(source.indexOf("search.matches(p, sellingPrice)")).toBeLessThan(source.indexOf("usePagination(rows, 25)"));
     expect(table).toContain("clientDataControls && !onColumnFiltersChange");
-    expect(source).toContain('aria-label="Search products"');
+    expect(source).toContain("<InventorySearchBar");
+    expect(table).toContain("catalogue.search(label)");
     expect(source).toContain("!searchingBothViews && branchInventoryArchived(p, state.currentStoreId) !== showArchived");
-    expect(source).toContain("currentStockColumnQuantity !== null || searchingProducts");
+    expect(source).toContain("search.crossesViews || !!skuNeedle");
     expect(source).toContain("disabled={searchingBothViews}");
     expect(source).toContain("Searching Active and Archive");
     expect(source).toContain("Other filters still apply.");

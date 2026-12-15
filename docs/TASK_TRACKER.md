@@ -11477,6 +11477,10 @@ An authorized marketer selects multiple catalogue products and a dated percentag
 
 Verified mixed-basket pricing, return values and scoped promotion sync in disposable tests. The Marketing selection form passed in Chrome at 390 and 1280 pixels. Offer authoring requires a one-time administrator confirmation that the selling fleet supports selected-item sales. A disposable SQL Server check saved the rule without a stock movement, then saved the discounted receipt and payment through the native repositories. Reconnect and exact retry preserved one stock deduction and the pending journal. Installed device and hosted Beta acceptance remain pending.
 
+### 12 December — Approval history by reviewer
+
+The owner wants completed history restricted to the signed-in reviewer’s own decisions. Admins can review all decisions within their allowed branches. Identify the shop and reviewer on each record. Keep pending routes, branch restrictions, requester follow-up and claims working. Check the hosted and Windows read paths, pagination and staff changes. No live schema rollout included.
+
 ## 10 December 2026 — Fixed and up-to clearance at checkout
 
 Show the eligible offer on the cart item. Fixed applies the published rate. Up to starts at zero and lets the cashier choose the percentage. Require approval for a reduction beyond the campaign ceiling, including item and bill coupons. Use the pre-tax, pre-rounding price and preserve all existing branch, approval and checkout permissions. Verify legacy campaigns, scope, expiry, held carts, mixed bills, offline pricing and actual tender rounding. Shared Beta campaign activation remains under operator control.
@@ -11493,11 +11497,19 @@ PR #540 merged into Beta at 2574dfce. On Beta Demo Shop, hosted Inventory showed
 
 The reviewed web sale writer and the Windows local SQL Server writer both refused a sale one percentage point over the cap when a coupon was added. With an exact manager approval, each saved one sale and payment. A retry preserved the receipt and stock movement. The hosted database tests also covered a revoked cashier, a revoked manager, campaign edits during checkout and pre-existing bookings. Scoped tax and cash rounding to zero passed on Windows. Desktop and phone-sized previews showed the fixed price and the cashier-selected rate. Shared Beta schema application, hosted cashier acceptance and installed-till acceptance are separate rollout steps.
 
+### 12 December — Shared sales report reads
+
+Reduce unnecessary records read for each requested business day across receipts, dashboard, shifts and reports. Preserve branch restrictions, time zone, exact filters, pagination and live refresh. Test fractional seconds and time changes. A smaller read does not establish hosted latency or change the database schema.
+
 ## 12 December 2026 — Clearance item selection and Excel imports
 
 Use a campaign-wide rate only for fixed or uniform up-to clearance. Show each item’s approval limit on scan. Keep catalogue suggestions behind search, show five rows at a time and align barcode, product name, SKU and item rate. Verify removing and adding items, per-item imports and mixed-rate carts. Check that current Excel templates preserve identifiers and row-specific error messages across catalogue, receiving, transfer and stock count. Track deployed and installed acceptance separately in the Beta PR.
 
 For Excel files with several worksheets, the operator chooses a tab before preview. Review reports the selected clearance sheet, populated item rows, unused columns and invalid cell addresses. Prices retain their underlying decimal values and zero-padded barcodes remain searchable.
+
+### 12 December — Inventory columns and Excel
+
+The owner wants the complete selected product set exported with exactly the visible data columns, including every permitted column when selected. Keep authorization restrictions and catalogue scope, distinguish loss and profit per unit from margin percentage and keep the total unit cost basis. Check workbooks with hidden fields, archived products, multiple pages, decimal amounts and padded codes.
 
 ## 12 December 2026 — Marketing campaign workspace
 
@@ -11505,16 +11517,93 @@ Use the full-page clearance preview as the pattern for Promotions & Discounts. S
 
 For item-based gifts, let staff choose both quantities, the qualifying product and the free product. Show the actual gift count for an example purchase. Default to one award per bill and allow a repeat for each complete set. Verify buy two get one, buy three get two, partial sets, same-item gifts and multiple sets.
 
+### 12 December — Web performance and review designs
+
+Reduce repeated work in Inventory and Approvals. Compare results and timing on a large sample catalogue. Check active, archived, zero, negative, alias and branch searches, filtered counts and selections. Keep approval refresh, authority, expiry, exact bill and decision rules intact. Check closed and open requests. Track signed-in hosted timing separately from local tests.
+
+Show the proposed Approvals queue, decision dialog, history and responsive Inventory layouts before replacing these screens. Demonstrate the existing themes, one summary per request and relevant details only. Explain hardening and review existing safeguards. No release or live data change is part of this work.
+
+Preserve the features while simplifying the screens. Include permitted branch availability, costs and margins, archived search, stock reporting, filters, imports, exports, activity, catalogue and bulk actions. Keep the original approval methods, discount entry, limits, complete bill, decision notes, routing, expiry, withdrawal, history and permission checks. Display each relevant amount once. Keep clearance decisions bound to the exact bill.
+
+Draft #552 contains performance work only. Local synthetic preview checks covered desktop, tablet, 390 and 320 pixel widths, themes, visibility, branch availability, manual total and extra discounts and item and bill edits. The design remains a proposal. Verify the real workflows and signed-in latency on Beta before deployment.
+
 ### 12 December — Promotion rules list
 
 Replace the separate always-open promotion type gallery and six-column rule table with the same single-column list used by clearance campaigns. When empty, show a direct Create new promotion rule action. Keep all six creation paths, the Point Rules shortcut, item and offer details, date windows, status, pause/resume, editing, and confirmed removal accessible. Respect staff visibility restrictions and personal field choices. Verify empty, populated, scheduled, ended, paused, and denied states on desktop and phone. Keep this display change separate from checkout, persistence and campaign activation. Track deployed and installed verification separately in the Beta PR.
 
+### 12 December — Receipt history and shared performance
+
+- Use the available page for the branch receipt list. Scroll the list independently as bills accumulate, keep search and date filters available and use rounded, themed menus. Retain existing previews, correction, cancellation, reprint and history-only permission rules. Check long histories, narrow screens and navigation with an isolated preview before Beta acceptance.
+- Check shared app and database work beyond Inventory and Approvals. Distinguish local measurements from hosted timings. Keep scope, audit, sync and approval protections unchanged. No live schema changes or deployments approved.
+
 ### 12 December — Missing clearance catalogue items
 
 Match Inventory for the selected branch or cluster even at zero or negative stock. The archived, non-deleted example from Production was visible in Inventory and missing in both clearance search and the hosted matcher. Check manual and Excel selection, save and reopen, archived status, duplicate selection, deleted products and out-of-scope locations. Keep checkout, gift eligibility, stock and archive state unchanged. Track migration, Beta acceptance and Production release separately.
+
+### 12 December — Larger clearance campaigns
+
+The current 1,000-item ceiling is too small. Proposed ceiling for testing is 5,000 unique products per campaign. Keep manual and workbook selection together, reuse small catalogue lookups, preserve one schedule and pause switch, handle repeated IDs, and never silently trim a workbook. Check 1,000, 1,001, 2,292, 5,000 and 5,001 with archived stock and different limits. Verify one save, reload, per-item offers, stale edits and scope checks. Keep the existing request size bound.
+
+Older readers reject larger campaigns even while paused. Protect the first large save until an administrator has verified compatible clients. Never enable support or activate a campaign automatically. Test with isolated fixtures first. Deployment to either database and promotion require separate approval.
 
 ### 12 December - Clearance for verified purchase receipts
 
 A Production comparison found that Inventory also recognizes items with verified posted receipts. Include the same evidence for clearance search, workbook matching and saving. Test branch, cluster, unrelated locations, missing acceptance, deleted products and unchanged stock. Keep the shared checkout and sync catalogue rules intact. Track separate database approvals, Beta acceptance and release evidence in the follow-up PR.
 
 The archived Excel check also found stored names with embedded line breaks. Compare workbook and catalogue names using the same single-line format. Keep meaningful name mismatches and collisions visible. Test all archived products with both barcode and product name before release. Verify the revised file against the approved digest before each deployment. Compare all 2,292 items through the Excel import workflow in bounded batches and confirm that product and stock records are unchanged.
+
+### 12 December — Marketing menu and theme
+
+Remove only the redundant Point Rules entry in Marketing. Retain Promotions & Discounts and Coupon Campaigns, the Point rules option inside Promotions and the existing anchor. Keep management and visibility permissions unchanged. Check that campaign buttons and highlights use personal appearance settings and test all seven palettes.
+
+## 13 December 2026 — Inventory on desktop, tablet and phone
+
+Implement the approved Inventory demo in Beta. Keep the established catalogue and stock writers, receipt evidence, cluster scope, personal column choices, page entry and individual action rights. Check the summary, Active, Archived and All views, fast search, per-column search before pagination, combined filters, edit controls, stock report, assignments, counts, duplicates, Excel, cost calculations, transfer and bulk tools. Verify denied actions and visible-column export. Use demo data only for the preview. No live schema, Production or installer changes.
+
+Local verification for #557 on Windows used the Inventory route with synthetic sessions and 2,292 eligible products. The browser exercise in `scripts/test-inventory-workspace.cjs` passed at 320, 390, 800 and 1,440 pixels, including touch and keyboard input, hidden costs and a real workbook download. It isolates the shell, hosted reads and external operations. The initial broader run found missing related entries in the staff editor. After correction, 234 focused tests passed, including the permission editor. Track the final full run, CI and deployed checks on #557. No live catalogue writes or installed-device acceptance. Roll back by reverting this Inventory PR on Beta. No schema rollback is required.
+
+## 14 December 2026 — Direct Inventory search
+
+Extend #557 on Beta with an All columns picker, direct header search and multiple removable conditions for product name, identifiers, classifications, cost, price and stock. Default to matching every condition. Support a deliberate Match any, ranges, text comparisons, scan/Enter, dependent subcategories and visit-only saved searches. Verify filters and Excel use the same rows across pages. Check phone, tablet, desktop, role and scope changes with realistic demo products. The demo is isolated from live catalogue writes. Product photos are future work. No schema, installer or Production changes.
+
+Local verification against Beta baseline f44c78fb used the route, table, pricing and workbook with synthetic products and stubbed external operations. The four browser layouts (320, 390, 800 and 1,440 pixels) passed with 2,292 eligible products. The separate 3,200-product demo also exercised combined search, device switching, barcode input and page navigation. An early run found the comparison menu could lose focus on rapid changes. A later check caught a missing negative-stock warning label. Both were corrected. The broad local run during development passed 9,284 tests with 11 skipped. After adding legacy search coverage, 211 focused tests passed. Track final revision checks in the Beta PR. Hosted staff and installed-device acceptance remain separate. Revert the search PR to restore the prior Inventory controls without a data rollback.
+
+## 14 December 2026 — Search on approvals, receipts and campaigns
+
+The owner approved the reviewed layouts plus direct column search for Approvals, Receipts and Marketing. Start from Beta 1a0a9a07 with #553, #555 and #558 as scoped dependencies. Preserve exact receipt lookup, staff and branch limits, live updates, pricing and existing writers. Search only the fields and records available to each operator. Show the lookup scope and keep older-history controls available. Verify combined criteria, clearing, permissions, responsive sizing and the synthetic demo. No Production or installer publication.
+
+### 14 December — Current Beta integration and release boundary
+
+Merge the completed Beta features on current passing revisions. Verify the deployed workflows with staff roles before proposing Production. The owner approved the exact #554 capacity migration only on isolated Beta (SHA-256 `72299c46f734509cdafcc256772a3ec21babbe09f8789dcd7f5f0fc01f0c898c`) after checks. Leave the 5,000-item device gate off. #558 merged at `16297423` after the approved Beta privacy migration. All ten log records retained their content. Production migrations, main promotion and installers remain separate.
+
+### 14 December — Align deployed Beta with the reviewed preview
+
+The owner confirmed that approval History belongs inline beside Pending and My requests. Keep individual request review, approval privacy, branch scope, pagination and access to each decision status. On Promotions and discounts, show a search icon on each populated list. Open its own column search on demand and restore the full list on close. Hide empty clearance and promotion sections, keeping authorized creation available even when both lists are empty. Verify all combinations at phone, tablet and desktop widths. Start from Beta `90511ad5`. Production release and installer publication remain on hold.
+
+Live acceptance must compare the deployed Beta Inventory, receipts, marketing offers and approvals with the same authorized Beta database scope. Demonstrate request delivery to an intended reviewer and preserve requester visibility and reviewer privacy. A synthetic preview or signed-out page is insufficient. Keep any new test operations on the approved isolated branch through normal application workflows.
+
+### 14 December — Verify receipt references and approval delivery
+
+Start from Beta 657aaf69. Check the receipt number across the queue, review and decision history with and without a snapshot. The isolated 153 tests and browser checks at 320, 390, 800 and 1440 pixels passed. Signed-in acceptance remains open. Use the live Beta Demo Shop records for the four page checks. The owner approved one marked request from the authorized cashier in Synthetic beta store A. Confirm delivery and withdraw it through the application. Do not approve a transfer, change permissions or touch Production.
+
+### 14 December — Live cashier acceptance follow-up
+
+The live Beta test on 140916c0 confirmed delivery, withdrawal and no stock effect. The cashier's Cancelled list missed the withdrawn row, the workspace linked to a denied receipt route, and the badge, staff verification and session cleanup need follow-up. The owner requests corrections on Beta, automated and responsive retests, then a draft production PR only after acceptance. Verify requester pagination independently of reviewer history on hosted and Windows paths. Check role and named recipient refresh, permission-safe shortcuts and staff status. Retest the four deployed pages with the temporary cashier in Synthetic beta store A, repeat one marked request and withdrawal through the app, compare stock and transfers, then disable the test account. Preserve existing staff settings, password privacy, activation and approval limits. No changes to Production, other staff or installers. The owner subsequently approved the exact existing staff status lookup on Beta. The applied migration record 20261214123120 matches the approved SHA-256 28013d4cb5a02284db1bbaed0f7faa7bc94d0c4ed3c770650003c9c409001367. The service role resolved 34 linked accounts. The 35 staff records retained their original digest. Application users and anonymous callers have no direct execution grant.
+
+The proposed fix separates paged requester records from decisions, aligns the Bill history shortcut, reconciles assigned badges on verified queue changes and distinguishes disabled POS sessions from rejected credentials. Keep legacy product permissions as configured. Isolated checks covered own cancellations, duplicates, audit, private actions and denied routes at widths 390, 800 and 1440. Deployed Beta retesting and account cleanup are still required before the production draft.
+
+### 14 December — Windows approved bill display
+
+The owner wants the same Details experience on the supported layouts. In the local approval reader, preserve only the recorded request fields used by the authorized decision dialog. Check a zero grant, missing fields, private audit exclusions, access revocation and separate reviewer and administrator pagination in disposable SQL Server. Verify together with the reviewed screen changes. No installation or new local privileges.
+
+### 14 December — Cashier verification and transfer labels
+
+Beta #563 passed the full 9,338 tests and deployed web checks. The temporary cashier at Synthetic beta store A received the intended Inventory access, denied Receipts and Marketing routes and private requester history at 390, 800 and 1440 pixels. One marked request reached the administrator and the badge. Withdrawal cleared both queues, showed both own cancellations and preserved five products, 62 units, one transfer and two sales. The temporary account is disabled with zero active POS or Auth sessions. Staff verification loaded without the previous warning.
+
+Remove the misleading draft bill label and sale explanation for transfer requests and show filter advice only when a search or type filter is active. Retest with synthetic views and the existing cancelled request. Do not create another live request, edit staff again or change the authorization path. Keep the Production draft separate.
+
+### 14 December — Verify visual and interaction parity before promotion
+
+Compare the current Beta implementation against the owner-reviewed designs at phone, tablet and desktop widths, including approval review and history, receipt opening, campaign actions, inventory columns, spacing and overflow. Check long records and permission-limited views. Keep actions working with live data. Previous delivery and withdrawal evidence does not establish visual acceptance. Hold the production draft until Beta verification.
+
+The owner clarified the review. Restore a working Details action on each approved bill, consistent spacing and decision dialogs in all three approval lists, and scroll tables horizontally on narrow screens. Keep the optional Inventory cards in View. Leave Receipts unchanged and retest it. Use only decision information already recorded for the authorized viewer.

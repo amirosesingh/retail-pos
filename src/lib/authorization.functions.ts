@@ -6,6 +6,7 @@
  * authorisation log.
  */
 import { createServerFn } from "@tanstack/react-start";
+import { approvalTicketReference } from "./approval-history";
 import { approverActionAllowed } from "./approval-action-permissions";
 import { z } from "zod";
 import { loadRequesterDirectLimit } from "./approval-baseline.server";
@@ -131,6 +132,8 @@ const listInput = caller.extend({
   requestId: z.string().uuid().optional(),
   storeId: z.string().max(64).optional(),
   allBranches: z.boolean().default(false),
+  mineOnly: z.boolean().optional(),
+  badgeOnly: z.boolean().optional(),
   status: z.enum(["pending", "approved", "rejected", "expired", "cancelled", "all"]).default("pending"),
   page: z.number().int().min(1).max(10000).optional(),
   pageSize: z.union([z.literal(10), z.literal(25), z.literal(50), z.literal(100)]).default(25),
@@ -168,6 +171,7 @@ const mutationInput = caller.extend({
 });
 
 type Caller = {
+  staffId?: string;
   isAdmin: boolean;
   id: string;
   name: string;
@@ -197,6 +201,7 @@ async function assertCaller(data: z.infer<typeof caller>): Promise<Caller> {
   const role = scope.roleSlug || scope.role || "staff";
   return {
     isAdmin: scope.role === "admin" || scope.roleSlug === "admin",
+    staffId: scope.staffUserId || undefined,
     id: scope.staffUserId || verified.authUserId || scope.label,
     name: scope.actorName || scope.label,
     role,
@@ -882,6 +887,39 @@ async function notifyRequesterExpired(
   });
 }
 
+/** Completed approvals use the verified reviewer, independent of pending queue eligibility. */
+export const listApprovalHistory = createServerFn({ method: "POST" })
+  .validator((raw: unknown) => caller.extend({
+    storeId: z.string().max(64),
+    allBranches: z.boolean().default(false),
+    cursor: z.object({ ts: z.string().datetime({ offset: true }), id: z.string().uuid() }).nullish(),
+  }).parse(raw))
+  .handler(async ({ data }) => {
+    const who = await assertCaller(data);
+    if (!who.staffId || who.permissions["page:approvals"] === false) throw new Error("Sign in to view approval history.");
+    const across = data.allBranches && approvalAllBranchesAllowed(who);
+    const branch = who.storeId || (approvalScopeConfigured(who.permissions) && !approvalAllBranchesAllowed(who)
+      ? approvalSelectedBranch(who.permissions) : data.storeId);
+    if ((data.allBranches && !across) || (!across && (!branch ||
+      (data.storeId && data.storeId !== branch) || !approvalBranchAllowed(who, branch)))) {
+      throw new Error("Select a permitted shop to view approvals.");
+    }
+    const { readApprovalLog } = await import("./authorization.server");
+    const { approvalHistorySummary } = await import("./approval-history");
+    const log = await readApprovalLog(across ? null : branch, who.isAdmin ? null : who.staffId, data.cursor);
+    const rows = log.map(row => {
+      const store = String(row.store_id ?? "");
+      if (row.outcome !== "approved" || (!who.isAdmin && row.authorized_by !== who.staffId) ||
+          (!across && store !== branch) || (!approvalBranchAllowed(who, store) && !(across && who.isAdmin && !store))) {
+        throw new Error("Approval history scope changed. Refresh and try again.");
+      }
+      const summary = approvalHistorySummary(row);
+      return { id: String(row.id), store_id: store, created_at: String(row.created_at),
+        action_key: String(row.action_key), ...summary };
+    });
+    return { rows, admin: who.isAdmin, reviewer: who.staffId };
+  });
+
 /** The approvals queue, for anyone allowed to decide something. */
 export const listAuthorizationRequests = createServerFn({ method: "POST" })
   .validator((data: unknown) => listInput.parse(data))
@@ -890,8 +928,16 @@ export const listAuthorizationRequests = createServerFn({ method: "POST" })
       const who = await assertCaller(data);
       const { expirePendingRequests, listRequests, loadRuleRows, writeLog } =
         await import("./authorization.server");
-      const { resolveRules, canViewAuthorizationRequest } = await import("./authorization");
-      const expired = await expirePendingRequests(data.requestId);
+      const { resolveRules, canViewAuthorizationRequest, isRoutedApprover, canAuthorize, canAuthorizeEscalated } =
+        await import("./authorization");
+      const badge = data.badgeOnly === true;
+      if ((data.mineOnly || badge) && (!who.staffId || who.permissions["page:approvals"] === false)) {
+        throw new Error("Your account cannot open Approvals");
+      }
+      if (badge && (data.status !== "pending" || data.mineOnly || data.requestId || data.page)) {
+        throw new Error("Badges only cover pending assignments");
+      }
+      const expired = badge ? [] : await expirePendingRequests(data.requestId);
       await Promise.all(
         expired.map(async (request) => {
           await writeLog({
@@ -929,7 +975,7 @@ export const listAuthorizationRequests = createServerFn({ method: "POST" })
       // existing routed-recipient filter return only their assigned requests
       // instead of rejecting the whole page. No general branch is inferred
       // from an unbound caller's request-body store selection.
-      const requestedStoreId = data.allBranches ? ""
+      const requestedStoreId = data.allBranches || (badge && allApprovalBranches) ? ""
         : approvalScopeConfigured(who.permissions) && !who.storeId && !allApprovalBranches ? approvalSelectedBranch(who.permissions)
           : !who.storeId ? (allApprovalBranches ? data.storeId ?? "" : "")
             : callerStore(who, data.storeId);
@@ -937,8 +983,16 @@ export const listAuthorizationRequests = createServerFn({ method: "POST" })
       // explicitly routed rows. This lets a named cross-branch approver see
       // their ticket without granting general cross-branch browsing.
       const rulesByStore = new Map<string, ReturnType<typeof resolveRules>>();
-      const filterVisible = async (all: import("./authorization").AuthorizationRequest[]) => {
-        for (const branch of new Set(all.map(request => request.storeId))) {
+      const actor = { userId: who.id, role: who.role };
+      const filterVisible = async (rows: import("./authorization").AuthorizationRequest[]) => {
+        const all = badge ? rows.filter(r => r.status === "pending" &&
+          approvalBranchAllowed(who, r.storeId) && (allApprovalBranches || r.storeId === requestedStoreId) &&
+          Date.parse(r.expiresAt) > Date.now() && r.requestedBy.toLowerCase() !== who.id.toLowerCase() &&
+          isRoutedApprover(r, actor) && approverActionAllowed(r.actionKey, {
+            role: who.isAdmin ? "admin" : who.role, permissions: who.permissions,
+          })) : rows;
+        // Completed rows use recorded identities. No need to load today's rules for those.
+        for (const branch of new Set(all.filter(request => request.status === "pending").map(request => request.storeId))) {
           if (!rulesByStore.has(branch))
             rulesByStore.set(branch, resolveRules(await loadRuleRows(branch), branch));
         }
@@ -946,27 +1000,56 @@ export const listAuthorizationRequests = createServerFn({ method: "POST" })
           if (data.status !== "all" && r.status !== data.status) return false;
           if ((approvalScopeConfigured(who.permissions) || who.branchRestricted) && !approvalBranchAllowed(who,r.storeId)) return false;
           const sameBranch = r.storeId === requestedStoreId;
-          const branchVisible = ((data.allBranches && allApprovalBranches) || sameBranch) && approvalBranchAllowed(who,r.storeId);
+          const branchVisible = (((data.allBranches || badge) && allApprovalBranches) || sameBranch) && approvalBranchAllowed(who,r.storeId);
+          if (badge) {
+            // The role badge is branch-bound. The existing named cross-store
+            // reader keeps its own eligibility, project and device checks.
+            const rule = rulesByStore.get(r.storeId)?.[r.actionKey];
+            return branchVisible && canViewAuthorizationRequest(rule, actor, r, branchVisible) && !!rule?.isEnabled &&
+              (rule.mode === "request" || rule.mode === "either") &&
+              (canAuthorize(rule, actor) || canAuthorizeEscalated(rule, actor, r.createdAt));
+          }
+          // My requests is separate from reviewer history. Check the verified
+          // owner and branch even if the storage adapter returns extra rows.
+          if (data.mineOnly) {
+            return !!who.staffId && who.permissions["page:approvals"] !== false &&
+              branchVisible && r.requestedBy === who.staffId;
+          }
+          if (r.status !== "pending") {
+            if (!who.staffId) return false;
+            // Register follow-up is separate from paged reviewer history.
+            if (!data.page && branchVisible && r.requestedBy === who.staffId) return true;
+            if (who.permissions["page:approvals"] === false) return false;
+            if (who.isAdmin && branchVisible) return true;
+            return r.decidedBy === who.staffId && (branchVisible ||
+              (!approvalScopeConfigured(who.permissions) && !who.branchRestricted && !!r.approvalRoute && isRoutedApprover(r, { userId: who.staffId })));
+          }
           return canViewAuthorizationRequest(
             rulesByStore.get(r.storeId)?.[r.actionKey],
             { userId: who.id, role: who.role }, r, branchVisible, Date.now(),
-            data.status !== "pending" && who.canAccessAllBranches,
+            false,
           );
         });
       };
       const read = (offset: number, limit: number) => listRequests({
         allBranches: true, status: data.status, requestId: data.requestId, offset, limit,
+        ...(data.mineOnly && who.staffId ? { requestedBy: who.staffId } : {}),
+        ...(badge ? { badgeStore: requestedStoreId } : {}),
       });
       const { readApprovalPage } = await import("./approval-pagination");
-      const result = data.page
+      const result = badge
+        ? await readApprovalPage(read, filterVisible, 1, 10)
+        : data.page
         ? await readApprovalPage(read, filterVisible, data.page, data.pageSize)
         : { requests: await filterVisible(await read(0, 100)), pageInfo: undefined };
-      const visible = result.requests;
+      const visible = badge ? [] : result.requests;
       const visibleBranches = new Set(visible.map((request) => request.storeId));
       return {
         ok: true as const,
         requests: visible,
-        pageInfo: result.pageInfo,
+        pageInfo: badge ? undefined : result.pageInfo,
+        badgeOnly: badge || undefined,
+        badgeIds: badge ? result.requests.map(row => row.id) : undefined,
         namedWakeProject: namedApprovalWakeProject(),
         me: { id: who.id, role: who.role, canAccessAllBranches: allApprovalBranches, branchId: requestedStoreId },
         rules: Array.from(rulesByStore.entries())
@@ -1130,7 +1213,7 @@ export const decideAuthorizationRequest = createServerFn({ method: "POST" })
           error: latest
             ? `This request is already ${latest.status}`
             : "That request no longer exists",
-          request: latest,
+          request: (who.staffId && latest?.decidedBy === who.staffId) || (who.isAdmin && branchAllowed) ? latest : null,
         };
       }
       const decisionLogged = await writeLog({
@@ -1158,7 +1241,7 @@ export const decideAuthorizationRequest = createServerFn({ method: "POST" })
             existing.requesterDirectLimit,
           ),
           snapshot_hash: existing.snapshotHash,
-          ticket_reference: existing.snapshot?.billNo || existing.payload["bill_no"] || existing.payload["transaction"] || null,
+          ticket_reference: approvalTicketReference(existing.snapshot?.billNo, existing.payload),
           held_order_id: existing.heldOrderId,
           approval_route: existing.approvalRoute,
           escalated: usedEscalation,

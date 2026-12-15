@@ -496,7 +496,7 @@ own permission. Do not add extra financial/history reads for presentation alone.
 
 | Workflow and route | Required workflow |
 | --- | --- |
-| Inventory catalogue `/inventory` | Respect cluster catalogue and branch stock scope. Separate view/add/edit-price/edit-details/barcode/archive/restore/publish/bulk/merge/cost rights. Stock quantities in catalogue/detail remain view-only. |
+| Inventory catalogue `/inventory` | Respect cluster catalogue and branch stock scope. Separate view/add/edit-price/edit-details/barcode/archive/restore/publish/bulk/merge/cost rights. Stock quantities in catalogue/detail remain view-only. Default to a horizontally scrollable table on narrow screens. Keep responsive cards and compact table as explicit View choices. |
 | Product dialogs/import/bulk edits within Inventory | Validate identifiers, units, references, price/cost precision and permitted ownership before save. Preserve text leading zeros and original import row/column errors. Ambiguous numeric cells require correction; no silent coercion, renumbering or implicit starting stock. Preserve management-owned e-commerce fields. |
 | Other-location availability within Inventory | Show positive available stock only from eligible active same-cluster locations under the approved exception. No operating-branch switch, other-branch stock edit or cross-cluster catalogue exposure follows. |
 | Stock operations `/stock-operations` | Authorized physical counts/adjustments record scope, quantities, reasons, actor and stable movement references. Preview import/variance before posting. Follow saved negative-stock policy; commit each protected adjustment group and evidence once. |
@@ -522,6 +522,9 @@ own permission. Do not add extra financial/history reads for presentation alone.
 
 | Page and route | Required workflow |
 | --- | --- |
+| My requests `/approvals` | Filter by the verified requester and permitted branch before pagination, including withdrawn requests under Cancelled. Keep completed reviewer history restricted. Count only current eligible assignments in the approval badge and deduplicate matching notifications. |
+| Approval history `/approvals` | Keep the list inline. Open read-only Details from each approved bill within the current reviewer and branch scope. Use recorded information only. Pending, My requests and History share a scrollable table with reachable actions at narrow widths. An edited discount preview does not change checkout or grant authority. |
+| Bill history shortcut | Require the same page visibility and sales-report access as Receipts. Check reprinting separately. |
 | Pending approvals `/approvals` | Show only authorized requests/recipients, including eligible PIN sessions. Opening the queue grants no approval authority. Refresh promptly through authorized signals/reads and fallback polling. Revalidate action, requester, approver, branch, revision, limits, expiry and one-time use at decision/execution. |
 | Promotions `/promotions`, including Point Rules anchor | For selected-item sales, use the strongest active percentage for each eligible product, include the offer in Inventory, and save the charged unit price and rule ID. Maintain normal manual discount approval and sale stock posting. Offer a full-page editor and a cashier preview including coupons. Support gifts on a qualifying amount or a paid item. Keep paid lines separate from free quantities and remove the gift when eligibility ends. Fixed and uniform up-to campaigns have one percentage field. Per-item campaigns take each maximum from the workbook or the selected item’s own field. On scan, show the eligible item’s limit and the cashier’s chosen rate. Respect saved management rights, campaign dates, branches and configured stacking/limits. Preview/validate effects on new transactions; preserve saved sale evidence. Point/Membership redesign remains on hold. |
 | Coupon campaigns `/coupons` | Validate authorized campaign/claim/redemption conditions and usage limits. Prevent duplicate redemption through authoritative operation identity. Keep issuance/claim distinct from sale/payment. Preserve held Membership dependencies. |
@@ -589,3 +592,9 @@ do not run an unrelated regression campaign for a documentation-only change.
 Use isolated data for financial/security/stock tests. Track source, database
 application, deployment, installed acceptance and release separately. Publication
 and production promotion retain their explicit owner-approval requirements.
+
+### Inventory controls on desktop, tablet and phone
+
+Column searches narrow the eligible branch catalogue before pagination. Search and export use the same permitted data columns. Hide inaccessible controls and ignore stale filters after scope changes. Viewing totals, changing layout, filtering or opening a stock report never changes stock. Use the existing independently granted editors, purchasing, transfer, correction and import workflows for changes.
+
+Search all permitted fields or one specific column, combining independent criteria with Match all by default. Match any only affects search conditions. Category, stock, promotion and other advanced filters stay in force. Apply branch, role and display restrictions before searching, sorting, exporting or restoring a visit-only preset. Keep barcode text intact. A search or scan changes the view only. Never create a product or a stock movement from a search.

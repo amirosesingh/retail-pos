@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const [mode, directory] = process.argv.slice(2);
 if (!["web", "native"].includes(mode) || !directory) throw new Error("Usage: node scripts/verify-approval-build.cjs web|native <client-directory>");
-const markers = ["pos.approval-token.active.v1", "Enable soft token (TOTP)", "Your approval token"];
+const markers = ["pos.approval-token.active.v1", "Enable soft token (TOTP)", "Soft token unlock PIN"];
 const found = new Set(); let files = 0;
 function visit(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -10,7 +10,7 @@ function visit(dir) {
     if (entry.isDirectory()) visit(target);
     else if (entry.name.endsWith(".js")) {
       files++; const code = fs.readFileSync(target, "utf8");
-      for (const marker of markers) if (code.includes(marker)) found.add(marker);
+      for (const marker of markers) if (code.includes(marker) || (marker === "Soft token unlock PIN" && code.includes("Your approval token"))) found.add(marker);
     }
   }
 }

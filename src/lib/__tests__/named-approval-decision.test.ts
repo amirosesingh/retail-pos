@@ -205,3 +205,15 @@ it("saves a named-only sponsorship rule without adding roles or escalation", asy
   });
   expect(state.save).toHaveBeenCalledOnce();
 });
+
+it("records the receipt supplied by a refund request with no bill snapshot", async () => {
+  state.rule = { ...state.rule, actionKey: "refund" };
+  state.scope.permissions.can_process_refund = true;
+  state.request.actionKey = "refund";
+  state.request.payload = { sale_id: "internal", receipt_no: "0007-A", total: 10 };
+  expect(await decide()).toMatchObject({ ok: true });
+  expect(state.audit).toHaveBeenCalledWith(expect.objectContaining({
+    actionKey: "refund", outcome: "approved",
+    detail: expect.objectContaining({ ticket_reference: "0007-A" }),
+  }));
+});

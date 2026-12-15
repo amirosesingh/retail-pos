@@ -60,6 +60,6 @@ describe("switching users during sign-out", () => {
   it("wires both shared login methods behind the same teardown", () => {
     const source = readFileSync("src/lib/pos-auth.tsx", "utf8");
     expect(source.match(/await sessionTransition\.wait\(\)/g)).toHaveLength(2);
-    expect(source).toContain("sessionTransition.end(() => finishSession(reason, startedAt))");
+    expect(source).toContain("sessionTransition.end(() => finishSession(reason, startedAt, source))");
   });
 });
