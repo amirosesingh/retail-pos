@@ -322,7 +322,11 @@ function AllShops() {
               </div>}
               <details className="mt-2">
                 <summary className="cursor-pointer text-xs text-muted-foreground">Shop details · {s.store.code}</summary>
-                {showMoney && <Badge variant={s.shift ? "secondary" : "destructive"}>{s.shift ? "Current shift open" : "Current shift closed"}</Badge>}
+                {showMoney && (
+                  <Badge variant={s.shift ? "secondary" : "destructive"}>
+                    {s.shift ? "Current shift open" : "Current shift closed"}
+                  </Badge>
+                )}
               <p className="numeric mt-3 min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">
                 {showMoney && s.totals ? money(s.totals.revenue) : "—"}
               </p>

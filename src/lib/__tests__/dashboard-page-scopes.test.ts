@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Sale } from "@/core/types/pos-types";
 import type { DrawerEvent } from "@/lib/drawer-events";
 
-const fixture = vi.hoisted(() => ({ branch: "A", terminal: null as string | null, assigned: null as string | null,
+const fixture = vi.hoisted(() => ({ inventoryOnly: false, branch: "A", terminal: null as string | null, assigned: null as string | null,
   switchStores: true, cost: true, management: false, loading: false, error: "", inventoryReady: true,
   sales: [] as Sale[], drawer: [] as DrawerEvent[], boardIds: [] as string[], lifetimeIds: [] as string[], salesIds: [] as string[] }));
 const stores = [{ id: "A", code: "A", name: "Airport", groupId: "one" },
   { id: "A2", code: "A2", name: "Town", groupId: "one" }, { id: "B", code: "B", name: "Riverside", groupId: "two" }];
-vi.mock("@/lib/pos-auth", () => ({ useAuth: () => ({ ready: true, isAdmin: true,
-  user: { staffId: "test", role: "admin", storeId: fixture.assigned, permissions: {} }, terminalStoreId: fixture.terminal,
-  canSwitchStores: fixture.switchStores, can: (flag: string) => flag !== "can_view_cost_margin" || fixture.cost }) }));
+vi.mock("@/lib/pos-auth", () => ({ useAuth: () => ({ ready: true, isAdmin: !fixture.inventoryOnly,
+  user: { staffId: "test", role: fixture.inventoryOnly ? "cashier" : "admin", storeId: fixture.assigned, permissions: {} }, terminalStoreId: fixture.terminal,
+  canSwitchStores: fixture.switchStores, can: (flag: string) => fixture.inventoryOnly ? flag === "can_view_inventory" : flag !== "can_view_cost_margin" || fixture.cost }) }));
 vi.mock("@/lib/pos-store", () => ({ money: (value: number) => value.toFixed(2), stockAt: () => 0, usePos: () => ({
   ready: fixture.inventoryReady, loadPhase: fixture.inventoryReady ? "ready" : "loading", currentStore: stores.find(store => store.id === fixture.branch), stores, allStores: stores,
   state: { stores, products: [], sales: [], transfers: [], shifts: [], settings: { integrations: {} } },
@@ -53,7 +53,7 @@ import { Route as Dashboard } from "@/routes/dashboard";
 import { Route as Board } from "@/routes/analytics";
 import { Route as AllShops } from "@/routes/all-shops";
 const render = (route: { options: { component?: unknown } }) => renderToStaticMarkup(h(route.options.component as ComponentType));
-beforeEach(() => { fixture.branch = "A"; fixture.terminal = null; fixture.assigned = null; fixture.switchStores = true;
+beforeEach(() => { fixture.inventoryOnly = false; fixture.branch = "A"; fixture.terminal = null; fixture.assigned = null; fixture.switchStores = true;
   fixture.cost = true; fixture.management = false; fixture.loading = false; fixture.error = "";
   fixture.inventoryReady = true; fixture.sales = []; fixture.drawer = []; });
 
@@ -75,6 +75,16 @@ describe("dashboard page adapter scope and zero cards", () => {
     fixture.terminal = "A2"; fixture.branch = "B";
     render(Dashboard); expect(fixture.salesIds).toEqual(["A2"]);
     render(Board); expect(fixture.boardIds).toEqual(["A2"]);
+  });
+  it("renders stock but no shift, sales, charts or export for inventory-only staff", () => {
+    const admin = render(AllShops);
+    expect(admin).toContain("Current shift closed");
+    expect(admin).toContain("Export Excel");
+    fixture.inventoryOnly = true;
+    const html = render(AllShops);
+    expect(html).toContain("Stock quantities only");
+    expect(html).toContain("Airport");
+    expect(html).not.toMatch(/Current shift (open|closed)|Export Excel|Sales collected|Gross profit|bills to date|Sales performance|data-comparison-shops/);
   });
   it("defaults to all authorized clusters with zero-sales shops and respects a fixed branch", () => {
     const html = render(AllShops);
