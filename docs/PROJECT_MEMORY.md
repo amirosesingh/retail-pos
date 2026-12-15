@@ -2504,3 +2504,7 @@ The live Beta test exposed bill wording on a stock transfer with no receipt and 
 The owner confirmed that the live pages still differ from the reviewed previews. Use the latest Inventory search view and the reviewed Approvals, Receipts and Marketing screens as references, including spacing, row actions, decision and receipt detail interactions. Preserve the live navigation, operator theme, authorized controls and real scoped data. Demo fixtures and preview switches stay outside the application.
 
 The owner wants horizontal table scrolling by default on smaller screens and a Details button in approval history. Receipts is accepted as it is. Preserve the user-selectable Inventory layouts.
+
+### 15 December - Production web release scope
+
+The requested release is web v1.4.94 after passing checks. The four database changes for [#567](https://github.com/amirosesingh/retail-pos/pull/567) were verified in Production. Installer publication and the 5,000-item switch remain on hold. The post-merge dependency fix goes through Beta and its own promotion.
