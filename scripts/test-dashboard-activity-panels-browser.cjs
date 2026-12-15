@@ -261,6 +261,25 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       await page.getByRole("heading",{name:"Live dashboard · Shop A",exact:true}).waitFor();
       await page.waitForFunction(()=>window.transitions.some(row=>row[2]==="previous"));
       await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
+      if(width<1000){
+        // A touch implicitly captures the heading. When the page takes over,
+        // the child's lostpointercapture must not cancel the horizontal swipe.
+        const cdp=await page.context().newCDPSession(page);
+        const swipeTitle=async(name,dx)=>{
+          const b=await page.getByRole("heading",{name,exact:true}).boundingBox();
+          const point=i=>({x:b.x+(dx<0?200:55)+i*dx/8,y:b.y+8});
+          await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point(0)]});
+          for(let i=1;i<=8;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[point(i)]});
+          await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+        };
+        await swipeTitle("Live dashboard · Shop A",-132);
+        await title.waitFor();
+        await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
+        await swipeTitle("All shops",132);
+        await page.getByRole("heading",{name:"Live dashboard · Shop A",exact:true}).waitFor();
+        await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
+        await cdp.detach();
+      }
       await page.emulateMedia({reducedMotion:"reduce"});
       const count=await page.evaluate(()=>window.transitions.length);
       await nav.getByRole("link",{name:"Live Business Board"}).click();

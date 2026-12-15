@@ -165,6 +165,9 @@ export function useHomeMotion(path: string, index: number, count: number) {
       e.preventDefault();
     }
     function end(e: PointerEvent) {
+      // Touch starts with implicit capture on the child under the finger.
+      // Its loss bubbles when the page takes over. Only finish on our own loss.
+      if (e.type === "lostpointercapture" && e.target !== page) return;
       if (!gesture || gesture.id !== e.pointerId) return;
       const g = gesture;
       gesture = null;

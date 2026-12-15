@@ -20,6 +20,13 @@ vi.mock("react", () => ({
     }];
   },
   useMemo: (fn: () => unknown) => fn(),
+  useCallback: (fn: () => void, deps: unknown[]) => {
+    const index = fixture.cursor++;
+    const previous = fixture.states[index] as { fn: () => void; deps: unknown[] } | undefined;
+    if (previous && deps.every((value, i) => Object.is(value, previous.deps[i]))) return previous.fn;
+    fixture.states[index] = { fn, deps };
+    return fn;
+  },
   useRef: (initial: unknown) => {
     const index = fixture.cursor++;
     if (!(index in fixture.states)) fixture.states[index] = { current: initial };
@@ -115,7 +122,7 @@ describe("complete report readiness before the first effect", () => {
   it("recognizes a confirmed empty range as complete rather than reopening its loader", async () => {
     fixture.load.mockResolvedValueOnce({ rows: [], hasMore: false, cursor: null });
     await complete({ seed: [] }); remount();
-    expect(render({ seed: [] }, false)).toEqual({ sales: [], loading: false, refreshing: false, error: "" });
+    expect(render({ seed: [] }, false)).toEqual({ refresh: expect.any(Function), sales: [], loading: false, refreshing: false, error: "" });
     expect(fixture.load).toHaveBeenCalledOnce();
   });
 
@@ -161,9 +168,9 @@ describe("complete report readiness before the first effect", () => {
   });
 
   it("returns an inactive view when disabled or signed out without starting a read", () => {
-    expect(render({ enabled: false }, false)).toEqual({ sales: [], loading: false, refreshing: false, error: "" });
+    expect(render({ enabled: false }, false)).toEqual({ refresh: expect.any(Function), sales: [], loading: false, refreshing: false, error: "" });
     fixture.auth.user = null;
-    expect(render({}, false)).toEqual({ sales: [], loading: false, refreshing: false, error: "" });
+    expect(render({}, false)).toEqual({ refresh: expect.any(Function), sales: [], loading: false, refreshing: false, error: "" });
     expect(fixture.load).not.toHaveBeenCalled();
   });
 });

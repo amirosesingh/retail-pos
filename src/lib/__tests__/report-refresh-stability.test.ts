@@ -26,6 +26,13 @@ vi.mock("react", () => ({
     ];
   },
   useMemo: (fn: () => unknown) => fn(),
+  useCallback: (fn: () => void, deps: unknown[]) => {
+    const index = harness.cursor++;
+    const previous = harness.values[index] as { fn: () => void; deps: unknown[] } | undefined;
+    if (previous && deps.every((value, i) => Object.is(value, previous.deps[i]))) return previous.fn;
+    harness.values[index] = { fn, deps };
+    return fn;
+  },
   useRef: (initial: unknown) => {
     const index = harness.cursor++;
     if (!(index in harness.values)) harness.values[index] = { current: initial };
@@ -105,6 +112,16 @@ async function loaded() {
   expect(render().sales).toHaveLength(1);
 }
 describe("report refresh stability", () => {
+  it("uses the same scoped reader for manual Home refresh and preserves confirmed rows", async () => {
+    await loaded();
+    const refresh = render().refresh;
+    expect(render().refresh).toBe(refresh);
+    load.mockResolvedValueOnce({ ...page, rows: [{ ...sale, total: 82 }] });
+    refresh();
+    expect(render().sales[0].total).toBe(71);
+    await vi.waitFor(() => expect(render().sales[0].total).toBe(82));
+    expect(load).toHaveBeenCalledTimes(2);
+  });
   it.each(["online", "local"] as const)("limits %s sales reads to the Brunei day while retaining refunded bills", async mode => {
     harness.mode = mode;
     setPosTimeZone("Asia/Brunei");
