@@ -1,3 +1,11 @@
+## 15 December 2026 — Home header and refresh decisions
+
+The owner wants the preview headings without repeating page names or
+explanatory paragraphs. Keep the report date, authorized location selector
+and section titles. The Board updates in the background. Omit the manual
+Refresh and Export Excel header actions. Receipt selection retains its
+permission-gated export, including time filters.
+
 ## 15 December 2026 — Home movement and trading clock
 
 The owner wants the full-width tab slide, moving underline, graph movement

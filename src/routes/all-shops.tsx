@@ -221,18 +221,15 @@ function AllShops() {
         <HomeShortcuts onSwitch={switchTab} />
         <div className="home-frame">
         <div className="home-panel">
-        <header className="min-w-0 space-y-3">
-          <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
-            <h1 className="text-2xl font-semibold">All shops</h1>
-          </div>
-          <div>
-            <p className="text-sm text-muted-foreground page-description">
-              Sales follow your location and period. Stock and shifts are current. Stock exports stay in the operating branch’s cluster.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+        <h1 className="home-page-name">All shops</h1>
+        <header className="home-tools min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {isAdmin && <HomePeriod today={today} value={period} onChange={setPeriod}/>}
+            <HomeLocations stores={stores} picked={picked} onChange={setPicked}/>
             <ReportFilters title="All Shops filters">
+              <p className="text-xs text-muted-foreground">
+                The period applies to sales. Stock and shifts are current. Stock exports cover the operating branch’s cluster.
+              </p>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -263,12 +260,12 @@ function AllShops() {
                   Below reorder level
                 </Button>
               </div>
-            </ReportFilters>{" "}
-            {canExport && (
-              <Button variant="outline" size="sm" onClick={exportCsv}>
-                <Download className="size-4" /> Export Excel
-              </Button>
-            )}
+              {canExport && (
+                <Button variant="outline" size="sm" onClick={exportCsv}>
+                  <Download className="size-4" /> Download stock report
+                </Button>
+              )}
+            </ReportFilters>
           </div>
         </header>
 
@@ -291,7 +288,6 @@ function AllShops() {
           </p>
         )}
 
-        <HomeLocations stores={stores} picked={picked} onChange={setPicked}/>
             {isAdmin && confirmedLive && <HomeCards label="Selected-period shop totals">
               <Kpi key="collected" label="Sales collected" value={money(confirmedLive.collected)} hint={confirmedLive.bills+(confirmedLive.bills===1?" bill":" bills")}/>
               {showCostMargin && Math.abs(confirmedLive.profit) >= 0.005 && <Kpi label="Gross profit" hint={confirmedLive.revenue?(100*confirmedLive.profit/confirmedLive.revenue).toFixed(1)+"% margin":undefined} value={money(confirmedLive.profit)} info={<GrossProfitInfo revenue={confirmedLive.revenue} cost={confirmedLive.cost} profit={confirmedLive.profit} />} />}

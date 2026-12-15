@@ -1,3 +1,10 @@
+## 15 December 2026 — Home headings and automatic updates
+
+#580 reached Beta and restored hourly profit on the signed-in Business Board.
+Match the preview headings and location picker. Check automatic updates,
+denied exports and shop reset. Verify all three deployed views with the
+authorized Beta records and avoid creating transactions for layout checks.
+
 ## 15 December 2026 — Complete Home transitions and verify report hours
 
 #579 reached Beta. A signed-in comparison confirmed All Shops and the

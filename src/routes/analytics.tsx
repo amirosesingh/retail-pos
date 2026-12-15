@@ -22,7 +22,7 @@ import { branchChartColor, ANALYTICS_COLORS } from "@/lib/analytics-design";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { FolderOpen, Package, RefreshCw, X } from "lucide-react";
+import { FolderOpen, Package, X } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -37,7 +37,7 @@ import {
 } from "recharts";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
-import { StatCard, downloadReport, isoDay } from "@/platforms/web/components/pos/report-kit";
+import { StatCard, isoDay } from "@/platforms/web/components/pos/report-kit";
 import { money, usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import { AnalyticsErrorPanel } from "@/platforms/web/components/pos/AnalyticsErrorPanel";
@@ -88,7 +88,6 @@ function LiveBoard() {
   const selectedStores=useMemo(()=>homeStores(stores,picked),[stores,picked]);
   const storeIds=useMemo(()=>selectedStores.map(store=>store.id),[selectedStores]);
   const allowed = isAdmin || can("can_view_sales_reports");
-  const canExport = can("can_export_reports");
   const showCostMargin = isAdmin || can("can_view_cost_margin");
 
   const today=isoDay(new Date());
@@ -114,6 +113,7 @@ function LiveBoard() {
     queryFn: () => fetchBoard(from, to, storeIds, { includeHourlyProfit: showCostMargin }),
     enabled: allowed && !timed && storeIds.length > 0,
     meta: {
+      liveRefresh: { storeIds, salesHints: true },
       tables: [
         "sales",
         "sale_items",
@@ -204,32 +204,6 @@ function LiveBoard() {
     };
   }, [shops, filter, data]);
 
-  const exportRows = () =>
-    downloadReport("live-business-board", [
-      [
-        "Shop",
-        "Bills",
-        "Revenue",
-        ...(showCostMargin ? ["Cost", "Profit", "Margin %"] : []),
-        "Share %",
-        "Item discount",
-        "Bill discount",
-        "Coupons",
-        "Free items",
-      ],
-      ...shops.map((s) => [
-        s.name,
-        s.bills,
-        s.revenue,
-        ...(showCostMargin ? [s.cost, s.profit, s.marginPct.toFixed(1)] : []),
-        s.sharePct.toFixed(1),
-        s.itemDiscount,
-        s.billDiscount,
-        s.coupon,
-        s.focValue,
-      ]),
-    ]);
-
   const empty = !!data && shops.length === 0;
   const giveawayInfo = <FinancialBreakdown rows={[
     ["Item discounts", money(totals.itemDiscount)],
@@ -241,7 +215,7 @@ function LiveBoard() {
   const summaryCards = [
     hasMoney(collected) && <StatCard key="collected" label="Sales collected" value={money(collected)} hint="Final bill totals" />,
     showCostMargin && hasMoney(totals.profit) && <StatCard key="profit" label="Gross profit" value={money(totals.profit)} hint={`${totals.marginPct.toFixed(1)}% margin`} info={<GrossProfitInfo revenue={totals.revenue} cost={totals.cost} profit={totals.profit} marginPct={totals.marginPct} />} />,
-    hasMoney(totals.revenue) && <StatCard key="revenue" label="Net revenue before adjustments" value={money(totals.revenue)} hint={`${totals.bills} bills`} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)]]}>
+    hasMoney(totals.revenue) && <StatCard key="revenue" label="Net revenue before adjustments" value={money(totals.revenue)} hint={totals.bills + (totals.bills === 1 ? " bill" : " bills")} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)]]}>
       <p>Completed sales after discounts, excluding tax and before saved receipt adjustments. Refunded bills are excluded.</p>
       {giveawayInfo}
       <p>This summary does not contain original bill subtotals or separate tax and rounding amounts.</p>
@@ -283,33 +257,21 @@ function LiveBoard() {
         <HomeShortcuts onSwitch={switchTab} />
         <div className="home-frame">
         <div className="home-panel">
-        <header className="min-w-0 space-y-3">
-          <div>
-            <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
-              <h1 className="text-2xl font-semibold tracking-tight">Live Business Board</h1>
-            </div>
-            <p className="text-sm text-muted-foreground page-description">
-              {data?.localOnly
-                ? "This terminal’s branch — reports calculated from local SQL Server. Group-wide reports are available on the web."
-                : "All authorized company shops across clusters — categories, item drilldown and revenue share. Updates when trading data changes."}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+        <h1 className="home-page-name">Live Business Board</h1>
+        <header className="home-tools min-w-0">
+          {data?.localOnly && <p className="text-xs text-muted-foreground">This terminal shows its own branch. Open the web app for all shops.</p>}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <HomePeriod today={isoDay(new Date())} value={period} onChange={p=>{setPeriod(p);setInspect(false);setSelectedCategory(null)}}/>
-            <Button variant="outline" onClick={() => timed ? detail.refresh() : void query.refetch()}
-              disabled={timed ? !loadDetails || detail.loading || detail.refreshing : query.isFetching}>
-              <RefreshCw className={(timed ? detail.refreshing : query.isFetching) ? "size-4 animate-spin" : "size-4"} /> Refresh
-            </Button>
-            {canExport && (
-              <Button variant="outline" onClick={exportRows} disabled={!data || loading || failed}>
-                Export Excel
-              </Button>
-            )}
+            <HomeLocations stores={stores} picked={picked} onChange={ids=>{setPicked(ids);setInspect(false);setSelectedCategory(null)}}/>
           </div>
-          <HomeLocations stores={stores} picked={picked} onChange={ids=>{setPicked(ids);setInspect(false);setSelectedCategory(null)}}/>
         </header>
 
-        {loadDetails && detail.error && <p role="alert" className="text-sm text-destructive">{detail.error}</p>}
+        {loadDetails && detail.error && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+            {detail.error}
+            <Button size="sm" variant="outline" disabled={detail.refreshing} onClick={detail.refresh}>Retry</Button>
+          </div>
+        )}
         {!timed && query.isError && (
           <AnalyticsErrorPanel error={query.error} onRetry={() => void query.refetch()} />
         )}

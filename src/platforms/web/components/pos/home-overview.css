@@ -8,14 +8,30 @@
   container: home / inline-size;
   overflow-x: clip;
 }
-.home-panel > header h1 {
-  font-size: 0.91rem;
-  line-height: 1.4;
-  color: var(--muted-foreground);
-  font-weight: 500;
+.home-page-name {
+  font-size: 1.05rem;
+  font-weight: 650;
 }
-.home-panel > header .page-description {
-  font-size: 0.78rem;
+/* Keep the page heading accessible and visible when the user has one route. */
+.home-overview:has(> nav[aria-label="Home pages"] [aria-current]) .home-page-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.home-section-heading {
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+.home-tools > div > button {
+  border-radius: 999px;
+}
+.home-tools .home-period {
+  margin-right: auto;
 }
 .home-frame {
   min-width: 0;
@@ -27,7 +43,7 @@
   min-width: 0;
 }
 .home-panel > * + * {
-  margin-top: 1rem;
+  margin-top: 0.875rem;
 }
 .home-dragging {
   user-select: none;
@@ -109,7 +125,7 @@
   }
 }
 .home-overview nav[aria-label="Home pages"] {
-  gap: 1rem;
+  gap: 1.5rem;
   border: 0;
   border-bottom: 1px solid var(--border);
   background: transparent;
@@ -122,8 +138,9 @@
 .home-overview nav[aria-label="Home pages"] > * {
   border-radius: 0;
   border-bottom: 0;
-  padding: 0.55rem 0.25rem;
-  font-size: 0.84rem;
+  min-height: 41px;
+  padding: 0 2px;
+  font-size: 0.875rem;
   color: var(--muted-foreground);
   box-shadow: none;
 }
@@ -220,12 +237,6 @@
   margin-top: 0;
   overflow-wrap: anywhere;
 }
-.home-overview .home-locations:has(details[open]) details {
-  flex-basis: 100%;
-}
-.home-overview .home-locations summary::-webkit-details-marker {
-  display: none;
-}
 .home-overview .home-period,
 .home-overview .home-period button,
 .home-overview .home-locations button {
@@ -298,6 +309,11 @@
 .home-overview select {
   border-radius: 1rem;
 }
+@container home (width >= 300px) {
+  .home-overview nav[aria-label="Home pages"] {
+    touch-action: pan-y pinch-zoom;
+  }
+}
 @container home (width < 600px) {
   .home-tab-title {
     display: none;
@@ -319,13 +335,20 @@
     gap: 0.35rem;
   }
   .home-overview nav[aria-label="Home pages"] {
-    gap: 0.3rem;
+    justify-content: space-between;
+    gap: 0.625rem;
   }
   .home-overview nav[aria-label="Home pages"] > * {
-    font-size: 0.76rem;
-    flex-grow: 1;
-    justify-content: center;
-    gap: 0.28rem;
+    font-size: clamp(0.75rem, 3.9cqw, 0.8125rem);
+  }
+  .home-overview nav[aria-label="Home pages"] svg {
+    display: none;
+  }
+  .home-section-heading {
+    font-size: 0.9375rem;
+  }
+  .home-tools .home-locations {
+    margin-right: auto;
   }
   .home-overview [data-trading-chart-card] {
     width: 96cqw;

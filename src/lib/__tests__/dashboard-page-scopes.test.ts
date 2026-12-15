@@ -30,8 +30,10 @@ vi.mock("@/lib/ui-visibility", () => ({ useVisibility: () => ({ visible: () => t
 vi.mock("@/lib/page-data-cache", () => ({ PAGE_DATA_CACHE: {}, pageDataScope: () => ["scope"] }));
 vi.mock("@/core/activation/terminal-platform", () => ({ terminalRuntimePlatform: () => "web" }));
 vi.mock("@tanstack/react-router", () => ({ createFileRoute: () => (options: unknown) => ({ options }) }));
-vi.mock("@tanstack/react-query", () => ({ useQuery: (options: { queryKey: unknown[] }) => {
+vi.mock("@tanstack/react-query", () => ({ useQuery: (options: { queryKey: unknown[]; meta: { liveRefresh?: unknown } }) => {
   fixture.boardIds = String(options.queryKey[3]).split("|").filter(Boolean);
+  expect(options.meta.liveRefresh).toEqual({ salesHints: true, storeIds: expect.arrayContaining(fixture.boardIds) });
+  expect((options.meta.liveRefresh as { storeIds: string[] }).storeIds).toHaveLength(fixture.boardIds.length);
   return { isLoading: fixture.loading, isFetching: false, isError: !!fixture.error, error: new Error(fixture.error), refetch: vi.fn(),
     data: fixture.loading || fixture.error ? undefined : { storeDays: [], itemDays: [], bills: [], storeNames: {}, liveStoreIds: fixture.boardIds } };
 } }));
@@ -79,7 +81,8 @@ describe("dashboard page adapter scope and zero cards", () => {
   it("renders stock but no shift, sales, charts or export for inventory-only staff", () => {
     const admin = render(AllShops);
     expect(admin).toContain("Current shift closed");
-    expect(admin).toContain("Export Excel");
+    expect(admin).not.toContain("Export Excel");
+    expect(render(Board)).not.toMatch(/Export Excel|> Refresh</);
     fixture.inventoryOnly = true;
     const html = render(AllShops);
     expect(html).toContain("Stock quantities only");
