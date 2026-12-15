@@ -220,7 +220,7 @@ function AllShops() {
   return (
     <AppShell>
       <div className="pos-page-container home-overview">
-        <HomeShortcuts onSwitch={switchTab} />
+        <HomeShortcuts page="/all-shops" onSwitch={switchTab} />
         <div className="home-frame">
         <div className="home-panel">
         <h1 className="home-page-name">All shops</h1>

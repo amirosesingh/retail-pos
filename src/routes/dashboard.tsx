@@ -224,7 +224,7 @@ function Dashboard() {
   return (
     <AppShell>
       <div className="pos-page-container home-overview">
-        <HomeShortcuts onSwitch={switchTab} />
+        <HomeShortcuts page="/dashboard" onSwitch={switchTab} />
         <div className="home-frame">
         <div className="home-panel">
         <h1 className="home-page-name">Live dashboard · {scopeLabel}</h1>

@@ -252,7 +252,7 @@ function LiveBoard() {
   return (
     <AppShell>
       <div className="pos-page-container home-overview">
-        <HomeShortcuts onSwitch={switchTab} />
+        <HomeShortcuts page="/analytics" onSwitch={switchTab} />
         <div className="home-frame">
         <div className="home-panel">
         <h1 className="home-page-name">Live Business Board</h1>

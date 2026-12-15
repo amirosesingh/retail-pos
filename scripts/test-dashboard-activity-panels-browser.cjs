@@ -43,7 +43,8 @@ patch(value){flushSync(()=>{this.state={...this.state,...value};for(const fn of 
 const kind=new URLSearchParams(location.search).get('page');
 import{createRouter,createMemoryHistory,createRootRoute,createRoute,RouterProvider}from'@tanstack/react-router';
 const rootRoute=createRootRoute();
-const routes=[['dashboard',Dashboard],['all-shops',All],['analytics',Board]].map(([path,route])=>createRoute({getParentRoute:()=>rootRoute,path,component:route.options.component}));
+const routes=[['dashboard',Dashboard],['all-shops',All],['analytics',Board]].map(([path,route])=>createRoute({getParentRoute:()=>rootRoute,path,
+  loader:()=>window.fixture.beforePage?.(path),component:route.options.component}));
 const router=createRouter({routeTree:rootRoute.addChildren(routes),history:createMemoryHistory({initialEntries:[kind==='all'?'/all-shops':kind==='board'?'/analytics':'/dashboard']})});
 createRoot(document.getElementById('root')).render(<RouterProvider router={router}/>);
 `);
@@ -355,7 +356,19 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
         await cdp.detach();
       }
-      await clickTab("Live Business Board","Live Business Board");
+      // Hold the destination open. The router has already changed the URL,
+      // but there must still be only one current page and a moving selection.
+      await page.evaluate(()=>{window.fixture.beforePage=path=>path==="analytics"
+        ? new Promise(resolve=>{window.fixture.release=resolve}) : undefined});
+      const target=await nav.getByRole("link",{name:"Live Business Board"}).boundingBox();
+      await nav.getByRole("link",{name:"Live Business Board"}).click();
+      await page.waitForFunction(x=>window.fixture.release &&
+        Math.abs(document.querySelector(".home-ink").getBoundingClientRect().left-x)<1,target.x);
+      assert.equal(await nav.locator("[aria-current]").getAttribute("aria-label"),"Live Dashboard");
+      await page.evaluate(()=>{window.fixture.beforePage=undefined;window.fixture.release()});
+      await page.getByRole("heading",{name:"Live Business Board",exact:true}).waitFor();
+      await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
+      assert.equal(await nav.locator("[aria-current]").getAttribute("aria-label"),"Live Business Board");
       await clickTab("All Shops","All shops");
       await clickTab("Live Dashboard","Live dashboard · Shop A");
       await page.emulateMedia({reducedMotion:"reduce"});
