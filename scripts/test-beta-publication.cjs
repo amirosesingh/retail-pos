@@ -32,6 +32,19 @@ test("preflight checks beta ancestry before reading status and never publishes",
   assert.throws(() => main({ ...env, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/beta" }, () => { throw Error("must not execute"); }), /Publication requires/);
 });
 
+test("ordinary PRs skip the Mac while explicit iOS tests and release callers stay available", () => {
+  const ios = yaml.load(fs.readFileSync(".github/workflows/ios-beta-build.yml", "utf8"));
+  assert.ok(ios.on.workflow_dispatch && ios.on.workflow_call);
+  const optIn = ios.jobs.ios.steps.find(step => step.name === "Check iPhone simulator startup").if;
+  const prefix = "github.event_name == 'pull_request' && ";
+  assert.ok(optIn.startsWith(prefix));
+  assert.equal(ios.jobs.ios.if, "github.event_name != 'pull_request' || (" + optIn.slice(prefix.length) + ")");
+  for (const file of ["beta-release.yml", "platform-release.yml"]) {
+    const release = yaml.load(fs.readFileSync(".github/workflows/" + file, "utf8"));
+    assert.ok(Object.values(release.jobs).some(job => job.uses === "./.github/workflows/ios-beta-build.yml"));
+  }
+});
+
 test("every parallel check must succeed before the existing release gate passes", () => {
   const { jobs } = yaml.load(fs.readFileSync(".github/workflows/ci.yml", "utf8"));
   const gate = jobs.guardrails;
