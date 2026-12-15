@@ -8,21 +8,105 @@
   container: home / inline-size;
   overflow-x: clip;
 }
-.home-overview > header h1 {
+.home-panel > header h1 {
   font-size: 0.91rem;
   line-height: 1.4;
   color: var(--muted-foreground);
   font-weight: 500;
 }
-.home-overview > header .page-description {
+.home-panel > header .page-description {
   font-size: 0.78rem;
 }
-.home-overview > header > div:has(> nav),
-.home-overview > header > div > div:has(> nav) {
-  display: flex;
-  align-items: stretch;
-  flex-direction: column-reverse;
-  gap: 0.6rem;
+.home-frame {
+  min-width: 0;
+  overflow: clip;
+  overflow-clip-margin: 2px;
+  touch-action: pan-y pinch-zoom;
+}
+.home-panel {
+  min-width: 0;
+}
+.home-panel > * + * {
+  margin-top: 1rem;
+}
+.home-dragging {
+  user-select: none;
+  cursor: grabbing;
+}
+.home-overview nav[aria-label="Home pages"] > * {
+  position: relative;
+  user-select: none;
+}
+.home-ink {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  border-radius: 3px;
+  background: currentColor;
+  transform-origin: 0 50%;
+}
+.home-overview nav[aria-label="Home pages"] > [aria-current] {
+  outline-offset: -3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-home-motion] .home-frame {
+    view-transition-name: home-pane;
+  }
+  :root[data-home-motion] .home-ink {
+    view-transition-name: home-underline;
+  }
+  :root[data-home-motion]::view-transition {
+    pointer-events: none;
+  }
+  :root[data-home-motion]::view-transition-old(root) {
+    animation: none;
+    opacity: 0;
+  }
+  :root[data-home-motion]::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  :root[data-home-motion]::view-transition-group(home-underline),
+  :root[data-home-motion]::view-transition-group(home-pane) {
+    animation-duration: var(--home-duration, 285ms);
+    animation-timing-function: cubic-bezier(0.2, 0.76, 0.22, 1);
+  }
+  :root[data-home-motion]::view-transition-group(home-pane) {
+    overflow: clip;
+  }
+  :root[data-home-motion]::view-transition-old(home-pane),
+  :root[data-home-motion]::view-transition-new(home-pane) {
+    height: 100%;
+    object-fit: none;
+    object-position: top left;
+    mix-blend-mode: normal;
+    animation: home-arrive var(--home-duration, 285ms) cubic-bezier(0.2, 0.76, 0.22, 1) both;
+  }
+  :root[data-home-motion]::view-transition-old(home-pane) {
+    animation-name: home-depart;
+  }
+  :root[data-home-motion="next"] {
+    --home-step: calc(100% + 18px);
+  }
+  :root[data-home-motion="previous"] {
+    --home-step: calc(-100% - 18px);
+  }
+  @keyframes home-depart {
+    from {
+      transform: translate3d(var(--home-drag, 0px), 0, 0);
+    }
+    to {
+      transform: translate3d(calc(-1 * var(--home-step)), 0, 0);
+    }
+  }
+  @keyframes home-arrive {
+    from {
+      transform: translate3d(calc(var(--home-step) + var(--home-drag, 0px)), 0, 0);
+    }
+    to {
+      transform: translate3d(0, 0, 0);
+    }
+  }
 }
 .home-overview nav[aria-label="Home pages"] {
   gap: 1rem;
@@ -37,7 +121,7 @@
 }
 .home-overview nav[aria-label="Home pages"] > * {
   border-radius: 0;
-  border-bottom: 3px solid transparent;
+  border-bottom: 0;
   padding: 0.55rem 0.25rem;
   font-size: 0.84rem;
   color: var(--muted-foreground);
@@ -45,16 +129,19 @@
 }
 .home-overview nav[aria-label="Home pages"] > [aria-current] {
   color: var(--primary);
-  border-color: currentColor;
+  border-color: transparent;
   font-weight: 650;
   background: transparent;
+}
+.home-overview .home-summary-row[data-dragging] {
+  scroll-snap-type: none;
 }
 .home-overview .home-summary-row {
   display: flex;
   gap: 0.7rem;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
+  scroll-snap-type: x mandatory;
   padding: 0.125rem 0 0.3rem;
   scrollbar-width: none;
 }
@@ -63,6 +150,7 @@
   flex: 1 0 min(13.75rem, 82%);
   min-width: 0;
   scroll-snap-align: start;
+  scroll-snap-stop: always;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 1.3rem;

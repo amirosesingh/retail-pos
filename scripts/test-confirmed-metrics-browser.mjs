@@ -49,6 +49,7 @@ import{Route as AnalyticsRoute}from'@/routes/reports.analytics';
 import{TerminalWorkspaceHome}from'@/platforms/web/components/pos/TerminalWorkspaceHome';
 import{BillsReport}from'@/routes/reports.sales';
 import{Route as DashboardRoute}from'@/routes/dashboard';
+import{setPosTimeZone}from'@/lib/time-zone';setPosTimeZone('UTC');
 import{Route as BoardRoute}from'@/routes/analytics';
 const initial={auth:true,database:false,user:{staffId:'admin',permissions:{cost:true}},branch:'A',epoch:1,backend:'one',ready:false,value:9,profit:-3,range:'today',revision:0,auditScope:'audit-A',auditReady:false,error:''};
 window.fixture={...initial};function Fixture(){const[,render]=useState(0);window.update=(patch)=>{Object.assign(window.fixture,patch);render(v=>v+1)};const f=window.fixture;

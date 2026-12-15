@@ -157,12 +157,13 @@ export function HomeBills({
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p role="status" className="text-sm font-semibold">
-                {rows.length} bills · {money(rows.reduce((sum, s) => sum + s.total, 0))} collected
+                {rows.length} {rows.length === 1 ? "bill" : "bills"} ·{" "}
+                {money(rows.reduce((sum, s) => sum + s.total, 0))} collected
               </p>
               {can("can_export_reports") && (
                 <Button disabled={!rows.length} size="sm" onClick={exportBills}>
                   <Download />
-                  Export {rows.length} bills
+                  Export {rows.length} {rows.length === 1 ? "bill" : "bills"}
                 </Button>
               )}
             </div>

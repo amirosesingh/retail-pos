@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Clock3, Info, ReceiptText } from "lucide-react";
 import {
   Dialog,
@@ -87,7 +87,18 @@ export function HomeTradingPanel({
   const [focus, setFocus] = useState<string | null>(null);
   const [hoursOpen, openHours] = useState(false);
   const [billView, setBillView] = useState<BillSelection | null>(null);
-  const [direction, move] = useState(1);
+  const [slide, setSlide] = useState<{
+    from: Metric;
+    dir: number;
+    offset: number;
+    plot: ReactNode;
+  } | null>(null);
+  const livePlot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!slide) return;
+    const timeout = window.setTimeout(() => setSlide(null), 300);
+    return () => window.clearTimeout(timeout);
+  }, [slide]);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [gross, setGross] = useState(false);
   const grouped = useMemo(() => shopGroups(shops, true), [shops]);
@@ -176,10 +187,32 @@ export function HomeTradingPanel({
     if (hourly) pickHour(i);
     else pickDay(i < 0 ? null : i);
   }
-  function change(n: number) {
-    const target = charts[step + n];
-    if (!target) return;
-    move(n);
+  function dragGraph(offset: number) {
+    const el = livePlot.current;
+    if (!el || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const edge = !charts[step - Math.sign(offset)];
+    el.style.transform = "translate3d(" + offset * (edge ? 0.12 : 0.8) + "px,0,0)";
+  }
+  function change(n: number, offset = 0) {
+    const el = livePlot.current;
+    const target = n ? charts[step + n] : null;
+    const motion = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (el) el.style.transform = "";
+    if (!target) {
+      if (offset && motion)
+        el?.animate?.(
+          [
+            {
+              transform:
+                "translateX(" + offset * (charts[step - Math.sign(offset)] ? 0.8 : 0.12) + "px)",
+            },
+            { transform: "none" },
+          ],
+          { duration: 160, easing: "ease-out" },
+        );
+      return;
+    }
+    setSlide(motion ? { from: key, dir: n, offset: offset * 0.8, plot } : null);
     choose(target);
     preview(null);
     setHelp(false);
@@ -208,6 +241,23 @@ export function HomeTradingPanel({
   const count = totalFigures(active.map((i) => values[i]!)).bills;
   const full = totalFigures(active.map((i) => report.totals[i]!));
   if (!shops.length || !points.length) return null;
+  const plot = (
+    <HomePlot
+      title={title}
+      labels={captions}
+      lines={lines}
+      kind={kind}
+      index={index}
+      hourly={hourly}
+      reading={
+        stamp + ", " + measures.map((k) => labels[k] + " " + amount(k, totals[k])).join(", ")
+      }
+      onPick={selectPoint}
+      onPreview={(i, line) => preview(i === null ? null : { i, line })}
+      onSlide={change}
+      onDrag={dragGraph}
+    />
+  );
   return (
     <section
       className="home-graph"
@@ -299,21 +349,19 @@ export function HomeTradingPanel({
           ))}
       </div>
       <div className="hg-stage">
-        <div key={key} className={direction < 0 ? "hg-slide hg-back" : "hg-slide"}>
-          <HomePlot
-            title={title}
-            labels={captions}
-            lines={lines}
-            kind={kind}
-            index={index}
-            hourly={hourly}
-            reading={
-              stamp + ", " + measures.map((k) => labels[k] + " " + amount(k, totals[k])).join(", ")
-            }
-            onPick={selectPoint}
-            onPreview={(i, line) => preview(i === null ? null : { i, line })}
-            onSlide={change}
-          />
+        <div
+          className="hg-window"
+          data-direction={slide?.dir}
+          style={{ "--hg-drag": (slide?.offset ?? 0) + "px" } as React.CSSProperties}
+        >
+          {slide && slide.from !== key && (
+            <div key={slide.from} className="hg-away" inert aria-hidden>
+              {slide.plot}
+            </div>
+          )}
+          <div key={key} className="hg-slide" ref={livePlot}>
+            {plot}
+          </div>
         </div>
         {step > 0 && (
           <button

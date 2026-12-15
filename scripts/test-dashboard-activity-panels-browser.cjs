@@ -21,8 +21,7 @@ export const useAllShopsLifetime=()=>({totals:{},loading:false});
 export const useDrawerEvents=()=>useSnapshot().drawer;
 export const useSponsorshipTotals=()=>({rows:[],loading:false,error:false});
 export const useQuery=()=>{const s=useSnapshot();return{data:s.board,isLoading:s.loading,isFetching:s.loading||s.refreshing,isError:!!s.error,error:s.error?new Error(s.error):null,refetch:()=>{window.fixture.retries++}}};
-export const createFileRoute=()=>options=>({options});export const Link=({to,children,...props})=><a {...props} href={to} onClick={e=>e.preventDefault()}>{children}</a>;
-export const AppShell=({children})=><div data-fixture-shell>{children}</div>;export const HomeShortcuts=()=>null;
+export const AppShell=({children})=><div data-fixture-shell>{children}</div>;
 export const useVisibility=()=>({visible:()=>true,visibleRoute:()=>!get().hideReceipts});
 export const terminalRuntimePlatform=()=> 'web';export const localDb=()=>null;export const effectiveDatabaseMode=()=> 'online';
 export const sessionEpoch=()=>get().epoch;export const supabaseConfig=()=>({url:'https://'+get().profile+'.example.invalid'});
@@ -38,15 +37,18 @@ const drawer=id=>({id:'drawer'+id,at,storeId:id,staffName:'Cashier '+id,role:'ca
 const emptyBoard={storeDays:[],itemDays:[],bills:[],storeNames:{A:'Shop A',B:'Shop B'},liveStoreIds:['A','B']};
 const activeBoard={...emptyBoard,storeDays:[{store_id:'A',sale_day:today,sale_month:today.slice(0,7),bills:1,revenue:20,cost:5,profit:15,discount:0,foc_value:0,units:1}],
 itemDays:[{store_id:'A',sale_day:today,product_id:'p',product_name:'Fixture item',product_category:'Shoes',units:1,revenue:20,cost:5,profit:15}],bills:[{store_id:'A',created_at:at,total:20,discount_amount:0,coupon_discount:0}],hourlyRows:[{store_id:"A",hour:4,bills:1,revenue:20,cost:5,profit:15}]};
-window.fixture={listeners:new Set(),retries:0,preferenceWrites:0,documentToken:crypto.randomUUID(),bill,drawer,emptyBoard,activeBoard,
+window.fixture={setPosTimeZone,listeners:new Set(),retries:0,preferenceWrites:0,documentToken:crypto.randomUUID(),bill,drawer,emptyBoard,activeBoard,
 state:{branch:'A',ready:false,loading:true,refreshing:false,error:'',actor:'one',epoch:1,profile:'one',authReady:true,signedIn:true,terminal:null,sales:[bill('A'),bill('B')],drawer:[drawer('A'),drawer('B')],board:activeBoard},
 patch(value){flushSync(()=>{this.state={...this.state,...value};for(const fn of this.listeners)fn()})}};
 const kind=new URLSearchParams(location.search).get('page');
-const Component=kind==='all'?All.options.component:kind==='board'?Board.options.component:Dashboard.options.component;
-createRoot(document.getElementById('root')).render(<Component/>);
+import{createRouter,createMemoryHistory,createRootRoute,createRoute,RouterProvider}from'@tanstack/react-router';
+const rootRoute=createRootRoute();
+const routes=[['dashboard',Dashboard],['all-shops',All],['analytics',Board]].map(([path,route])=>createRoute({getParentRoute:()=>rootRoute,path,component:route.options.component}));
+const router=createRouter({routeTree:rootRoute.addChildren(routes),history:createMemoryHistory({initialEntries:[kind==='all'?'/all-shops':kind==='board'?'/analytics':'/dashboard']})});
+createRoot(document.getElementById('root')).render(<RouterProvider router={router}/>);
 `);
-  const names = ["@/lib/use-all-shops-lifetime", "@/lib/pos-store", "@/lib/pos-auth", "@/lib/use-report-sales", "@/lib/drawer-events", "@/lib/use-sponsorship-totals", "@tanstack/react-query", "@tanstack/react-router", "@/platforms/web/components/pos/AppShell", "./AppShell",
-    "@/platforms/web/components/pos/HomeShortcuts", "@/lib/ui-visibility", "@/core/activation/terminal-platform", "@/core/local-db/local-db", "@/core/local-db/db-mode", "./session-epoch", "./external-supabase-config", "@/integrations/supabase/external-client",
+  const names = ["@/lib/use-all-shops-lifetime", "@/lib/pos-store", "@/lib/pos-auth", "@/lib/use-report-sales", "@/lib/drawer-events", "@/lib/use-sponsorship-totals", "@tanstack/react-query", "@/platforms/web/components/pos/AppShell", "./AppShell",
+    "@/lib/ui-visibility", "@/core/activation/terminal-platform", "@/core/local-db/local-db", "@/core/local-db/db-mode", "./session-epoch", "./external-supabase-config", "@/integrations/supabase/external-client",
     "@/lib/personal-appearance", "@/lib/pos-permissions", "@/lib/audit-log", "@/lib/notify"];
   const { createServer } = await import("vite"), react = (await import("@vitejs/plugin-react")).default, tailwind = (await import("@tailwindcss/vite")).default;
   const { popupRuntimeAliases } = await import(pathToFileURL(path.join(root, "scripts/popup-runtime-aliases.mjs")).href);
@@ -56,7 +58,7 @@ createRoot(document.getElementById('root')).render(<Component/>);
     await server.listen(); const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--disable-gpu"] });
     const open = async (kind, width) => {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 1000, reducedMotion: "reduce" });
+      const page = await browser.newPage({ timezoneId:"Asia/Brunei", viewport: { width, height: 900 }, hasTouch: width < 1000, reducedMotion: "reduce" });
       page.on("pageerror", error => {console.error(error.message);errors.push(error.message)});
       await page.route("**/*", route => route.request().url().startsWith(origin) ? route.continue() : (remote.push(route.request().url()), route.abort()));
       await page.goto(`${origin}/.tmp/dashboard-activity-ui/index.html?page=${kind}`);
@@ -209,6 +211,94 @@ createRoot(document.getElementById('root')).render(<Component/>);
         await page.close();
         console.log("PASS Home graphs",kind,width);
       }
+    }
+    for (const width of [390,800,1440]) {
+      const page = await open("dashboard",width);
+      page.setDefaultTimeout(6000);
+      await patch(page,{admin:true,ready:true,loading:false});
+      const nav=page.getByRole("navigation",{name:"Home pages"});
+      const graph=page.getByRole("region",{name:"Trading graphs"});
+      await graph.waitFor();
+      await graph.getByRole("button",{name:"Line chart",exact:true}).click();
+      await page.getByRole("button",{name:/^Trading period/}).click();
+      await page.getByRole("button",{name:"7 days",exact:true}).click();
+      await page.emulateMedia({reducedMotion:"no-preference"});
+      await page.evaluate(()=>{
+        window.transitions=[];
+        document.addEventListener("animationstart",e=>{
+          if(!e.animationName.startsWith("home-"))return;
+          window.transitions.push([e.animationName,e.pseudoElement,document.documentElement.dataset.homeMotion]);
+        });
+      });
+      await nav.getByRole("link",{name:"All Shops"}).click();
+      await page.getByRole("heading",{name:"All shops",exact:true}).waitFor();
+      await page.waitForFunction(()=>window.transitions.length>=2);
+      assert.equal(await graph.getByRole("slider").getAttribute("aria-valuemax"),"7");
+      assert.equal(await graph.getByRole("button",{name:"Line chart"}).getAttribute("aria-pressed"),"true");
+      const log=await page.evaluate(()=>window.transitions);
+      assert(log.some(([n,p,d])=>n==="home-depart" && p.includes("old") && d==="next"));
+      assert(log.some(([n,p,d])=>n==="home-arrive" && p.includes("new") && d==="next"));
+      await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
+      if(width===390){
+        const cards=page.getByRole("region",{name:"Selected-period shop totals cards"});
+        await cards.scrollIntoViewIfNeeded();
+        const cardsBox=await cards.boundingBox();
+        await page.mouse.move(cardsBox.x+200,cardsBox.y+65);await page.mouse.down();
+        await page.mouse.move(cardsBox.x+115,cardsBox.y+65,{steps:6});await page.mouse.up();
+        await page.waitForFunction(()=>document.querySelector('[aria-label="Selected-period shop totals cards"]').scrollLeft>95);
+        assert.equal(await page.getByRole("heading",{name:"All shops",exact:true}).count(),1);
+      }
+      await graph.getByRole("button",{name:"Next graph"}).click();
+      await page.waitForFunction(()=>document.getAnimations().some(a=>a.animationName==="hg-out"));
+      await page.waitForFunction(()=>!document.querySelector(".hg-away"));
+      await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
+      const title=page.getByRole("heading",{name:"All shops",exact:true});
+      const box=await title.boundingBox();
+      const x=box.x+100,y=box.y+8;
+      await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+120,y,{steps:6});
+      assert(await page.locator(".home-panel").evaluate(el=>el.style.transform.includes("translate3d")),"pane follows horizontal drag before release");
+      await page.mouse.up();
+      await page.getByRole("heading",{name:"Live dashboard · Shop A",exact:true}).waitFor();
+      await page.waitForFunction(()=>window.transitions.some(row=>row[2]==="previous"));
+      await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
+      if(width<1000){
+        // A touch implicitly captures the heading. When the page takes over,
+        // the child's lostpointercapture must not cancel the horizontal swipe.
+        const cdp=await page.context().newCDPSession(page);
+        const swipeTitle=async(name,dx)=>{
+          const b=await page.getByRole("heading",{name,exact:true}).boundingBox();
+          const point=i=>({x:b.x+(dx<0?200:55)+i*dx/8,y:b.y+8});
+          await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point(0)]});
+          for(let i=1;i<=8;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[point(i)]});
+          await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+        };
+        await swipeTitle("Live dashboard · Shop A",-132);
+        await title.waitFor();
+        await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
+        await swipeTitle("All shops",132);
+        await page.getByRole("heading",{name:"Live dashboard · Shop A",exact:true}).waitFor();
+        await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
+        await cdp.detach();
+      }
+      await page.emulateMedia({reducedMotion:"reduce"});
+      const count=await page.evaluate(()=>window.transitions.length);
+      await nav.getByRole("link",{name:"Live Business Board"}).click();
+      await page.getByRole("heading",{name:"Live Business Board",exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>window.transitions.length),count);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      // Device time is UTC+8. The supplied aggregate fixture says 04:00 UTC.
+      // Use the confirmed local bill at noon, and preserve the exact date scope.
+      await page.evaluate(()=>{window.fixture.setPosTimeZone("");window.fixture.patch({sales:[window.fixture.bill("A")]})});
+      await graph.getByRole("heading",{name:"Daily sales",exact:true}).waitFor();
+      await graph.getByRole("button",{name:"Next graph"}).click();
+      await graph.getByRole("button",{name:"Next graph"}).click();
+      await graph.getByRole("button",{name:"Next graph"}).click();
+      const hour=graph.getByRole("slider",{name:"Gross profit by hour"});
+      assert.match(await hour.getAttribute("aria-valuetext"),/12pm.*Gross profit 15.00/);
+      await graph.getByRole("button",{name:"View 1 bill"}).click();
+      assert.equal(await page.getByRole("dialog").getByRole("button",{name:"12:00"}).getAttribute("aria-pressed"),"true");
+      await page.close();
+      console.log("PASS routed Home motion",width);
     }
     assert.deepEqual(errors, []); assert.deepEqual(remote, []);
     console.log("PASS mounted route activity panels; no remote requests, preference writes, document reloads or operator data.");

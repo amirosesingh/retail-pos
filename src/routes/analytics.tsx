@@ -11,11 +11,13 @@ import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
 import { dashboardPageStores } from "@/lib/dashboard-scope";
 import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
 import { comparisonShopSeries, comparisonHeaderHours } from "@/lib/shop-comparison";
+import { useHomeFilters } from "@/platforms/web/components/pos/use-home-filters";
 import { HomeShortcuts } from "@/platforms/web/components/pos/HomeShortcuts";
 import { FinancialBreakdown, GrossProfitInfo } from "@/platforms/web/components/pos/FinancialInfo";
 import { SummaryCardRail } from "@/platforms/web/components/pos/SummaryCardRail";
 import { PAGE_DATA_CACHE, pageDataScope } from "@/lib/page-data-cache";
-import { effectiveTimeZone } from "@/lib/time-zone";
+import { effectiveTimeZone, posTimeZone, shiftCalendarDay } from "@/lib/time-zone";
+import { effectiveDatabaseMode } from "@/core/local-db/db-mode";
 import { branchChartColor, ANALYTICS_COLORS } from "@/lib/analytics-design";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
@@ -72,7 +74,6 @@ export const Route = createFileRoute("/analytics")({
 });
 
 
-const shift = (days: number) => isoDay(new Date(Date.now() - days * 86_400_000));
 const hasMoney = (value: number) => Number.isFinite(value) && Math.abs(value) >= 0.005;
 
 function LiveBoard() {
@@ -83,18 +84,24 @@ function LiveBoard() {
   [directoryStores, terminalStoreId, user?.storeId, currentStore.id, canSwitchStores]);
   const allStores = stores;
   const shopColors = useMemo(() => new Map(comparisonShopSeries(allStores).map(shop => [shop.id, shop.color])), [allStores]);
-  const [picked,setPicked]=useState<string[]>([]);
+  const {picked,setPicked,selectedPeriod,setPeriod,controls,switchTab}=useHomeFilters("/analytics",currentStore.id);
   const selectedStores=useMemo(()=>homeStores(stores,picked),[stores,picked]);
   const storeIds=useMemo(()=>selectedStores.map(store=>store.id),[selectedStores]);
   const allowed = isAdmin || can("can_view_sales_reports");
   const canExport = can("can_export_reports");
   const showCostMargin = isAdmin || can("can_view_cost_margin");
 
-  const [period,setPeriod]=useState(()=>fullDays(shift(29),isoDay(new Date())));
+  const today=isoDay(new Date());
+  const period=useMemo(()=>selectedPeriod??fullDays(shiftCalendarDay(today,-29),today),[selectedPeriod,today]);
   const {from,to}=period;
-  const timed=!wholeDays(period);
-  const [inspect,setInspect]=useState(false);
+  // The hosted aggregate reader uses UTC when Region & time follows the device.
+  // In a different zone use the existing bounded custom-time reader for the
+  // entire board. Never shift pre-aggregated hours across dates or DST.
   const allowDetails=allowed && !!visibleRoute?.("/receipts");
+  const deviceClock = !!user && allowDetails && showCostMargin && !posTimeZone() &&
+    effectiveTimeZone() !== "UTC" && effectiveDatabaseMode() !== "local";
+  const timed = deviceClock || !wholeDays(period);
+  const [inspect,setInspect]=useState(false);
   const loadDetails=allowed && (timed || (allowDetails && inspect)) && storeIds.length>0;
   const detail=useReportSales(state.sales,storeIds,from,to,loadDetails);
   const selectedBills=useMemo(()=>withinPeriod(detail.sales,period).filter(s=>!s.refunded),[detail.sales,period]);
@@ -273,11 +280,13 @@ function LiveBoard() {
   return (
     <AppShell>
       <div className="pos-page-container home-overview">
+        <HomeShortcuts onSwitch={switchTab} />
+        <div className="home-frame">
+        <div className="home-panel">
         <header className="min-w-0 space-y-3">
           <div>
             <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
               <h1 className="text-2xl font-semibold tracking-tight">Live Business Board</h1>
-              <HomeShortcuts />
             </div>
             <p className="text-sm text-muted-foreground page-description">
               {data?.localOnly
@@ -287,9 +296,10 @@ function LiveBoard() {
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
             <HomePeriod today={isoDay(new Date())} value={period} onChange={p=>{setPeriod(p);setInspect(false);setSelectedCategory(null)}}/>
-            {!timed && <Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}>
-              <RefreshCw className={query.isFetching?"size-4 animate-spin":"size-4"} /> Refresh
-            </Button>}
+            <Button variant="outline" onClick={() => timed ? detail.refresh() : void query.refetch()}
+              disabled={timed ? !loadDetails || detail.loading || detail.refreshing : query.isFetching}>
+              <RefreshCw className={(timed ? detail.refreshing : query.isFetching) ? "size-4 animate-spin" : "size-4"} /> Refresh
+            </Button>
             {canExport && (
               <Button variant="outline" onClick={exportRows} disabled={!data || loading || failed}>
                 Export Excel
@@ -482,7 +492,7 @@ function LiveBoard() {
 
           </details>
         )}
-            {graphFrame && <ShopComparisonCharts rows={graphFrame.board.storeDays} collections={graphFrame.board.bills} directory={allStores}
+            {graphFrame && <ShopComparisonCharts controls={controls} rows={graphFrame.board.storeDays} collections={graphFrame.board.bills} directory={allStores}
               home={{period,stores:allStores,receipts:allowDetails&&complete?selectedBills:undefined,
                 loadReceipts:allowDetails?()=>setInspect(true):undefined,receiptError:detail.error||undefined}}
               selectedIds={filter ? [...filter] : storeIds} showProfit={showCostMargin}
@@ -510,6 +520,8 @@ function LiveBoard() {
               </TradingChartCard>}
             </ShopComparisonCharts>}
 
+        </div>
+        </div>
       </div>
     </AppShell>
   );
