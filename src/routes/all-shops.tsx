@@ -1,6 +1,7 @@
 import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
 import { periodLabel } from "@/lib/home-trading";
 import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
+import { HomeCardBreakdown } from "@/platforms/web/components/pos/HomeCardBreakdown";
 import { HomeCards, HomeLocations } from "@/platforms/web/components/pos/HomeCards";
 import { fullDays, homeStores, storeGroups, withinPeriod } from "@/lib/home-trading";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
@@ -288,33 +289,49 @@ function AllShops() {
           </p>
         )}
 
-            {isAdmin && confirmedLive && <HomeCards label="Selected-period shop totals">
+            {isAdmin && confirmedLive && <HomeCards label="Selected-period shop totals" key={graphAuthority}
+              detail={title=>title==="Sales collected" || title==="Bills" ?
+                <HomeCardBreakdown sales={confirmedLive.feed} period={periodLabel(period)} net={confirmedLive.revenue}/> : null}>
               <Kpi key="collected" label="Sales collected" value={money(confirmedLive.collected)} hint={confirmedLive.bills+(confirmedLive.bills===1?" bill":" bills")}/>
               {showCostMargin && Math.abs(confirmedLive.profit) >= 0.005 && <Kpi label="Gross profit" hint={confirmedLive.revenue?(100*confirmedLive.profit/confirmedLive.revenue).toFixed(1)+"% margin":undefined} value={money(confirmedLive.profit)} info={<GrossProfitInfo revenue={confirmedLive.revenue} cost={confirmedLive.cost} profit={confirmedLive.profit} />} />}
               {Math.abs(confirmedLive.revenue) >= 0.005 && <Kpi label="Net sales" hint={periodLabel(period)} value={money(confirmedLive.revenue)} info={<SalesTotalInfo totals={confirmedLive.totals} adjustmentLabel={receiptAdjustmentLabel(confirmedLive.feed)} />} />}
               {confirmedLive.bills > 0 && <Kpi label="Bills" value={<HomeBills key={JSON.stringify(period)} sales={confirmedLive.feed} inline label={periodLabel(period)} trigger={String(confirmedLive.bills)}/>} />}
               {Math.abs(confirmedLive.basket) >= 0.005 && <Kpi label="Average basket · net sales" value={money(confirmedLive.basket)} info={<FinancialBreakdown rows={[["Net sales", money(confirmedLive.revenue)], ["Completed bills", String(confirmedLive.bills)], ["Average basket", money(confirmedLive.basket)]]}><p>Net sales ÷ completed bills for the selected dates.</p></FinancialBreakdown>} />}
             </HomeCards>}
-        {confirmedLive && storeGroups(totalStores).length>1 && <HomeCards label="Cluster collections" location>
+        {confirmedLive && storeGroups(totalStores).length>1 && <HomeCards label="Cluster collections" key={"clusters"+graphAuthority} location
+          detail={id=>{
+            const group=storeGroups(totalStores).find(g=>g.id===id);
+            if(!group)return null;
+            const ids=group.stores.map(store=>store.id);
+            return <HomeCardBreakdown ids={ids} cluster sales={confirmedLive.feed} period={periodLabel(period)}
+              focus={ids.length<totalStores.length ? ()=>setPicked(ids) : undefined}/>;
+          }}>
           {storeGroups(totalStores).map(group=>{
             const totals=group.stores.reduce((sum,store)=>{
               const row=locationSales.get(canonicalBranchId(store.id));
               return {bills:sum.bills+(row?.bills??0),collected:sum.collected+(row?.collected??0)};
             },{bills:0,collected:0});
-            return <div key={group.id} aria-label={group.label} className="rounded-xl border bg-card p-4">
+            return <div key={group.id} data-home-id={group.id} aria-label={group.label} className="rounded-xl border bg-card p-4">
               <p className="text-sm text-muted-foreground">{group.label}</p>
               <b className="numeric text-xl">{money(totals.collected)}</b>
               <p className="text-xs text-muted-foreground">{group.stores.length} {group.stores.length===1?"shop":"shops"} · {totals.bills} {totals.bills===1?"bill":"bills"} · {periodLabel(period)}</p>
             </div>
           })}
         </HomeCards>}
-        {confirmedShops && <HomeCards label="Shop summaries" location description={storeGroups(totalStores).length===1 && storeGroups(totalStores)[0]?.stores.length===totalStores.length?storeGroups(totalStores)[0]?.label+" · "+totalStores.length+" shops":undefined}>
+        {confirmedShops && <HomeCards label="Shop summaries" location key={"shops"+graphAuthority}
+          detail={!confirmedLive ? undefined : id=>{
+            const values=comparisonFinancial.find(v=>sameBranchId(v.id,id));
+            return <HomeCardBreakdown period={periodLabel(period)} ids={[id]} sales={confirmedLive.feed}
+              net={values?.revenue} profit={showCostMargin ? values?.profit : undefined}
+              focus={totalStores.length>1 ? ()=>setPicked([id]) : undefined}/>;
+          }}
+          description={storeGroups(totalStores).length===1 && storeGroups(totalStores)[0]?.stores.length===totalStores.length?storeGroups(totalStores)[0]?.label+" · "+totalStores.length+" shops":undefined}>
           {confirmedShops.map((s) => (
-            <div key={s.store.id} aria-label={s.store.name} className="min-w-0 rounded-lg border border-border bg-card p-4 [overflow-wrap:anywhere]">
+            <div key={s.store.id} data-home-id={s.store.id} aria-label={s.store.name} className="min-w-0 rounded-lg border border-border bg-card p-4 [overflow-wrap:anywhere]">
               <p className="truncate text-sm font-medium">{s.store.name}</p>
               {confirmedLive && <div className="mt-2">
                 <b className="numeric text-xl">{money(locationSales.get(canonicalBranchId(s.store.id))?.collected??0)}</b>
-                <p className="mt-1 text-xs text-muted-foreground">{locationSales.get(canonicalBranchId(s.store.id))?.bills??0} bills
+                <p className="mt-1 text-xs text-muted-foreground">{(locationSales.get(canonicalBranchId(s.store.id))?.bills??0)===1?"1 bill":(locationSales.get(canonicalBranchId(s.store.id))?.bills??0)+" bills"}
                   {showCostMargin && <> · {money(profitsByShop.get(canonicalBranchId(s.store.id))??0)} profit</>}
                 </p>
               </div>}

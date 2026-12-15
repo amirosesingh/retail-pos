@@ -98,24 +98,40 @@ export function HomeCards({
   children,
   location = false,
   description,
+  detail,
+  onDetail,
 }: {
   label: string;
   children: ReactNode;
   location?: boolean;
   description?: string;
+  detail?: (id: string) => ReactNode;
+  onDetail?: (id: string) => void;
 }) {
+  const [expanded, expand] = useState<string | null>(null);
   const order = useOrder(label);
   const folded = order.hidden.includes("$summary");
   const heading = label.startsWith("Stock · ") ? "Inventory position" : (captions[label] ?? label);
   const cards = Children.toArray(children)
     .flatMap((node, index) => {
-      if (!isValidElement<{ label?: string; "aria-label"?: string }>(node)) return [];
+      if (
+        !isValidElement<{
+          label?: string;
+          "aria-label"?: string;
+          "data-home-id"?: string;
+          info?: ReactNode;
+        }>(node)
+      )
+        return [];
       const title = node.props.label ?? node.props["aria-label"] ?? "Card " + (index + 1);
-      return [{ node, title, id: String(node.key ?? title) }];
+      const item = node.props["data-home-id"] ?? title;
+      const extra = node.props["data-home-id"] && detail ? true : detail?.(item);
+      return [{ node, title, id: String(node.key ?? title), item, info: node.props.info, extra }];
     })
     .sort((a, b) => order.rank(a.id) - order.rank(b.id));
   if (!cards.length) return null;
   const shown = cards.filter((card) => !order.hidden.includes(card.id));
+  const chosen = !folded && shown.find((card) => card.id === expanded && (card.info || card.extra));
   return (
     <section className="min-w-0 space-y-2" aria-label={label}>
       <div className="flex items-center gap-1">
@@ -180,7 +196,7 @@ export function HomeCards({
       </div>
       {folded ? null : shown.length ? (
         <SwipeRow snap className="home-summary-row" label={label + " cards"}>
-          {shown.map(({ node, id, title }) => {
+          {shown.map(({ node, id, title, item, info, extra }) => {
             const Icon = location ? ShopIcon : tileIcon(title);
             return (
               <div
@@ -199,6 +215,18 @@ export function HomeCards({
               >
                 <Icon aria-hidden="true" className="home-tile-icon" />
                 {node}
+                {(info || extra) && (
+                  <button
+                    type="button"
+                    className="home-detail-toggle"
+                    aria-label={"Details · " + title}
+                    aria-expanded={id === expanded}
+                    onClick={() => {
+                      if (id !== expanded && extra) onDetail?.(item);
+                      expand(id === expanded ? null : id);
+                    }}
+                  />
+                )}
                 {location && (
                   <div className="home-pin">
                     <PinButton
@@ -216,6 +244,18 @@ export function HomeCards({
         <Button variant="outline" onClick={order.reset}>
           Show all cards
         </Button>
+      )}
+      {chosen && (
+        <section className="home-card-detail" aria-label={chosen.title + " details"}>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="min-w-0 break-words text-sm font-semibold">{chosen.title}</h3>
+            <Button variant="ghost" className="rounded-full" size="sm" onClick={() => expand(null)}>
+              Close details
+            </Button>
+          </div>
+          {chosen.info}
+          {chosen.extra === true ? detail?.(chosen.item) : chosen.extra}
+        </section>
       )}
     </section>
   );
@@ -301,7 +341,11 @@ export function HomeLocations({
             size="sm"
             className="min-w-0 max-w-full rounded-full"
             aria-label={"Shops and clusters · " + label}
-            title={(!picked.length ? "All authorized company shops across clusters" : label) + " · " + count}
+            title={
+              (!picked.length ? "All authorized company shops across clusters" : label) +
+              " · " +
+              count
+            }
           >
             <ShopIcon className="size-4" />
             <span className="truncate">{label}</span>
