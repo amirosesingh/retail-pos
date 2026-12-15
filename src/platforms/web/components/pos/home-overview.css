@@ -143,6 +143,9 @@
 .home-overview .home-locations button {
   border-radius: 999px;
 }
+.home-tab-short {
+  display: none;
+}
 .home-overview .home-period {
   gap: 0.4rem;
 }
@@ -208,11 +211,32 @@
   border-radius: 1rem;
 }
 @container home (width < 600px) {
+  .home-tab-title {
+    display: none;
+  }
+  .home-tab-short {
+    display: inline;
+  }
+  .home-overview .home-period {
+    width: 100%;
+    margin-block: 0.2rem 0.7rem;
+  }
+  .home-overview .home-period > div {
+    flex: 1 1 0;
+    gap: 0.2rem;
+  }
+  .home-overview .home-period > div > button[aria-haspopup] {
+    flex: 1 1 0;
+    padding-inline: 0.6rem;
+    gap: 0.35rem;
+  }
   .home-overview nav[aria-label="Home pages"] {
-    gap: 0.55rem;
+    gap: 0.3rem;
   }
   .home-overview nav[aria-label="Home pages"] > * {
     font-size: 0.76rem;
+    flex-grow: 1;
+    justify-content: center;
     gap: 0.28rem;
   }
   .home-overview [data-trading-chart-card] {

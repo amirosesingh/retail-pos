@@ -15,14 +15,15 @@ const stores=[{id:'A',code:'A',name:'Shop A',groupId:'one',active:true},{id:'B',
 const settings={receipt:{},tax:{},integrations:{},visibility:{hidden:{}}};
 export const money=value=>Number(value).toFixed(2);export const stockAt=()=>0;
 export const usePos=()=>{const s=useSnapshot();return{ready:s.ready,loadPhase:s.ready?'ready':'loading',currentStore:stores.find(x=>x.id===s.branch),stores,allStores:stores,state:{stores,products:[],members:[],sales:s.sales,transfers:[],shifts:[],settings}}};export const usePosOptional=usePos;
-export const useAuth=()=>{const s=useSnapshot();return{ready:s.authReady,isAdmin:false,user:s.signedIn?{staffId:s.actor,name:'Fixture',role:'cashier',permissions:{can_view_sales_reports:true}}:null,terminalStoreId:s.terminal,canSwitchStores:!s.terminal,can:flag=>['can_view_sales_reports','can_view_inventory'].includes(flag)}};export const useAuthOptional=useAuth;
+export const useAuth=()=>{const s=useSnapshot();return{ready:s.authReady,isAdmin:!!s.admin,user:s.signedIn?{staffId:s.actor,name:'Fixture',role:'cashier',permissions:{can_view_sales_reports:true}}:null,terminalStoreId:s.terminal,canSwitchStores:!s.terminal,can:flag=>!!s.admin||['can_view_sales_reports','can_view_inventory'].includes(flag)}};export const useAuthOptional=useAuth;
 export const useReportSales=(_seed,ids)=>{const s=useSnapshot();return{sales:s.sales.filter(x=>ids.includes(x.storeId)),loading:s.loading,refreshing:s.refreshing,error:s.error}};
+export const useAllShopsLifetime=()=>({totals:{},loading:false});
 export const useDrawerEvents=()=>useSnapshot().drawer;
 export const useSponsorshipTotals=()=>({rows:[],loading:false,error:false});
 export const useQuery=()=>{const s=useSnapshot();return{data:s.board,isLoading:s.loading,isFetching:s.loading||s.refreshing,isError:!!s.error,error:s.error?new Error(s.error):null,refetch:()=>{window.fixture.retries++}}};
 export const createFileRoute=()=>options=>({options});export const Link=({to,children,...props})=><a {...props} href={to} onClick={e=>e.preventDefault()}>{children}</a>;
 export const AppShell=({children})=><div data-fixture-shell>{children}</div>;export const HomeShortcuts=()=>null;
-export const useVisibility=()=>({visible:()=>true,visibleRoute:()=>true});
+export const useVisibility=()=>({visible:()=>true,visibleRoute:()=>!get().hideReceipts});
 export const terminalRuntimePlatform=()=> 'web';export const localDb=()=>null;export const effectiveDatabaseMode=()=> 'online';
 export const sessionEpoch=()=>get().epoch;export const supabaseConfig=()=>({url:'https://'+get().profile+'.example.invalid'});
 export const supabaseExternal={from:()=>{throw new Error('Unexpected database read in fixture')}};
@@ -30,20 +31,21 @@ const profile={tableViews:{}};export const usePersonalAppearance=()=>({profile,e
 export const useUserPermissions=()=>({requirePermission:async()=>false});export const logger={log:()=>{}};export const notifyError=()=>{};
 `);
   fs.writeFileSync(path.join(dir, "main.tsx"), `
-import React from'react';import{createRoot}from'react-dom/client';import{flushSync}from'react-dom';import{Route as Dashboard}from'@/routes/dashboard';import{Route as Board}from'@/routes/analytics';import{setPosTimeZone}from'@/lib/time-zone';import'@/styles.css';
+import React from'react';import{createRoot}from'react-dom/client';import{flushSync}from'react-dom';import{Route as Dashboard}from'@/routes/dashboard';import{Route as Board}from'@/routes/analytics';import{setPosTimeZone}from'@/lib/time-zone';import'@/styles.css';import{Route as All}from'@/routes/all-shops';import'@/platforms/web/components/pos/home-overview.css';
 setPosTimeZone('UTC');const today=new Date().toISOString().slice(0,10),at=today+'T04:00:00Z';
 const bill=id=>({id:'sale'+id,receiptNo:'TEST-'+id,shiftId:'shift'+id,storeId:id,storeName:'Shop '+id,createdAt:at,cashier:'Cashier '+id,method:'split',memberId:null,pointsEarned:0,subtotal:20,discount:0,total:20,tax:0,roundingAdjustment:0,paid:20,change:0,lines:[{productId:'p',name:'Fixture item',qty:1,price:20,cost:5}],payments:[{id:'p1'+id,method:'cash',amount:10},{id:'p2'+id,method:'card',amount:10}],refunded:false});
 const drawer=id=>({id:'drawer'+id,at,storeId:id,staffName:'Cashier '+id,role:'cashier',reason:'Count drawer '+id,note:'Synthetic event',approvedBy:'Fixture supervisor'});
 const emptyBoard={storeDays:[],itemDays:[],bills:[],storeNames:{A:'Shop A',B:'Shop B'},liveStoreIds:['A','B']};
 const activeBoard={...emptyBoard,storeDays:[{store_id:'A',sale_day:today,sale_month:today.slice(0,7),bills:1,revenue:20,cost:5,profit:15,discount:0,foc_value:0,units:1}],
-itemDays:[{store_id:'A',sale_day:today,product_id:'p',product_name:'Fixture item',product_category:'Shoes',units:1,revenue:20,cost:5,profit:15}],bills:[{store_id:'A',created_at:at,total:20,discount_amount:0,coupon_discount:0}],hourlyRows:[]};
+itemDays:[{store_id:'A',sale_day:today,product_id:'p',product_name:'Fixture item',product_category:'Shoes',units:1,revenue:20,cost:5,profit:15}],bills:[{store_id:'A',created_at:at,total:20,discount_amount:0,coupon_discount:0}],hourlyRows:[{store_id:"A",hour:4,bills:1,revenue:20,cost:5,profit:15}]};
 window.fixture={listeners:new Set(),retries:0,preferenceWrites:0,documentToken:crypto.randomUUID(),bill,drawer,emptyBoard,activeBoard,
 state:{branch:'A',ready:false,loading:true,refreshing:false,error:'',actor:'one',epoch:1,profile:'one',authReady:true,signedIn:true,terminal:null,sales:[bill('A'),bill('B')],drawer:[drawer('A'),drawer('B')],board:activeBoard},
 patch(value){flushSync(()=>{this.state={...this.state,...value};for(const fn of this.listeners)fn()})}};
-const Component=new URLSearchParams(location.search).get('page')==='board'?Board.options.component:Dashboard.options.component;
+const kind=new URLSearchParams(location.search).get('page');
+const Component=kind==='all'?All.options.component:kind==='board'?Board.options.component:Dashboard.options.component;
 createRoot(document.getElementById('root')).render(<Component/>);
 `);
-  const names = ["@/lib/pos-store", "@/lib/pos-auth", "@/lib/use-report-sales", "@/lib/drawer-events", "@/lib/use-sponsorship-totals", "@tanstack/react-query", "@tanstack/react-router", "@/platforms/web/components/pos/AppShell", "./AppShell",
+  const names = ["@/lib/use-all-shops-lifetime", "@/lib/pos-store", "@/lib/pos-auth", "@/lib/use-report-sales", "@/lib/drawer-events", "@/lib/use-sponsorship-totals", "@tanstack/react-query", "@tanstack/react-router", "@/platforms/web/components/pos/AppShell", "./AppShell",
     "@/platforms/web/components/pos/HomeShortcuts", "@/lib/ui-visibility", "@/core/activation/terminal-platform", "@/core/local-db/local-db", "@/core/local-db/db-mode", "./session-epoch", "./external-supabase-config", "@/integrations/supabase/external-client",
     "@/lib/personal-appearance", "@/lib/pos-permissions", "@/lib/audit-log", "@/lib/notify"];
   const { createServer } = await import("vite"), react = (await import("@vitejs/plugin-react")).default, tailwind = (await import("@tailwindcss/vite")).default;
@@ -54,8 +56,8 @@ createRoot(document.getElementById('root')).render(<Component/>);
     await server.listen(); const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--disable-gpu"] });
     const open = async (kind, width) => {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-      page.on("pageerror", error => errors.push(error.message));
+      const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 1000, reducedMotion: "reduce" });
+      page.on("pageerror", error => {console.error(error.message);errors.push(error.message)});
       await page.route("**/*", route => route.request().url().startsWith(origin) ? route.continue() : (remote.push(route.request().url()), route.abort()));
       await page.goto(`${origin}/.tmp/dashboard-activity-ui/index.html?page=${kind}`);
       await page.waitForFunction(() => Boolean(window.fixture)); return page;
@@ -69,6 +71,12 @@ createRoot(document.getElementById('root')).render(<Component/>);
       await patch(page, { ready: true, loading: false, sales: [], drawer: [] }); await absent(page);
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.evaluate(() => window.fixture.patch({ sales: [window.fixture.bill('A'), window.fixture.bill('B')], drawer: [window.fixture.drawer('A'), window.fixture.drawer('B')] }));
+      const revealActivity = async () => {
+        const activity=page.getByText("Today’s activity",{exact:true});
+        await activity.waitFor();
+        if (!await activity.evaluate(node=>node.parentElement.open)) await activity.click();
+      };
+      await revealActivity();
       for (const name of titles) await page.getByRole("heading", { name, exact: true }).waitFor();
       const reveal = await page.getByRole("heading", { name: titles[0], exact: true }).locator("xpath=ancestor::section[1]").evaluate(node => getComputedStyle(node).animationName);
       assert.notEqual(reveal, "none", "positive activity should use the existing reveal animation");
@@ -92,11 +100,12 @@ createRoot(document.getElementById('root')).render(<Component/>);
       assert.equal(await page.getByRole("heading", { name: titles[1], exact: true }).count(), 0);
       await patch(page, { error: "", sales: [], drawer: [] }); await absent(page);
       await page.evaluate(() => window.fixture.patch({ sales: [window.fixture.bill('A')], drawer: [window.fixture.drawer('A')] }));
+      await revealActivity();
       await page.getByRole("button", { name: "Open bill TEST-A", exact: true }).click();
       await page.getByRole("dialog", { name: "Bill TEST-A", exact: true }).waitFor();
       await page.evaluate(() => window.fixture.patch({ branch: 'B', ready: false, loading: true, sales: [window.fixture.bill('A'),window.fixture.bill('B')], drawer: [window.fixture.drawer('A'),window.fixture.drawer('B')] }));
       await absent(page); assert.equal(await page.getByRole("dialog").count(), 0, "old receipt popup survived scope departure");
-      await patch(page, { ready: true, loading: false }); for (const name of titles) await page.getByRole("heading", { name, exact: true }).waitFor();
+      await patch(page, { ready: true, loading: false }); await revealActivity(); for (const name of titles) await page.getByRole("heading", { name, exact: true }).waitFor();
       assert.equal(await page.getByText("Count drawer A", { exact: true }).count(), 0); assert.equal(await page.getByRole("button", { name: "Open bill TEST-A", exact: true }).count(), 0);
       await page.evaluate(() => window.fixture.patch({ actor:'two',epoch:2,ready:false,loading:true })); await absent(page);
       await page.evaluate(() => window.fixture.patch({ ready:true,loading:false,terminal:'A',branch:'B',sales:[window.fixture.bill('B')],drawer:[window.fixture.drawer('B')] })); await absent(page);
@@ -108,7 +117,7 @@ createRoot(document.getElementById('root')).render(<Component/>);
       const categoryTitles = ["Top categories — all shops combined", "Top categories per shop"];
       const emptyCategories = async () => { for (const name of categoryTitles) assert.equal(await board.getByRole("heading", { name, exact: true }).count(), 0); };
       await emptyCategories(); await board.evaluate(() => window.fixture.patch({ ready: true, loading: false, board: window.fixture.emptyBoard })); await emptyCategories();
-      await board.evaluate(() => window.fixture.patch({ board: window.fixture.activeBoard })); for (const name of categoryTitles) await board.getByRole("heading", { name, exact: true }).waitFor();
+      await board.evaluate(() => window.fixture.patch({ board: window.fixture.activeBoard })); await board.getByText("Category performance",{exact:true}).click(); for (const name of categoryTitles) await board.getByRole("heading", { name, exact: true }).waitFor();
       assert.equal(await board.getByText("No category sales", { exact: true }).count(), 0);
       await board.getByRole("button", { name: /Shoes.*item/ }).first().click(); await board.getByRole("heading", { name: "Items in Shoes", exact: true }).waitFor();
       await board.screenshot({ path: path.join(dir, `board-category-activity-${width}.png`), fullPage: true });
@@ -118,6 +127,88 @@ createRoot(document.getElementById('root')).render(<Component/>);
       await board.evaluate(() => window.fixture.patch({ error: '',board: window.fixture.emptyBoard })); await emptyCategories(); assert.equal(await board.getByRole("heading", { name: "Items in Shoes", exact: true }).count(), 0);
       assert.equal(await board.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await board.close();
       console.log(`PASS ${width}px mounted Dashboard/Board: unknown/empty hiding, live arrival/departure, scoped snapshots, truthful errors, receipt/columns actions and native branch lock`);
+    }
+    for (const width of [390, 800, 1440]) {
+      for (const kind of ["dashboard", "all", "board"]) {
+        const page = await open(kind, width);
+        page.setDefaultTimeout(5000);
+        await patch(page, { ready:true, loading:false, admin:true });
+        const graph = page.getByRole("region", {name:"Trading graphs"});
+        const button = name => graph.getByRole("button",{name,exact:true});
+        const slider = graph.getByRole("slider");
+        await graph.getByRole("heading",{name:"Daily sales",exact:true}).waitFor();
+        assert.equal(await button("Previous graph").count(), 0);
+        assert.equal(await slider.getAttribute("aria-valuemax"),"30");
+        await slider.press("End");
+        await graph.locator('rect[data-index="29"]').first().waitFor({state:"attached"});
+        await graph.screenshot({path:path.join(dir,kind+"-graph-"+width+".png")});
+        assert.equal(await graph.evaluate(el=>el.scrollWidth>el.clientWidth+1),false,kind+" "+width);
+        if (kind==="all") {
+          const bars = await graph.locator('rect[data-index="29"]').evaluateAll(nodes=>nodes.map(n=>[n.x.baseVal.value,n.width.baseVal.value,n.getAttribute("fill")]));
+          assert.equal(bars.length,2);
+          assert(bars[0][0]+bars[0][1]<=bars[1][0]); assert.notEqual(bars[0][2],bars[1][2]);
+          await button("By cluster").click();
+          assert.equal(await graph.locator("tbody tr").count(),2);
+          await button("By shop").click(); await button("Shop A").click();
+          assert.equal(await graph.locator("[data-shop]").count(),1);
+          await button("Show all").click();
+          assert.equal(await graph.locator("[data-shop]").count(),2);
+        }
+        if (width < 1000) {
+          const area = await slider.boundingBox();
+          await page.touchscreen.tap(area.x+area.width/2,area.y+50);
+          assert(Number(await slider.getAttribute("aria-valuenow")) < 30);
+          await slider.press("End");
+        }
+        await slider.press("ArrowLeft");
+        await button("Line chart").click();
+        assert.equal(await slider.getAttribute("aria-valuenow"),"29");
+        assert.equal(await graph.locator("rect[data-index]").count(),0);
+        const box=await slider.boundingBox();
+        await page.mouse.move(box.x+45,box.y+50);
+        assert.equal(await slider.getAttribute("aria-valuenow"),"1");
+        await page.mouse.move(0,0);
+        assert.equal(await slider.getAttribute("aria-valuenow"),"29");
+        await slider.press("End");
+        await button("What does this graph show?").click();
+        await graph.getByText(/includes tax and receipt rounding/).waitFor();
+        await button("Next graph").click();
+        await graph.getByRole("heading",{name:"Net sales & gross profit",exact:true}).waitFor();
+        if (width===390) {
+          await graph.locator(".hg-reading").evaluate(el=>{
+            const start=new Touch({identifier:1,target:el,clientX:200,clientY:50});
+            const end=new Touch({identifier:1,target:el,clientX:300,clientY:50});
+            el.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[start]}));
+            el.dispatchEvent(new TouchEvent("touchend",{bubbles:true,touches:[],changedTouches:[end]}));
+          });
+          await graph.getByRole("heading",{name:"Daily sales",exact:true}).waitFor();
+          await button("Next graph").click();
+        }
+        await button("Next graph").click();
+        await graph.getByRole("heading",{name:"Bills by hour",exact:true}).waitFor();
+        await button("Explore hours").click();
+        const dialog = page.getByRole("dialog");
+        await dialog.getByRole("button",{name:/^4am /}).click();
+        await button(kind==="all"?"View 2 bills":"View 1 bill").click();
+        await dialog.getByRole("heading",{name:"Bills by hour"}).waitFor();
+        assert.equal(await dialog.getByRole("button",{name:"04:00"}).getAttribute("aria-pressed"),"true");
+        await page.keyboard.press("Escape");
+        await button("All hours").click(); assert.equal(await slider.getAttribute("aria-valuenow"),"0");
+        await button("Next graph").click();
+        await graph.getByRole("heading",{name:"Gross profit by hour",exact:true}).waitFor();
+        assert.equal(await button("Next graph").count(),0);
+        if (kind==="dashboard") {
+          await page.locator(".home-period").getByRole("button",{name:"Today",exact:true}).click();
+          await graph.getByRole("heading",{name:"Sales by hour",exact:true}).waitFor();
+          assert.equal(await slider.getAttribute("aria-valuemax"),"24");
+          assert.equal(await graph.getByLabel("Comparison period").inputValue(),"-1");
+        }
+        await patch(page,{admin:false,hideReceipts:true});
+        assert.equal(await graph.getByText(/Gross profit/).count(),0);
+        assert.equal(await graph.getByRole("button",{name:/View .*bill/}).count(),0);
+        await page.close();
+        console.log("PASS Home graphs",kind,width);
+      }
     }
     assert.deepEqual(errors, []); assert.deepEqual(remote, []);
     console.log("PASS mounted route activity panels; no remote requests, preference writes, document reloads or operator data.");

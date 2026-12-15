@@ -158,7 +158,7 @@ try {
   await period.click();await page.getByRole('button',{name:'7 days',exact:true}).click();assert.equal(await requestCount(),2);assert(await collected.isVisible(),'Today KPI stays visible during graph-only request');
   assert(await originalKpi.evaluate(node=>node.isConnected));assert(await originalPeriod.evaluate(node=>node.isConnected));assert(await originalHeading.evaluate(node=>node.isConnected));
   assert.equal(await grouping.inputValue(),'monthly');assert.equal(await kind.getByRole('button',{name:'Bar chart'}).getAttribute('aria-pressed'),'true');
-  await period.click();await page.getByRole('button',{name:'30 days',exact:true}).click();assert.equal(await requestCount(),3);
+  await period.click();await page.getByRole('button',{name:'90 days',exact:true}).click();assert.equal(await requestCount(),3);
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-chart-phase]')].every(node=>node.getAttribute('data-chart-phase')==='waiting'));
   assert(await collected.isVisible());assert.equal(await page.getByRole('list',{name:'Gross margin by shop',exact:true}).count(),0,'pending graph range does not label old margin as current');await update({ready:true});
   assert(await page.locator('[data-chart-phase="enter"]').count(),"confirmed plots enter visually without interpolating values");
@@ -166,8 +166,9 @@ try {
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-chart-phase]')].every(node=>node.getAttribute('data-chart-phase')==='ready'));
   assert.equal(await grouping.inputValue(),'monthly');assert.equal(await kind.getByRole('button',{name:'Bar chart'}).getAttribute('aria-pressed'),'true');assert.equal(await requestCount(),3);
   await update({user:{staffId:'cashier',permissions:{cost:false}},auth:false});
-  assert.equal(await page.locator('[data-trading-chart-card]').count(),0,'sign-out drops protected graphs immediately');
+  assert.equal(await page.locator('[data-trading-chart-card], .home-graph').count(),0,'sign-out drops protected graphs immediately');
   await update({showDashboard:false,showBoard:true,auth:true,user:{staffId:'admin',permissions:{cost:true}},ready:true,trackRequests:false});
+  await page.getByText("More financial charts",{exact:true}).click();
   const giveaways=page.locator('[data-trading-chart-card]').filter({has:page.getByRole('heading',{name:'Where the money went',exact:true})});await giveaways.waitFor();
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-chart-phase]')].every(node=>node.getAttribute('data-chart-phase')==='ready'));
   for(const dark of [false,true]){

@@ -1,6 +1,6 @@
 import { canonicalStockMap, canonicalBranchId as stockBranchId } from "@/lib/branch-id";
 import { emptyUnitCostSettings, totalUnitCost } from "@/lib/total-unit-cost";
-import { ShopComparisonCharts, TradingGraphControls } from "@/platforms/web/components/pos/ShopComparisonCharts";
+import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
 import { useChartTransition } from "@/lib/use-chart-transition";
 import { TradingTooltip, ChartPlotStage, TradingChartCard } from "@/platforms/web/components/pos/TradingChartLayout";
 import { comparisonSalesDays, comparisonSalesHours } from "@/lib/shop-comparison";
@@ -94,10 +94,10 @@ function Dashboard() {
 
   const [today, setToday] = useState(() => posDayKey());
   const [selectedPeriod, setPeriod] = useState<ReturnType<typeof fullDays> | null>(null);
-  const period=useMemo(()=>selectedPeriod??fullDays(shiftCalendarDay(today,-13),today),[today,selectedPeriod]);
+  const period=useMemo(()=>selectedPeriod??fullDays(shiftCalendarDay(today,-29),today),[today,selectedPeriod]);
   const {from:revenueFrom,to:revenueTo}=period;
   const [chartGrouping, setChartGrouping] = useState<"daily" | "monthly">("daily");
-  const [chartKind, setChartKind] = useState<"line" | "bar">("line");
+  const [chartKind, setChartKind] = useState<"line" | "bar">("bar");
   const [drawerColumnsTarget, setDrawerColumnsTarget] = useState<HTMLElement | null>(null);
   const [splitColumnsTarget, setSplitColumnsTarget] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -251,6 +251,10 @@ function Dashboard() {
           <InventorySummaryCards homeLabel={"Stock · "+scopeLabel} metrics={stock} ready={inventoryReady && !!dashboardStore} loadPhase={loadPhase} showStockValue={showStockValue} totalUnitCostValue={unitValue} showPotentialProfit />
         </DisplayElement>
 
+        {((visible("dashboard.cashierReview") && !!confirmedActivity?.cashiers.length) ||
+          (visible("dashboard.drawerHistory") && !!confirmedDrawer?.length) ||
+          (visible("dashboard.splitPayments") && !!confirmedActivity?.splitSales.length)) && (
+          <details className="hg-more"><summary>Today’s activity</summary>
         <DisplayElement name="dashboard.cashierReview">{confirmedActivity && confirmedActivity.cashiers.length > 0 && <section className="rounded-lg border border-border bg-card motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300">
           <div className="flex items-center gap-2 px-5 py-3">
             <AlertTriangle className="size-4 text-warning" />
@@ -291,6 +295,8 @@ function Dashboard() {
             ))}
           </div>
         </section>}</DisplayElement>
+          </details>
+        )}
 
         <DisplayElement name="dashboard.drawerHistory">{confirmedDrawer && confirmedDrawer.length > 0 && <section className="rounded-lg border border-border bg-card motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300">
           <div className="flex items-center justify-between gap-2 px-5 py-3"><h2 className="min-w-0 flex-1 text-sm font-semibold">Cash drawer opens without a sale</h2><div ref={setDrawerColumnsTarget} className="ml-auto flex shrink-0 items-center justify-end" /></div>
@@ -348,28 +354,19 @@ function Dashboard() {
           </Table>
         </section>}</DisplayElement>
         <DisplayElement name="dashboard.tradingGraphs"><section aria-label="Live dashboard graphs" className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-semibold">Trading performance</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <HomePeriod today={today} value={period} onChange={setPeriod}/>
-              <TradingGraphControls grouping={chartGrouping} kind={chartKind} onGroupingChange={setChartGrouping} onKindChange={setChartKind} />
-            </div>
-          </div>
-          {confirmedCharts && <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
-            <span>Collected <b>{money(confirmedCharts.dailySales.reduce((sum,s)=>sum+s.total,0))}</b></span>
-            {showCostMargin && <span>Gross profit <b>{money(confirmedCharts.profit.profit)}</b></span>}
-            <HomeBills key={JSON.stringify(period)} sales={confirmedCharts.dailySales} label={periodLabel(period)} trigger={confirmedCharts.dailySales.length+" bills"}/>
-          </div>}
+          <h2 className="sr-only">Trading performance</h2>
+          <HomePeriod today={today} value={period} onChange={setPeriod}/>
           {includeSponsorship && !wholeDays(period) && <p className="mb-2 text-xs text-muted-foreground">Sponsorship is reported by full day. These times show collections only.</p>}
           {periodReport.error && periodReport.error !== reportError && <p role="alert" className="text-sm text-destructive">{periodReport.error}</p>}
           {chartSponsorship && chartSponsors.error && <p role="alert">Sponsorship report unavailable.</p>}
           {!confirmedCharts && <p role="status" className="mb-3 text-sm text-muted-foreground">{periodReport.error || chartSponsors.error ? "Graphs could not be refreshed for these dates." : "Loading graphs for the selected dates…"}</p>}
-          {chartFrame && <ShopComparisonCharts rows={chartFrame.days} directory={state.stores}
+          {chartFrame && <ShopComparisonCharts rows={chartFrame.days} directory={reportStores} collections={chartFrame.dailySales}
+            home={{period,stores:reportStores,receipts:confirmedCharts?.dailySales}}
             selectedIds={storeIds} childrenFirst showToolbar={false} controls={{grouping:chartGrouping,kind:chartKind,onGroupingChange:setChartGrouping,onKindChange:setChartKind}} showProfit={showCostMargin} scopeLabel={scopeLabel} range={chartFrame.range} requestedRange={{from:revenueFrom,to:revenueTo}}
             transactionHours={chartFrame.hours} profitHours={chartFrame.hours}
             financialRows={graphFinancial}
             billAction={confirmedCharts && <HomeBills sales={confirmedCharts.dailySales} label={periodLabel(period)}/>}>
-            {graphDaily.some(row => Math.abs(row.total) >= 0.005) && <TradingChartCard
+            {chartSponsorship && graphDaily.some(row => Math.abs(row.total) >= 0.005) && <TradingChartCard
               title={chartSponsorship ? "Sales value including sponsorship" : "Sales collected"}
               description={chartSponsorship ? "Sponsorship is product value, not money collected." : "Final collected bill totals for the selected dates."}>
               <ChartPlotStage phase={firstTransition.phase} stamp={firstTransition.stamp} previousLabel={firstTransition.data?`${firstTransition.data.range.from} to ${firstTransition.data.range.to}`:undefined}><ResponsiveContainer width="100%" height="100%">{firstKind === "bar" ? <BarChart data={graphDaily}>

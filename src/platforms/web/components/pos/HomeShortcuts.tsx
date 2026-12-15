@@ -52,7 +52,7 @@ export function HomeShortcuts() {
       if (e.touches.length !== 1 || !(e.target instanceof Element)) return;
       if (
         e.target.closest(
-          "a,button,input,textarea,select,nav,table,summary,[role=dialog],[role=region],.recharts-wrapper,.dashboard-swipe-row,[data-radix-scroll-area-viewport]",
+          "a,button,input,textarea,select,nav,table,summary,[role=dialog],[role=region],.home-graph,.recharts-wrapper,.dashboard-swipe-row,[data-radix-scroll-area-viewport]",
         )
       )
         return;
@@ -90,10 +90,20 @@ export function HomeShortcuts() {
       className="dashboard-swipe-row no-scrollbar flex min-w-0 max-w-full snap-x gap-1 overflow-x-auto overscroll-x-contain rounded-2xl border bg-muted/60 p-1 lg:ml-auto"
     >
       {items.map((item, i) => {
+        const label = item.to === "/dashboard" ? "Live Dashboard" : item.label;
+        const compact =
+          item.to === "/dashboard"
+            ? "Dashboard"
+            : item.to === "/analytics"
+              ? "Business board"
+              : "All shops";
         const content = (
           <>
             <item.icon className="size-4 shrink-0" aria-hidden="true" />
-            {item.to === "/dashboard" ? "Live Dashboard" : item.label}
+            <span className="home-tab-title">{label}</span>
+            <span className="home-tab-short" aria-hidden>
+              {compact}
+            </span>
           </>
         );
         const style =
@@ -101,6 +111,7 @@ export function HomeShortcuts() {
         return i === index ? (
           <span
             key={item.to}
+            aria-label={label}
             aria-current="page"
             className={style + " bg-card text-primary shadow-sm"}
           >
@@ -109,6 +120,7 @@ export function HomeShortcuts() {
         ) : (
           <Link
             key={item.to}
+            aria-label={label}
             to={item.to}
             onClick={(e) => {
               if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;

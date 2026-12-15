@@ -1,7 +1,9 @@
 import { useAuth } from "@/lib/pos-auth";
+import { homeReadings, type HomeReportOptions } from "@/lib/home-explorer";
+import { HomeTradingPanel } from "./HomeTradingPanel";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { useChartTransition } from "@/lib/use-chart-transition";
-import { useMemo, useState, type ReactNode } from "react";
+import { Children, useMemo, useState, type ReactNode } from "react";
 import { ChartLine, ChartColumn } from "lucide-react";
 import { ShopBreakdown } from "./ShopBreakdown";
 import { ShopBars } from "./ShopBars";
@@ -36,30 +38,34 @@ export function TradingGraphControls({ grouping, kind, onGroupingChange, onKindC
 
 /** Presentation of already confirmed, authorized rows; controls issue no database reads. */
 export function ShopComparisonCharts({ rows: incomingRows, directory, selectedIds, showProfit, grain = "daily", scopeLabel,
-  billAction, collections, transactionHours: incomingHours, profitHours: incomingProfitHours, hourlyError, financialRows: incomingFinancial, range: incomingRange, requestedRange, children, childrenFirst = false, controls, showToolbar = true }:
+  home, billAction, collections, transactionHours: incomingHours, profitHours: incomingProfitHours, hourlyError, financialRows: incomingFinancial, range: incomingRange, requestedRange, children, childrenFirst = false, controls, showToolbar = true }:
   { rows: readonly StoreDayRow[]; directory: readonly ComparisonShop[]; selectedIds: readonly string[];
     showProfit: boolean; grain?: "daily" | "monthly"; scopeLabel: string;
     collections?: readonly CollectedBill[]; billAction?: ReactNode; transactionHours?: readonly StoreHourRow[]; profitHours?: readonly StoreHourRow[] | null;
-    hourlyError?: string; financialRows?: readonly FinancialShopRow[]; range?: { from: string; to: string }; children?: ReactNode; childrenFirst?: boolean; controls?: GraphControls; showToolbar?: boolean; requestedRange?: {from:string;to:string} }) {
+    home?: HomeReportOptions; hourlyError?: string; financialRows?: readonly FinancialShopRow[]; range?: { from: string; to: string }; children?: ReactNode; childrenFirst?: boolean; controls?: GraphControls; showToolbar?: boolean; requestedRange?: {from:string;to:string} }) {
   const [localGrouping, setGrouping] = useState(grain);
   const requestedGrouping = controls?.grouping ?? localGrouping;
-  const [localKind, setKind] = useState<"line" | "bar">("line");
+  const [localKind, setKind] = useState<"line" | "bar">(home?"bar":"line");
   const requestedKind = controls?.kind ?? localKind;
   const [financialView, setFinancialView] = useState<"compare" | "revenue" | "cost" | "profit" | "marginPct">("compare");
   const requestedFinancialView = showProfit ? financialView : "revenue";
   const {user,ready:authReady}=useAuth();
   const authority=authReady&&user?JSON.stringify([pageDataScope(user),selectedIds.slice().sort(),showProfit]):null;
-  const target=JSON.stringify([requestedRange??incomingRange,requestedGrouping,requestedKind,requestedFinancialView]);
+  // The Home plot can change drawing style in place, keeping the chosen date and shop.
+  const plotKind=home?"bar":requestedKind;
+  const plotMeasure=home?"revenue":requestedFinancialView;
+  const target=JSON.stringify([requestedRange??incomingRange,requestedGrouping,plotKind,plotMeasure]);
   const rangeFrom=incomingRange?.from,rangeTo=incomingRange?.to;
   const stableRange=useMemo(()=>rangeFrom!==undefined&&rangeTo!==undefined?{from:rangeFrom,to:rangeTo}:undefined,[rangeFrom,rangeTo]);
   const directorySeries=useMemo(()=>comparisonShopSeries(directory),[directory]);
   const selectedKey=JSON.stringify(selectedIds.map(canonicalBranchId).sort());
-  const dailyCollections=useMemo(()=>collections?collectionDays(collections):null,[collections]);
+  const standaloneCollections=home?undefined:collections;
+  const dailyCollections=useMemo(()=>standaloneCollections?collectionDays(standaloneCollections):null,[standaloneCollections]);
   const prepared=useMemo(()=>{
     const selected=new Set<string>(JSON.parse(selectedKey));
     const shown=directorySeries.filter(shop=>selected.has(shop.id));
     const effectiveGrain=comparisonGrain(incomingRows,requestedGrouping,stableRange);
-    return {shown,effectiveGrain,grouping:requestedGrouping,kind:requestedKind,financialView:requestedFinancialView,range:stableRange,
+    return {shown,effectiveGrain,grouping:requestedGrouping,kind:plotKind,financialView:plotMeasure,range:stableRange,
       collected:dailyCollections?comparisonPoints(dailyCollections,directorySeries,[...selected],"revenue",effectiveGrain,stableRange):[],
       revenue:comparisonPoints(incomingRows,directorySeries,[...selected],"revenue",effectiveGrain,stableRange),
       profit:showProfit?comparisonPoints(incomingRows,directorySeries,[...selected],"profit",effectiveGrain,stableRange):[],
@@ -68,13 +74,14 @@ export function ShopComparisonCharts({ rows: incomingRows, directory, selectedId
       hasTransactions:!!incomingHours,hasProfitHours:!!incomingProfitHours,
       financial:(incomingFinancial??[]).filter(row=>selected.has(canonicalBranchId(row.id))).map(({id,name,revenue,cost,profit,marginPct})=>({id,name,revenue,cost,profit,marginPct})),
     };
-  },[dailyCollections,selectedKey,directorySeries,incomingRows,incomingHours,incomingProfitHours,incomingFinancial,requestedGrouping,requestedKind,requestedFinancialView,stableRange,showProfit]);
+  },[dailyCollections,selectedKey,directorySeries,incomingRows,incomingHours,incomingProfitHours,incomingFinancial,requestedGrouping,plotKind,plotMeasure,stableRange,showProfit]);
   // Exact semantic signature of bounded plot DTOs, never raw sales/history.
-  const incoming=useMemo(()=>({key:JSON.stringify([stableRange,requestedGrouping,requestedKind,requestedFinancialView]),value:prepared,signature:JSON.stringify(prepared)}),[prepared,stableRange,requestedGrouping,requestedKind,requestedFinancialView]);
+  const incoming=useMemo(()=>({key:JSON.stringify([stableRange,requestedGrouping,plotKind,plotMeasure]),value:prepared,signature:JSON.stringify(prepared)}),[prepared,stableRange,requestedGrouping,plotKind,plotMeasure]);
   const transition=useChartTransition(authority,target,incoming);
   const source=transition.data??prepared;
-  const {revenue,profit,transactions,hourlyProfit,financial,range,grouping,kind,shown,effectiveGrain}=source;
-  const effectiveFinancialView=source.financialView;
+  const {revenue,profit,transactions,hourlyProfit,financial,range,grouping,shown,effectiveGrain}=source;
+  const kind=home?requestedKind:source.kind;
+  const effectiveFinancialView=home?requestedFinancialView:source.financialView;
   const keys=shown.map(shop=>shop.key);
   const [focus,setFocus]=useState<{key:string|null;shop:string}|null>(null);
   const selectedShop=focus?.key===authority?shown.find(s=>s.id===focus.shop):undefined;
@@ -114,19 +121,26 @@ export function ShopComparisonCharts({ rows: incomingRows, directory, selectedId
   const transactionsVisible = source.hasTransactions && hasValue(transactions, keys);
   const hourlyProfitVisible = showProfit && source.hasProfitHours && (transactionsVisible || hasValue(hourlyProfit, keys));
   const description = `${scopeLabel} · ${effectiveGrain === "daily" ? "Daily" : "Monthly"}${effectiveGrain !== grouping ? " (long range)" : ""} · net sales exclude tax and rounding`;
-  return <section className="min-w-0 space-y-3" aria-label="Shop comparison charts">
-    {showToolbar && <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-      <p className="text-muted-foreground">{scopeLabel} · Swipe or scroll horizontally for more graphs.</p>
-      <div className="flex flex-wrap gap-2"><TradingGraphControls grouping={requestedGrouping} kind={requestedKind}
-        onGroupingChange={controls?.onGroupingChange ?? setGrouping} onKindChange={controls?.onKindChange ?? setKind} /></div>
-    </div>}
-    {showProfit && hourlyError && <p role="status" className="text-xs text-muted-foreground">Hourly gross profit unavailable: {hourlyError} Daily figures remain separate.</p>}
+  const [more,setMore]=useState(false);
+  const homePeriod=home?.period;
+  const homeStores=home?.stores;
+  const shops=useMemo(()=>{
+    const groups = new Map(homeStores?.map(store=>[canonicalBranchId(store.id),store.groupId]));
+    return shown.map(shop=>({...shop,groupId:groups.get(shop.id)}));
+  },[shown,homeStores]);
+  const report=useMemo(()=>homePeriod&&collections&&transition.data&&
+      transition.data.range?.from===homePeriod.from&&transition.data.range.to===homePeriod.to&&transition.phase!=="exit"
+    ?homeReadings({shown,period:homePeriod,grain:effectiveGrain,collections,revenue,profit,hours:incomingProfitHours,showProfit}):null,
+    [homePeriod,collections,transition.data,transition.phase,shown,effectiveGrain,revenue,profit,incomingProfitHours,showProfit]);
+  const toolbar=<TradingGraphControls grouping={requestedGrouping} kind={requestedKind}
+      onGroupingChange={controls?.onGroupingChange ?? setGrouping} onKindChange={controls?.onKindChange ?? setKind}/>;
+  const reports=(
     <TradingChartGrid label={`${scopeLabel} trading graphs`}>
       {childrenFirst && children}
-      {hasValue(source.collected,keys) && <TradingChartCard title={effectiveGrain==="daily"?"Daily sales collected":"Monthly sales collected"} description="Final bill totals, including tax and receipt adjustments. Refunded bills are excluded." footer={legend(source.collected,"Sales collected")}>{plot(source.collected)}</TradingChartCard>}
-      {splitTrends && revenueVisible && <TradingChartCard title={effectiveGrain==="daily"?"Daily net revenue":"Monthly net revenue"} description="Sales after discounts, before tax and receipt adjustments. Choose a shop below to focus." footer={legend(revenue,"Net revenue")}>{plot(revenue)}</TradingChartCard>}
-      {splitTrends && profitVisible && <TradingChartCard title={effectiveGrain==="daily"?"Daily gross profit":"Monthly gross profit"} description="Net revenue less the cost of items sold." footer={legend(profit,"Gross profit")}>{plot(profit)}</TradingChartCard>}
-      {!splitTrends && (revenueVisible || profitVisible) && <TradingChartCard title={showProfit ? "Revenue and gross profit" : "Revenue trend"} description={description}
+      {!home && hasValue(source.collected,keys) && <TradingChartCard title={effectiveGrain==="daily"?"Daily sales collected":"Monthly sales collected"} description="Final bill totals, including tax and receipt adjustments. Refunded bills are excluded." footer={legend(source.collected,"Sales collected")}>{plot(source.collected)}</TradingChartCard>}
+      {!home && splitTrends && revenueVisible && <TradingChartCard title={effectiveGrain==="daily"?"Daily net revenue":"Monthly net revenue"} description="Sales after discounts, before tax and receipt adjustments. Choose a shop below to focus." footer={legend(revenue,"Net revenue")}>{plot(revenue)}</TradingChartCard>}
+      {!home && splitTrends && profitVisible && <TradingChartCard title={effectiveGrain==="daily"?"Daily gross profit":"Monthly gross profit"} description="Net revenue less the cost of items sold." footer={legend(profit,"Gross profit")}>{plot(profit)}</TradingChartCard>}
+      {!home && !splitTrends && (revenueVisible || profitVisible) && <TradingChartCard title={showProfit ? "Revenue and gross profit" : "Revenue trend"} description={description}
         footer={<ul aria-label="Revenue and profit series" className="flex flex-wrap gap-x-4 gap-y-2">{shown.flatMap(shop => [
           <li key={`${shop.id}:revenue`} className="flex min-w-0 items-center gap-1.5"><span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{backgroundColor:shop.color}} />{shop.name} · Revenue</li>,
           ...(showProfit ? [<li key={`${shop.id}:profit`} className="flex min-w-0 items-center gap-1.5"><span aria-hidden="true" className="size-2.5 shrink-0 rounded-sm" style={{backgroundColor:shop.profitColor}} />{shop.name} · Gross profit</li>] : []),
@@ -162,10 +176,35 @@ export function ShopComparisonCharts({ rows: incomingRows, directory, selectedId
                 fill={effectiveFinancialView === "profit" ? ANALYTICS_COLORS.profit : effectiveFinancialView === "cost" ? ANALYTICS_COLORS.cost : ANALYTICS_COLORS.revenue} radius={4} maxBarSize={40} isAnimationActive={false}>{financial.map(shop=><Cell key={shop.id} fill={palette.get(canonicalBranchId(shop.id))} />)}</Bar>}
         </ComposedChart></ResponsiveContainer>)}
       </TradingChartCard>}
-      {transactionsVisible && <TradingChartCard title="Transactions by hour" controls={billAction} description={`${scopeLabel} · completed bills by actual trading hour across the selected dates`} footer={legend(transactions,"Transactions by hour",true)}>{plot(transactions, true, true)}</TradingChartCard>}
-      {hourlyProfitVisible && <TradingChartCard title="Gross profit by hour" description={`${scopeLabel} · net revenue less reported item cost, by recorded trading hour`} footer={legend(hourlyProfit,"Gross profit by hour")}>{plot(hourlyProfit, true)}</TradingChartCard>}
+      {!home && transactionsVisible && <TradingChartCard title="Transactions by hour" controls={billAction} description={`${scopeLabel} · completed bills by actual trading hour across the selected dates`} footer={legend(transactions,"Transactions by hour",true)}>{plot(transactions, true, true)}</TradingChartCard>}
+      {!home && hourlyProfitVisible && <TradingChartCard title="Gross profit by hour" description={`${scopeLabel} · net revenue less reported item cost, by recorded trading hour`} footer={legend(hourlyProfit,"Gross profit by hour")}>{plot(hourlyProfit, true)}</TradingChartCard>}
       {!childrenFirst && <ChartPlotScope phase={transition.phase} stamp={transition.stamp} previousLabel={transition.data?.range?`${transition.data.range.from} to ${transition.data.range.to}`:undefined}>{children}</ChartPlotScope>}
     </TradingChartGrid>
+  );
+  if(home){
+    if(!authority)return null;
+    return <section aria-label="Shop comparison charts" className="min-w-0 space-y-3">
+      {report ? stage(<HomeTradingPanel
+        key={JSON.stringify([authority,homePeriod,effectiveGrain])}
+        report={report} shops={shops} options={home} showProfit={showProfit} grain={effectiveGrain}
+        kind={kind} toolbar={toolbar} hourlyError={hourlyError} />) :
+        <div className="home-graph space-y-3"><div className="hg-tools justify-end">{toolbar}</div>
+          <p data-chart-phase="waiting" role="status">Waiting for confirmed graph data…</p>
+        </div>}
+      {report && (financialVisible || Children.toArray(children).length>0) && <details className="hg-more" open={more}
+        onToggle={event=>setMore(event.currentTarget.open)}>
+        <summary>More financial charts</summary>
+        {more && reports}
+      </details>}
+    </section>
+  }
+  return <section className="min-w-0 space-y-3" aria-label="Shop comparison charts">
+    {showToolbar && <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <p className="text-muted-foreground">{scopeLabel} · Swipe or scroll horizontally for more graphs.</p>
+      <div className="flex flex-wrap gap-2">{toolbar}</div>
+    </div>}
+    {showProfit && hourlyError && <p role="status" className="text-xs text-muted-foreground">Hourly gross profit unavailable: {hourlyError} Daily figures remain separate.</p>}
+    {reports}
     {!revenueVisible && !profitVisible && !financialVisible && !transactionsVisible && !hourlyProfitVisible && !children &&
       <p role="status" className="text-sm text-muted-foreground">No trading values to graph in this scope and date range.</p>}
   </section>;

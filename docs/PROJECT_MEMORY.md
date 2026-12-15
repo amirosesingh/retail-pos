@@ -1,3 +1,13 @@
+## 15 December 2026 — Home graph interaction parity
+
+The owner requests the functionality of the reviewed Home preview across
+Live Dashboard, All Shops and Live Business Board. #578 retained the earlier
+graph strip. Use a compact primary panel, changing readings, graph navigation,
+date and hour selection, comparison by shop or cluster and scoped bill access.
+Keep distinct side-by-side shop bars and consistent colors. Preserve report
+permissions, actual stock and payment calculations, confirmed data transitions
+and the existing supplementary reports. No live data or schema edits.
+
 ## 15 December 2026 — Home comparison and Inventory cards
 
 Match the reviewed Home layout. Keep important cards above compact graphs,

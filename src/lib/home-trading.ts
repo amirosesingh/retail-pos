@@ -105,6 +105,13 @@ export function homeStores(stores: Store[], picked: readonly string[]) {
   const ids = new Set(picked.map(canonicalBranchId));
   return stores.filter((store) => ids.has(canonicalBranchId(store.id)));
 }
+// Stable, readable fallback for a cluster identifier when its display name
+// isn't available from the authorized report directory.
+export function clusterLabel(groupId: string, firstShop: string) {
+  return /^[a-f\d]{8}-[a-f\d-]{27}$/i.test(groupId)
+    ? "Cluster · " + firstShop
+    : "Cluster " + groupId;
+}
 export function storeGroups(stores: Store[]) {
   const groups = new Map<string, Store[]>();
   for (const store of stores) {
@@ -117,7 +124,11 @@ export function storeGroups(stores: Store[]) {
   return Array.from(groups, ([id, list]) => ({
     id,
     stores: list,
-    label: "Cluster " + list[0]!.groupId,
+    label: clusterLabel(
+      list[0]!.groupId!,
+      [...list].sort((a, b) => canonicalBranchId(a.id).localeCompare(canonicalBranchId(b.id)))[0]!
+        .name,
+    ),
   }));
 }
 
