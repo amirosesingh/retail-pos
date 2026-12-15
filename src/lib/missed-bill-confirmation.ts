@@ -1,4 +1,5 @@
 import type { MissedBillInput } from "./missed-bill-input";
+import { matchesDailyReceipt } from "./missed-bill-reference";
 
 const cents = (value: unknown) => {
   if (typeof value !== "number" && !(typeof value === "string" && /^\d+(\.\d+)?$/.test(value)))
@@ -14,7 +15,9 @@ export function confirmedMissedBill(input: MissedBillInput, actor: string, respo
   const key = input.clientKey.toLowerCase();
   if (
     saleId !== key ||
-    receiptNo !== "MB-" + key ||
+    (input.checkoutVersion === 3
+      ? !matchesDailyReceipt(receiptNo, input.receiptDay)
+      : receiptNo !== "MB-" + key) ||
     !sale ||
     typeof sale !== "object" ||
     !Array.isArray(items) ||
@@ -24,6 +27,7 @@ export function confirmedMissedBill(input: MissedBillInput, actor: string, respo
   const saved = sale as Record<string, unknown>;
   if (
     saved.id !== key ||
+    (input.checkoutVersion === 3 && saved.client_transaction_id !== "missed:" + key) ||
     saved.store_id !== input.storeId ||
     saved.cashier_id !== input.cashierId ||
     saved.bill_number !== receiptNo ||

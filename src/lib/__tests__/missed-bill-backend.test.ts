@@ -152,17 +152,32 @@ describe("missed bill service and disposable PostgreSQL", () => {
     );
     const result = missedPayments(3900, tender, settings);
     expect(result).toMatchObject({ kept: 1400, change: 600, error: "" });
-    const data = missedBillInput.parse({ ...draft, payments: result.payments });
+    const receiptDay = occurredAt.slice(0, 10).replaceAll("-", "");
+    const data = missedBillInput.parse({
+      ...draft,
+      checkoutVersion: 3,
+      receiptDay,
+      receiptZone: "UTC",
+      payments: result.payments,
+    });
+    expect(settings.dailyNumbers).toBe(true);
+    expect(missedBillInput.safeParse({ ...data, receiptDay: "19201203" }).success).toBe(false);
+    mocks.rest.mockResolvedValueOnce(Response.json({ ...settings, dailyNumbers: false }));
+    expect((await addMissedBill({ data })).ok).toBe(false);
     const transport = mocks.rest.getMockImplementation()!;
     mocks.rest.mockImplementationOnce(transport).mockImplementationOnce(async (...args) => {
       await transport(...args);
       throw new Error("Reply lost after commit");
     });
-    const lost = await hosted("missed-bill.checkoutV2", data);
+    const lost = await hosted("missed-bill.checkoutV3", data);
     expect(lost.ok).toBe(false);
     expect(lost.canEdit).not.toBe(true);
     const recovered = await addMissedBill({ data });
-    expect(recovered).toMatchObject({ ok: true, saleId: key, receiptNo: "MB-" + key });
+    expect(recovered).toMatchObject({
+      ok: true,
+      saleId: key,
+      receiptNo: "A-MB01-" + receiptDay + "-0001",
+    });
     if (!recovered.ok) throw new Error("The receipt was not recovered");
     const committed = JSON.parse(recovered.receiptJson);
     expect(committed.sale.payments[0]).toMatchObject({
@@ -205,7 +220,7 @@ describe("missed bill service and disposable PostgreSQL", () => {
       Response.json({
         ...committed,
         saleId: key,
-        receiptNo: "MB-" + key,
+        receiptNo: recovered.receiptNo,
         sale: { ...committed.sale, store_id: "b" },
       }),
     );

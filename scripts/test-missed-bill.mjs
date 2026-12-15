@@ -148,4 +148,33 @@ await test("legacy client payload still saves and replays after the upgrade",asy
   await upgrade(db);await save(db,entry());await save(db,entry());
   assert.equal((await db.query('select count(*)::int n from sales')).rows[0].n,1);
 });
+const dayEntry=(i,overrides={})=>v2({checkoutVersion:3,originalReference:"paper-mb-"+i,clientKey:"88888888-8888-4888-8888-"+String(i).padStart(12,"0"),
+  occurredAt:"2020-12-02T16:01:00Z",receiptZone:"Asia/Brunei",receiptDay:"20201203",...overrides});
+await test("MB01 allocates on original local day, independent of online and native till numbers",async db=>{
+  await upgrade(db);
+  await db.exec("UPDATE stores SET code='BETA-DEMO' WHERE id='a'");
+  const bill=async p=>(await save(db,p)).rows[0].result.receiptNo;
+  assert.equal(await bill(dayEntry(1)),"BETADEMO-MB01-20201203-0001");
+  assert.equal(await bill(dayEntry(2)),"BETADEMO-MB01-20201203-0002");
+  assert.equal(await bill(dayEntry(1)),"BETADEMO-MB01-20201203-0001");
+  assert.equal(await bill(dayEntry(3,{occurredAt:"2020-12-02T15:59:00Z",receiptDay:"20201202"})),"BETADEMO-MB01-20201202-0001");
+  await assert.rejects(bill(dayEntry(4,{receiptDay:"20201202"})),/Original day/);
+  await assert.rejects(bill(dayEntry(4,{receiptZone:"not-a-zone"})),/time zone/);
+  await assert.rejects(bill(dayEntry(4,{originalReference:"paper-mb-1"})),/already recorded/);
+  await assert.rejects(bill(dayEntry(1,{receiptDay:"20201202"})),/retry key/);
+  assert.equal(await bill(dayEntry(4)),"BETADEMO-MB01-20201203-0003");
+  const r=(await db.query("select count(*)::int n,count(distinct bill_number)::int nums from sales")).rows[0];
+  assert.deepEqual(r,{n:4,nums:4});
+  assert.equal((await db.query("select count(*)::int n from stock_delta_applied")).rows[0].n,0);
+});
+await test("branch region overrides the device and a rejected entry consumes no daily number",async db=>{
+  await upgrade(db);
+  await db.exec(`insert into settings_overrides values ('BRANCH','a','region','{"integrations":{"timeZone":"Asia/Brunei"}}')`);
+  await assert.rejects(save(db,dayEntry(1,{receiptDay:"20201202",receiptZone:"UTC"})),/Original day/);
+  const result=(await save(db,dayEntry(2))).rows[0].result;
+  assert.equal(result.receiptNo,"A-MB01-20201203-0001");
+  const old=(await save(db,v2())).rows[0].result;
+  assert.equal(old.receiptNo,"MB-"+key);
+  assert.equal((await save(db,v2())).rows[0].result.receiptNo,old.receiptNo);
+});
 console.log(`${passed} isolated missed-bill cases passed. No live database accessed.`);
