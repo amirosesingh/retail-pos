@@ -175,6 +175,7 @@ function AllShops() {
     const totals = profitOf((comparisonFeed ?? []).filter(sale => sameBranchId(sale.storeId, store.id)), graphFrame?.products ?? []);
     return { id: store.id, name: store.name, revenue: totals.revenue, cost: totals.cogs, profit: totals.profit, marginPct: totals.marginPct };
   }), [totalStores, comparisonFeed, graphFrame]);
+  const profitsByShop=useMemo(()=>new Map(comparisonFinancial.map(s=>[canonicalBranchId(s.id),s.profit])),[comparisonFinancial]);
   const confirmedShops = useConfirmedPresentation(stores.length > 0 ? JSON.stringify([pageDataScope(user), storeIds, today, showMoney, showCostMargin]) : null,
     perStore, inventoryReady && (!showMoney || (!lifetime.loading && !lifetime.error && !!lifetime.totals)));
 
@@ -289,7 +290,14 @@ function AllShops() {
         )}
 
         <HomeLocations stores={stores} picked={picked} onChange={setPicked}/>
-        {confirmedLive && storeGroups(totalStores).length>0 && <HomeCards label="Cluster collections">
+            {isAdmin && confirmedLive && <HomeCards label="Selected-period shop totals">
+              <Kpi key="collected" label="Sales collected" value={money(confirmedLive.collected)} hint={confirmedLive.bills+" bills"}/>
+              {showCostMargin && Math.abs(confirmedLive.profit) >= 0.005 && <Kpi label="Gross profit" hint={confirmedLive.revenue?(100*confirmedLive.profit/confirmedLive.revenue).toFixed(1)+"% margin":undefined} value={money(confirmedLive.profit)} info={<GrossProfitInfo revenue={confirmedLive.revenue} cost={confirmedLive.cost} profit={confirmedLive.profit} />} />}
+              {Math.abs(confirmedLive.revenue) >= 0.005 && <Kpi label="Net sales" hint={periodLabel(period)} value={money(confirmedLive.revenue)} info={<SalesTotalInfo totals={confirmedLive.totals} adjustmentLabel={receiptAdjustmentLabel(confirmedLive.feed)} />} />}
+              {confirmedLive.bills > 0 && <Kpi label="Bills" value={<HomeBills key={JSON.stringify(period)} sales={confirmedLive.feed} inline label={periodLabel(period)} trigger={String(confirmedLive.bills)}/>} />}
+              {Math.abs(confirmedLive.basket) >= 0.005 && <Kpi label="Average basket · net sales" value={money(confirmedLive.basket)} info={<FinancialBreakdown rows={[["Net sales", money(confirmedLive.revenue)], ["Completed bills", String(confirmedLive.bills)], ["Average basket", money(confirmedLive.basket)]]}><p>Net sales ÷ completed bills for the selected dates.</p></FinancialBreakdown>} />}
+            </HomeCards>}
+        {confirmedLive && storeGroups(totalStores).length>1 && <HomeCards label="Cluster collections" location>
           {storeGroups(totalStores).map(group=>{
             const totals=group.stores.reduce((sum,store)=>{
               const row=locationSales.get(canonicalBranchId(store.id));
@@ -302,24 +310,23 @@ function AllShops() {
             </div>
           })}
         </HomeCards>}
-        {confirmedShops && <HomeCards label="Shop summaries">
+        {confirmedShops && <HomeCards label="Shop summaries" location description={storeGroups(totalStores).length===1 && storeGroups(totalStores)[0]?.stores.length===totalStores.length?storeGroups(totalStores)[0]?.label+" · "+totalStores.length+" shops":undefined}>
           {confirmedShops.map((s) => (
             <div key={s.store.id} aria-label={s.store.name} className="min-w-0 rounded-lg border border-border bg-card p-4 [overflow-wrap:anywhere]">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{s.store.name}</p>
-                  <p className="text-xs text-muted-foreground">{s.store.code}</p>
-                </div>
+              <p className="truncate text-sm font-medium">{s.store.name}</p>
+              {confirmedLive && <div className="mt-2">
+                <b className="numeric text-xl">{money(locationSales.get(canonicalBranchId(s.store.id))?.collected??0)}</b>
+                <p className="mt-1 text-xs text-muted-foreground">{locationSales.get(canonicalBranchId(s.store.id))?.bills??0} bills
+                  {showCostMargin && <> · {money(profitsByShop.get(canonicalBranchId(s.store.id))??0)} profit</>}
+                </p>
+              </div>}
+              <details className="mt-2">
+                <summary className="cursor-pointer text-xs text-muted-foreground">Shop details · {s.store.code}</summary>
                 {showMoney && (
                   <Badge variant={s.shift ? "secondary" : "destructive"}>
                     {s.shift ? "Current shift open" : "Current shift closed"}
                   </Badge>
                 )}
-              </div>
-              {confirmedLive && <div className="mt-3">
-                <span className="block text-xs text-muted-foreground">Collected · {periodLabel(period)}</span>
-                <b className="numeric text-xl">{money(locationSales.get(canonicalBranchId(s.store.id))?.collected??0)}</b>
-              </div>}
               <p className="numeric mt-3 min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">
                 {showMoney && s.totals ? money(s.totals.revenue) : "—"}
               </p>
@@ -338,6 +345,7 @@ function AllShops() {
               {s.stockVisible && inventoryReady && s.low > 0 && (
                 <p className="mt-1 text-xs text-warning">{s.low} below reorder level</p>
               )}
+              </details>
             </div>
           ))}
         </HomeCards>}
@@ -354,13 +362,7 @@ function AllShops() {
               <span className="text-xs text-muted-foreground">{periodLabel(period)} · Stock and lifetime figures are labelled separately.</span>
             </div>
             <p className="text-xs text-muted-foreground">Net sales exclude tax and are before saved receipt adjustments. Collected is the final bill total after those adjustments. Refunded bills are excluded.</p>
-            {confirmedLive && <HomeCards label="Selected-period shop totals">
-              <Kpi key="collected" label="Sales collected" value={money(confirmedLive.collected)}/>
-              {Math.abs(confirmedLive.revenue) >= 0.005 && <Kpi label="Net sales before adjustments · selected dates" value={money(confirmedLive.revenue)} info={<SalesTotalInfo totals={confirmedLive.totals} adjustmentLabel={receiptAdjustmentLabel(confirmedLive.feed)} />} />}
-              {showCostMargin && Math.abs(confirmedLive.profit) >= 0.005 && <Kpi label="Gross profit" value={money(confirmedLive.profit)} info={<GrossProfitInfo revenue={confirmedLive.revenue} cost={confirmedLive.cost} profit={confirmedLive.profit} />} />}
-              {confirmedLive.bills > 0 && <Kpi label="Bills" value={<HomeBills key={JSON.stringify(period)} sales={confirmedLive.feed} inline label={periodLabel(period)} trigger={String(confirmedLive.bills)}/>} />}
-              {Math.abs(confirmedLive.basket) >= 0.005 && <Kpi label="Average basket · net sales" value={money(confirmedLive.basket)} info={<FinancialBreakdown rows={[["Net sales", money(confirmedLive.revenue)], ["Completed bills", String(confirmedLive.bills)], ["Average basket", money(confirmedLive.basket)]]}><p>Net sales ÷ completed bills for the selected dates.</p></FinancialBreakdown>} />}
-            </HomeCards>}
+
 
             {confirmedLive && <div className="overflow-auto rounded-md border border-border bg-card">
               <Table tableId="routes/all-shops#1">
@@ -410,7 +412,7 @@ function AllShops() {
                 onPageSize={billPager.setPageSize}
               />
             </div>}
-            {graphFrame && <ShopComparisonCharts rows={comparisonDays} collections={comparisonFeed} directory={state.stores}
+            {graphFrame && <ShopComparisonCharts rows={comparisonDays} collections={comparisonFeed} directory={stores}
               selectedIds={periodStoreIds} showProfit={showCostMargin}
               range={graphFrame.range} requestedRange={{from,to}}
               transactionHours={comparisonHours} profitHours={comparisonHours} financialRows={comparisonFinancial}
@@ -422,11 +424,12 @@ function AllShops() {
   );
 }
 
-function Kpi({ label, value, info }: { label: string; value: ReactNode; info?: ReactNode }) {
+function Kpi({ label, value, info, hint }: { label: string; value: ReactNode; info?: ReactNode; hint?:string }) {
   return (
     <div className="summary-card rounded-lg border border-border bg-card p-4">
       <div className="flex items-center justify-between gap-1"><p className="text-xs text-muted-foreground">{label}</p>{info && <FinancialInfoTip label={label}>{info}</FinancialInfoTip>}</div>
       <p className="numeric mt-1 min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">{value}</p>
+      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }

@@ -1,5 +1,24 @@
 import { Children, isValidElement, useState, type ReactNode } from "react";
-import { Pin, PinOff, SlidersHorizontal } from "lucide-react";
+import {
+  Pin,
+  PinOff,
+  SlidersHorizontal,
+  PanelTopClose,
+  PanelTopOpen,
+  Wallet,
+  ReceiptText,
+  Boxes,
+  Package,
+  Layers,
+  BadgePercent,
+  TrendingUp,
+  Store as ShopIcon,
+  ChartLine,
+  Percent,
+  ShoppingBasket,
+  ChevronDown,
+} from "lucide-react";
+import { SwipeRow } from "./SwipeRow";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -55,8 +74,39 @@ function useOrder(name: string) {
     rank: (id: string) => (pins.includes(id) ? pins.indexOf(id) : pins.length),
   };
 }
-export function HomeCards({ label, children }: { label: string; children: ReactNode }) {
+function tileIcon(title: string) {
+  if (/gross profit|profit today/i.test(title)) return TrendingUp;
+  if (/margin/i.test(title)) return Percent;
+  if (/catalogue|products/i.test(title)) return Boxes;
+  if (/inventory|units|alerts/i.test(title)) return Layers;
+  if (/cost|cogs/i.test(title)) return Package;
+  if (/bills|refunds/i.test(title)) return ReceiptText;
+  if (/avg|average|basket/i.test(title)) return ShoppingBasket;
+  if (/net sales|net revenue/i.test(title)) return ChartLine;
+  if (/given away/i.test(title)) return BadgePercent;
+  return Wallet;
+}
+const captions: Record<string, string> = {
+  "Revenue summary": "Today’s sales",
+  "Selected-period shop totals": "Sales summary",
+  "Business totals": "Business summary",
+  "Shop summaries": "Sales by shop",
+  "Cluster collections": "Sales by cluster",
+};
+export function HomeCards({
+  label,
+  children,
+  location = false,
+  description,
+}: {
+  label: string;
+  children: ReactNode;
+  location?: boolean;
+  description?: string;
+}) {
   const order = useOrder(label);
+  const folded = order.hidden.includes("$summary");
+  const heading = captions[label] ?? label;
   const cards = Children.toArray(children)
     .flatMap((node, index) => {
       if (!isValidElement<{ label?: string; "aria-label"?: string }>(node)) return [];
@@ -68,18 +118,37 @@ export function HomeCards({ label, children }: { label: string; children: ReactN
   const shown = cards.filter((card) => !order.hidden.includes(card.id));
   return (
     <section className="min-w-0 space-y-2" aria-label={label}>
-      <div className="flex flex-wrap items-center justify-between gap-1">
-        <h2 className="text-sm font-semibold">{label}</h2>
+      <div className="flex items-center gap-1">
+        <div className="mr-auto min-w-0">
+          <h2 className="text-sm font-semibold">{heading}</h2>
+          {description && <p className="text-xs text-muted-foreground">{description}</p>}
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="rounded-full px-2 text-xs text-muted-foreground"
+          aria-label={(folded ? "Show summary" : "Hide summary") + " · " + heading}
+          aria-expanded={!folded}
+          onClick={() => order.hide("$summary")}
+        >
+          {folded ? <PanelTopOpen /> : <PanelTopClose />}
+          <span className="hidden sm:inline">{folded ? "Show summary" : "Hide summary"}</span>
+        </Button>
         <Dialog>
           <DialogTrigger asChild>
-            <Button size="sm" variant="ghost" className="text-xs text-muted-foreground">
+            <Button
+              size="icon"
+              variant="ghost"
+              title={"Choose cards · " + heading}
+              className="size-9 rounded-full text-muted-foreground"
+            >
               <SlidersHorizontal className="size-4" />
-              Choose cards
+              <span className="sr-only">Choose cards</span>
             </Button>
           </DialogTrigger>
           <DialogContent className="max-w-md overflow-y-auto rounded-2xl">
             <DialogHeader>
-              <DialogTitle>{label}</DialogTitle>
+              <DialogTitle>Choose cards · {heading}</DialogTitle>
               <DialogDescription>
                 Choose visible cards and pin the most important ones first on this device.
               </DialogDescription>
@@ -109,10 +178,40 @@ export function HomeCards({ label, children }: { label: string; children: ReactN
           </DialogContent>
         </Dialog>
       </div>
-      {shown.length ? (
-        <div className="home-summary-row" tabIndex={0} role="region" aria-label={label + " cards"}>
-          {shown.map((card) => card.node)}
-        </div>
+      {folded ? null : shown.length ? (
+        <SwipeRow className="home-summary-row" label={label + " cards"}>
+          {shown.map(({ node, id, title }) => {
+            const Icon = location ? ShopIcon : tileIcon(title);
+            return (
+              <div
+                className="home-tile"
+                data-location={location || undefined}
+                data-tone={
+                  location
+                    ? "shop"
+                    : /profit|margin/i.test(title)
+                      ? "profit"
+                      : /collected/i.test(title)
+                        ? "primary"
+                        : "plain"
+                }
+                key={id}
+              >
+                <Icon aria-hidden="true" className="home-tile-icon" />
+                {node}
+                {location && (
+                  <div className="home-pin">
+                    <PinButton
+                      name={title}
+                      pinned={order.pins.includes(id)}
+                      onClick={() => order.pin(id)}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </SwipeRow>
       ) : (
         <Button variant="outline" onClick={order.reset}>
           Show all cards
@@ -153,6 +252,7 @@ export function HomeLocations({
   onChange: (ids: string[]) => void;
 }) {
   const order = useOrder("Locations");
+  const [search, setSearch] = useState("");
   if (stores.length < 2 && !picked.length) return null;
   const groups = storeGroups(stores);
   const active = homeStores(stores, picked);
@@ -171,7 +271,10 @@ export function HomeLocations({
     })),
   ].sort((a, b) => order.rank(a.id) - order.rank(b.id));
   return (
-    <section className="min-w-0 space-y-1.5" aria-label="Locations">
+    <section
+      className="home-locations flex min-w-0 flex-wrap items-center gap-2"
+      aria-label="Locations"
+    >
       <div className="flex items-center justify-between gap-2">
         <Button
           size="sm"
@@ -185,48 +288,83 @@ export function HomeLocations({
           {active.length} of {stores.length} shops
         </span>
       </div>
-      <div className="flex min-w-0 snap-x gap-2 overflow-x-auto overscroll-x-contain pb-1">
-        {choices.map(({ id, name, list, group }) => {
-          const pressed = !!picked.length && list.every((s) => active.includes(s));
-          return (
-            <div
-              key={id}
-              className={
-                "flex shrink-0 snap-start items-center rounded-xl border pr-1 " +
-                (pressed ? "border-primary bg-primary/10" : "bg-card")
-              }
-            >
-              <button
-                type="button"
-                className="max-w-60 truncate rounded-xl px-3 py-2 text-left text-sm"
-                aria-pressed={pressed}
-                onClick={() => {
-                  const next = group
-                    ? pressed && active.length === list.length
-                      ? []
-                      : list
-                    : pressed
-                      ? active.filter((s) => !list.includes(s))
-                      : picked.length
-                        ? [...active, ...list]
-                        : list;
-                  onChange(next.map((s) => s.id));
-                }}
-              >
-                {name}
-                <span className="block text-xs text-muted-foreground">
-                  {group ? list.length + " shops" : list[0]?.code}
-                </span>
-              </button>
-              <PinButton
-                name={name}
-                pinned={order.pins.includes(id)}
-                onClick={() => order.pin(id)}
-              />
-            </div>
-          );
-        })}
-      </div>
+      <details className="min-w-0">
+        <summary className="inline-flex min-h-9 max-w-full cursor-pointer items-center gap-2 rounded-full bg-primary/10 px-3 text-xs font-medium text-primary">
+          <ShopIcon className="size-4" />
+          <span className="truncate">
+            {!picked.length
+              ? "Shops and clusters"
+              : active.length === 1
+                ? active[0]?.name
+                : "Selected shops"}
+          </span>
+          <ChevronDown className="size-4" />
+        </summary>
+        <input
+          className="my-2 h-10 w-full rounded-xl border bg-card px-3 text-sm"
+          value={search}
+          placeholder="Find shop or cluster"
+          aria-label="Find shop or cluster"
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <div className="grid max-h-60 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+          {choices
+            .filter((c) =>
+              [c.name, ...c.list.map((s) => s.code)]
+                .join(" ")
+                .toLowerCase()
+                .includes(search.trim().toLowerCase()),
+            )
+            .map(({ id, name, list, group }) => {
+              const pressed = !!picked.length && list.every((s) => active.includes(s));
+              return (
+                <div
+                  key={id}
+                  className={
+                    "flex min-w-0 justify-between items-center rounded-xl border pr-1 " +
+                    (pressed ? "border-primary bg-primary/10" : "bg-card")
+                  }
+                >
+                  <button
+                    type="button"
+                    className="max-w-60 truncate rounded-xl px-3 py-2 text-left text-sm"
+                    aria-pressed={pressed}
+                    onClick={() => {
+                      const next = group
+                        ? pressed && active.length === list.length
+                          ? []
+                          : list
+                        : pressed
+                          ? active.filter((s) => !list.includes(s))
+                          : picked.length
+                            ? [...active, ...list]
+                            : list;
+                      onChange(next.map((s) => s.id));
+                    }}
+                  >
+                    {name}
+                    <span className="block text-xs text-muted-foreground">
+                      {group ? list.length + " shops" : list[0]?.code}
+                    </span>
+                  </button>
+                  <PinButton
+                    name={name}
+                    pinned={order.pins.includes(id)}
+                    onClick={() => order.pin(id)}
+                  />
+                </div>
+              );
+            })}
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          className="mt-2"
+          onClick={(e) => e.currentTarget.closest("details")?.removeAttribute("open")}
+        >
+          Done
+        </Button>
+      </details>
     </section>
   );
 }

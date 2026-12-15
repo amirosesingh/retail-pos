@@ -17,7 +17,7 @@ vi.mock("@/components/ui/dialog", () => ({
 }));
 vi.mock("@/platforms/web/components/pos/ThemedSelect", () => ({ ThemedSelect: ({ ariaLabel, options }: { ariaLabel: string; options: { value: string; label: string }[] }) => h("select", { "aria-label": ariaLabel }, options.map(option => h("option", { key: option.value, value: option.value }, option.label))) }));
 import { AddMissedBillDialog } from "@/platforms/web/components/pos/AddMissedBillDialog";
-import { pageDataScope } from "../page-data-cache";
+import { invalidateMissedBillReports, pageDataScope } from "../page-data-cache";
 const renderDialog = (cashiers?: { userId: string; name: string }[]) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   if (cashiers) client.setQueryData(["missed-bill-cashiers", ...pageDataScope(undefined), "branch-a"], cashiers);
@@ -25,6 +25,23 @@ const renderDialog = (cashiers?: { userId: string; name: string }[]) => {
   finally { client.clear(); }
 };
 describe("Add missed bill dialog", () => {
+  it("re-reads past totals on reopening Home after a verified late sale", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 300_000 } } });
+    const reports = ["report-sales", "analytics-board", "all-shops-lifetime"];
+    const read = vi.fn(async () => 29);
+    try {
+      for (const key of [...reports, "catalogue"]) client.setQueryData([key, "A"], 24);
+      await invalidateMissedBillReports(client);
+      for (const key of reports) {
+        expect(client.getQueryState([key, "A"])?.isInvalidated).toBe(true);
+        expect(await client.fetchQuery({ queryKey: [key, "A"], queryFn: read })).toBe(29);
+      }
+      expect(await client.fetchQuery({ queryKey: ["catalogue", "A"], queryFn: read })).toBe(24);
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally {
+      client.clear();
+    }
+  });
   it("shows historical attribution, required stock choice and original payment controls", () => {
     auth.isAdmin = true;
     const html = renderDialog();

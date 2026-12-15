@@ -1,48 +1,228 @@
 .home-overview {
   min-width: 0;
   max-width: 100%;
+  --home-wash: color-mix(in srgb, var(--primary) 4%, var(--background));
+  background: var(--home-wash);
+  border-radius: 1.25rem;
+  padding: clamp(0.7rem, 1.6vw, 1.4rem);
+  container: home / inline-size;
+  overflow-x: clip;
+}
+.home-overview > header h1 {
+  font-size: 0.91rem;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.home-overview > header .page-description {
+  font-size: 0.78rem;
+}
+.home-overview > header > div:has(> nav),
+.home-overview > header > div > div:has(> nav) {
+  display: flex;
+  align-items: stretch;
+  flex-direction: column-reverse;
+  gap: 0.6rem;
+}
+.home-overview nav[aria-label="Home pages"] {
+  gap: 1rem;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  border-radius: 0;
+  padding: 0;
+  margin-inline: 0;
+  width: 100%;
+  scrollbar-width: none;
+}
+.home-overview nav[aria-label="Home pages"] > * {
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  padding: 0.55rem 0.25rem;
+  font-size: 0.84rem;
+  color: var(--muted-foreground);
+  box-shadow: none;
+}
+.home-overview nav[aria-label="Home pages"] > [aria-current] {
+  color: var(--primary);
+  border-color: currentColor;
+  font-weight: 650;
+  background: transparent;
 }
 .home-overview .home-summary-row {
   display: flex;
-  gap: 0.75rem;
+  gap: 0.7rem;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
-  padding: 0.15rem 0 0.45rem;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--primary) 30%, transparent) transparent;
+  padding: 0.125rem 0 0.3rem;
+  scrollbar-width: none;
 }
-.home-overview .home-summary-row > * {
-  flex: 1 0 min(15.5rem, 86%);
+.home-overview .home-tile {
+  position: relative;
+  flex: 1 0 min(13.75rem, 82%);
   min-width: 0;
   scroll-snap-align: start;
-  border-radius: 1rem;
-  background-image: linear-gradient(
-    120deg,
-    color-mix(in srgb, var(--primary) 4%, transparent),
-    transparent 65%
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.3rem;
+  min-height: 7rem;
+}
+.home-overview .home-tile[data-tone="primary"] {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--primary) 7%, var(--card)),
+    var(--card)
   );
 }
+.home-overview .home-tile[data-tone="primary"] .numeric {
+  color: var(--primary);
+}
+.home-overview .home-tile[data-location] {
+  flex-basis: min(18.5rem, 87%);
+}
+.home-tile-icon {
+  position: absolute;
+  left: 0.9rem;
+  top: 0.85rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0.18rem;
+  color: var(--primary);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border-radius: 0.45rem;
+  pointer-events: none;
+}
+.home-tile[data-tone="profit"] .home-tile-icon {
+  color: var(--success, var(--primary));
+}
+.home-tile .home-pin {
+  position: absolute;
+  top: 0.43rem;
+  right: 0.48rem;
+}
+.home-overview .home-tile > div:not(.home-pin) {
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 0.83rem 0.95rem;
+}
+.home-overview .home-tile > div:not(.home-pin) > :first-child {
+  padding-left: 1.72rem;
+  min-height: 1.4rem;
+  margin-bottom: 0.28rem;
+}
+.home-overview .home-tile > div:not(.home-pin) > :first-child :is(p, span),
+.home-overview .home-tile > div:not(.home-pin) > p:first-child {
+  font-size: 0.8rem;
+  text-transform: none;
+  letter-spacing: 0;
+  line-height: 1.4;
+}
+.home-overview .home-tile[data-location] > div:first-of-type > :first-child {
+  padding-right: 2rem;
+}
+.home-tile > div:not(.home-pin) > p:first-child > svg {
+  display: none;
+}
+.home-overview .home-tile .numeric {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+.home-overview .home-locations:has(details[open]) details {
+  flex-basis: 100%;
+}
+.home-overview .home-locations summary::-webkit-details-marker {
+  display: none;
+}
+.home-overview .home-period,
+.home-overview .home-period button,
+.home-overview .home-locations button {
+  border-radius: 999px;
+}
+.home-overview .home-period {
+  gap: 0.4rem;
+}
+.home-overview .home-period > div {
+  border: 0;
+  background: none;
+  padding: 0;
+  gap: 0.4rem;
+}
+.home-overview .home-period > div > button {
+  background: var(--card);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.home-overview .home-period > div > button[aria-haspopup] {
+  order: -1;
+  padding-inline: 0.8rem;
+}
+.home-overview .home-period > div > button:not([aria-haspopup]) {
+  flex-shrink: 0;
+}
 .home-overview [data-trading-chart-card] {
-  border-radius: 1rem;
-  width: min(84vw, 30rem);
-  height: 23rem;
+  border-radius: 1.35rem;
+  width: min(93cqw, 44rem);
+  height: 22rem;
   gap: 0.5rem;
-  padding: 0.85rem;
+  padding: 0.95rem;
+  scroll-snap-align: start;
 }
 .home-overview [data-trading-chart-card] > header {
-  height: 4.75rem;
+  height: 4rem;
 }
 .home-overview [data-trading-chart-plot] {
   height: 12rem;
 }
+.home-overview .trading-chart-scroll[role="region"] {
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.home-overview .trading-chart-scroll[role="region"]::-webkit-scrollbar {
+  display: none;
+}
 .home-overview .recharts-tooltip-wrapper [role="tooltip"] {
   padding: 0.6rem 0.8rem;
-  border-radius: 0.8rem;
+  border-radius: 0.85rem;
   background: var(--popover) !important;
   border: 1px solid var(--border) !important;
-  box-shadow: 0 4px 20px #0001 !important;
+  box-shadow: 0 3px 15px #0001;
+  max-height: 10.5rem;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+.home-overview [data-trading-chart-card] [aria-label$=" details"]:has(.shop-series-key) {
+  scrollbar-width: thin;
+}
+.home-overview [data-trading-chart-card] div:has(+ .shop-series-key) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card);
 }
 .home-overview select {
-  border-radius: 0.7rem;
+  border-radius: 1rem;
+}
+@container home (width < 600px) {
+  .home-overview nav[aria-label="Home pages"] {
+    gap: 0.55rem;
+  }
+  .home-overview nav[aria-label="Home pages"] > * {
+    font-size: 0.76rem;
+    gap: 0.28rem;
+  }
+  .home-overview [data-trading-chart-card] {
+    width: 96cqw;
+    padding: 0.65rem;
+  }
+  .home-overview .home-tile {
+    flex-basis: min(12rem, 78%);
+  }
+  .home-overview .home-tile[data-location] {
+    flex-basis: min(16rem, 87%);
+  }
 }

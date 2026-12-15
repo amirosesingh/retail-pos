@@ -1,0 +1,32 @@
+.pos-swipe {
+  min-width: 0;
+  max-width: 100%;
+}
+.pos-swipe .pos-swipe-viewport {
+  scrollbar-width: none;
+}
+.pos-swipe-viewport::-webkit-scrollbar {
+  display: none;
+}
+.pos-swipe-viewport[data-dragging] {
+  scroll-snap-type: none;
+  cursor: grabbing;
+  user-select: none;
+}
+.pos-swipe-track:not([hidden]) {
+  position: relative;
+  margin: 0.2rem auto 0;
+  width: 4rem;
+  height: 0.19rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.pos-swipe-track::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: var(--start);
+  width: var(--size);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}

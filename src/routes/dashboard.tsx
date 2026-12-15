@@ -1,3 +1,5 @@
+import { canonicalStockMap, canonicalBranchId as stockBranchId } from "@/lib/branch-id";
+import { emptyUnitCostSettings, totalUnitCost } from "@/lib/total-unit-cost";
 import { ShopComparisonCharts, TradingGraphControls } from "@/platforms/web/components/pos/ShopComparisonCharts";
 import { useChartTransition } from "@/lib/use-chart-transition";
 import { TradingTooltip, ChartPlotStage, TradingChartCard } from "@/platforms/web/components/pos/TradingChartLayout";
@@ -129,10 +131,23 @@ function Dashboard() {
   const margin = profit.marginPct;
   const refunds = useMemo(() => todaySales.filter((s) => s.refunded), [todaySales]);
   const catalogueVisible = useMemo(() => createCatalogueVisibility(state.settings, state.stores, state.transfers), [state.settings, state.stores, state.transfers]);
-  const stock = useMemo(
-    () => inventoryMetrics(dashboardStore ? state.products.filter(product => catalogueVisible(product, dashboardStore.id)) : [], dashboardStore?.id ?? ""),
-    [state.products, catalogueVisible, dashboardStore],
-  );
+  const {stock,unitValue} = useMemo(() => {
+    const products = dashboardStore ? state.products.filter(product => catalogueVisible(product, dashboardStore.id)) : [];
+    const branch=dashboardStore?.id ?? "";
+    const stock=inventoryMetrics(products,branch);
+    if(!showStockValue || !branch) return {stock,unitValue:undefined};
+    const rules=state.settings.integrations?.totalUnitCost ?? emptyUnitCostSettings;
+    let unitValue=0;
+    for(const product of products){
+      if(product.archived)continue;
+      const qty=canonicalStockMap(product.stockByStore)[stockBranchId(branch)]??0;
+      if(!qty)continue;
+      const cost=totalUnitCost(product.cost,product.id,rules);
+      if(cost===null)return {stock,unitValue:null};
+      unitValue+=qty*cost;
+    }
+    return {stock,unitValue};
+  },[state.products,state.settings.integrations?.totalUnitCost,catalogueVisible,dashboardStore,showStockValue]);
 
   const chartSales = useMemo(() => withinPeriod(periodReport.sales,period).filter(sale => {
     const day = posDayKey(sale.createdAt);
@@ -194,11 +209,11 @@ function Dashboard() {
     includeSponsorship && !sponsorship.loading && !sponsorship.error && hasMoney(todaySponsorship) && hasMoney(revenue + todaySponsorship) && <Kpi key="daily-value" label="Sales value with sponsorship · not collections" value={money(revenue + todaySponsorship)} highlight info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} sponsorshipValue={todaySponsorship} />} />,
     includeSponsorship && !sponsorship.loading && !sponsorship.error && hasMoney(todaySponsorship) && <Kpi key="sponsorship" label="Sponsorship value included" value={money(todaySponsorship)} info={<FinancialBreakdown rows={[["Sponsorship value", money(todaySponsorship)]]}><p>Included under the saved daily-sales policy. Stock value is separate from customer payments.</p></FinancialBreakdown>} />,
     hasMoney(revenue) && <Kpi key="collected" label="Sales collected today" value={money(revenue)} highlight info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} />} />,
-    hasMoney(profit.revenue) && <Kpi key="net" label="Net sales before receipt adjustments (ex tax)" value={money(profit.revenue)} info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} />} />,
-    showCostMargin && hasMoney(profit.cogs) && <Kpi key="cogs" label="Total COGS" value={money(profit.cogs)} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} />} />,
-    showCostMargin && Math.abs(margin) >= 0.05 && <Kpi key="margin" label="Gross margin" value={`${margin.toFixed(1)}%`} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} marginPct={margin} />} />,
+    live.length !== 0 && <Kpi key="bills" label="Bills" hint={"Avg. bill "+money(revenue/live.length)} value={<HomeBills sales={live} label={today} inline trigger={String(live.length)}/>} />,
+    showCostMargin && Math.abs(margin) >= 0.05 && <Kpi key="margin" label="Gross margin" hint={"Gross profit "+money(profit.profit)} value={`${margin.toFixed(1)}%`} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} marginPct={margin} />} />,
+    hasMoney(profit.revenue) && <Kpi key="net" label="Net sales before receipt adjustments (ex tax)" hint="Before tax and rounding" value={money(profit.revenue)} info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} />} />,
     showCostMargin && hasMoney(profit.profit) && <Kpi key="profit" label="Gross profit today" value={money(profit.profit)} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} />} />,
-    live.length !== 0 && <Kpi key="bills" label="Bills" value={<HomeBills sales={live} label={today} inline trigger={String(live.length)}/>} />,
+    showCostMargin && hasMoney(profit.cogs) && <Kpi key="cogs" label="Total COGS" value={money(profit.cogs)} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} />} />,
     refunds.length !== 0 && <Kpi key="refunds" label="Refunds" value={`${refunds.length} · ${money(refunds.reduce((a, s) => a + Math.abs(s.total), 0))}`} />,
     todayDrawer.length !== 0 && <Kpi key="drawer" label="No-sale drawer opens" value={String(todayDrawer.length)} />,
   ].filter(Boolean);
@@ -232,15 +247,9 @@ function Dashboard() {
         </HomeCards> : <p role="status" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">No trading totals to show today.</p>)}</DisplayElement>
 
 
-        <DisplayElement name="dashboard.inventorySummary"><section className="rounded-lg border border-border bg-card p-4">
-          <div className="mb-3">
-            <h2 className="text-sm font-semibold">Inventory position · {scopeLabel}</h2>
-            <p className="text-xs text-muted-foreground">
-              Current active catalogue and on-hand value at this branch.
-            </p>
-          </div>
-          <InventorySummaryCards metrics={stock} ready={inventoryReady && !!dashboardStore} loadPhase={loadPhase} showStockValue={showStockValue} showPotentialProfit />
-        </section></DisplayElement>
+        <DisplayElement name="dashboard.inventorySummary">
+          <InventorySummaryCards homeLabel={"Stock · "+scopeLabel} metrics={stock} ready={inventoryReady && !!dashboardStore} loadPhase={loadPhase} showStockValue={showStockValue} totalUnitCostValue={unitValue} showPotentialProfit />
+        </DisplayElement>
 
         <DisplayElement name="dashboard.cashierReview">{confirmedActivity && confirmedActivity.cashiers.length > 0 && <section className="rounded-lg border border-border bg-card motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300">
           <div className="flex items-center gap-2 px-5 py-3">
@@ -383,12 +392,14 @@ function Dashboard() {
 function Kpi({
   label,
   value,
+  hint,
   highlight,
   danger,
   info,
 }: {
   label: string;
   value: ReactNode;
+  hint?:string;
   highlight?: boolean;
   danger?: boolean;
   info?: ReactNode;
@@ -404,6 +415,7 @@ function Kpi({
       >
         {value}
       </p>
+      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }

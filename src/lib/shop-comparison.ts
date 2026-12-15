@@ -17,7 +17,12 @@ export function comparisonShopSeries(directory: readonly ComparisonShop[]) {
   // hue families avoid adjacent hash shades; larger directories retain all
   // series and use labels/dashes. Membership changes can change assignments.
   const hues = [255, 45, 135, 315, 195, 15, 105, 285, 165, 345, 75, 225];
-  const color = (index: number) => `oklch(var(--analytics-category-lightness) 0.18 ${hues[index % hues.length]})`;
+  const color = (index: number) => {
+    // Interleave successive sets between the original hues so bars stay distinct too.
+    const group = Math.floor(index / hues.length);
+    const hue = hues[index % hues.length]! + (360 / hues.length) * group / (group + 1);
+    return `oklch(var(--analytics-category-lightness) 0.18 ${hue})`;
+  };
   const dash = (index: number) => index < hues.length ? undefined : ["8 3", "2 3", "8 3 2 3", "14 3"][(Math.floor(index / hues.length) - 1) % 4];
   return shops.map(([id, shop], index) => ({ id,
     name: (names.get(shop.name) ?? 0) > 1 ? `${shop.name} · ${id}` : shop.name,

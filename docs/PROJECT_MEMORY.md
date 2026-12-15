@@ -1,3 +1,15 @@
+## 15 December 2026 — Home comparison and Inventory cards
+
+Match the reviewed Home layout. Keep important cards above compact graphs,
+a single swipe row, hide/show, choice and pin controls. Avoid native horizontal
+scrollbars on summary cards. Retain all table columns and horizontal access.
+By default compare the full authorized multi-shop directory. Keep shop colors
+consistent across daily, monthly and hourly measures.
+Each date or hour must have one separate bar per shop. Never stack shops
+into a combined bar. Allow horizontal swiping for dense ranges. Support a temporary
+shop focus without changing totals, report scope or the underlying data.
+The Live Dashboard stays on the authorized current branch.
+
 ## 15 December 2026 — DEC-57 daily missed receipt numbers
 
 The owner chose BRANCH-MB01-YYYYMMDD-0001 for late entries. The day is

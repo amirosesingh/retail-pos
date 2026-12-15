@@ -61,7 +61,7 @@ export function HomePeriod({
     apply(next);
   }
   return (
-    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+    <div className="home-period flex min-w-0 max-w-full flex-wrap items-center gap-1">
       <Button
         type="button"
         variant="outline"
@@ -181,6 +181,7 @@ export function HomePeriod({
           variant="ghost"
           size="icon"
           aria-label="Next period"
+          disabled={value.to >= today}
           onClick={() => shift(1)}
         >
           <ChevronRight />
