@@ -1,3 +1,12 @@
+## 15 December 2026 — Complete Home transitions and verify report hours
+
+#579 reached Beta. A signed-in comparison confirmed All Shops and the
+Business Board agreed on collections. The Board suppressed hourly profit
+when the hourly report and bill headers used different clocks.
+Check the full-width navigation, nested swipes, period continuity, aggregate
+and device-clock reports, receipt access, and reduced motion. Verify live
+Beta after deployment. There is no migration or installer in this change.
+
 ## 15 December 2026 — Home graph interaction parity
 
 The owner requests the functionality of the reviewed Home preview across

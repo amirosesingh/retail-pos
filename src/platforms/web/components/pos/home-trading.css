@@ -225,21 +225,40 @@
 .hg-hours:hover {
   background: var(--hg-wash);
 }
+.hg-window {
+  position: relative;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+.hg-away {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .hg-slide {
-    animation: hg-in 0.24s cubic-bezier(0.2, 0.76, 0.22, 1);
+  .hg-window[data-direction="1"] {
+    --hg-step: calc(100% + 12px);
   }
-  .hg-slide.hg-back {
-    --dir: -1;
+  .hg-window[data-direction="-1"] {
+    --hg-step: calc(-100% - 12px);
+  }
+  .hg-window[data-direction] .hg-slide {
+    animation: hg-in 0.25s cubic-bezier(0.2, 0.76, 0.22, 1) backwards;
+  }
+  .hg-window[data-direction] .hg-away {
+    animation: hg-out 0.25s cubic-bezier(0.2, 0.76, 0.22, 1) both;
   }
   @keyframes hg-in {
     from {
-      opacity: 0.2;
-      transform: translateX(calc(var(--dir, 1) * 18px));
+      transform: translate3d(calc(var(--hg-drag) + var(--hg-step)), 0, 0);
+    }
+  }
+  @keyframes hg-out {
+    from {
+      transform: translate3d(var(--hg-drag), 0, 0);
     }
     to {
-      opacity: 1;
-      transform: translateX(0);
+      transform: translate3d(calc(-1 * var(--hg-step)), 0, 0);
     }
   }
 }

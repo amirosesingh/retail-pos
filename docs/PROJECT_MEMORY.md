@@ -1,3 +1,14 @@
+## 15 December 2026 — Home movement and trading clock
+
+The owner wants the full-width tab slide, moving underline, graph movement
+and smooth cards from the reviewed local design. Keep direct Home navigation
+choices within one authorized session. Keep the operating branch fixed on
+Dashboard. New management visits start at all eligible locations.
+On Beta the unconfigured shop clock caused the hourly aggregate to use UTC
+while bill headers used device time. In that configuration the authorized
+Board can use the existing time-bounded receipt reader for all its figures.
+Never guess a timezone offset or change shop settings to reconcile reports.
+
 ## 15 December 2026 — Home graph interaction parity
 
 The owner requests the functionality of the reviewed Home preview across

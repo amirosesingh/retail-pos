@@ -179,7 +179,7 @@ export function HomeCards({
         </Dialog>
       </div>
       {folded ? null : shown.length ? (
-        <SwipeRow className="home-summary-row" label={label + " cards"}>
+        <SwipeRow snap className="home-summary-row" label={label + " cards"}>
           {shown.map(({ node, id, title }) => {
             const Icon = location ? ShopIcon : tileIcon(title);
             return (
@@ -344,7 +344,9 @@ export function HomeLocations({
                   >
                     {name}
                     <span className="block text-xs text-muted-foreground">
-                      {group ? list.length + " shops" : list[0]?.code}
+                      {group
+                        ? list.length + (list.length === 1 ? " shop" : " shops")
+                        : list[0]?.code}
                     </span>
                   </button>
                   <PinButton

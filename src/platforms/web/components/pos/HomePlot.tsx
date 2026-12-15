@@ -12,7 +12,8 @@ type Props = {
   hourly: boolean;
   onPreview: (index: number | null, series?: number) => void;
   onPick: (index: number) => void;
-  onSlide: (direction: number) => void;
+  onSlide: (direction: number, offset?: number) => void;
+  onDrag: (offset: number) => void;
 };
 
 /** Keep the preview’s monotone curve through the actual points, including losses. */
@@ -56,6 +57,7 @@ export function HomePlot({
   onPreview,
   onPick,
   onSlide,
+  onDrag,
 }: Props) {
   const clip = useId().replaceAll(":", "");
   const row = useRef<HTMLDivElement>(null);
@@ -206,7 +208,11 @@ export function HomePlot({
         if (Math.abs(dx) > 5) d.moved = true;
         if (d.moved) {
           clear();
-          if (wide) scroll(Math.max(0, Math.min(extent - space, d.left + dx)));
+          if (wide) {
+            const next = Math.max(0, Math.min(extent - space, d.left + dx));
+            scroll(next);
+            onDrag(next - d.left - dx);
+          } else onDrag(-dx);
         }
       }}
       onPointerUp={(e) => {
@@ -215,15 +221,23 @@ export function HomePlot({
         if (!d) return;
         const dx = d.x - e.clientX;
         if (d.axis || !d.moved) pick(point(e.clientX).i);
-        else if (!wide && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(d.y - e.clientY) * 1.5)
-          onSlide(dx > 0 ? 1 : -1);
+        else {
+          // Pan dense shop groups first. Only a swipe beyond the edge turns
+          // the graph. Labels retain independent date/hour scrubbing.
+          const travel = wide ? Math.max(0, Math.min(extent - space, d.left + dx)) - d.left : 0;
+          const rest = dx - travel;
+          const flip = Math.abs(rest) > 45 && Math.abs(rest) > Math.abs(d.y - e.clientY) * 1.5;
+          onSlide(flip ? (rest > 0 ? 1 : -1) : 0, -rest);
+        }
       }}
       onPointerCancel={() => {
+        onDrag(0);
         drag.current = null;
         clear();
       }}
       onLostPointerCapture={() => {
         if (drag.current) {
+          onDrag(0);
           drag.current = null;
           clear();
         }

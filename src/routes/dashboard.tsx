@@ -9,6 +9,7 @@ import { pageDataScope } from "@/lib/page-data-cache";
 import { receiptAdjustmentLabel } from "@/lib/report-display";
 import {useSponsorshipTotals} from "@/lib/use-sponsorship-totals";
 import { CashierBillList } from "@/platforms/web/components/pos/CashierBillList";
+import { useHomeFilters } from "@/platforms/web/components/pos/use-home-filters";
 import { HomeShortcuts } from "@/platforms/web/components/pos/HomeShortcuts";
 import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { createFileRoute } from "@tanstack/react-router";
@@ -93,11 +94,10 @@ function Dashboard() {
   const thresholds = defaultReviewThresholds;
 
   const [today, setToday] = useState(() => posDayKey());
-  const [selectedPeriod, setPeriod] = useState<ReturnType<typeof fullDays> | null>(null);
+  const {selectedPeriod,setPeriod,controls,switchTab}=useHomeFilters("/dashboard",currentStore.id);
   const period=useMemo(()=>selectedPeriod??fullDays(shiftCalendarDay(today,-29),today),[today,selectedPeriod]);
   const {from:revenueFrom,to:revenueTo}=period;
-  const [chartGrouping, setChartGrouping] = useState<"daily" | "monthly">("daily");
-  const [chartKind, setChartKind] = useState<"line" | "bar">("bar");
+  const {grouping:chartGrouping,kind:chartKind}=controls;
   const [drawerColumnsTarget, setDrawerColumnsTarget] = useState<HTMLElement | null>(null);
   const [splitColumnsTarget, setSplitColumnsTarget] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -225,10 +225,12 @@ function Dashboard() {
   return (
     <AppShell>
       <div className="pos-page-container home-overview">
+        <HomeShortcuts onSwitch={switchTab} />
+        <div className="home-frame">
+        <div className="home-panel">
         <header className="min-w-0 space-y-2">
           <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
             <h1 className="min-w-0 text-2xl font-semibold">Live dashboard · {scopeLabel}</h1>
-            <HomeShortcuts />
           </div>
           <p className="text-sm text-muted-foreground page-description">
             Today&apos;s revenue, margin, peak trading hours and behaviour flags.
@@ -362,7 +364,7 @@ function Dashboard() {
           {!confirmedCharts && <p role="status" className="mb-3 text-sm text-muted-foreground">{periodReport.error || chartSponsors.error ? "Graphs could not be refreshed for these dates." : "Loading graphs for the selected dates…"}</p>}
           {chartFrame && <ShopComparisonCharts rows={chartFrame.days} directory={reportStores} collections={chartFrame.dailySales}
             home={{period,stores:reportStores,receipts:confirmedCharts?.dailySales}}
-            selectedIds={storeIds} childrenFirst showToolbar={false} controls={{grouping:chartGrouping,kind:chartKind,onGroupingChange:setChartGrouping,onKindChange:setChartKind}} showProfit={showCostMargin} scopeLabel={scopeLabel} range={chartFrame.range} requestedRange={{from:revenueFrom,to:revenueTo}}
+            selectedIds={storeIds} childrenFirst showToolbar={false} controls={controls} showProfit={showCostMargin} scopeLabel={scopeLabel} range={chartFrame.range} requestedRange={{from:revenueFrom,to:revenueTo}}
             transactionHours={chartFrame.hours} profitHours={chartFrame.hours}
             financialRows={graphFinancial}
             billAction={confirmedCharts && <HomeBills sales={confirmedCharts.dailySales} label={periodLabel(period)}/>}>
@@ -381,6 +383,8 @@ function Dashboard() {
           </ShopComparisonCharts>}
         </section></DisplayElement>
 
+        </div>
+        </div>
       </div>
     </AppShell>
   );
