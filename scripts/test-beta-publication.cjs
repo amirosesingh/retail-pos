@@ -32,6 +32,29 @@ test("preflight checks beta ancestry before reading status and never publishes",
   assert.throws(() => main({ ...env, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/beta" }, () => { throw Error("must not execute"); }), /Publication requires/);
 });
 
+test("every parallel check must succeed before the existing release gate passes", () => {
+  const { jobs } = yaml.load(fs.readFileSync(".github/workflows/ci.yml", "utf8"));
+  const gate = jobs.guardrails;
+  assert.equal(gate.name, "Role & permission regression checks");
+  assert.equal(gate.if, "always()");
+  assert.deepEqual(gate.needs.slice().sort(), Object.keys(jobs).filter(id => id !== "guardrails").sort());
+  const step = gate.steps[0];
+  for (const id of gate.needs) {
+    assert.equal(jobs[id].needs, undefined);
+    assert.equal(jobs[id]["continue-on-error"], undefined);
+    const name = id.toUpperCase();
+    assert.equal(step.env[name], "${{ needs." + id + ".result }}");
+    assert.ok(step.run.includes('test "$' + name + '" = success'));
+  }
+  const { strategy, steps } = jobs.tests;
+  assert.equal(strategy["fail-fast"], false);
+  const shards = strategy.matrix.shard;
+  assert.ok(shards.length > 1);
+  assert.deepEqual(shards, Array.from({ length: shards.length }, (_, i) => i + 1));
+  assert.ok(steps.some(s => s.run === "npx vitest run --shard=${{ matrix.shard }}/" + shards.length));
+  assert.ok(jobs.quality.steps.some(s => s.run === "npm audit --audit-level=high"));
+});
+
 test("workflow keeps checks automatic but publishes paired beta apps only by request", () => {
   const workflow = yaml.load(fs.readFileSync(".github/workflows/beta-release.yml", "utf8"));
   const ci = yaml.load(fs.readFileSync(".github/workflows/ci.yml", "utf8"));
