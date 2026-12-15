@@ -55,6 +55,7 @@ import { billCorrectionTotals } from "@/lib/bill-correction";
 import { canRequestApproval } from "@/lib/authorization";
 import { useManagerGate } from "@/lib/manager-gate";
 import { AddMissedBillDialog } from "@/platforms/web/components/pos/AddMissedBillDialog";
+import { MissedBillAudit } from "@/platforms/web/components/pos/MissedBillAudit";
 import { HistoryDateNavigation } from "@/platforms/web/components/pos/HistoryDateNavigation";
 import { rowToSale } from "@/core/api/pos-db";
 import { isMissedBillReference } from "@/lib/missed-bill-reference";
@@ -664,6 +665,7 @@ function ReceiptVault() {
               {selected.refunded && <span className="ml-2 text-destructive">Refunded</span>}
             </p>}
           </DialogHeader>
+          {selected && isAdmin && isMissedBillReference(selected.receiptNo) && <MissedBillAudit sale={selected} />}
           {selected && isMissedBillReference(selected.receiptNo) && (
             <p className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">
               Historical sale entered later. Payments were already received. This bill is outside today's drawer.

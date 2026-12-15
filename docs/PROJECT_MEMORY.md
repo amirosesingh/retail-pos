@@ -1,3 +1,12 @@
+## 15 December 2026 — DEC-57 follow-up
+
+The owner wants the missed-bill action only on Bill Search & History for
+administrators. Preserve the original sale time, cashier and payment details,
+including the configured machine and only its accepted card types. The
+owner ruled out sample or manually entered card types and issuers.
+Identify the entering account from the verified session. Retain the two
+stock modes, atomic historical ledger and original DEC-57 approval boundaries.
+
 ## 30 November — Separate Stock History ledgers by branch
 
 The owner requires Operations terminals to use the ledger of their verified
