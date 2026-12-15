@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ReceiptPeriodFilter } from "@/platforms/web/components/pos/ReceiptPeriodFilter";
@@ -20,13 +20,13 @@ beforeEach(() => {
   change.mockClear();
   act(() =>
     root.render(
-      <ReceiptPeriodFilter
-        scope="shift"
-        currentShift
-        from="2020-02-29"
-        to="2020-02-29"
-        onChange={change}
-      />,
+      h(ReceiptPeriodFilter, {
+        scope: "shift",
+        currentShift: true,
+        from: "2020-02-29",
+        to: "2020-02-29",
+        onChange: change,
+      }),
     ),
   );
 });
@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 const button = (name: string) => {
-  const el = Array.from(document.querySelectorAll("button")).find((b) => b.textContent === name);
+  const el = Array.from(document.querySelectorAll("button")).find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
   if (!el) throw new Error("Missing button " + name);
   return el;
 };

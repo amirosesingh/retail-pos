@@ -1,16 +1,6 @@
 // Isolated PostgreSQL execution only. Never opens a live database connection.
-import { PGlite } from "@electric-sql/pglite";
-import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-const schema = await readFile(new URL("../supabase/schema.sql", import.meta.url), "utf8");
-const migration = await readFile(new URL("../supabase/migrations/20261029073121_add_missed_bill_historical_entry.sql", import.meta.url), "utf8");
-const table = name => {
-  const start = schema.indexOf(`CREATE TABLE IF NOT EXISTS public.${name} (`);
-  assert(start >= 0, name);
-  return schema.slice(start, schema.indexOf("\n);", start) + 3);
-};
-const productId = "11111111-1111-4111-8111-111111111111";
-const shiftId = "22222222-2222-4222-8222-222222222222";
+import { fixture, upgrade, productId, shiftId, machine } from "./missed-bill-fixture.mjs";
 const key = "33333333-3333-4333-8333-333333333333";
 const now = new Date(); const occurred = new Date(now.getTime() - 86400000).toISOString();
 const entry = overrides => ({ storeId: "a", clientKey: key, originalReference: "paper-12", occurredAt: occurred,
@@ -18,38 +8,6 @@ const entry = overrides => ({ storeId: "a", clientKey: key, originalReference: "
   stockReason: "Count already corrected", items: [{ productId, quantity: 2, unitPrice: 10, unitCost: 4, discountAmount: 2, taxAmount: 1.08 }],
   payments: [{ method: "cash", amount: 10 }, { method: "card", amount: 9.08 }], ...overrides });
 let passed = 0;
-async function fixture() {
-  const db = new PGlite();
-  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-    CREATE TYPE public.app_role AS ENUM('admin','staff','manager');
-    ${table("app_users")}${table("stores")}${table("shifts")}${table("sales")}${table("sale_items")}${table("payment_transactions")}
-    ALTER TABLE sales ADD PRIMARY KEY(id); ALTER TABLE stores ADD PRIMARY KEY(id); ALTER TABLE shifts ADD PRIMARY KEY(id);
-    ALTER TABLE stores ADD COLUMN IF NOT EXISTS deleted_at timestamptz; ALTER TABLE stores ADD COLUMN IF NOT EXISTS is_active boolean DEFAULT true;
-    ALTER TABLE sale_items ADD COLUMN branch_id text;
-    CREATE TABLE products(id uuid PRIMARY KEY,name text,owner_store_id text,deleted_at timestamptz,stock_by_store jsonb,stock_quantity numeric);
-    CREATE TABLE terminal_tokens(id uuid,location_id text,status text,revoked_at timestamptz);
-    CREATE TABLE pos_store_settings(store_id text PRIMARY KEY,prevent_negative_stock_sale boolean);
-    CREATE TABLE stock_delta_applied(movement_id uuid PRIMARY KEY,product_id uuid,store_id text,delta int);
-    CREATE TABLE item_activity_logs(id uuid PRIMARY KEY,product_id uuid,store_id text,activity_type text,reference text,quantity_delta int,staff_name text,note text);
-    ${table("record_edits")}
-    CREATE FUNCTION product_available_in_catalogue(pid uuid,branch text) RETURNS boolean LANGUAGE sql STABLE AS $$
-      SELECT EXISTS(SELECT 1 FROM products WHERE id=pid AND owner_store_id=branch AND deleted_at IS NULL) $$;
-    CREATE FUNCTION stock_apply_delta(mid uuid,pid uuid,branch text,change int) RETURNS integer LANGUAGE plpgsql AS $$
-    BEGIN INSERT INTO stock_delta_applied VALUES(mid,pid,branch,change) ON CONFLICT DO NOTHING;
-      IF FOUND THEN UPDATE products SET stock_by_store=jsonb_set(stock_by_store,ARRAY[branch],to_jsonb((stock_by_store->>branch)::int+change)),stock_quantity=stock_quantity+change WHERE id=pid; END IF;
-      RETURN (SELECT (stock_by_store->>branch)::int FROM products WHERE id=pid); END $$;
-    CREATE FUNCTION guard_fixture_shift() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-      IF NEW.shift_id IS NOT NULL THEN RAISE EXCEPTION 'Historical entry must not post to any drawer'; END IF; RETURN NEW; END $$;
-    CREATE TRIGGER guard_fixture_shift BEFORE INSERT ON sales FOR EACH ROW EXECUTE FUNCTION guard_fixture_shift();
-    INSERT INTO app_users(user_id,full_name,email,role,role_slug,store_id) VALUES
-      ('admin','Admin','admin@example.test','admin','admin',NULL),('cashier','Cashier','cashier@example.test','staff','cashier','a'),('staff','Staff','staff@example.test','staff','cashier','a');
-    INSERT INTO stores(id,code,name) VALUES('a','A','Branch A'),('b','B','Branch B');
-    INSERT INTO shifts(id,store_id,opened_at,closed_at,status) VALUES('${shiftId}','a','2000-01-01Z',now(),'CLOSED');
-    INSERT INTO products VALUES('${productId}','Product','a',NULL,'{"a":5,"b":9}',14);
-    INSERT INTO pos_store_settings VALUES('',false),('a',true);`);
-  await db.exec(migration);
-  return db;
-}
 const save = (db, payload, actor = "admin", terminal = null) => db.query("SELECT pos_admin_add_missed_bill($1::jsonb,$2,$3) result", [JSON.stringify(payload), actor, terminal]);
 async function test(name, run) { const db = await fixture(); try { await run(db); passed++; console.log(`PASS ${name}`); } finally { await db.close(); } }
 
@@ -125,5 +83,69 @@ await test("direct authenticated SQL has no access to privileged write routine",
   await db.exec("SET ROLE authenticated");
   await assert.rejects(save(db,entry()),/permission denied/);
   await db.exec("RESET ROLE");
+});
+const card = {method:"card",amount:9.08,accountId:machine.id,bankName:"Counter · Sample",cardType:"Configured B"};
+const cash = {method:"cash",amount:10,cashTendered:15};
+const v2 = (overrides={}) => entry({checkoutVersion:2,payments:[card,cash],...overrides});
+await test("scoped options use configured card types, branch overrides, locks and method availability",async db=>{
+  await upgrade(db);
+  const load=async()=> (await db.query("select pos_missed_bill_options_v2('a') as ctx")).rows[0].ctx;
+  const options=await load();
+  assert.equal(options.machines.length,1);assert.deepEqual(options.machines[0].acceptedCards,machine.acceptedCards);
+  assert.equal(options.methods.length,4);
+  await db.exec(`insert into settings_overrides values('BRANCH','a','paymentAccounts','{"integrations":{"paymentAccounts":[]}}');
+    insert into payment_types values ('cash','Cash',false,true,1),('card','Card',false,false,2);`);
+  assert.equal((await load()).machines.length,0);
+  await db.exec("insert into settings_locks values('paymentAccounts',true)");
+  assert.equal((await load()).machines.length,1);
+  await assert.rejects(save(db,v2()),/method is unavailable/);
+  await db.exec("SET ROLE authenticated");
+  await assert.rejects(load(),/permission denied/);
+});
+await test("cash and card, both staff identities, time, change, one stock movement and exact replay after settings change",async db=>{
+  await upgrade(db);
+  const payload=v2({stockHandling:'deduct'});
+  const sale=(await save(db,payload)).rows[0].result.sale;
+  assert.equal(sale.created_by,'admin');assert.equal(sale.cashier_id,'cashier');assert.equal(sale.shift_id,null);
+  assert.equal(Number(sale.paid_amount),24.08);assert.equal(Number(sale.change_amount),5);
+  assert.equal(sale.payments[0].bankName,card.bankName);assert.equal(sale.payments[0].referenceNote,card.cardType);
+  await db.exec("delete from settings_scoped");
+  await save(db,payload);
+  await assert.rejects(save(db,{...payload,payments:[{...card,cardType:'Configured A'},cash]}),/retry key/);
+  const ledger=(await db.query('select * from payment_transactions order by amount')).rows;
+  assert.equal(ledger.length,2);assert.equal(ledger.reduce((s,t)=>s+Math.round(t.amount*100),0),1908);
+  assert.equal(ledger[0].metadata.accountId,machine.id);assert.equal(ledger[0].metadata.cardType,card.cardType);
+  assert.equal(ledger[1].metadata.cashTendered,15);assert.equal(ledger[1].metadata.changeGiven,5);
+  for(const row of ledger){
+    assert.equal(row.metadata.enteredBy,'admin');assert.equal(row.cashier_id,'cashier');assert.equal(row.shift_id,null);
+    assert.equal(new Date(row.paid_at).toISOString(),occurred);
+  }
+  const audit=(await db.query('select * from missed_bill_entries')).rows[0];
+  assert.equal(audit.actor_id,'admin');assert.equal(audit.original_cashier_id,'cashier');
+  assert.equal((await db.query('select stock_by_store from products')).rows[0].stock_by_store.a,3);
+  assert.equal((await db.query("select pos_missed_bill_options_v2('a',$1::timestamptz,$1::timestamptz+interval '24h',19.08) ctx",[occurred])).rows[0].ctx.matches.length,1);
+});
+await test("reject stale or invented payment details before any financial effect",async db=>{
+  await upgrade(db);
+  for(const patch of [{accountId:'disabled'},{accountId:'foreign'},{bankName:'Wrong'},{cardType:null},{cardType:'Invented'}])
+    await assert.rejects(save(db,v2({payments:[{...card,...patch},cash]})),/card machine|Card machine|card type/);
+  await assert.rejects(save(db,v2({payments:[card,{...cash,cashTendered:9}]})),/cash handed/);
+  await assert.rejects(save(db,v2({payments:[{method:'bank_transfer',amount:19.08}]})),/payment reference/);
+  await assert.rejects(save(db,v2(),'cashier'),/administrator/);
+  for(const name of ['sales','stock_delta_applied','payment_transactions','record_edits'])assert.equal((await db.query('select count(*)::int n from '+name)).rows[0].n,0);
+  await save(db,v2({payments:[{method:'bank_transfer',amount:19.08,reference:'Example-slip'}]}));
+  assert.equal((await db.query('select reference from payment_transactions')).rows[0].reference,'Example-slip');
+  assert.equal((await db.query('select stock_by_store from products')).rows[0].stock_by_store.a,5);
+});
+await test("a machine with no configured types requires no invented card type",async db=>{
+  await upgrade(db);
+  await db.query("update settings_scoped set value=$1::jsonb",[JSON.stringify({paymentAccounts:[{...machine,acceptedCards:undefined}]})]);
+  await assert.rejects(save(db,v2()),/no configured/);
+  await save(db,v2({payments:[{...card,cardType:undefined},cash]}));
+  assert.equal((await db.query('select payments from sales')).rows[0].payments[0].referenceNote,undefined);
+});
+await test("legacy client payload still saves and replays after the upgrade",async db=>{
+  await upgrade(db);await save(db,entry());await save(db,entry());
+  assert.equal((await db.query('select count(*)::int n from sales')).rows[0].n,1);
 });
 console.log(`${passed} isolated missed-bill cases passed. No live database accessed.`);
