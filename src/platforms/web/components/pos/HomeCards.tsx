@@ -106,7 +106,7 @@ export function HomeCards({
 }) {
   const order = useOrder(label);
   const folded = order.hidden.includes("$summary");
-  const heading = captions[label] ?? label;
+  const heading = label.startsWith("Stock · ") ? "Inventory position" : (captions[label] ?? label);
   const cards = Children.toArray(children)
     .flatMap((node, index) => {
       if (!isValidElement<{ label?: string; "aria-label"?: string }>(node)) return [];
@@ -120,7 +120,7 @@ export function HomeCards({
     <section className="min-w-0 space-y-2" aria-label={label}>
       <div className="flex items-center gap-1">
         <div className="mr-auto min-w-0">
-          <h2 className="text-sm font-semibold">{heading}</h2>
+          <h2 className="home-section-heading">{heading}</h2>
           {description && <p className="text-xs text-muted-foreground">{description}</p>}
         </div>
         <Button
@@ -253,6 +253,7 @@ export function HomeLocations({
 }) {
   const order = useOrder("Locations");
   const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(false);
   if (stores.length < 2 && !picked.length) return null;
   const groups = storeGroups(stores);
   const active = homeStores(stores, picked);
@@ -270,52 +271,81 @@ export function HomeLocations({
       group: false,
     })),
   ].sort((a, b) => order.rank(a.id) - order.rank(b.id));
+  const matching = choices.filter((c) =>
+    [c.name, ...c.list.map((s) => s.code)]
+      .join(" ")
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
+  );
+  const label = !picked.length
+    ? "All shops"
+    : active.length === 1
+      ? active[0]!.name
+      : active.length + " shops";
+  const count = active.length + " of " + stores.length + " shops";
   return (
     <section
-      className="home-locations flex min-w-0 flex-wrap items-center gap-2"
+      className="home-locations flex min-w-0 max-w-full flex-wrap items-center gap-2"
       aria-label="Locations"
     >
-      <div className="flex items-center justify-between gap-2">
-        <Button
-          size="sm"
-          variant={!picked.length ? "default" : "outline"}
-          aria-pressed={!picked.length}
-          onClick={() => onChange([])}
-        >
-          All locations
-        </Button>
-        <span className="text-xs text-muted-foreground">
-          {active.length} of {stores.length} shops
-        </span>
-      </div>
-      <details className="min-w-0">
-        <summary className="inline-flex min-h-9 max-w-full cursor-pointer items-center gap-2 rounded-full bg-primary/10 px-3 text-xs font-medium text-primary">
-          <ShopIcon className="size-4" />
-          <span className="truncate">
-            {!picked.length
-              ? "Shops and clusters"
-              : active.length === 1
-                ? active[0]?.name
-                : "Selected shops"}
-          </span>
-          <ChevronDown className="size-4" />
-        </summary>
-        <input
-          className="my-2 h-10 w-full rounded-xl border bg-card px-3 text-sm"
-          value={search}
-          placeholder="Find shop or cluster"
-          aria-label="Find shop or cluster"
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <div className="grid max-h-60 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
-          {choices
-            .filter((c) =>
-              [c.name, ...c.list.map((s) => s.code)]
-                .join(" ")
-                .toLowerCase()
-                .includes(search.trim().toLowerCase()),
-            )
-            .map(({ id, name, list, group }) => {
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setSearch("");
+        }}
+      >
+        <DialogTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-w-0 max-w-full rounded-full"
+            aria-label={"Shops and clusters · " + label}
+            title={(!picked.length ? "All authorized company shops across clusters" : label) + " · " + count}
+          >
+            <ShopIcon className="size-4" />
+            <span className="truncate">{label}</span>
+            <ChevronDown className="size-4" />
+          </Button>
+        </DialogTrigger>
+        <DialogContent className="max-h-[92dvh] max-w-2xl gap-3 overflow-y-auto rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Shops and clusters</DialogTitle>
+            <DialogDescription>
+              Select a cluster or combine individual shops. Pin a location to show it first.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              size="sm"
+              variant={!picked.length ? "default" : "outline"}
+              className="rounded-full"
+              aria-pressed={!picked.length}
+              onClick={() => onChange([])}
+            >
+              All locations
+            </Button>
+            <span role="status" className="text-xs text-muted-foreground">
+              {count}
+            </span>
+          </div>
+          <input
+            className="my-2 h-10 w-full rounded-xl border bg-card px-3 text-sm"
+            value={search}
+            placeholder="Find shop or cluster"
+            aria-label="Find shop or cluster"
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <div className="grid max-h-60 gap-2 overflow-y-auto sm:grid-cols-2">
+            {!matching.length && (
+              <p
+                className="col-span-full py-4 text-center text-sm text-muted-foreground"
+                role="status"
+              >
+                No shops or clusters match this search.
+              </p>
+            )}
+            {matching.map(({ id, name, list, group }) => {
               const pressed = !!picked.length && list.every((s) => active.includes(s));
               return (
                 <div
@@ -327,7 +357,7 @@ export function HomeLocations({
                 >
                   <button
                     type="button"
-                    className="max-w-60 truncate rounded-xl px-3 py-2 text-left text-sm"
+                    className="min-w-0 flex-1 break-words whitespace-normal rounded-xl px-3 py-2 text-left text-sm"
                     aria-pressed={pressed}
                     onClick={() => {
                       const next = group
@@ -357,16 +387,25 @@ export function HomeLocations({
                 </div>
               );
             })}
-        </div>
+          </div>
+          <div className="flex justify-end">
+            <Button size="sm" className="rounded-full" onClick={() => setOpen(false)}>
+              Done
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      {!!picked.length && (
         <Button
           size="sm"
-          variant="outline"
-          className="mt-2"
-          onClick={(e) => e.currentTarget.closest("details")?.removeAttribute("open")}
+          variant="ghost"
+          className="rounded-full text-xs text-primary"
+          onClick={() => onChange([])}
         >
-          Done
+          Show all shops
         </Button>
-      </details>
+      )}
+      <span className="sr-only">{!picked.length ? "All locations" : count}</span>
     </section>
   );
 }

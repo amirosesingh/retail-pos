@@ -228,14 +228,7 @@ function Dashboard() {
         <HomeShortcuts onSwitch={switchTab} />
         <div className="home-frame">
         <div className="home-panel">
-        <header className="min-w-0 space-y-2">
-          <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
-            <h1 className="min-w-0 text-2xl font-semibold">Live dashboard · {scopeLabel}</h1>
-          </div>
-          <p className="text-sm text-muted-foreground page-description">
-            Today&apos;s revenue, margin, peak trading hours and behaviour flags.
-          </p>
-        </header>
+        <h1 className="home-page-name">Live dashboard · {scopeLabel}</h1>
 
 
         {reportError && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Report incomplete: {reportError}</p>}

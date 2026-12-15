@@ -128,11 +128,13 @@ it("resets the store filter and never grows a fixed directory", async () => {
   expect(storeGroups(stores).map((g) => g.stores.length)).toEqual([2, 1]);
   const pick = vi.fn();
   act(() => root.render(h(HomeLocations, { stores, picked: ["B"], onChange: pick })));
-  await click("All locations");
+  await click("Show all shops");
   expect(pick).toHaveBeenCalledWith([]);
+  await act(async () => { el.querySelector<HTMLButtonElement>("[aria-haspopup=dialog]")!.click(); });
+  await click("All locations");
+  expect(pick).toHaveBeenCalledTimes(2);
   await click("Pin East");
-  expect(el.querySelector("[aria-pressed='false']")?.textContent).toBe("All locations");
-  expect(el.querySelector("button[aria-label^=Unpin]")?.getAttribute("aria-label")).toBe(
+  expect(document.querySelector("button[aria-label^=Unpin]")?.getAttribute("aria-label")).toBe(
     "Unpin East",
   );
 });

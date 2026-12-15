@@ -140,6 +140,21 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         const slider = graph.getByRole("slider");
         await graph.getByRole("heading",{name:"Daily sales",exact:true}).waitFor();
         assert.equal(await button("Previous graph").count(), 0);
+        assert.equal(await page.getByRole("button",{name:/^(Refresh|Export Excel)$/}).count(),0);
+        assert.equal(await page.locator("h1").evaluate(el=>el.getBoundingClientRect().height),1,"active Home tab is the visible page title");
+        assert.equal(await page.locator("nav[aria-label='Home pages'] [aria-current]").count(),1);
+        if(kind!=="dashboard"){
+          const chooser=page.getByRole("button",{name:/^Shops and clusters · /});
+          await chooser.click();
+          const picker=page.getByRole("dialog",{name:"Shops and clusters"});
+          await picker.getByLabel("Find shop or cluster").fill("Shop B");
+          await picker.getByRole("button",{name:"Shop B B",exact:true}).click();
+          await picker.getByText("1 of 2 shops").waitFor();
+          await picker.getByRole("button",{name:"Done"}).click();
+          await page.getByRole("button",{name:"Show all shops"}).click();
+          await page.getByRole("button",{name:"Shops and clusters · All shops"}).waitFor();
+          await graph.getByRole("heading",{name:"Daily sales",exact:true}).waitFor();
+        }
         assert.equal(await slider.getAttribute("aria-valuemax"),"30");
         await slider.press("End");
         await graph.locator('rect[data-index="29"]').first().waitFor({state:"attached"});
@@ -253,8 +268,8 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       await page.waitForFunction(()=>!document.querySelector(".hg-away"));
       await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
       const title=page.getByRole("heading",{name:"All shops",exact:true});
-      const box=await title.boundingBox();
-      const x=box.x+100,y=box.y+8;
+      const box=await nav.boundingBox();
+      const x=box.x+60,y=box.y+16;
       await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+120,y,{steps:6});
       assert(await page.locator(".home-panel").evaluate(el=>el.style.transform.includes("translate3d")),"pane follows horizontal drag before release");
       await page.mouse.up();
@@ -262,20 +277,19 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       await page.waitForFunction(()=>window.transitions.some(row=>row[2]==="previous"));
       await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
       if(width<1000){
-        // A touch implicitly captures the heading. When the page takes over,
-        // the child's lostpointercapture must not cancel the horizontal swipe.
+        // Touch starts on a tab and hands capture to the page during a swipe.
         const cdp=await page.context().newCDPSession(page);
-        const swipeTitle=async(name,dx)=>{
-          const b=await page.getByRole("heading",{name,exact:true}).boundingBox();
-          const point=i=>({x:b.x+(dx<0?200:55)+i*dx/8,y:b.y+8});
+        const swipeTabs=async(dx)=>{
+          const b=await nav.boundingBox();
+          const point=i=>({x:b.x+(dx<0?190:55)+i*dx/8,y:b.y+18});
           await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point(0)]});
           for(let i=1;i<=8;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[point(i)]});
           await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
         };
-        await swipeTitle("Live dashboard · Shop A",-132);
+        await swipeTabs(-132);
         await title.waitFor();
         await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
-        await swipeTitle("All shops",132);
+        await swipeTabs(132);
         await page.getByRole("heading",{name:"Live dashboard · Shop A",exact:true}).waitFor();
         await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
         await cdp.detach();
