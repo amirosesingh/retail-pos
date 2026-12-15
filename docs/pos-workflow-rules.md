@@ -48,6 +48,14 @@ reprints and shift-report reprints each require their own action grant.
 A Windows history-only search uses the branch report reader for retained bills
 and the signed-in branch reader for older online bills. Viewing an archived
 receipt posts no data to the local financial tables.
+Only administrators on Bill Search & History can add an already-paid missed
+bill online. Confirm branch, date, historical amounts, prior receipt matches,
+cashier, references and stock handling. Accept only the selected shop’s active
+card machines and their configured accepted cards. An empty accepted list
+means machine only. Preserve the original cashier and entering administrator,
+payment time and actual entry time separately. A failed or ambiguous save
+keeps the original payload and key for retry. Never initiate a charge, drawer
+operation or another stock movement to recover a missing acknowledgement.
 
 T10 means the device must already hold verified synchronized authorization; the
 person need not have previously signed in there. Download only the terminal's

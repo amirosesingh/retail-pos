@@ -1,3 +1,26 @@
+## 15 December 2026 — Add missed bill from Bill Search & History
+
+Extend DEC-57 in Beta. The action belongs only to administrators on the
+receipts route. Use the branch catalogue, original quantities, price, cost,
+date, cashier and configured payment methods. Track cash handed over and
+change, card machine, configured card type and transfer reference. Keep each
+original cashier distinct from the administrator entering the bill.
+Verify single and split payments, audit and receipt read-back, branch limits,
+both stock choices, closed shifts, connection failure and exact retry.
+No new charge or offline sale. Live schema changes require exact approval.
+
+Owner clarification supersedes the sample card choices. Payment accounts
+alone define the list. Show no manual issuer or invented type. A configured
+machine with an empty list records the machine and bank only.
+
+From Beta 9068336f, the local web build, TypeScript, ESLint, 375 focused
+Vitest cases and 16 isolated PostgreSQL cases passed. The application service
+test uses mocked authentication and an in-memory database. It loses the first
+reply after commit, recovers the same receipt, and checks the cashier,
+administrator, stock movement, payment ledger and denied audit access.
+Pending exact Beta migration approval, hosted admin acceptance and installed
+device checks. Keep Production and installer publication separate.
+
 ## 30 November — Automatic Stock History on Web Management
 
 ### 7 December — Hosted background opening and verification
