@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
-const ease = "cubic-bezier(.2,.76,.22,1)";
+const ease = "cubic-bezier(.25,.66,.28,1)";
 const reduced = "(prefers-reduced-motion: reduce)";
 const quiet = () => window.matchMedia?.(reduced)?.matches ?? false;
 const translate = (x: number) => "translate3d(" + x + "px,0,0)";
@@ -12,14 +12,52 @@ const subscribe = (change: () => void) => {
 
 // Pass geometry only across the route change. Never cache page content or mount
 // another report reader for animation.
-let motion: {
+type Motion = {
   path: string;
   dir: number;
   distance: number;
+  from: number;
+  duration: number;
+  elapsed: number;
   ink: number;
   width: number;
   timer: number;
-} | null = null;
+};
+let motion: Motion | null = null;
+
+// Start on the tap, even if the router still needs the destination chunk.
+// The next nav resumes the same movement from the last painted time.
+function slideTab(tabs: HTMLElement, target: number, move: Motion, leaving: boolean) {
+  const ink = tabs.querySelector<HTMLElement>(".home-ink");
+  const tab = tabs.children[target];
+  const previous = tabs.children[move.from];
+  if (!ink?.animate || !tab || !previous || tab === previous) return;
+  const base = (leaving ? previous : tab).getBoundingClientRect();
+  const end = tab.getBoundingClientRect();
+  const transform = (left: number, width: number) =>
+    translate(left - base.left) + " scaleX(" + width / Math.max(1, base.width) + ")";
+  const options: KeyframeAnimationOptions = {
+    easing: ease,
+    duration: move.duration,
+    delay: -move.elapsed,
+    fill: leaving ? "both" : "backwards",
+  };
+  const line = ink.animate(
+    [
+      { transform: transform(move.ink, move.width) },
+      { transform: transform(end.left, end.width) },
+    ],
+    options,
+  );
+  const colors = [{ color: "var(--muted-foreground)" }, { color: "var(--primary)" }];
+  const on = tab.animate(colors, options);
+  const off = previous.animate([...colors].reverse(), options);
+  return () => {
+    if (leaving) move.elapsed = Math.min(move.duration, Number(line.currentTime) || 0);
+    for (const animation of [line, on, off]) animation.cancel();
+  };
+}
+
 function clearMotion() {
   if (!motion) return;
   window.clearTimeout(motion.timer);
@@ -33,33 +71,42 @@ function clearMotion() {
 export function useHomeMotion(path: string, index: number, count: number) {
   const nav = useRef<HTMLElement>(null);
   const dragged = useRef(0);
+  const stopTab = useRef<(() => void) | undefined>(undefined);
   const allowMotion = useSyncExternalStore(
     subscribe,
     () => !quiet(),
     () => false,
   );
   function begin(to: string, target: number) {
-    const active = nav.current?.children[index];
-    const pane = nav.current?.parentElement?.querySelector<HTMLElement>(".home-panel");
-    if (!pane || !active || quiet() || index === target) return;
+    const tabs = nav.current;
+    const ink = tabs?.querySelector<HTMLElement>(".home-ink");
+    const pane = tabs?.parentElement?.querySelector<HTMLElement>(".home-panel");
+    if (!tabs || !pane || !ink || quiet() || index === target) return;
+    // A second tap should continue from the moving line, not the old tab edge.
+    const rect = ink.getBoundingClientRect();
+    stopTab.current?.();
     clearMotion();
     const root = document.documentElement;
     const distance = dragged.current;
-    const rect = active.getBoundingClientRect();
+    const duration = Math.round(360 - 110 * Math.min(1, Math.abs(distance) / (pane.clientWidth + 18)));
     motion = {
       path: to,
       dir: Math.sign(target - index),
       distance,
+      from: index,
+      duration,
+      elapsed: 0,
       ink: rect.left,
       width: rect.width,
-      timer: window.setTimeout(clearMotion, 2600),
+      timer: window.setTimeout(() => {
+        stopTab.current?.();
+        clearMotion();
+      }, 2600),
     };
+    stopTab.current = slideTab(tabs, target, motion, true);
     root.dataset.homeMotion = target > index ? "next" : "previous";
     root.style.setProperty("--home-drag", distance + "px");
-    root.style.setProperty(
-      "--home-duration",
-      Math.round(285 - 95 * Math.min(1, Math.abs(distance) / (pane.clientWidth + 18))) + "ms",
-    );
+    root.style.setProperty("--home-duration", duration + "ms");
     pane.style.transform = "";
   }
 
@@ -80,24 +127,14 @@ export function useHomeMotion(path: string, index: number, count: number) {
       if (tabs.getBoundingClientRect().top < 0)
         tabs.scrollIntoView({ block: "start", behavior: "instant" });
       active.focus({ preventScroll: true });
+      stopTab.current = slideTab(tabs, index, m, false);
       // Older WebViews do not expose the browser's same-document transition API.
       if (typeof document.startViewTransition !== "function" && pane.animate) {
-        const rect = active.getBoundingClientRect();
-        const options = { duration: 285, easing: ease };
+        const options = { duration: m.duration, easing: ease };
         pane.animate(
           [
             { transform: translate(m.dir * (pane.clientWidth + 18) + m.distance) },
             { transform: translate(0) },
-          ],
-          options,
-        );
-        active.querySelector(".home-ink")?.animate(
-          [
-            {
-              transform:
-                translate(m.ink - rect.left) + " scaleX(" + m.width / Math.max(1, rect.width) + ")",
-            },
-            { transform: "none" },
           ],
           options,
         );
@@ -212,6 +249,8 @@ export function useHomeMotion(path: string, index: number, count: number) {
     page.addEventListener("click", click, { capture: true, signal: controller.signal });
     return () => {
       controller.abort();
+      stopTab.current?.();
+      stopTab.current = undefined;
       page.classList.remove("home-dragging");
       pane.style.transform = "";
     };

@@ -1,3 +1,4 @@
+import { positiveHomeAmount } from "@/lib/home-trading";
 import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
 import { periodLabel } from "@/lib/home-trading";
 import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
@@ -219,7 +220,7 @@ function AllShops() {
   return (
     <AppShell>
       <div className="pos-page-container home-overview">
-        <HomeShortcuts onSwitch={switchTab} />
+        <HomeShortcuts page="/all-shops" onSwitch={switchTab} />
         <div className="home-frame">
         <div className="home-panel">
         <h1 className="home-page-name">All shops</h1>
@@ -292,11 +293,11 @@ function AllShops() {
             {isAdmin && confirmedLive && <HomeCards label="Selected-period shop totals" key={graphAuthority}
               detail={title=>title==="Sales collected" || title==="Bills" ?
                 <HomeCardBreakdown sales={confirmedLive.feed} period={periodLabel(period)} net={confirmedLive.revenue}/> : null}>
-              <Kpi key="collected" label="Sales collected" value={money(confirmedLive.collected)} hint={confirmedLive.bills+(confirmedLive.bills===1?" bill":" bills")}/>
-              {showCostMargin && Math.abs(confirmedLive.profit) >= 0.005 && <Kpi label="Gross profit" hint={confirmedLive.revenue?(100*confirmedLive.profit/confirmedLive.revenue).toFixed(1)+"% margin":undefined} value={money(confirmedLive.profit)} info={<GrossProfitInfo revenue={confirmedLive.revenue} cost={confirmedLive.cost} profit={confirmedLive.profit} />} />}
-              {Math.abs(confirmedLive.revenue) >= 0.005 && <Kpi label="Net sales" hint={periodLabel(period)} value={money(confirmedLive.revenue)} info={<SalesTotalInfo totals={confirmedLive.totals} adjustmentLabel={receiptAdjustmentLabel(confirmedLive.feed)} />} />}
+              {positiveHomeAmount(confirmedLive.collected) && <Kpi key="collected" label="Sales collected" value={money(confirmedLive.collected)} hint={confirmedLive.bills+(confirmedLive.bills===1?" bill":" bills")}/>}
+              {showCostMargin && positiveHomeAmount(confirmedLive.profit) && <Kpi label="Gross profit" hint={confirmedLive.revenue?(100*confirmedLive.profit/confirmedLive.revenue).toFixed(1)+"% margin":undefined} value={money(confirmedLive.profit)} info={<GrossProfitInfo revenue={confirmedLive.revenue} cost={confirmedLive.cost} profit={confirmedLive.profit} />} />}
+              {positiveHomeAmount(confirmedLive.revenue) && <Kpi label="Net sales" hint={periodLabel(period)} value={money(confirmedLive.revenue)} info={<SalesTotalInfo totals={confirmedLive.totals} adjustmentLabel={receiptAdjustmentLabel(confirmedLive.feed)} />} />}
               {confirmedLive.bills > 0 && <Kpi label="Bills" value={<HomeBills key={JSON.stringify(period)} sales={confirmedLive.feed} inline label={periodLabel(period)} trigger={String(confirmedLive.bills)}/>} />}
-              {Math.abs(confirmedLive.basket) >= 0.005 && <Kpi label="Average basket · net sales" value={money(confirmedLive.basket)} info={<FinancialBreakdown rows={[["Net sales", money(confirmedLive.revenue)], ["Completed bills", String(confirmedLive.bills)], ["Average basket", money(confirmedLive.basket)]]}><p>Net sales ÷ completed bills for the selected dates.</p></FinancialBreakdown>} />}
+              {positiveHomeAmount(confirmedLive.basket) && <Kpi label="Average basket · net sales" value={money(confirmedLive.basket)} info={<FinancialBreakdown rows={[["Net sales", money(confirmedLive.revenue)], ["Completed bills", String(confirmedLive.bills)], ["Average basket", money(confirmedLive.basket)]]}><p>Net sales ÷ completed bills for the selected dates.</p></FinancialBreakdown>} />}
             </HomeCards>}
         {confirmedLive && storeGroups(totalStores).length>1 && <HomeCards label="Cluster collections" key={"clusters"+graphAuthority} location
           detail={id=>{
@@ -311,6 +312,7 @@ function AllShops() {
               const row=locationSales.get(canonicalBranchId(store.id));
               return {bills:sum.bills+(row?.bills??0),collected:sum.collected+(row?.collected??0)};
             },{bills:0,collected:0});
+            if(!positiveHomeAmount(totals.collected))return null;
             return <div key={group.id} data-home-id={group.id} aria-label={group.label} className="rounded-xl border bg-card p-4">
               <p className="text-sm text-muted-foreground">{group.label}</p>
               <b className="numeric text-xl">{money(totals.collected)}</b>
@@ -329,7 +331,7 @@ function AllShops() {
           {confirmedShops.map((s) => (
             <div key={s.store.id} data-home-id={s.store.id} aria-label={s.store.name} className="min-w-0 rounded-lg border border-border bg-card p-4 [overflow-wrap:anywhere]">
               <p className="truncate text-sm font-medium">{s.store.name}</p>
-              {confirmedLive && <div className="mt-2">
+              {confirmedLive && positiveHomeAmount(locationSales.get(canonicalBranchId(s.store.id))?.collected??0) && <div className="mt-2 home-positive-amount">
                 <b className="numeric text-xl">{money(locationSales.get(canonicalBranchId(s.store.id))?.collected??0)}</b>
                 <p className="mt-1 text-xs text-muted-foreground">{(locationSales.get(canonicalBranchId(s.store.id))?.bills??0)===1?"1 bill":(locationSales.get(canonicalBranchId(s.store.id))?.bills??0)+" bills"}
                   {showCostMargin && <> · {money(profitsByShop.get(canonicalBranchId(s.store.id))??0)} profit</>}

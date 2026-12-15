@@ -43,7 +43,8 @@ patch(value){flushSync(()=>{this.state={...this.state,...value};for(const fn of 
 const kind=new URLSearchParams(location.search).get('page');
 import{createRouter,createMemoryHistory,createRootRoute,createRoute,RouterProvider}from'@tanstack/react-router';
 const rootRoute=createRootRoute();
-const routes=[['dashboard',Dashboard],['all-shops',All],['analytics',Board]].map(([path,route])=>createRoute({getParentRoute:()=>rootRoute,path,component:route.options.component}));
+const routes=[['dashboard',Dashboard],['all-shops',All],['analytics',Board]].map(([path,route])=>createRoute({getParentRoute:()=>rootRoute,path,
+  loader:()=>window.fixture.beforePage?.(path),component:route.options.component}));
 const router=createRouter({routeTree:rootRoute.addChildren(routes),history:createMemoryHistory({initialEntries:[kind==='all'?'/all-shops':kind==='board'?'/analytics':'/dashboard']})});
 createRoot(document.getElementById('root')).render(<RouterProvider router={router}/>);
 `);
@@ -71,8 +72,16 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       const page = await open("dashboard", width); await page.getByRole("heading", { name: "Live dashboard · Shop A", exact: true }).waitFor();
       await absent(page); await page.evaluate(() => { window.fixture.shell = document.querySelector("[data-fixture-shell]"); window.fixture.token = window.fixture.documentToken; });
       await patch(page, { ready: true, loading: false, sales: [], drawer: [] }); await absent(page);
+      assert.equal(await page.getByText(/No trading totals/).count(),0);
+      assert.equal(await page.getByRole("region",{name:"Revenue summary",exact:true}).count(),0);
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.evaluate(() => window.fixture.patch({ sales: [window.fixture.bill('A'), window.fixture.bill('B')], drawer: [window.fixture.drawer('A'), window.fixture.drawer('B')] }));
+      const firstCard=page.getByRole("region",{name:"Revenue summary",exact:true}).locator("[data-trading-card]").first();
+      await firstCard.waitFor();
+      assert.equal(await firstCard.evaluate(el=>getComputedStyle(el).animationName),"home-sale-enter");
+      await page.emulateMedia({reducedMotion:"reduce"});
+      assert.equal(await firstCard.evaluate(el=>getComputedStyle(el).animationName),"none");
+      await page.emulateMedia({reducedMotion:"no-preference"});
       const revealActivity = async () => {
         const activity=page.getByText("Today’s activity",{exact:true});
         await activity.waitFor();
@@ -257,11 +266,47 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       await page.evaluate(()=>{
         window.transitions=[];
         document.addEventListener("animationstart",e=>{
-          if(!e.animationName.startsWith("home-"))return;
+          // Card entrances are independent of the two route snapshots.
+          if(!["home-depart","home-arrive"].includes(e.animationName))return;
           window.transitions.push([e.animationName,e.pseudoElement,document.documentElement.dataset.homeMotion]);
         });
       });
-      await nav.getByRole("link",{name:"All Shops"}).click();
+      // Measure real positions on both sides of a route remount. An animation
+      // event alone doesn't prove the underline moved between the labels.
+      async function clickTab(name, heading, animate=true) {
+        await nav.evaluate((el, name)=>{
+          const target=[...el.children].findIndex(child=>child.getAttribute("aria-label")===name);
+          const sample=()=>{
+            const ink=document.querySelector(".home-ink");
+            const labels=ink?.closest("nav")?.children;
+            if(!labels?.[target])return;
+            const rect=ink.getBoundingClientRect();
+            window.tabFrames.push({x:rect.left,w:rect.width,color:getComputedStyle(labels[target]).color,
+              target:labels[target].getBoundingClientRect().left});
+          };
+          window.tabFrames=[];
+          const frame=()=>{sample();window.frameId=requestAnimationFrame(frame)};
+          frame();
+        },name);
+        await nav.getByRole("link",{name,exact:true}).click();
+        await page.getByRole("heading",{name:heading,exact:true}).waitFor();
+        await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition") &&
+          document.querySelector(".home-ink")?.getAnimations().length===0);
+        const frames=await page.evaluate(async()=>{
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          cancelAnimationFrame(window.frameId);
+          return window.tabFrames;
+        });
+        const first=frames[0],last=frames.at(-1);
+        assert(Math.abs(last.x-last.target)<1 && last.w>20,"underline settles under target");
+        assert(Math.abs(last.target-first.target)<1,"tab labels must not jump when selected");
+        const between=frames.filter(f=>(f.x-first.x)*(last.x-f.x)>1);
+        if(animate){
+          assert(between.length>=2,`missing intermediate positions ${name} ${width} ${frames.map(f=>f.x)}`);
+          assert(between.some(f=>f.color!==first.color && f.color!==last.color),"tab text eases with the line");
+        }else assert.equal(between.length,0,"respect reduced motion");
+      }
+      await clickTab("All Shops","All shops");
       await page.getByRole("heading",{name:"All shops",exact:true}).waitFor();
       await page.waitForFunction(()=>window.transitions.length>=2);
       assert.equal(await graph.getByRole("slider").getAttribute("aria-valuemax"),"7");
@@ -311,9 +356,24 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
         await cdp.detach();
       }
+      // Hold the destination open. The router has already changed the URL,
+      // but there must still be only one current page and a moving selection.
+      await page.evaluate(()=>{window.fixture.beforePage=path=>path==="analytics"
+        ? new Promise(resolve=>{window.fixture.release=resolve}) : undefined});
+      const target=await nav.getByRole("link",{name:"Live Business Board"}).boundingBox();
+      await nav.getByRole("link",{name:"Live Business Board"}).click();
+      await page.waitForFunction(x=>window.fixture.release &&
+        Math.abs(document.querySelector(".home-ink").getBoundingClientRect().left-x)<1,target.x);
+      assert.equal(await nav.locator("[aria-current]").getAttribute("aria-label"),"Live Dashboard");
+      await page.evaluate(()=>{window.fixture.beforePage=undefined;window.fixture.release()});
+      await page.getByRole("heading",{name:"Live Business Board",exact:true}).waitFor();
+      await page.waitForFunction(()=>!document.documentElement.matches(":active-view-transition"));
+      assert.equal(await nav.locator("[aria-current]").getAttribute("aria-label"),"Live Business Board");
+      await clickTab("All Shops","All shops");
+      await clickTab("Live Dashboard","Live dashboard · Shop A");
       await page.emulateMedia({reducedMotion:"reduce"});
       const count=await page.evaluate(()=>window.transitions.length);
-      await nav.getByRole("link",{name:"Live Business Board"}).click();
+      await clickTab("Live Business Board","Live Business Board",false);
       await page.getByRole("heading",{name:"Live Business Board",exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>window.transitions.length),count);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);

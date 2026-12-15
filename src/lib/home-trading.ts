@@ -3,6 +3,9 @@ import { canonicalBranchId } from "./branch-id";
 import { posDayKey, posHour, posDateTimeToIso, shiftCalendarDay } from "./time-zone";
 import type { BillRow, StoreDayRow } from "./analytics-board";
 
+// Display policy for Home summary cards only. Reports and receipts retain signed amounts.
+export const positiveHomeAmount = (value: number) => Number.isFinite(value) && value >= 0.005;
+
 export type CollectedBill =
   | Pick<BillRow, "store_id" | "created_at" | "total">
   | Pick<Sale, "storeId" | "createdAt" | "total" | "refunded">;

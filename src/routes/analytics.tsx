@@ -4,7 +4,7 @@ import { periodLabel } from "@/lib/home-trading";
 import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
 import { HomeCardBreakdown } from "@/platforms/web/components/pos/HomeCardBreakdown";
 import { HomeCards, HomeLocations } from "@/platforms/web/components/pos/HomeCards";
-import { fullDays, homeStores, wholeDays, withinPeriod } from "@/lib/home-trading";
+import { positiveHomeAmount as hasMoney, fullDays, homeStores, wholeDays, withinPeriod } from "@/lib/home-trading";
 import { useReportSales } from "@/lib/use-report-sales";
 import { useVisibility } from "@/lib/ui-visibility";
 import { timedBoard } from "@/lib/home-timed-board";
@@ -73,9 +73,6 @@ export const Route = createFileRoute("/analytics")({
   }),
   component: LiveBoard,
 });
-
-
-const hasMoney = (value: number) => Number.isFinite(value) && Math.abs(value) >= 0.005;
 
 function LiveBoard() {
   const { allStores: directoryStores, currentStore, state, ready: inventoryReady } = usePos();
@@ -225,7 +222,7 @@ function LiveBoard() {
     hasMoney(totals.basket) && <StatCard key="basket" label="Avg basket" value={money(totals.basket)} hint="Per bill" info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Completed bills", String(totals.bills)], ["Average basket", money(totals.basket)]]}><p>Net revenue ÷ completed bills for these shops and dates.</p></FinancialBreakdown>} />,
     hasMoney(totals.perDay) && <StatCard key="day" label="Avg / day" value={money(totals.perDay)} hint={`${totals.days} trading days`} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Trading days", String(totals.days)], ["Average per day", money(totals.perDay)]]}><p>Net revenue ÷ trading days represented in this report.</p></FinancialBreakdown>} />,
     hasMoney(totals.perMonth) && <StatCard key="month" label="Avg / month" value={money(totals.perMonth)} hint="Across the range" info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Trading months", String(totals.months)], ["Average per month", money(totals.perMonth)]]}><p>Net revenue ÷ trading months represented in this report.</p></FinancialBreakdown>} />,
-    !hasMoney(totals.revenue) && totals.bills !== 0 && <StatCard key="bills" label="Bills" value={String(totals.bills)} hint="Completed bills" />,
+    !hasMoney(totals.revenue) && totals.bills > 0 && <StatCard key="bills" label="Bills" value={String(totals.bills)} hint="Completed bills" />,
   ].filter(Boolean);
   const confirmedCards = useConfirmedPresentation(allowed ? JSON.stringify([pageDataScope(user), storeIds, period, effectiveTimeZone(), filter ? [...filter].sort() : null, showCostMargin]) : null,
     summaryCards, !!data && !loading && !failed);
@@ -255,7 +252,7 @@ function LiveBoard() {
   return (
     <AppShell>
       <div className="pos-page-container home-overview">
-        <HomeShortcuts onSwitch={switchTab} />
+        <HomeShortcuts page="/analytics" onSwitch={switchTab} />
         <div className="home-frame">
         <div className="home-panel">
         <h1 className="home-page-name">Live Business Board</h1>
@@ -278,13 +275,13 @@ function LiveBoard() {
         )}
 
         {failed && confirmedCards && <p role="status" className="text-xs text-muted-foreground">Showing last confirmed summary; the refresh did not complete.</p>}
-        {confirmedCards && (confirmedCards.length ? <HomeCards label="Business totals" key={graphAuthority}
+        {!!confirmedCards?.length && <HomeCards label="Business totals" key={graphAuthority}
           onDetail={()=>{if(allowDetails)setInspect(true)}}
           detail={title=>title==="Sales collected" || title==="Bills" ?
             <HomeCardBreakdown period={periodLabel(period)} net={graphFrame?.shops.reduce((sum,shop)=>sum+shop.revenue,0)}
               sales={allowDetails && complete ? selectedBills : undefined} pending={allowDetails && detail.loading}/> : null}>
           {confirmedCards}
-        </HomeCards> : !empty && <p role="status" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">No financial totals to show for these shops and dates.</p>)}
+        </HomeCards>}
         {confirmedBoard && graphFrame && !empty && !!graphFrame.shops.length && <HomeCards label="Revenue share" location key={"share"+graphAuthority}
           onDetail={()=>{if(allowDetails)setInspect(true)}}
           detail={id=>{
@@ -297,6 +294,7 @@ function LiveBoard() {
           {selectedStores.map(store=>{
             const id=canonicalBranchId(store.id);
             const shop=shareByShop.get(id);
+            if(!shop || !hasMoney(shop.revenue) || shop.sharePct < 0.05)return null;
             return <div key={id} aria-label={store.name} data-home-id={store.id} className="p-4">
               <p className="truncate text-sm font-medium">{store.name}</p>
               <b className="mt-2 block text-xl tabular-nums">{(shop?.sharePct??0).toFixed(1)}%</b>
@@ -309,12 +307,6 @@ function LiveBoard() {
         {loading && (
           <p role="status" className="rounded-lg border border-border p-6 text-sm text-muted-foreground">
             Loading live figures…
-          </p>
-        )}
-
-        {empty && (
-          <p className="rounded-lg border border-border p-6 text-sm text-muted-foreground">
-            No sales in this range yet. Pick a wider date range or another shop.
           </p>
         )}
 

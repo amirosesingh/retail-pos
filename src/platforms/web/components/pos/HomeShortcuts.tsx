@@ -1,13 +1,20 @@
 import { useHomeMotion } from "./use-home-motion";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/pos-auth";
 import { useVisibility } from "@/lib/ui-visibility";
 import { canSeeNavigationItem, navGroups } from "./nav-config";
 import "./home-overview.css";
 
 const paths = ["/dashboard", "/all-shops", "/analytics"];
-export function HomeShortcuts({ onSwitch }: { onSwitch?: (target: string) => void } = {}) {
-  const { pathname } = useLocation();
+// The requested URL changes before the next report mounts. Keep the tab
+// bound to the rendered page until the router actually replaces it.
+export function HomeShortcuts({
+  page = "/stores",
+  onSwitch,
+}: {
+  page?: "/dashboard" | "/all-shops" | "/analytics" | "/stores";
+  onSwitch?: (target: string) => void;
+}) {
   const { can, isAdmin } = useAuth();
   const { visibleRoute } = useVisibility();
   const items = (navGroups.find((g) => g.id === "company")?.items ?? [])
@@ -15,8 +22,8 @@ export function HomeShortcuts({ onSwitch }: { onSwitch?: (target: string) => voi
       (item) => paths.includes(item.to) && canSeeNavigationItem(item, can, isAdmin, visibleRoute),
     )
     .sort((a, b) => paths.indexOf(a.to) - paths.indexOf(b.to));
-  const index = items.findIndex((item) => item.to === pathname.replace(/\/$/, ""));
-  const { nav, begin, allowMotion } = useHomeMotion(pathname, index, items.length);
+  const index = items.findIndex((item) => item.to === page);
+  const { nav, begin, allowMotion } = useHomeMotion(page, index, items.length);
   if (!items.some((_, i) => i !== index)) return null;
   return (
     <nav
