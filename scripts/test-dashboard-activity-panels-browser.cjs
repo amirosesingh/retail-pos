@@ -14,7 +14,7 @@ const useSnapshot=()=>useSyncExternalStore(subscribe,get,get);
 const stores=[{id:'A',code:'A',name:'Shop A',groupId:'one',active:true},{id:'B',code:'B',name:'Shop B',groupId:'two',active:true}];
 const settings={receipt:{},tax:{},integrations:{},visibility:{hidden:{}}};
 export const money=value=>Number(value).toFixed(2);export const stockAt=()=>0;
-export const usePos=()=>{const s=useSnapshot();return{ready:s.ready,loadPhase:s.ready?'ready':'loading',currentStore:stores.find(x=>x.id===s.branch),stores,allStores:stores,state:{stores,products:[],members:[],sales:s.sales,transfers:[],shifts:[],settings}}};export const usePosOptional=usePos;
+export const usePos=()=>{const s=useSnapshot();return{ready:s.ready,loadPhase:s.ready?'ready':'loading',currentStore:stores.find(x=>x.id===s.branch),stores,allStores:stores,state:{stores,products:s.products??[],members:[],sales:s.sales,transfers:[],shifts:[],settings}}};export const usePosOptional=usePos;
 export const useAuth=()=>{const s=useSnapshot();return{ready:s.authReady,isAdmin:!!s.admin,user:s.signedIn?{staffId:s.actor,name:'Fixture',role:'cashier',permissions:{can_view_sales_reports:true}}:null,terminalStoreId:s.terminal,canSwitchStores:!s.terminal,can:flag=>!!s.admin||['can_view_sales_reports','can_view_inventory'].includes(flag)}};export const useAuthOptional=useAuth;
 export const useReportSales=(_seed,ids)=>{const s=useSnapshot();return{sales:s.sales.filter(x=>ids.includes(x.storeId)),loading:s.loading,refreshing:s.refreshing,error:s.error}};
 export const useAllShopsLifetime=()=>({totals:{},loading:false});
@@ -143,7 +143,9 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       for (const kind of ["dashboard", "all", "board"]) {
         const page = await open(kind, width);
         page.setDefaultTimeout(5000);
-        await patch(page, { ready:true, loading:false, admin:true });
+        await patch(page, { ready:true, loading:false, admin:true, products:[
+          {id:"x",name:"Test tea",barcode:"T",sku:"x",category:"Tea",stockByStore:{A:2},cost:5,price:7,reorderLevel:3},
+        ] });
         const graph = page.getByRole("region", {name:"Trading graphs"});
         const button = name => graph.getByRole("button",{name,exact:true});
         const slider = graph.getByRole("slider");
@@ -152,6 +154,51 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         assert.equal(await page.getByRole("button",{name:/^(Refresh|Export Excel)$/}).count(),0);
         assert.equal(await page.locator("h1").evaluate(el=>el.getBoundingClientRect().height),1,"active Home tab is the visible page title");
         assert.equal(await page.locator("nav[aria-label='Home pages'] [aria-current]").count(),1);
+        // Each Home view owns its rows. Pinning, hiding, restoring and
+        // expanding a card must stay local to the row and the signed-in session.
+        const labels=kind==="dashboard"?["Revenue summary","Stock · Shop A"]:
+          kind==="all"?["Selected-period shop totals","Cluster collections","Shop summaries"]:
+          ["Business totals","Revenue share"];
+        for(const label of labels){
+          // The dialog hides background regions from assistive technology.
+          const row=page.locator('section[aria-label="'+label+'"]');
+          await row.waitFor();
+          const tiles=row.locator(".home-tile");
+          const count=await tiles.count();
+          assert(count>0);
+          assert.equal(await row.locator(".home-detail-toggle").count(),count,"tap every card in "+label);
+          assert.equal(await tiles.evaluateAll(nodes=>new Set(nodes.map(el=>el.offsetTop)).size),1,"one horizontal row");
+          await row.getByRole("button",{name:/^Hide summary/}).click();
+          assert.equal(await tiles.count(),0);
+          await row.getByRole("button",{name:/^Show summary/}).click();
+          await row.getByRole("button",{name:"Choose cards",exact:true}).click();
+          const chooser=page.getByRole("dialog",{name:/^Choose cards/});
+          const pin=chooser.getByRole("button",{name:/^Pin /}).last();
+          const title=(await pin.getAttribute("aria-label")).slice(4);
+          await pin.click();
+          assert.equal(await tiles.first().locator(".home-detail-toggle").getAttribute("aria-label"),"Details · "+title);
+          await chooser.getByRole("switch",{name:title,exact:true}).click();
+          assert.equal(await tiles.count(),count-1);
+          await chooser.getByRole("button",{name:"Restore all cards"}).click();
+          await page.keyboard.press("Escape");
+          await chooser.waitFor({state:"hidden"});
+          assert.equal(await tiles.count(),count);
+        }
+        if(kind==="dashboard"){
+          const stock=page.getByRole("region",{name:"Stock · Shop A",exact:true});
+          for(const title of ["Products and categories","Stock alerts","On-hand units","Purchase cost value","Total unit cost value","Retail value","Potential profit"]){
+            await stock.getByRole("button",{name:"Details · "+title,exact:true}).click();
+            const detail=stock.getByRole("region",{name:title+" details",exact:true});
+            await detail.waitFor();
+            if(title==="Retail value")await detail.getByText(/14\.00/).waitFor();
+            await detail.getByRole("button",{name:"Close details"}).click();
+          }
+          await stock.getByRole("button",{name:"Details · Purchase cost value",exact:true}).click();
+          await patch(page,{admin:false});
+          assert.equal(await stock.getByText(/Purchase cost value/i).count(),0);
+          assert.equal(await stock.locator(".home-card-detail").count(),0);
+          await patch(page,{admin:true});
+        }
         if(kind==="dashboard"){
           await page.getByRole("button",{name:"Details · Sales collected today",exact:true}).click();
           const panel=page.getByRole("region",{name:"Sales collected today details"});

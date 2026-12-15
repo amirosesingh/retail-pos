@@ -1,3 +1,9 @@
+## 15 December 2026 — Home summary rows
+
+#583 reached Beta. Exercise pin, hide, restore and details in all three
+Home views. Verify stock details close when cost permission is removed.
+Keep the Inventory workspace and its own card actions unchanged.
+
 ## 15 December 2026 — First sale and empty periods
 
 #582 reached Beta. Verify no trading placeholder before the first sale,

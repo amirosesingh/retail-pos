@@ -47,7 +47,21 @@ export function InventorySummaryCards({ homeLabel, metrics, ready, loadPhase, sh
     {!ready ? <p role={loadPhase === "failed" ? "alert" : "status"} className="col-span-full rounded-lg border border-border p-4 text-sm text-muted-foreground">
       {loadPhase === "failed" ? "Inventory summary unavailable. Reconnect to load the catalogue." : loadPhase === "stalled" ? "Inventory is taking longer to load…" : "Loading inventory summary…"}
     </p> : <>
-      <StockCards homeLabel={homeLabel}>
+      <StockCards homeLabel={homeLabel} detail={title => {
+        // Only use the active branch's confirmed metrics and the same values
+        // that passed the card visibility and cost checks above.
+        if (title === "Products and categories") return <FinancialBreakdown rows={[
+          [productLabel, String(metrics.products)], ["Categories", String(metrics.categories)],
+        ]}><p>Active catalogue at this branch. Archived products are excluded.</p></FinancialBreakdown>;
+        if (title === "Stock alerts") return <FinancialBreakdown rows={[
+          ["Low stock", String(metrics.lowStock)], ["Negative stock", String(metrics.negativeStock)],
+        ]}><p>Low stock counts positive quantities at or below the reorder level.</p></FinancialBreakdown>;
+        if (title === "On-hand units") return <FinancialBreakdown rows={[
+          ["On-hand units", metrics.units.toLocaleString(undefined, { maximumFractionDigits: 3 })],
+          [productLabel, String(metrics.products)],
+        ]}><p>Current branch quantities include negative balances.</p></FinancialBreakdown>;
+        return visibleValues.find(item => item.label === title)?.info;
+      }}>
       {hasCatalogue && <div className="summary-card min-w-0 rounded-lg border border-primary/20 bg-linear-to-br from-primary/5 to-card px-4 py-3" aria-label="Products and categories">
         <p className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground"><Boxes className="size-3.5 shrink-0" aria-hidden="true" />Catalogue</p>
         <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-2">
@@ -77,7 +91,7 @@ export function InventorySummaryCards({ homeLabel, metrics, ready, loadPhase, sh
   </section>;
 }
 
-function StockCards({homeLabel,children}:{homeLabel?:string;children:ReactNode}){
-  return homeLabel ? <HomeCards label={homeLabel}>{children}</HomeCards> :
+function StockCards({homeLabel,children,detail}:{homeLabel?:string;children:ReactNode;detail:(title:string)=>ReactNode}){
+  return homeLabel ? <HomeCards label={homeLabel} detail={detail}>{children}</HomeCards> :
     <SummaryCardRail label="Inventory metrics">{children}</SummaryCardRail>;
 }
