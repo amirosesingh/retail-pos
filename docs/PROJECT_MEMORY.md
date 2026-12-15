@@ -2512,3 +2512,10 @@ The requested release is web v1.4.94 after passing checks. The four database cha
 ### 15 December - Next native release
 
 Web v1.4.94 is live after [#569](https://github.com/amirosesingh/retail-pos/pull/569). The owner chose v1.4.95 for installer fixes and testing. Do not move the stable tag, ship the older installer tooling or publish native updates as part of preparation.
+
+### 15 December — Bill Search & History and Inventory
+
+The user now wants one period picker alongside direct shift and Today actions.
+Match the Bill Search & History menu label and preserve /receipts, its branch
+scope, search and all receipt actions. Only the Inventory summary cards may
+change, retaining access checks and all existing actions. Home is separate.
