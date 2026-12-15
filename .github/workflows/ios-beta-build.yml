@@ -36,6 +36,9 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      - name: Prepare opt-in native test version
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[native test v')
+        run: node scripts/native-test-version.cjs
       - name: Match the paired beta release version
         if: inputs.beta_version != ''
         env:
@@ -84,3 +87,6 @@ jobs:
           name: ${{ inputs.release_channel == 'stable' && 'Retail-iOS-unsigned' || 'Retail-iOS-Beta-unsigned' }}-${{ github.sha }}
           path: ios/App/output/*.ipa
           retention-days: 14
+      - name: Check iPhone simulator startup when a runtime is installed
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[native test v')
+        run: bash scripts/test-iphone-simulator.sh
