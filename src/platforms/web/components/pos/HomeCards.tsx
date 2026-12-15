@@ -1,6 +1,7 @@
 import { Children, isValidElement, useState, type ReactNode } from "react";
 import { Pin, PinOff, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -87,11 +88,10 @@ export function HomeCards({ label, children }: { label: string; children: ReactN
               {cards.map(({ id, title }) => (
                 <div key={id} className="flex items-center gap-3">
                   <label className="flex min-h-11 flex-1 items-center gap-2 text-sm">
-                    <input
-                      className="size-4 accent-primary"
-                      type="checkbox"
+                    <Switch
+                      aria-label={title}
                       checked={!order.hidden.includes(id)}
-                      onChange={() => order.hide(id)}
+                      onCheckedChange={() => order.hide(id)}
                     />
                     {title}
                   </label>

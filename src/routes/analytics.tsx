@@ -243,7 +243,7 @@ function LiveBoard() {
     hasMoney(totals.basket) && <StatCard key="basket" label="Avg basket" value={money(totals.basket)} hint="Per bill" info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Completed bills", String(totals.bills)], ["Average basket", money(totals.basket)]]}><p>Net revenue ÷ completed bills for these shops and dates.</p></FinancialBreakdown>} />,
     hasMoney(totals.perDay) && <StatCard key="day" label="Avg / day" value={money(totals.perDay)} hint={`${totals.days} trading days`} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Trading days", String(totals.days)], ["Average per day", money(totals.perDay)]]}><p>Net revenue ÷ trading days represented in this report.</p></FinancialBreakdown>} />,
     hasMoney(totals.perMonth) && <StatCard key="month" label="Avg / month" value={money(totals.perMonth)} hint="Across the range" info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Trading months", String(totals.months)], ["Average per month", money(totals.perMonth)]]}><p>Net revenue ÷ trading months represented in this report.</p></FinancialBreakdown>} />,
-    totals.bills !== 0 && <StatCard key="bills" label="Bills" value={String(totals.bills)} hint="Completed bills" />,
+    !hasMoney(totals.revenue) && totals.bills !== 0 && <StatCard key="bills" label="Bills" value={String(totals.bills)} hint="Completed bills" />,
   ].filter(Boolean);
   const confirmedCards = useConfirmedPresentation(allowed ? JSON.stringify([pageDataScope(user), storeIds, period, effectiveTimeZone(), filter ? [...filter].sort() : null, showCostMargin]) : null,
     summaryCards, !!data && !loading && !failed);
@@ -289,8 +289,8 @@ function LiveBoard() {
             {!timed && <Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}>
               <RefreshCw className={query.isFetching?"size-4 animate-spin":"size-4"} /> Refresh
             </Button>}
-            {canExport && data && !loading && !failed && (
-              <Button variant="outline" onClick={exportRows}>
+            {canExport && (
+              <Button variant="outline" onClick={exportRows} disabled={!data || loading || failed}>
                 Export Excel
               </Button>
             )}

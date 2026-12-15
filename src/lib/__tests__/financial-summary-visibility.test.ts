@@ -9,11 +9,18 @@ vi.mock("@/lib/pos-auth", () => ({ useAuth: () => ({
 }) }));
 vi.mock("@/lib/pos-store", () => ({
   money: (value: number) => value.toFixed(2),
-  usePos: () => ({ allStores: [{ id: "a", code: "A", name: "Shop A" }], currentStore: { id: "a" } }),
+  usePos: () => ({ allStores: [{ id: "a", code: "A", name: "Shop A" }], currentStore: { id: "a" }, state: { sales: [] }, ready: true }),
+}));
+vi.mock("@/lib/ui-visibility", () => ({ useVisibility: () => ({ visibleRoute: () => true }) }));
+vi.mock("@/lib/use-report-sales", () => ({
+  useReportSales: (_seed: unknown, _ids: string[], _from: string, _to: string, enabled: boolean) => {
+    expect(enabled).toBe(false);
+    return { sales: [], loading: false, error: "" };
+  },
 }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: (options: unknown) => {
   fixture.queries(options);
-  return { data: { storeNames: {}, storeDays: [], itemDays: [] }, isLoading: fixture.loading, isFetching: fixture.loading, isError: fixture.error, error: new Error("Read failed"), refetch: vi.fn() };
+  return { data: { storeNames: {}, bills: [], storeDays: [], itemDays: [] }, isLoading: fixture.loading, isFetching: fixture.loading, isError: fixture.error, error: new Error("Read failed"), refetch: vi.fn() };
 } }));
 vi.mock("@tanstack/react-router", () => ({ createFileRoute: () => (options: unknown) => ({ options }) }));
 vi.mock("@/lib/page-data-cache", () => ({ PAGE_DATA_CACHE: {}, pageDataScope: () => [] }));
