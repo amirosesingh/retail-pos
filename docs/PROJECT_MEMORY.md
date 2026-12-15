@@ -2508,3 +2508,7 @@ The owner wants horizontal table scrolling by default on smaller screens and a D
 ### 15 December - Production web release scope
 
 The requested release is web v1.4.94 after passing checks. The four database changes for [#567](https://github.com/amirosesingh/retail-pos/pull/567) were verified in Production. Installer publication and the 5,000-item switch remain on hold. The post-merge dependency fix goes through Beta and its own promotion.
+
+### 15 December - Next native release
+
+Web v1.4.94 is live after [#569](https://github.com/amirosesingh/retail-pos/pull/569). The owner chose v1.4.95 for installer fixes and testing. Do not move the stable tag, ship the older installer tooling or publish native updates as part of preparation.

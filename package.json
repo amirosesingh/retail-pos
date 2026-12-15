@@ -228,6 +228,11 @@
     "seroval": "1.6.11",
     "@azure/identity": {
       "@azure/msal-node": "7.1.0"
+    },
+    "electron-winstaller@5.4.0": {
+      "temp@0.9.4": {
+        "rimraf": "file:./packages/installer-temp-cleanup"
+      }
     }
   }
 }

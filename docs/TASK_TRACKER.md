@@ -11611,3 +11611,7 @@ The owner clarified the review. Restore a working Details action on each approve
 ### 15 December - Restore the web v1.4.94 release checks
 
 [Production #567](https://github.com/amirosesingh/retail-pos/pull/567) merged at 115a2225 after all four approved schema changes. Counts and content hashes matched for all 84 public application tables. The [post-merge audit](https://github.com/amirosesingh/retail-pos/actions/runs/49435827722) blocked release on GHSA-2mw9-3rwf-qwcg. Keep v1.4.93 live while fixing the single locked tedious dependency on Beta. Verify clean install, high-severity audit, native driver loading, sync, upgrades, web and Beta deployment. Keep the web-only setting, existing ODBC route and 1,000-item limit. Require separate promotion approval and successful main checks before confirming publication. Do not repeat any database changes.
+
+### 15 December - Prepare v1.4.95 for Windows and mobile
+
+The owner selected v1.4.95 for the corrected installers. Preserve the live v1.4.94 web tag and all four completed database updates. Address the eight moderate audit entries from the installer tooling on Beta. Verify a clean dependency tree, Windows NSIS packaging and startup, SQL and sync tests, mobile builds and runtime checks. Record what runs on an actual device separately. This is preparation and testing only. Keep Production promotion, installer publication, offer activation and the larger clearance limit on hold.
