@@ -812,6 +812,18 @@ existing checkpoint, then proved that a missing opening is distinct from
 pending work. The test left the profile contents unchanged. Keep PR #514
 draft until hosted setup, opening publication and installed Beta Demo
 acceptance are complete.
+## 15 December 2026 — Home overview
+
+Update Dashboard, All Shops and Live Business Board together. Verify authorized
+scope and reset, pin and hide preferences, shop and cluster selection, business
+timezone periods, collected versus net sales, hourly bills and export, graphs
+and touch navigation. Reuse the existing report paths and retain protected
+data gates. Verify pre-merge and hosted behavior separately. No live writes.
+
+116 local tests passed, including selected-hour export beyond the visible
+page, and the two isolated browser suites passed at 390 and 1440 pixels.
+TypeScript and scoped lint passed. Verify the deployed pages after CI.
+
 ## 1 December — Database clock for same-day Stock History Verification
 
 The owner asked to finish the Stock History work. Integrate the independently

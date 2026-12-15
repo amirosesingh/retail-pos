@@ -19,7 +19,7 @@ vi.mock("@/lib/use-report-sales", () => ({ useReportSales: () => ({ sales: fixtu
 vi.mock("@/lib/use-sponsorship-totals", () => ({ useSponsorshipTotals: () => ({ total: fixture.sponsor, rows: [{ day: "2026-10-27", value: fixture.sponsor }], loading: fixture.sponsorLoading, error: fixture.sponsorError }) }));
 vi.mock("@/lib/drawer-events", () => ({ useDrawerEvents: () => [] }));
 vi.mock("@/lib/ui-visibility", () => ({ useVisibility: () => ({ visible: (name: string) => name === "dashboard.revenueSummary" }) }));
-vi.mock("@/lib/time-zone", () => ({ effectiveTimeZone: () => "Asia/Brunei", posDayKey: () => "2026-10-27", posHour: () => 12, shiftCalendarDay: () => "2026-10-27", formatTime: () => "12:00" }));
+vi.mock("@/lib/time-zone", async (importActual) => ({ ...await importActual<typeof import("@/lib/time-zone")>(), effectiveTimeZone: () => "Asia/Brunei", posDayKey: () => "2026-10-27", posHour: () => 12, shiftCalendarDay: () => "2026-10-27", formatTime: () => "12:00" }));
 vi.mock("@/core/activation/terminal-platform", () => ({ terminalRuntimePlatform: () => "web" }));
 vi.mock("@tanstack/react-router", () => ({ createFileRoute: () => (options: unknown) => ({ options }) }));
 vi.mock("@/platforms/web/components/pos/AppShell", () => ({ AppShell: ({ children }: { children: ReactNode }) => children }));
@@ -68,8 +68,9 @@ describe("live dashboard summary", () => {
     expect(html).toContain(">Bills</p>");
     expect(html).not.toContain(">Refunds</p>");
     expect(html).not.toContain("No-sale drawer opens");
-    expect(html.match(/class="summary-card/g)).toHaveLength(5);
-    expect(html.match(/numeric mt-auto/g)).toHaveLength(5);
+    expect(html).toContain("Gross profit today");
+    expect(html.match(/class="summary-card/g)).toHaveLength(6);
+    expect(html.match(/numeric mt-auto/g)).toHaveLength(6);
   });
 
   it("keeps zero-priced bill counts while hiding zero money and cost cards", () => {

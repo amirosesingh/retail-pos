@@ -54,6 +54,15 @@ head. Unfinished work and unresolved checks hold the PR open. Production
 promotion, installer publication and database changes retain their separate
 approval steps.
 
+## 15 December 2026 — Home pages
+
+Use the reviewed Home layout with the live authorized directory and confirmed
+report data. Keep Dashboard on its selected branch. Default management totals
+to all permitted shops, allow clearable branch and cluster filters and local
+card pinning. Include date/time, bill inspection and export by selected hour.
+Keep summary rows touch-scrollable, graph controls at the edges and charts
+below the main information. Preserve existing financial and access rules.
+
 ## 26 November — Advanced Inventory Reports architecture
 
 Extend the existing report route and admit all reads through the current

@@ -16,7 +16,7 @@ export const money=(v:number)=>'B$'+v.toFixed(2);
 export const useAuth=()=>({ready:window.fixture.auth,user:window.fixture.user,can:(flag:string)=>flag!=='can_view_cost_margin'||window.fixture.user?.permissions.cost!==false,canSwitchStores:true,terminalStoreId:null});
 export const usePosOptional=()=>({ready:window.fixture.database,currentStore:{id:window.fixture.branch,name:'Airport'}});
 export const usePos=()=>({...usePosOptional(),stores:directory,allStores:directory,state:{products,sales:empty,stores:directory,transfers:empty,settings:{integrations:{includeSponsorshipInDailySales:window.fixture.includeSponsor}}}});
-export const useReportSales=(_seed,ids,from,to)=>{if(window.fixture.trackRequests){const key=JSON.stringify([ids,from,to]);if(window.fixture.lastRequestKey!==key){if(window.fixture.lastRequestKey)window.fixture.ready=false;window.fixture.lastRequestKey=key;window.fixture.readRequests.push(key);}}return{sales:reportRows,loading:!window.fixture.ready,error:window.fixture.reportError||''}};
+export const useReportSales=(_seed,ids,from,to,enabled=true)=>{if(enabled&&window.fixture.trackRequests){const key=JSON.stringify([ids,from,to]);if(window.fixture.lastRequestKey!==key){if(window.fixture.lastRequestKey)window.fixture.ready=false;window.fixture.lastRequestKey=key;window.fixture.readRequests.push(key);}}return{sales:reportRows,loading:!window.fixture.ready,error:window.fixture.reportError||''}};
 export const useSponsorshipTotals=()=>({total:25,loading:!!window.fixture.sponsorLoading,error:window.fixture.sponsorError||'',rows:empty});
 const boardData={storeDays:[{store_id:'A',sale_day:new Date().toISOString().slice(0,10),sale_month:new Date().toISOString().slice(0,7),revenue:100,cost:40,profit:60,bills:1,discount:20,foc_value:5,units:3}],itemDays:[],bills:[{store_id:'A',store_name:'Airport',created_at:new Date().toISOString(),total:100,discount_amount:40,coupon_discount:5}],storeNames:{A:'Airport'},liveStoreIds:['A'],hourlyRows:[]};
 export const useQuery=()=>({data:boardData,isLoading:false,isFetching:false,isError:false,error:null,refetch:()=>{}});
@@ -78,6 +78,8 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if(message.type()==="error"&&message.text().includes("same key"))errors.push(message.text()); });
   page.on("request", request => { if (!request.url().startsWith(url) && !request.url().startsWith("data:")) unexpected.push(request.url()); });
+  // Guarantee two distinct months for the monthly line assertion.
+  await page.clock.setFixedTime(new Date("2026-12-04T06:00:00Z"));
   await page.goto(url); await page.getByRole("heading", { name: "Confirmed metric acceptance" }).waitFor();
   const cards = page.getByRole("region", { name: "Actual report cards", exact: true });
   const audit = page.getByRole("region", { name: "Audit report cards", exact: true });
@@ -147,16 +149,16 @@ try {
   await update({sponsorError:"Unavailable",reportError:"Offline"});assert((await bills.textContent()).includes("Sales value with sponsorship"));
   await page.emulateMedia({reducedMotion:"no-preference"});
   await update({showBills:false,showDashboard:true,includeSponsor:false,ready:true,reportError:'',trackRequests:true,lastRequestKey:null,readRequests:[],hidden:[]});
-  const graphHeading=page.getByRole('heading',{name:'Trending graphs',exact:true});await graphHeading.waitFor();
-  const collected=page.getByText('Sales collected today',{exact:true}),period=page.getByLabel('Trading graphs period',{exact:true}),grouping=page.getByLabel('Shop chart grouping',{exact:true}),kind=page.getByLabel('Shop comparison chart',{exact:true});
+  const graphHeading=page.getByRole('heading',{name:'Trading performance',exact:true});await graphHeading.waitFor();
+  const collected=page.getByText('Sales collected today',{exact:true}),period=page.getByRole('button',{name:/^Trading period ·/}),grouping=page.getByLabel('Shop chart grouping',{exact:true}),kind=page.getByLabel('Shop comparison chart',{exact:true});
   await collected.waitFor();const originalKpi=await collected.elementHandle(),originalPeriod=await period.elementHandle(),originalHeading=await graphHeading.elementHandle();
   const requestCount=()=>page.evaluate(()=>window.fixture.readRequests.length);
   assert.equal(await requestCount(),1);
   await grouping.selectOption('monthly');await kind.selectOption('bar');assert.equal(await requestCount(),1,'presentation controls do not request another report');
-  await period.selectOption('7');assert.equal(await requestCount(),2);assert(await collected.isVisible(),'Today KPI stays visible during graph-only request');
+  await period.click();await page.getByRole('button',{name:'7 days',exact:true}).click();assert.equal(await requestCount(),2);assert(await collected.isVisible(),'Today KPI stays visible during graph-only request');
   assert(await originalKpi.evaluate(node=>node.isConnected));assert(await originalPeriod.evaluate(node=>node.isConnected));assert(await originalHeading.evaluate(node=>node.isConnected));
   assert.equal(await grouping.inputValue(),'monthly');assert.equal(await kind.inputValue(),'bar');
-  await period.selectOption('30');assert.equal(await requestCount(),3);
+  await period.click();await page.getByRole('button',{name:'30 days',exact:true}).click();assert.equal(await requestCount(),3);
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-chart-phase]')].every(node=>node.getAttribute('data-chart-phase')==='waiting'));
   assert(await collected.isVisible());assert.equal(await page.getByRole('list',{name:'Gross margin by shop',exact:true}).count(),0,'pending graph range does not label old margin as current');await update({ready:true});
   assert(await page.locator('[data-chart-phase="enter"]').count(),"confirmed plots enter visually without interpolating values");

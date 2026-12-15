@@ -1,0 +1,48 @@
+.home-overview {
+  min-width: 0;
+  max-width: 100%;
+}
+.home-overview .home-summary-row {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  padding: 0.15rem 0 0.45rem;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--primary) 30%, transparent) transparent;
+}
+.home-overview .home-summary-row > * {
+  flex: 1 0 min(15.5rem, 86%);
+  min-width: 0;
+  scroll-snap-align: start;
+  border-radius: 1rem;
+  background-image: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--primary) 4%, transparent),
+    transparent 65%
+  );
+}
+.home-overview [data-trading-chart-card] {
+  border-radius: 1rem;
+  width: min(84vw, 30rem);
+  height: 23rem;
+  gap: 0.5rem;
+  padding: 0.85rem;
+}
+.home-overview [data-trading-chart-card] > header {
+  height: 4.75rem;
+}
+.home-overview [data-trading-chart-plot] {
+  height: 12rem;
+}
+.home-overview .recharts-tooltip-wrapper [role="tooltip"] {
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.8rem;
+  background: var(--popover) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 4px 20px #0001 !important;
+}
+.home-overview select {
+  border-radius: 0.7rem;
+}
