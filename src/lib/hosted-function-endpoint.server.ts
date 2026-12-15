@@ -46,6 +46,7 @@ const handlers: Record<string, (data: unknown) => Promise<unknown>> = Object.fre
   "sale-corrections.correctPostedSale": async (data) => (await import("./sale-corrections.functions")).correctPostedSale({ data: data as never }),
   "missed-bill.addMissedBill": async (data) => (await import("./missed-bill.functions")).addMissedBill({ data: data as never }),
   "missed-bill.checkoutV2": async (data) => (await import("./missed-bill.functions")).addMissedBill({ data: data as never }),
+  "missed-bill.checkoutV3": async (data) => (await import("./missed-bill.functions")).addMissedBill({ data: data as never }),
   "missed-bill.optionsV2": async (data) => (await import("./missed-bill.functions")).readMissedBillOptions({ data: data as never }),
   "missed-bill.audit": async (data) => (await import("./missed-bill.functions")).readMissedBillAudit({ data: data as never }),
   "missed-bill.listMissedBillCashiers": async (data) => (await import("./missed-bill.functions")).listMissedBillCashiers({ data: data as never }),

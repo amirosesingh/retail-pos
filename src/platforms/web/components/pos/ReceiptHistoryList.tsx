@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { Sale } from "@/core/types/pos-types";
 import { money } from "@/lib/pos-store";
 import { formatDateTime } from "@/lib/time-zone";
+import { isMissedBillReference } from "@/lib/missed-bill-reference";
 
 const batch = 60;
 const columns = "grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 sm:px-4 @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,.8fr)_1rem]";
@@ -24,6 +25,7 @@ const ReceiptRow = memo(function ReceiptRow({ sale, cloud, onSelect }: {
       >
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="font-semibold tabular-nums">{sale.receiptNo}</span>
+          {isMissedBillReference(sale.receiptNo) && <Badge variant="outline">Late entry</Badge>}
           {sale.correctedAt && <Badge variant="secondary">Corrected</Badge>}
           {cloud && <Badge variant="secondary">Cloud history</Badge>}
           {sale.refunded && <Badge variant="outline" className="border-destructive/50 text-destructive">Refunded</Badge>}

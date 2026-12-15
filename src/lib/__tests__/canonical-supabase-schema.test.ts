@@ -300,6 +300,7 @@ describe("canonical Supabase SQL", () => {
       "supabase/migrations/20261212093400_clearance_verified_receiving.sql",
       "supabase/migrations/20261212120500_clearance_campaign_capacity.sql",
       "supabase/migrations/20261215075959_missed_bill_checkout.sql",
+      "supabase/migrations/20261215085515_missed_bill_daily_receipts.sql",
       "supabase/reset.sql",
       "supabase/schema.sql",
       "supabase/sql/payment_commit_upgrade.sql",

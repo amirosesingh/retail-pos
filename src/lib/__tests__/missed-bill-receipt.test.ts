@@ -12,6 +12,11 @@ it("prints stored historical tax even when today's tax is off, without today's r
   setPreviewReceiptCfg({ ...defaultReceiptSettings, showTax: true }, { enabled: false, rate: 99, mode: "inclusive" });
   const html = saleReceiptPreview(sale, null, "sale");
   expect(html).toContain("Historical sale");
+  const numbered=saleReceiptPreview({...sale,receiptNo:"BETADEMO-MB01-20260101-0001"},null,"sale");
+  expect(numbered).toContain("BETADEMO-MB01-20260101-0001");
+  expect(numbered).toContain("Historical sale");
+  expect(numbered).toContain("Tax (original bill)");
+  expect(saleReceiptPreview({...sale,receiptNo:"BETADEMO-WEB01-20260101-0001"},null,"sale")).not.toContain("Historical sale");
   expect(html).toContain("payment already received");
   expect(html).toContain("Tax (original bill)");
   expect(html).toContain("1.08");

@@ -48,15 +48,16 @@ const machine = {id:"counter-a",type:"card_machine",name:"Counter",bankName:"Sam
 async function upgrade(db) {
   await db.exec(`
     ALTER TABLE stores ADD COLUMN IF NOT EXISTS group_id text;
-    CREATE TABLE pos_settings(id integer, integration_settings jsonb);
+    CREATE TABLE pos_settings(id integer, integration_settings jsonb, time_zone text);
     CREATE TABLE settings_scoped(scope text,scope_id text,key text,value jsonb);
     CREATE TABLE settings_overrides(scope text,scope_id text,section text,patch jsonb);
     CREATE TABLE settings_locks(section text,locked boolean);
     CREATE TABLE payment_types(type_code text,name text,requires_reference boolean,is_active boolean,sort_order integer);
-    INSERT INTO pos_settings VALUES(1,'{}');
+    INSERT INTO pos_settings VALUES(1,'{}','');
     UPDATE stores SET group_id='group-a' WHERE id='a';
   `);
   await db.query("insert into settings_scoped values ('GLOBAL','','pos_field:integration_settings',$1::jsonb)",[JSON.stringify({paymentAccounts:[machine,{...machine,id:'foreign',storeIds:['b']},{...machine,id:'disabled',active:false}]})]);
   await db.exec(checkoutUpgrade);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261215085515_missed_bill_daily_receipts.sql",import.meta.url),"utf8"));
 }
 export {fixture, upgrade, productId, shiftId, machine};

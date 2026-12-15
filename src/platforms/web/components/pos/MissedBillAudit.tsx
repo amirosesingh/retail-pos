@@ -31,11 +31,13 @@ export function MissedBillAudit({ sale }: { sale: Sale }) {
     <div className="space-y-1 break-words text-sm">
       {audit.data ? (
         <>
+          <p>Original sale · {posDisplayDateTime(new Date(sale.createdAt))}</p>
           <p>
             Original cashier · {sale.cashier} ({audit.data.cashier})
           </p>
           <p>
-            Entered by · {audit.data.actor} · {posDisplayDateTime(new Date(audit.data.enteredAt))}
+            Late entry by <strong>{audit.data.actor}</strong> ·{" "}
+            {posDisplayDateTime(new Date(audit.data.enteredAt))}
           </p>
         </>
       ) : audit.isError || audit.fetchStatus === "paused" ? (
