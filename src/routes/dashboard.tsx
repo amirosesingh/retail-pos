@@ -24,6 +24,7 @@ import { InventorySummaryCards } from "@/platforms/web/components/pos/InventoryS
 import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
 import { periodLabel } from "@/lib/home-trading";
 import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
+import { HomeCardBreakdown } from "@/platforms/web/components/pos/HomeCardBreakdown";
 import { HomeCards } from "@/platforms/web/components/pos/HomeCards";
 import { fullDays, wholeDays, withinPeriod } from "@/lib/home-trading";
 import {
@@ -237,7 +238,9 @@ function Dashboard() {
         {reportLoading && <p role="status" className="text-sm text-muted-foreground">Loading the complete sales history for these shops…</p>}
         {includeSponsorship && sponsorship.loading && <p role="status" className="text-sm text-muted-foreground">Sponsorship values are loading; the combined summary is not complete yet.</p>}
         {includeSponsorship && sponsorship.error && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Sponsorship totals could not be loaded. Sales collections remain separate.</p>}
-        <DisplayElement name="dashboard.revenueSummary">{confirmedCards && (confirmedCards.length ? <HomeCards label="Revenue summary">
+        <DisplayElement name="dashboard.revenueSummary">{confirmedCards && (confirmedCards.length ? <HomeCards label="Revenue summary" key={JSON.stringify([pageDataScope(user),storeIds,today])}
+          detail={title=>!reportLoading&&!reportError&&(title==="Sales collected today"||title==="Bills") ?
+            <HomeCardBreakdown sales={live} period={today}/> : null}>
           {confirmedCards}
         </HomeCards> : <p role="status" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">No trading totals to show today.</p>)}</DisplayElement>
 

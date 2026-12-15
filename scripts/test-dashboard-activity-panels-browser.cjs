@@ -143,7 +143,23 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         assert.equal(await page.getByRole("button",{name:/^(Refresh|Export Excel)$/}).count(),0);
         assert.equal(await page.locator("h1").evaluate(el=>el.getBoundingClientRect().height),1,"active Home tab is the visible page title");
         assert.equal(await page.locator("nav[aria-label='Home pages'] [aria-current]").count(),1);
+        if(kind==="dashboard"){
+          await page.getByRole("button",{name:"Details · Sales collected today",exact:true}).click();
+          const panel=page.getByRole("region",{name:"Sales collected today details"});
+          await panel.getByRole("button",{name:"View 1 bill",exact:true}).waitFor();
+          await panel.getByRole("button",{name:"Close details"}).click();
+        }
         if(kind!=="dashboard"){
+          await page.getByRole("button",{name:"Details · Shop A",exact:true}).click();
+          const panel=page.getByRole("region",{name:"Shop A details"});
+          await panel.getByRole("button",{name:"View 1 bill",exact:true}).click();
+          const bills=page.getByRole("dialog",{name:"Bills by hour"});
+          await bills.getByText(/1 bill · .*20.00 collected/).waitFor();
+          assert.equal(await bills.getByText("TEST-B",{exact:true}).count(),0);
+          await bills.getByRole("button",{name:"Close",exact:true}).click();
+          await panel.getByRole("button",{name:"View only this shop"}).click();
+          await page.getByRole("button",{name:"Shops and clusters · Shop A",exact:true}).waitFor();
+          await page.getByRole("button",{name:"Show all shops"}).click();
           const chooser=page.getByRole("button",{name:/^Shops and clusters · /});
           await chooser.click();
           const picker=page.getByRole("dialog",{name:"Shops and clusters"});
@@ -261,6 +277,7 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         await page.mouse.move(cardsBox.x+200,cardsBox.y+65);await page.mouse.down();
         await page.mouse.move(cardsBox.x+115,cardsBox.y+65,{steps:6});await page.mouse.up();
         await page.waitForFunction(()=>document.querySelector('[aria-label="Selected-period shop totals cards"]').scrollLeft>95);
+        assert.equal(await page.locator(".home-card-detail").count(),0,"dragging a card never opens its details");
         assert.equal(await page.getByRole("heading",{name:"All shops",exact:true}).count(),1);
       }
       await graph.getByRole("button",{name:"Next graph"}).click();

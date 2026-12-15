@@ -2,6 +2,7 @@ import { TradingTooltip, TradingChartCard } from "@/platforms/web/components/pos
 import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
 import { periodLabel } from "@/lib/home-trading";
 import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
+import { HomeCardBreakdown } from "@/platforms/web/components/pos/HomeCardBreakdown";
 import { HomeCards, HomeLocations } from "@/platforms/web/components/pos/HomeCards";
 import { fullDays, homeStores, wholeDays, withinPeriod } from "@/lib/home-trading";
 import { useReportSales } from "@/lib/use-report-sales";
@@ -277,14 +278,26 @@ function LiveBoard() {
         )}
 
         {failed && confirmedCards && <p role="status" className="text-xs text-muted-foreground">Showing last confirmed summary; the refresh did not complete.</p>}
-        {confirmedCards && (confirmedCards.length ? <HomeCards label="Business totals">
+        {confirmedCards && (confirmedCards.length ? <HomeCards label="Business totals" key={graphAuthority}
+          onDetail={()=>{if(allowDetails)setInspect(true)}}
+          detail={title=>title==="Sales collected" || title==="Bills" ?
+            <HomeCardBreakdown period={periodLabel(period)} net={graphFrame?.shops.reduce((sum,shop)=>sum+shop.revenue,0)}
+              sales={allowDetails && complete ? selectedBills : undefined} pending={allowDetails && detail.loading}/> : null}>
           {confirmedCards}
         </HomeCards> : !empty && <p role="status" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">No financial totals to show for these shops and dates.</p>)}
-        {confirmedBoard && graphFrame && !empty && !!graphFrame.shops.length && <HomeCards label="Revenue share" location>
+        {confirmedBoard && graphFrame && !empty && !!graphFrame.shops.length && <HomeCards label="Revenue share" location key={"share"+graphAuthority}
+          onDetail={()=>{if(allowDetails)setInspect(true)}}
+          detail={id=>{
+            const shop=shareByShop.get(canonicalBranchId(id));
+            return <HomeCardBreakdown period={periodLabel(period)} ids={[id]}
+              net={shop?.revenue ?? 0} profit={showCostMargin ? shop?.profit ?? 0 : undefined}
+              sales={allowDetails && complete ? selectedBills : undefined} pending={allowDetails && detail.loading}
+              focus={selectedStores.length>1 ? ()=>{setInspect(false);setPicked([id]);setSelectedCategory(null)} : undefined}/>;
+          }}>
           {selectedStores.map(store=>{
             const id=canonicalBranchId(store.id);
             const shop=shareByShop.get(id);
-            return <div key={id} aria-label={store.name} className="p-4">
+            return <div key={id} aria-label={store.name} data-home-id={store.id} className="p-4">
               <p className="truncate text-sm font-medium">{store.name}</p>
               <b className="mt-2 block text-xl tabular-nums">{(shop?.sharePct??0).toFixed(1)}%</b>
               <p className="mt-1 text-xs text-muted-foreground">{money(shop?.revenue??0)} net sales</p>

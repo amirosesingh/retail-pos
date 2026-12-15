@@ -1,3 +1,9 @@
+## 15 December 2026 — Home card interactions
+
+#581 merged to Beta. Verify tap versus drag, receipt scope, location focus
+and reset on the three Home layouts after the card update deploys.
+No database, Inventory page or Bill Search & History changes.
+
 ## 15 December 2026 — Home headings and automatic updates
 
 #580 reached Beta and restored hourly profit on the signed-in Business Board.

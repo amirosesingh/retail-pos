@@ -202,6 +202,50 @@
 .home-tile[data-tone="profit"] .home-tile-icon {
   color: var(--success, var(--primary));
 }
+.home-detail-toggle {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  border-radius: inherit;
+  background: transparent;
+}
+.home-detail-toggle:is(:focus-visible, [aria-expanded="true"]) {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.home-tile:has(.home-detail-toggle) > div:not(.home-pin) :is(button, a, details) {
+  position: relative;
+  z-index: 1;
+}
+.home-card-detail {
+  padding: 0.5rem 1rem 0.85rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.125rem;
+  font-size: 0.8125rem;
+}
+.home-card-detail > div + div {
+  margin-top: 0.55rem;
+}
+.home-card-detail dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.45rem 1.25rem;
+}
+.home-card-detail dl > div {
+  margin: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-card-detail {
+    animation: home-detail-in 175ms ease-out;
+  }
+  @keyframes home-detail-in {
+    from {
+      opacity: 0;
+      transform: translateY(-5px);
+    }
+  }
+}
 .home-tile .home-pin {
   position: absolute;
   top: 0.43rem;

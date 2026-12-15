@@ -1,3 +1,11 @@
+## 15 December 2026 — Inspect Home cards
+
+Keep Home cards interactive like the reviewed preview. A tap reveals
+the authorized breakdown and relevant receipt links. Dragging scrolls.
+Shop and cluster cards can narrow the management report, with a visible
+return to all permitted shops. Preserve the independent pin and info
+controls. Keep Inventory and Add missed bill unchanged.
+
 ## 15 December 2026 — Home header and refresh decisions
 
 The owner wants the preview headings without repeating page names or
