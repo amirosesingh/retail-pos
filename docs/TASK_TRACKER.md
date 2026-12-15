@@ -11642,3 +11642,17 @@ The owner clarified the review. Restore a working Details action on each approve
 ### 15 December - Prepare v1.4.95 for Windows and mobile
 
 The owner selected v1.4.95 for the corrected installers. Preserve the live v1.4.94 web tag and all four completed database updates. Address the eight moderate audit entries from the installer tooling on Beta. Verify a clean dependency tree, Windows NSIS packaging and startup, SQL and sync tests, mobile builds and runtime checks. Record what runs on an actual device separately. This is preparation and testing only. Keep Production promotion, installer publication, offer activation and the larger clearance limit on hold.
+
+### 15 December — Receipt period and Inventory summary
+
+Verify daily, historical, multi-day and whole-month selection, shift scope,
+paged branch history and store dates across calendar boundaries. Keep the
+rest of the receipt screen unchanged. Inventory needs a single touch-scroll
+row above the existing workspace with all permitted values and shortcuts.
+Check wide and narrow layouts, the hidden summary state and cost permissions.
+Track the complete Home preview separately, including all three Home views,
+date and time, scoped performance, graph navigation and bill export.
+
+The local Inventory browser suite passed at 320, 390, 800 and 1440 pixels
+with 2,292 synthetic branch products. The cards stay on one line and fit
+or scroll within their container. Verify the deployed pages after Beta CI.
