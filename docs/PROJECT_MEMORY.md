@@ -1,3 +1,11 @@
+## 15 December 2026 — DEC-57 daily missed receipt numbers
+
+The owner chose BRANCH-MB01-YYYYMMDD-0001 for late entries. The day is
+the original business date. Use a separate atomic daily sequence and retain
+the internal operation ID and old references. Keep original cashier, original
+sale date, entry timestamp and entering account distinct. Preserve normal till
+reservations and historical tax, audit, stock, tender and drawer rules.
+
 ## 15 December 2026 — DEC-57 follow-up
 
 The owner wants the missed-bill action only on Bill Search & History for

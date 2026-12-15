@@ -1,3 +1,18 @@
+## 15 December 2026 — Daily receipt series for late entries
+
+Supersede MB-UUID on new entries from updated clients. Verify MB01 allocation
+across dates, branches, exact retry, duplicate references, rollback, viewer
+labels, original business timezone and legacy compatibility. Do not renumber
+existing records. The owner selected a separate daily sequence. Record the
+entering administrator and time alongside the sale date in admin history.
+Isolated verification passed 18 database cases and 414 focused tests plus
+type checking and scoped lint. Hosted daily numbering and the single
+approved synthetic receipt remain pending.
+The previous Beta migration passed all six applicable checks. The applied
+migration was recorded as 20261215083950. The two function hashes, restricted
+grants and all 12 compared table fingerprints matched. #572 merged to Beta.
+Hold the one authorized synthetic cash receipt until numbering is installed.
+
 ## 15 December 2026 — Add missed bill from Bill Search & History
 
 Extend DEC-57 in Beta. The action belongs only to administrators on the

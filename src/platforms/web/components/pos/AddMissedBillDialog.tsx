@@ -26,10 +26,16 @@ import {
   readMissedBillOptions,
 } from "@/lib/missed-bill-client";
 import { missedBillInput, type MissedBillInput } from "@/lib/missed-bill-input";
+import { matchesDailyReceipt } from "@/lib/missed-bill-reference";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { withReadDeadline } from "@/lib/read-retry";
 
-import { emptyTender, missedPayments, lineCents, type HistoricalLine } from "@/lib/missed-bill-payments";
+import {
+  emptyTender,
+  missedPayments,
+  lineCents,
+  type HistoricalLine,
+} from "@/lib/missed-bill-payments";
 import { MissedBillProducts } from "./MissedBillProducts";
 import { MissedBillPayment } from "./MissedBillPayment";
 
@@ -187,6 +193,10 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
       if (!submitted.current) {
         if (waiting)
           throw new Error("Verify the cashier, payment settings and receipt history first.");
+        if (!settings.data?.dailyNumbers)
+          throw new Error(
+            "The branch needs the daily receipt update before you can record a missed bill.",
+          );
         const occurredAt = posDateTimeToIso(date);
         if (Date.parse(occurredAt) > Date.now())
           throw new Error("The original sale cannot be in the future.");
@@ -207,7 +217,9 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
         if (!reviewed)
           throw new Error("Confirm the original details and check for duplicate bills.");
         const input = missedBillInput.safeParse({
-          checkoutVersion: 2,
+          checkoutVersion: 3,
+          receiptDay: date.slice(0, 10).replaceAll("-", ""),
+          receiptZone: effectiveTimeZone(),
           storeId: currentStore.id,
           clientKey: clientKey.current,
           originalReference: reference,
@@ -249,7 +261,7 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
       }
       if (
         result.saleId !== entry.clientKey ||
-        result.receiptNo !== "MB-" + entry.clientKey ||
+        !matchesDailyReceipt(result.receiptNo, entry.receiptDay, currentStore.code) ||
         !result.receiptJson
       )
         throw new Error("Could not verify this receipt. Check history and retry this same entry.");
@@ -443,6 +455,10 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
                     )}
                     <section className="min-w-0 space-y-2 rounded-2xl border bg-card p-4 text-sm">
                       <h3 className="font-semibold">Original sale · {date.replace("T", " ")}</h3>
+                      <p className="text-xs text-muted-foreground">
+                        Receipt · {currentStore.code.toUpperCase().replace(/[^A-Z0-9]/g, "")}-MB01-
+                        {date.slice(0, 10).replaceAll("-", "")}-… · Number assigned on save
+                      </p>
                       <p>
                         Original cashier · {cashierName} ({cashier})
                       </p>
@@ -591,8 +607,9 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
           )}
           {locked && !busy && (
             <p role="status" className="text-xs text-muted-foreground">
-              Save is unconfirmed. Check history for MB-{clientKey.current}. Retry same entry uses
-              the original ID to prevent a second stock deduction or payment.
+              Save is unconfirmed. Check Bill Search &amp; History for an MB01 receipt on{" "}
+              {date.slice(0, 10)}. Keep this form open and retry the same entry to prevent a second
+              stock deduction or payment.
             </p>
           )}
           <footer className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">

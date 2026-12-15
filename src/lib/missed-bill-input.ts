@@ -34,6 +34,7 @@ export const missedBillOptionsInput = missedBillCashiersInput.extend({
 });
 export const missedBillOptions = z.object({
   version: z.literal(2),
+  dailyNumbers: z.boolean().optional(),
   storeId: z.string().min(1),
   machines: z.array(
     z.object({
@@ -64,7 +65,12 @@ const receivedPayment = z
   .strict();
 export const missedBillInput = z
   .object({
-    checkoutVersion: z.literal(2).optional(),
+    checkoutVersion: z.union([z.literal(2), z.literal(3)]).optional(),
+    receiptZone: z.string().min(1).max(80).optional(),
+    receiptDay: z
+      .string()
+      .regex(/^\d{8}$/)
+      .optional(),
     sessionToken: z.string().min(10).optional(),
     accessToken: z.string().optional(),
     terminalToken: z.string().optional(),
@@ -103,6 +109,24 @@ export const missedBillInput = z
     payments: z.array(receivedPayment).min(1).max(20),
   })
   .refine((input) => {
+    if (input.checkoutVersion === 3) {
+      if (!input.receiptDay || !input.receiptZone) return false;
+      try {
+        const parts = new Intl.DateTimeFormat("en-CA", {
+          timeZone: input.receiptZone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).formatToParts(new Date(input.occurredAt));
+        if (
+          ["year", "month", "day"].map((k) => parts.find((p) => p.type === k)?.value).join("") !==
+          input.receiptDay
+        )
+          return false;
+      } catch {
+        return false;
+      }
+    } else if (input.receiptDay || input.receiptZone) return false;
     if (!input.checkoutVersion) return input.payments.every((p) => Object.keys(p).length === 2);
     return (
       new Set(input.payments.map((p) => p.method)).size === input.payments.length &&

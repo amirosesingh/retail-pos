@@ -231,13 +231,14 @@ export const addMissedBill = createServerFn({ method: "POST" })
         deviceBindingProof: _binding,
         ...entry
       } = data;
-      if (entry.checkoutVersion === 2) {
+      if (entry.checkoutVersion) {
         // Keep the original RPC paths for historical shift, stock and financial guards.
         const ready = await serviceRest("rpc/pos_missed_bill_options_v2", {
           method: "POST",
           body: JSON.stringify({ p_store: entry.storeId }),
         });
-        if (!ready.ok || missedBillOptions.parse(await ready.json()).storeId !== entry.storeId)
+        const settings=ready.ok?missedBillOptions.parse(await ready.json()):null;
+        if (settings?.storeId !== entry.storeId || (entry.checkoutVersion===3 && !settings.dailyNumbers))
           return {
             ok: false as const,
             error:
@@ -292,7 +293,7 @@ export const addMissedBill = createServerFn({ method: "POST" })
         sale: unknown;
         items: unknown[];
       };
-      if (entry.checkoutVersion === 2 && !confirmedMissedBill(entry, scope.staffUserId, result))
+      if (entry.checkoutVersion && !confirmedMissedBill(entry, scope.staffUserId, result))
         return {
           ok: false as const,
           error:

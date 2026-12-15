@@ -1,3 +1,18 @@
+## 15 December 2026 — Daily numbers for new late entries
+
+Apply `20261215085515_missed_bill_daily_receipts.sql` only after the checkout
+migration, independent review and exact target approval. The provider owns
+the transaction. Check both preconditions, ledger, grants, function bodies
+and unchanged business data. Only the two function definitions change.
+
+Version 3 records use the original business day in the effective timezone.
+A transaction lock protects the next number for each branch code and day,
+for example BETADEMO-MB01-20261203-0001. The original cashier is distinct
+from the authenticated administrator entering the receipt. Replays must
+match the original operation, including the stored receipt and payment.
+Older clients and issued references remain supported. Roll back the web
+client first if required. Never renumber a saved sale or reset a sequence.
+
 ## 15 December 2026 — Checkout details and verified receipt
 
 Apply `20261215075959_missed_bill_checkout.sql` only with exact database

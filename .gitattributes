@@ -79,3 +79,4 @@
 /scripts/preparation/stock-history-audited-retired-opening.sql text eol=lf
 /scripts/preparation/stock-history-location-automation.sql text eol=lf
 /supabase/migrations/20261215075959_missed_bill_checkout.sql text eol=lf
+/supabase/migrations/20261215085515_missed_bill_daily_receipts.sql text eol=lf
