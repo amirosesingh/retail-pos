@@ -131,7 +131,7 @@ function Dashboard() {
   const {stock,unitValue} = useMemo(() => {
     const products = dashboardStore ? state.products.filter(product => catalogueVisible(product, dashboardStore.id)) : [];
     const branch=dashboardStore?.id ?? "";
-    const stock=inventoryMetrics(products,branch);
+    const stock=inventoryMetrics(products, branch, "home");
     if(!showStockValue || !branch) return {stock,unitValue:undefined};
     return {stock,unitValue:onHandUnitCost(products,branch,state.settings.integrations?.totalUnitCost)};
   },[state.products,state.settings.integrations?.totalUnitCost,catalogueVisible,dashboardStore,showStockValue]);

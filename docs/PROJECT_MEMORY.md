@@ -1,9 +1,25 @@
+## 17 December 2026 — Review matching historical sales
+
+The owner wants a separate-sale checkbox if the original day, shop, total,
+products and quantities match a recorded bill. A matching amount alone is
+insufficient. Keep real duplicate-reference and repeat-save protection,
+branch restrictions, MB01 numbering and the two stock options. Accept
+verified purchase receipts in the same catalogue as Inventory, even for
+archived products with zero stock.
+
 ## 17 December 2026 — Full-page Home
 
 The owner chose the full-page preview. Remove the outer frame and width
 limit on the three Home views. Size the gutters against the space left by
 the sidebar. Keep the existing application navigation and rounded cards
 and charts. Preview controls and sample records stay outside the app.
+
+## 17 December 2026 — Home stock counts
+
+The owner wants Home figures to reflect live shop data including archived
+stock. Keep stock counts scoped to each permitted catalogue, show the
+archived portion, and distinguish active-only values. Never substitute a
+sample value for an unavailable read. Keep this separate from missed bills.
 
 ## 17 December 2026 — Home across screen sizes
 

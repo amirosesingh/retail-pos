@@ -66,15 +66,22 @@ async function hosted(action: string, data: unknown) {
 
 beforeAll(async () => {
   const path = "../../../scripts/missed-bill-fixture.mjs";
-  const fixture: { fixture(): Promise<PGlite>; upgrade(db: PGlite): Promise<void> } = await import(
+  const fixture: { fixture(): Promise<PGlite>; reviewUpgrade(db: PGlite): Promise<void> } = await import(
     path
   );
   db = await fixture.fixture();
-  await fixture.upgrade(db);
+  await fixture.reviewUpgrade(db);
   mocks.verify.mockResolvedValue({ kind: "staff" });
   mocks.resolve.mockResolvedValue(admin);
   mocks.rest.mockImplementation(async (endpoint: string, init: RequestInit) => {
     const p = init?.body ? JSON.parse(String(init.body)) : {};
+    if (endpoint === "rpc/pos_missed_bill_review_v1") {
+      const response = await db.query<{ ctx: unknown }>(
+        "select pos_missed_bill_review_v1($1,$2,$3,$4,$5::jsonb) ctx",
+        [p.p_store, p.p_start, p.p_end, p.p_amount, JSON.stringify(p.p_items)],
+      );
+      return Response.json(response.rows[0].ctx);
+    }
     if (endpoint === "rpc/pos_missed_bill_options_v2") {
       const response = await db.query<{ ctx: unknown }>(
         "select pos_missed_bill_options_v2($1,$2,$3,$4) ctx",
@@ -212,10 +219,25 @@ describe("missed bill service and disposable PostgreSQL", () => {
           start: occurredAt,
           end: new Date(Date.parse(occurredAt) + 86400000).toISOString(),
           amount: 39,
+          items: draft.items,
         },
       },
     });
     expect(review.ok && review.options.matches).toHaveLength(1);
+    expect(review.ok && review.options.matches[0].billNumber).toBe(recovered.receiptNo);
+    expect(review.ok && review.options.reviewKey).toMatch(/^[a-f0-9]{64}$/);
+    const changed = await readMissedBillOptions({
+      data: {
+        ...auth,
+        day: {
+          start: occurredAt,
+          end: new Date(Date.parse(occurredAt) + 86400000).toISOString(),
+          amount: 39,
+          items: [{ productId: draft.items[0].productId, quantity: 1 }],
+        },
+      },
+    });
+    expect(changed.ok && changed.options).toMatchObject({ matchCount: 0, matches: [], reviewKey: null });
     mocks.rest.mockImplementationOnce(transport).mockResolvedValueOnce(
       Response.json({
         ...committed,

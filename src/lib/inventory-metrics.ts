@@ -28,6 +28,8 @@ export type InventoryMetrics = {
   costValue: number;
   retailValue: number;
   potentialProfit: number;
+  /** Home counts the whole scoped catalogue. Money retains the active product basis. */
+  archived?: { products: number; units: number; lowStock: number; outOfStock: number; negativeStock: number };
 };
 
 /** The value is unavailable if even one stocked product lacks a valid cost rule. */
@@ -47,12 +49,17 @@ export function onHandUnitCost(
   return value;
 }
 
-export function inventoryMetrics(products: readonly Product[], branchId: string): InventoryMetrics {
+export function inventoryMetrics(
+  products: readonly Product[], branchId: string, scope: "active" | "home" = "active",
+): InventoryMetrics {
   const id = canonicalBranchId(branchId);
-  const active = products.filter((product) => product.archived !== true);
+  const archived = scope === "home"
+    ? { products: 0, units: 0, lowStock: 0, outOfStock: 0, negativeStock: 0 }
+    : undefined;
   const categories = new Set<string>();
   const metrics: InventoryMetrics = {
-    products: active.length,
+    products: 0,
+    ...(archived && { archived }),
     categories: 0,
     units: 0,
     lowStock: 0,
@@ -63,12 +70,22 @@ export function inventoryMetrics(products: readonly Product[], branchId: string)
     potentialProfit: 0,
   };
 
-  for (const product of active) {
+  for (const product of products) {
+    if (product.archived && !archived) continue;
+    metrics.products++;
     const quantity = canonicalStockMap(product.stockByStore)[id] ?? 0;
     if (product.category.trim()) categories.add(product.category.trim().toLowerCase());
     metrics.units += quantity;
-    metrics.costValue += product.cost * quantity;
-    metrics.retailValue += product.price * quantity;
+    if (product.archived && archived) {
+      archived.products++;
+      archived.units += quantity;
+      if (quantity < 0) archived.negativeStock++;
+      if (quantity === 0) archived.outOfStock++;
+      if (isLowStock(quantity, product.reorderLevel)) archived.lowStock++;
+    } else {
+      metrics.costValue += product.cost * quantity;
+      metrics.retailValue += product.price * quantity;
+    }
     if (quantity < 0) metrics.negativeStock += 1;
     if (quantity === 0) metrics.outOfStock += 1;
     if (isLowStock(quantity, product.reorderLevel)) metrics.lowStock += 1;

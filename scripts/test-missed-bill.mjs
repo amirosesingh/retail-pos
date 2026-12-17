@@ -1,6 +1,6 @@
 // Isolated PostgreSQL execution only. Never opens a live database connection.
 import assert from "node:assert/strict";
-import { fixture, upgrade, productId, shiftId, machine } from "./missed-bill-fixture.mjs";
+import { fixture, upgrade, reviewUpgrade, productId, shiftId, machine } from "./missed-bill-fixture.mjs";
 const key = "33333333-3333-4333-8333-333333333333";
 const now = new Date(); const occurred = new Date(now.getTime() - 86400000).toISOString();
 const entry = overrides => ({ storeId: "a", clientKey: key, originalReference: "paper-12", occurredAt: occurred,
@@ -176,5 +176,92 @@ await test("branch region overrides the device and a rejected entry consumes no 
   const old=(await save(db,v2())).rows[0].result;
   assert.equal(old.receiptNo,"MB-"+key);
   assert.equal((await save(db,v2())).rows[0].result.receiptNo,old.receiptNo);
+});
+const matchReview = async (db, payload, amount=19.08, branch="a") =>
+  (await db.query("select pos_missed_bill_review_v1($1,'2020-12-02 16:00Z','2020-12-03 16:00Z',$2,$3::jsonb) result",
+    [branch,amount,JSON.stringify(payload.items.map(({productId, quantity})=>({productId, quantity})))])).rows[0].result;
+
+await test("verified receipt stock is available for historical checkout, no cross-cluster, deleted or zero-bucket bypass", async db=>{
+  await reviewUpgrade(db);
+  await db.exec(`ALTER TABLE stores ADD COLUMN IF NOT EXISTS archived_at timestamptz;
+    UPDATE products SET is_archived=true,owner_store_id=null,stock_by_store='{"a":0}',stock_quantity=0;
+    UPDATE stores SET group_id='other' WHERE id='b';
+    INSERT INTO verified_purchase_catalogue_receipts VALUES('${productId}','b');`);
+  const sale=dayEntry(1);
+  await assert.rejects(save(db,sale),/branch cluster catalogue/);
+  await db.exec("UPDATE stores SET group_id='group-a' WHERE id='b'");
+  await assert.rejects(save(db,{...sale,stockHandling:'deduct'}),/Insufficient branch stock/);
+  await db.exec("UPDATE products SET deleted_at=now()");
+  await assert.rejects(save(db,sale),/branch cluster catalogue/);
+  await db.exec("UPDATE products SET deleted_at=null");
+  const first=(await save(db,sale)).rows[0].result;
+  assert.equal(first.receiptNo,"A-MB01-20201203-0001");
+  assert.equal((await save(db,sale)).rows[0].result.receiptNo,first.receiptNo);
+  assert.deepEqual((await db.query("select owner_store_id,is_archived,stock_quantity::int as q from products")).rows,
+    [{owner_store_id:null,is_archived:true,q:0}]);
+  assert.equal((await db.query("select count(*)::int n from stock_delta_applied")).rows[0].n,0);
+});
+
+await test("equal totals on different products or quantities do not warn, exact baskets require the reviewed receipts",async db=>{
+  await reviewUpgrade(db);
+  const other="55555555-5555-4555-8555-555555555555";
+  await db.exec(`INSERT INTO products(id,name,stock_by_store,stock_quantity,is_archived)
+      VALUES('${other}','Historical slipper','{"a":0}',0,true);
+    INSERT INTO verified_purchase_catalogue_receipts VALUES('${other}','a')`);
+  const first=dayEntry(1);
+  const item=first.items[0];
+  const second=dayEntry(2,{items:[{...item,productId:other}]});
+  const third=dayEntry(3,{items:[{...item,quantity:1,unitPrice:20}]});
+  const bill=async p=>(await save(db,p)).rows[0].result;
+  await bill(first);
+  for(const p of [second,third]){
+    const checked=await matchReview(db,p);
+    assert.equal(checked.reviewKey,null);
+    assert.deepEqual(checked.matches,[]);
+    await bill(p);
+  }
+  assert.equal((await matchReview(db,first,19.08,"b")).matchCount,0);
+  assert.equal((await matchReview(db,first,20)).matchCount,0);
+  const data=await matchReview(db,second);
+  assert.equal(data.matchCount,1);
+  assert.equal(data.matches[0].billNumber,"A-MB01-20201203-0002");
+  assert.match(data.reviewKey,/^[a-f0-9]{64}$/);
+  const different=dayEntry(4,{items:second.items});
+  await assert.rejects(bill(different),/Matching bills changed/);
+  await assert.rejects(bill({...different,separateSaleKey:(await matchReview(db,first)).reviewKey}),/Matching bills changed/);
+  const confirmed={...different,separateSaleKey:data.reviewKey};
+  await assert.rejects(bill({...confirmed,originalReference:second.originalReference}),/already recorded/);
+  assert.equal((await bill(confirmed)).receiptNo,"A-MB01-20201203-0004");
+  assert.equal((await bill(confirmed)).receiptNo,"A-MB01-20201203-0004");
+  await assert.rejects(bill({...confirmed,separateSaleKey:'a'.repeat(64)}),/retry key/);
+  const fifth=dayEntry(5,{items:second.items,separateSaleKey:data.reviewKey});
+  await assert.rejects(bill(fifth),/Matching bills changed/);
+  assert.equal((await db.query("select count(*)::int n from sales")).rows[0].n,4);
+  assert.equal((await db.query("select count(*)::int n from payment_transactions")).rows[0].n,8);
+  const log=(await db.query("select request_value->'entry'->>'separateSaleKey' as decision from missed_bill_entries where id=$1",[confirmed.clientKey])).rows[0];
+  assert.equal(log.decision,data.reviewKey);
+  assert.equal((await db.query("select has_function_privilege('authenticated','public.pos_missed_bill_review_v1(text,timestamptz,timestamptz,numeric,jsonb)','execute') as allowed")).rows[0].allowed,false);
+});
+await test("match all lines before the display cap, group repeated lines and recheck the full result set",async db=>{
+  await reviewUpgrade(db);
+  const p=dayEntry(1);
+  const first=(await save(db,p)).rows[0].result;
+  const cols=await db.query("select column_name from information_schema.columns where table_schema='public' and table_name='sale_items' and column_name<>'id' and is_generated='NEVER' order by ordinal_position");
+  const fields=cols.rows.map(r=>'"'+r.column_name+'"').join(',');
+  await db.query("update sale_items set quantity=1 where sale_id=$1",[first.saleId]);
+  await db.query("insert into sale_items(id,"+fields+") select gen_random_uuid(),"+fields+" from sale_items where sale_id=$1",[first.saleId]);
+  const grouped=await matchReview(db,p);
+  assert.equal(grouped.matchCount,1);
+  const twoLines={items:[...p.items,{...p.items[0],productId:"66666666-6666-4666-8666-666666666666"}]};
+  assert.equal((await matchReview(db,twoLines)).matchCount,0);
+  for(let i=2;i<=8;i++){
+    const latest=await matchReview(db,p);
+    await save(db,dayEntry(i,{separateSaleKey:latest.reviewKey}));
+  }
+  const matches=await matchReview(db,p);
+  assert.equal(matches.matches.length,6);
+  assert.equal(matches.matchCount,8);
+  assert.notEqual(matches.reviewKey,grouped.reviewKey);
+  await assert.rejects(save(db,dayEntry(9,{separateSaleKey:grouped.reviewKey})),/Matching bills changed/);
 });
 console.log(`${passed} isolated missed-bill cases passed. No live database accessed.`);

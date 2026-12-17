@@ -1,3 +1,13 @@
+## 17 December 2026 — Missed-bill item review
+
+Reproduce and fix the checkout rejection for an archived zero-stock item
+with verified receiving at the selected branch. Use scoped receipt evidence
+without unarchiving, changing ownership or granting access elsewhere.
+Match the full basket and total for the original branch and day. Require
+an explicit separate-sale tick for a match. Verify exact retry, duplicate
+references, receipt numbering and stock in isolation before the Beta PR.
+Each database upgrade and Production promotion requires separate approval.
+
 ## 17 December 2026 — Full-page Home
 
 Apply the reviewed full-page layout only to Live Dashboard, All Shops and
@@ -6,6 +16,14 @@ the rounded cards, scrolling, themes, filters and branch permissions.
 Compare the preview with phone, tablet and wide desktop builds. Check the
 deployed Beta pages with live records after required checks and merge.
 Production and installer publication remain separate.
+
+## 17 December 2026 — Live Home stock accuracy
+
+Check the three Home pages against authorized database records. Include
+archived products in branch stock counts and show their contribution to
+on-hand units and alerts. Preserve Inventory, permission checks and current
+valuation scope. Verify zero, low and negative quantities separately, along
+with real data refresh and the report date and branch filters.
 
 ## 17 December 2026 — Home layout and shop comparison
 

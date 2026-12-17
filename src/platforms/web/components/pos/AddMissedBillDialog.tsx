@@ -70,6 +70,7 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
   const [lines, setLines] = useState<HistoricalLine[]>([]);
   const [tender, setTender] = useState(emptyTender());
   const [reviewed, setReviewed] = useState(false);
+  const [confirmedMatch, setConfirmedMatch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [locked, setLocked] = useState(false);
@@ -113,6 +114,9 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
   const totals = lines.map(lineCents);
   const total = totals.reduce<number>((sum, t) => sum + (t ?? 0), 0);
   const day = step === 2 ? date.slice(0, 10) : "";
+  const reviewItems = day
+    ? lines.map(({ productId, quantity }) => ({ productId, quantity: Number(quantity) }))
+    : [];
   const settings = useQuery({
     queryKey: [
       "missed-bill-options",
@@ -120,6 +124,7 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
       currentStore.id,
       day,
       day ? total : 0,
+      reviewItems,
     ],
     enabled: open && isAdmin && !branchChanged && !locked && !!currentStore.id,
     staleTime: 0,
@@ -140,15 +145,20 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
                     start: posDateTimeToIso(day + "T00:00"),
                     end: posDateTimeToIso(shiftCalendarDay(day, 1) + "T00:00"),
                     amount: total / 100,
+                    items: reviewItems,
                   },
                 }
               : {}),
           },
         });
         if (!result.ok) throw new Error(result.error);
+        if (day && result.options.reviewKey === undefined)
+          throw new Error("Update the app to review matching receipts before saving.");
         return result.options;
       }, 20_000),
   });
+  const matchKey = settings.data?.reviewKey;
+  const needsConfirmation = !!matchKey && confirmedMatch !== matchKey;
   const settlement = missedPayments(total, tender, settings.data);
   const cashierName = cashiers.data?.find((person) => person.userId === cashier)?.name;
   const disabled = busy || locked || branchChanged;
@@ -165,6 +175,7 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
     setLines([]);
     setStep(0);
     setTender(emptyTender());
+    setConfirmedMatch("");
     setReviewed(false);
     setError("");
     setLocked(false);
@@ -174,6 +185,7 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
   const changeStep = (next: number) => {
     setError("");
     setReviewed(false);
+    setConfirmedMatch("");
     setStep(next);
   };
   const save = async () => {
@@ -215,10 +227,13 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
           throw new Error(
             "Choose how stock was handled and explain both the adjustment and the late entry.",
           );
+        if (needsConfirmation)
+          throw new Error("Confirm this is a separate sale from the matching receipts.");
         if (!reviewed)
-          throw new Error("Confirm the original details and check for duplicate bills.");
+          throw new Error("Confirm the original details and prior payment.");
         const input = missedBillInput.safeParse({
           checkoutVersion: 3,
+          ...(matchKey ? { separateSaleKey: confirmedMatch } : {}),
           receiptDay: date.slice(0, 10).replaceAll("-", ""),
           receiptZone: effectiveTimeZone(),
           storeId: currentStore.id,
@@ -257,6 +272,8 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
           submitted.current = null;
           setLocked(false);
           setReviewed(false);
+          setConfirmedMatch("");
+          void settings.refetch();
         }
         throw new Error(result.error);
       }
@@ -501,20 +518,31 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
                               {p.reference && <p>Reference · {p.reference}</p>}
                             </div>
                           ))}
-                          {!!settings.data?.matches.length && (
-                            <p role="status" className="rounded-xl border border-amber-500 p-3">
-                              Check for duplicates. The same total was already recorded at{" "}
-                              {settings.data.matches
-                                .map(
-                                  (m) =>
-                                    posDateTimeInput(m.time).slice(11) +
-                                    " (" +
-                                    (m.method ?? "unknown") +
-                                    ")",
-                                )
-                                .join(", ")}
-                              . Verify this is a separate sale.
-                            </p>
+                          {matchKey && settings.data && (
+                            <div className="space-y-2 rounded-xl border border-amber-500 p-3">
+                              <p role="status" className="font-medium">Possible duplicate sale</p>
+                              <p>The same items, quantities and total appear on these receipts for this day.</p>
+                              <ul className="space-y-1 break-words text-xs">
+                                {settings.data.matches.map((m) => (
+                                  <li key={m.billNumber}>
+                                    {m.billNumber} · {posDateTimeInput(m.time).slice(11)} · {m.method ?? "Unknown payment"}
+                                  </li>
+                                ))}
+                              </ul>
+                              {(settings.data.matchCount ?? 0) > 6 && (
+                                <p>Showing the latest 6 of {settings.data.matchCount} matches. Check Bill Search &amp; History for the others.</p>
+                              )}
+                              <label className="flex items-start gap-2">
+                                <Checkbox
+                                  checked={confirmedMatch === matchKey}
+                                  disabled={disabled || waiting}
+                                  onCheckedChange={(checked) => setConfirmedMatch(checked === true ? matchKey : "")}
+                                  aria-label="I confirm this is a separate sale"
+                                  className="mt-1"
+                                />
+                                I checked the matching receipts. This is a separate sale.
+                              </label>
+                            </div>
                           )}
                           {settlement.error && !locked && !waiting && (
                             <p role="alert">{settlement.error} Go back to Payment.</p>
@@ -595,7 +623,7 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
                       className="mt-1"
                       aria-label="Historical details and prior payment verified"
                     />
-                    I checked history for duplicate bills and verified the customer already paid,
+                    I verified the customer already paid,
                     received the goods, and these are the original sale details.
                   </label>
                 </section>
@@ -633,7 +661,7 @@ function AdminEntry({ onSaved }: Parameters<typeof AddMissedBillDialog>[0]) {
               disabled={
                 busy ||
                 branchChanged ||
-                (!locked && (waiting || (step === 2 && (!reviewed || !!settlement.error))))
+                (!locked && (waiting || (step === 2 && (!reviewed || needsConfirmation || !!settlement.error))))
               }
               onClick={() => void save()}
             >
