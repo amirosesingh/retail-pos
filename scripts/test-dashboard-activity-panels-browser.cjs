@@ -165,6 +165,12 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
             radius:css.borderTopLeftRadius};
         });
         assert.equal(sizes.overflow,false);
+        if(kind==="board"){
+          const financial=page.getByText("More financial charts",{exact:true});
+          const category=page.getByText("Category performance",{exact:true});
+          const first=await financial.boundingBox(),next=await category.boundingBox();
+          assert(first&&next&&next.y>=first.y+first.height,"financial and category controls must not overlap at "+width);
+        }
         assert.equal(sizes.inset,width===390?11:21);
         assert.equal(sizes.gap,"10px");
         assert.equal(sizes.radius,"22px");

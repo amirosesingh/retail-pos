@@ -95,6 +95,9 @@
   gap: var(--section-gap);
 }
 .home-panel > * { min-width: 0; }
+/* The Home chart shares a row with the financial charts disclosure.
+   A full-height stage would include that disclosure's height twice. */
+.home-panel [aria-label="Shop comparison charts"] > [data-chart-phase] { height: auto; }
 .home-panel > .hg-more, .home-panel > section > .hg-more { margin: 0; }
 .home-panel :is(.hg-more + .hg-more, [aria-label="Shop comparison charts"] + .hg-more) { margin-top: 5px; }
 .home-panel > details[open] > section + section { margin-top: var(--section-gap); }
