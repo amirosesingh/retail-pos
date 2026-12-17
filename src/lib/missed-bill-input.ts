@@ -29,6 +29,10 @@ export const missedBillOptionsInput = missedBillCashiersInput.extend({
       start: z.string().datetime(),
       end: z.string().datetime(),
       amount: money.refine((value) => value > 0),
+      items: z.array(z.object({
+        productId: z.string().uuid(),
+        quantity: z.number().int().min(1).max(100000),
+      })).min(1).max(500),
     })
     .optional(),
 });
@@ -47,8 +51,10 @@ export const missedBillOptions = z.object({
   methods: z.array(
     z.object({ code: historicalMethod, name: z.string().min(1), requiresReference: z.boolean() }),
   ),
+  matchCount: z.number().int().nonnegative().optional(),
+  reviewKey: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional(),
   matches: z.array(
-    z.object({ time: z.string().datetime({ offset: true }), method: z.string().nullable() }),
+    z.object({ billNumber: z.string().optional(), time: z.string().datetime({ offset: true }), method: z.string().nullable() }),
   ),
 });
 export type MissedBillOptions = z.infer<typeof missedBillOptions>;
@@ -81,6 +87,7 @@ export const missedBillInput = z
       .optional(),
     storeId: z.string().trim().min(1).max(128),
     clientKey: z.string().uuid(),
+    separateSaleKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     originalReference: z.string().trim().max(128),
     occurredAt: z.string().datetime({ offset: true }),
     cashierId: z.string().trim().min(1).max(64),
@@ -126,7 +133,7 @@ export const missedBillInput = z
       } catch {
         return false;
       }
-    } else if (input.receiptDay || input.receiptZone) return false;
+    } else if (input.receiptDay || input.receiptZone || input.separateSaleKey) return false;
     if (!input.checkoutVersion) return input.payments.every((p) => Object.keys(p).length === 2);
     return (
       new Set(input.payments.map((p) => p.method)).size === input.payments.length &&

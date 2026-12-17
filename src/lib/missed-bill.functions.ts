@@ -116,12 +116,13 @@ export const readMissedBillOptions = createServerFn({ method: "POST" })
           ok: false as const,
           error: "Only an administrator for this branch may review a missed bill.",
         };
-      const response = await serviceRest("rpc/pos_missed_bill_options_v2", {
+      const endpoint = data.day ? "rpc/pos_missed_bill_review_v1" : "rpc/pos_missed_bill_options_v2";
+      const response = await serviceRest(endpoint, {
         method: "POST",
         body: JSON.stringify({
           p_store: data.storeId,
           ...(data.day
-            ? { p_start: data.day.start, p_end: data.day.end, p_amount: data.day.amount }
+            ? { p_start: data.day.start, p_end: data.day.end, p_amount: data.day.amount, p_items: data.day.items }
             : {}),
         }),
       });
@@ -135,6 +136,12 @@ export const readMissedBillOptions = createServerFn({ method: "POST" })
         };
       const result = missedBillOptions.parse(await response.json());
       if (result.storeId !== data.storeId) throw new Error();
+      if (data.day && (
+        result.matchCount == null || result.reviewKey === undefined ||
+        result.matches.length !== Math.min(result.matchCount, 6) ||
+        Boolean(result.reviewKey) !== (result.matchCount > 0) ||
+        result.matches.some((m) => !m.billNumber)
+      )) throw new Error("The item-level receipt review is incomplete.");
       return { ok: true as const, options: result };
     } catch {
       return {
