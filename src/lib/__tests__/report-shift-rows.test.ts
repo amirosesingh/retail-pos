@@ -26,10 +26,11 @@ import { useReportShifts } from "../use-report-shifts";
 const branch = "ABCDEF00-0000-4000-8000-000000000001";
 const row = (id: string, openedAt: unknown, storeId = branch, extra = {}) =>
   ({ id, openedAt, storeId, cashier: "Original", ...extra } as Shift);
-function draw(seed: Shift[], from = "", to = "", enabled = true, selected = branch, source: "auto" | "cloud" = "auto") {
+function draw(seed: Shift[], from = "", to = "", enabled = true, selected = branch, source: "auto" | "cloud" = "auto",
+  window: "opened" | "overlap" = "opened") {
   let result!: ReturnType<typeof useReportShifts>;
   function Harness() {
-    result = useReportShifts(seed, selected, from, to, enabled, source);
+    result = useReportShifts(seed, selected, from, to, enabled, source, window);
     return createElement("span", null, result.shifts.map(shift => shift.id).join(","));
   }
   const html = renderToStaticMarkup(createElement(Harness));
@@ -115,6 +116,16 @@ describe("actual report-shifts hook rendering", () => {
     expect(result.shifts[1].cashier).toBe("Loaded");
     expect(html).toContain("paged-native"); expect(html).not.toContain("foreign");
     expect(state.options).toMatchObject({ enabled: true, networkMode: "always", retry: false });
+  });
+  it("separates overlapping Daily Sales reads from opening-date history and honors denied access", () => {
+    const seed = [row("native", new Date("2026-10-20T10:00:00Z"))];
+    const day = "2026-11-05";
+    expect(draw(seed, day, day).result.shifts).toEqual([]);
+    const openedKey = state.options?.queryKey;
+    expect(draw(seed, day, day, true, branch, "auto", "overlap").result.shifts[0]?.id).toBe("native");
+    expect(state.options?.queryKey).not.toEqual(openedKey);
+    expect(draw(seed, day, day, false, branch, "auto", "overlap").result.shifts).toEqual([]);
+    expect(state.options?.enabled).toBe(false);
   });
   it("keeps signed-out, unready, disabled and reversed-range reports empty", () => {
     const seed = [row("native", new Date("2026-11-05T10:00:00Z"))];

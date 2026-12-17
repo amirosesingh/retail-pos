@@ -1,3 +1,20 @@
+## 17 December 2026 — Daily Sales shift dates and Production review
+
+Live Beta verification for #593 and #594 passed on `f63b2dda`. In the
+30-day all-branch view, B$119.20 includes B$1 with no item detail. The
+affected profit is unavailable and the complete shop retains B$32.20.
+[Production #595](https://github.com/amirosesingh/retail-pos/pull/595)
+is awaiting owner approval. Review found that Daily Sales looks back
+only one day for shifts. At Beta Demo Shop six bills span longer shifts.
+
+Keep the existing authorized branch and shift-history permission. Show
+the original opening for a sale during a long shift and a closing even
+without sales that day. Preserve sale dates, refunds, totals, timezone,
+pagination, source checks and the opening-date filters in Shift history
+and Stock Report. Verify an open shift, a closed shift, an unlinked bill
+and restricted access. Recheck deployed Beta, then the updated #595.
+No shift edits, database changes or release are authorized here.
+
 ## 17 December 2026 — Bills without item detail
 
 The owner authorized a separate Beta PR for the difference between Retail
