@@ -1,3 +1,13 @@
+## 17 December 2026 — Missed-bill item review
+
+Reproduce and fix the checkout rejection for an archived zero-stock item
+with verified receiving at the selected branch. Use scoped receipt evidence
+without unarchiving, changing ownership or granting access elsewhere.
+Match the full basket and total for the original branch and day. Require
+an explicit separate-sale tick for a match. Verify exact retry, duplicate
+references, receipt numbering and stock in isolation before the Beta PR.
+Each database upgrade and Production promotion requires separate approval.
+
 ## 17 December 2026 — Full-page Home
 
 Apply the reviewed full-page layout only to Live Dashboard, All Shops and

@@ -1,3 +1,12 @@
+## 17 December 2026 — Review matching historical sales
+
+The owner wants a separate-sale checkbox if the original day, shop, total,
+products and quantities match a recorded bill. A matching amount alone is
+insufficient. Keep real duplicate-reference and repeat-save protection,
+branch restrictions, MB01 numbering and the two stock options. Accept
+verified purchase receipts in the same catalogue as Inventory, even for
+archived products with zero stock.
+
 ## 17 December 2026 — Full-page Home
 
 The owner chose the full-page preview. Remove the outer frame and width

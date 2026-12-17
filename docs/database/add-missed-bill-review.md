@@ -1,3 +1,22 @@
+## 17 December 2026 — Match full baskets and verified catalogue receipts
+
+The review reader compares branch, original local day, final total and the
+complete set of product IDs and quantities. Repeated recorded lines are
+grouped before comparison. Only the newest six matches are displayed.
+The administrator's separate-sale tick is bound to the full result set
+and original basket. The writer rechecks the decision under the MB01 lock
+after validating branch, staff, payment, stock and reference. The decision
+is retained in the existing request and audit evidence. Exact operation
+replays return the recorded result before any new duplicate check.
+
+Only historical checkout adds the verified receiving evidence already
+used by Inventory and clearance. No new product assignments, archive
+changes or stock corrections are performed by the migration. The database
+provider owns the transaction. Apply the exact file only after review
+and target approval. Check the ledger, function definitions, access and
+business data after deployment. Roll back the client first if necessary.
+Keep issued bills intact. Schema rollback requires separate review.
+
 ## 15 December 2026 — Daily numbers for new late entries
 
 Apply `20261215085515_missed_bill_daily_receipts.sql` only after the checkout
