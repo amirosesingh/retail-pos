@@ -6,6 +6,7 @@ const fixture = vi.hoisted(() => ({
   totals: { bills: 0, net: 0, collected: 0, discounts: 0, tax: 0 }, loading: false, error: "",
 }));
 vi.mock("@/lib/pos-auth",()=>({useAuth:()=>({ready:true,user:{staffId:"admin",permissions:{}},can:()=>true})}));
+vi.mock("@/lib/personal-appearance", () => ({ usePersonalAppearance: () => ({ profile: { tableViews: {} } }) }));
 vi.mock("@/lib/page-data-cache",()=>({pageDataScope:()=>["test",1]}));
 vi.mock("@/lib/pos-store", () => ({
   usePosOptional:()=>({ready:true,currentStore:{id:"a"}}),

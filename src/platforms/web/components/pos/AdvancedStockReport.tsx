@@ -1,3 +1,4 @@
+import { ReportBack } from "./ReportBack";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowDownUp, CalendarClock, Download, Layers3, MapPin, Printer, RefreshCw, WalletCards } from "lucide-react";
@@ -98,7 +99,7 @@ async function printVisiblePage(panel: HTMLElement, title: string, metadata: str
 }
 
 function StockReportHeading() {
-  return <div><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{reportTitle}</h1>
+  return <div><div className="flex items-center gap-2"><ReportBack /><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{reportTitle}</h1></div>
     <p className="mt-1 text-sm text-muted-foreground">{reportSubtitle}</p></div>;
 }
 
@@ -195,11 +196,11 @@ function ReportWorkspace({ branchId, branchName, canExport, canPrint, canValue, 
     });
   }
 
-  return <section className="min-w-0 space-y-5" aria-label="Inventory reports">
-    <header className="rounded-2xl border border-border/70 bg-card px-4 py-4 shadow-sm sm:px-6 sm:py-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+  return <section className="rp-stock min-w-0 space-y-4" aria-label="Inventory reports">
+    <header className="rp-stock-head">
+      <div className="rp-stock-top">
         <StockReportHeading />
-        <div className="flex flex-wrap gap-2" aria-label="Report actions">
+        <div className="rp-stock-actions" aria-label="Report actions">
           {can("can_manage_sync_backup") && <Button asChild variant="outline">
             <Link to="/settings/database" hash="stock-history-verification">Stock History Verification</Link>
           </Button>}
@@ -211,7 +212,7 @@ function ReportWorkspace({ branchId, branchName, canExport, canPrint, canValue, 
             title="Print the displayed page or save it as PDF"><Printer aria-hidden="true" /> Print</Button>}
         </div>
       </div>
-      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
+      <div className="rp-stock-meta text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1.5 text-foreground"><MapPin className="size-3.5 text-muted-foreground" aria-hidden="true" /><span className="text-muted-foreground">Active location</span> {branchName}</span>
         {!web && <span>Last successful device sync {lastSync ? <time dateTime={sync.lastSyncAt!} className="font-medium text-foreground">{lastSync} · {timeZone}</time> : "unavailable"}</span>}
         <Badge variant="outline" className="gap-1.5 bg-muted/30 font-medium" aria-label={`${web ? "Inventory data" : "Device data freshness"}, ${freshness}`}>
@@ -222,7 +223,7 @@ function ReportWorkspace({ branchId, branchName, canExport, canPrint, canValue, 
     </header>
     <div ref={workspace}>
       <Tabs value={tab} onValueChange={selectTab} activationMode="manual">
-        <TabsList aria-label="Inventory report types" className="grid h-auto w-full grid-cols-2 gap-1 p-1.5 sm:flex sm:w-fit">
+        <TabsList aria-label="Inventory report types" className="rp-tabs rp-stock-tabs">
           {reportTabs.filter(item => item.id !== "valuation" || canValue).map(({ id, label, icon: Icon }) =>
             <TabsTrigger key={id} value={id} className="min-h-10 justify-start gap-2 px-2 text-xs sm:justify-center sm:px-4 sm:text-sm">
               <Icon className="size-4 shrink-0" aria-hidden="true" />{label}

@@ -1,3 +1,5 @@
+import { reportBillCoverage } from "@/lib/report-bill-coverage";
+import { ReportItemNotice } from "@/platforms/web/components/pos/ReportItemNotice";
 import { useChartTransition } from "@/lib/use-chart-transition";
 import { useAuth } from "@/lib/pos-auth";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
@@ -22,6 +24,7 @@ import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { money, usePos } from "@/lib/pos-store";
+import { r2 } from "@/core/types/pos-types";
 import { savingsOf, soldLines, sumLines } from "@/lib/sales-analytics";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
@@ -82,6 +85,7 @@ function AnalyticsBoard() {
     stores.map((store) => store.id),
     from,
     to,
+    authReady && !!user && stores.length > 0,
   );
   const [trend, setTrend] = useState<"daily" | "monthly">("daily");
   const reportScope = authReady && user ? JSON.stringify([pageDataScope(user), stores.map(store => store.id).sort(), from, to]) : null;
@@ -95,7 +99,13 @@ function AnalyticsBoard() {
     [confirmedReport, from, to],
   );
   const lines = useMemo(() => soldLines(bills, confirmedReport?.products ?? []), [bills, confirmedReport]);
-  const totals = useMemo(()=>sumLines(lines),[lines]);
+  const coverage = useMemo(() => reportBillCoverage(bills), [bills]);
+  const revenue = coverage.revenue;
+  const totals = useMemo(() => {
+    if (coverage.missing) return null;
+    const profit = r2(coverage.revenue - sumLines(lines).cost);
+    return { profit, marginPct: coverage.revenue ? profit / coverage.revenue * 100 : 0 };
+  }, [coverage, lines]);
   const savings = useMemo(()=>savingsOf(bills, lines),[bills,lines]);
   const storeName = useCallback(
     (id: string) => branchDisplayName(stores, id, "Unassigned branch"),
@@ -118,30 +128,21 @@ function AnalyticsBoard() {
   }, [lines, topBy]);
 
   const byStore = useMemo(() => {
-    const by = new Map<string, { id: string; name: string; revenue: number; cost: number }>();
-    for (const l of lines) {
-      const cur = by.get(l.storeId) ?? {
-        id: l.storeId,
-        name: storeName(l.storeId),
-        revenue: 0,
-        cost: 0,
-      };
-      cur.revenue += l.revenue;
-      cur.cost += l.cost;
-      by.set(l.storeId, cur);
+    const costs = new Map<string, number>();
+    for (const line of lines) {
+      const id = canonicalBranchId(line.storeId);
+      costs.set(id, (costs.get(id) ?? 0) + line.cost);
     }
-    return [...by.values()]
-      .map((s) => ({
-        ...s,
-        revenue: Math.round(s.revenue * 100) / 100,
-        cost: Math.round(s.cost * 100) / 100,
-        profit: Math.round((s.revenue - s.cost) * 100) / 100,
-        marginPct: s.revenue ? ((s.revenue - s.cost) / s.revenue) * 100 : 0,
-        sharePct: 0,
-      }))
-      .map((s) => ({ ...s, sharePct: totals.revenue ? (s.revenue / totals.revenue) * 100 : 0 }))
-      .sort((a, b) => b.revenue - a.revenue);
-  }, [lines, totals.revenue, storeName]);
+    return Array.from(coverage.shops, ([key, shop]) => {
+      const cost = shop.missing ? null : r2(costs.get(key) ?? 0);
+      const profit = cost == null ? null : r2(shop.revenue - cost);
+      return {
+        id: shop.id, name: storeName(shop.id), revenue: shop.revenue, cost, profit,
+        marginPct: profit == null ? null : shop.revenue ? profit / shop.revenue * 100 : 0,
+        sharePct: coverage.revenue ? shop.revenue / coverage.revenue * 100 : 0,
+      };
+    }).sort((a, b) => b.revenue - a.revenue);
+  }, [lines, coverage, storeName]);
 
   const series = useMemo(() => {
     const by = new Map<string, number>();
@@ -164,14 +165,13 @@ function AnalyticsBoard() {
 
   const dayCount = new Set(bills.map((s) => isoDay(new Date(s.createdAt)))).size || 1;
   const monthCount = new Set(bills.map((s) => monthKey(s.createdAt))).size || 1;
-  const revenue = Math.round(bills.reduce((a, s) => a + saleNetRevenue(s), 0) * 100) / 100;
 
   return (
     <AppShell>
       <div className="pos-page-container">
         <ReportHeader
           title="Business Analytics"
-          subtitle="Top sellers, shop performance, trends, savings and profit for your accessible shops and selected dates."
+          subtitle="Top sellers, shop performance and profit for the selected period."
           from={from}
           to={to}
           onFrom={setFrom}
@@ -183,6 +183,7 @@ function AnalyticsBoard() {
         ) : null}
         {history.error ? <p className="text-sm text-destructive">{history.error}</p> : null}
 
+        <ReportItemNotice coverage={coverage} />
         <ConfirmedMetricCards label="Business analytics totals" scope={JSON.stringify([from,to,stores.map(store=>store.id).sort()])} ready={!history.loading && !history.error}>
           <StatCard
             tone="revenue"
@@ -203,10 +204,10 @@ function AnalyticsBoard() {
             hint={`${monthCount} months`}
           />
           <StatCard
-            label="Gross profit" metricValue={showCostMargin ? totals.profit : 0} moneyValue
-            tone={showCostMargin && totals.profit < 0 ? "loss" : "profit"}
-            value={showCostMargin ? money(totals.profit) : "Restricted"}
-            hint={showCostMargin ? `${totals.marginPct.toFixed(1)}% margin` : "Cost-view permission required"}
+            label="Gross profit" metricValue={showCostMargin ? totals?.profit : 0} moneyValue
+            tone={showCostMargin && totals && totals.profit < 0 ? "loss" : "profit"}
+            value={!showCostMargin ? "Restricted" : totals ? money(totals.profit) : "Unavailable"}
+            hint={!showCostMargin ? "Cost-view permission required" : totals ? `${totals.marginPct.toFixed(1)}% margin` : "Missing item details"}
           />
           <StatCard
             label="Given away" metricValue={savings.total} moneyValue
@@ -491,8 +492,7 @@ function AnalyticsBoard() {
         </ChartPlotScope>}
         <div>
           <section className="min-w-0 rounded-2xl border border-border bg-card p-4">
-            <h2 className="mb-3 text-sm font-semibold">Profit by shop</h2>
-            <Table tableId="routes/reports.analytics#1" loading={history.loading}>
+            <Table tableId="routes/reports.analytics#1" aria-label="Profit by shop" resultCount={byStore.length} loading={history.loading}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Shop</TableHead>
@@ -505,20 +505,20 @@ function AnalyticsBoard() {
               </TableHeader>
               <TableBody>
                 {byStore.map((s) => (
-                  <TableRow key={s.name}>
+                  <TableRow key={s.id}>
                     <TableCell className="font-medium">{s.name}</TableCell>
                     <TableCell className="numeric text-right">{money(s.revenue)}</TableCell>
                     <TableCell className="numeric text-right">{s.sharePct.toFixed(1)}%</TableCell>
-                    <TableCell className="numeric text-right">{showCostMargin ? money(s.cost) : "Restricted"}</TableCell>
+                    <TableCell className="numeric text-right">{!showCostMargin ? "Restricted" : s.cost == null ? "Unavailable" : money(s.cost)}</TableCell>
                     <TableCell
                       className={
                         "numeric text-right font-semibold " +
-                        (showCostMargin ? (s.profit < 0 ? "text-destructive" : "text-success") : "text-muted-foreground")
+                        (showCostMargin && s.profit != null ? (s.profit < 0 ? "text-destructive" : "text-success") : "text-muted-foreground")
                       }
                     >
-                      {showCostMargin ? money(s.profit) : "Restricted"}
+                      {!showCostMargin ? "Restricted" : s.profit == null ? "Unavailable" : money(s.profit)}
                     </TableCell>
-                    <TableCell className="numeric text-right">{showCostMargin ? `${s.marginPct.toFixed(1)}%` : "Restricted"}</TableCell>
+                    <TableCell className="numeric text-right">{!showCostMargin ? "Restricted" : s.marginPct == null ? "Unavailable" : `${s.marginPct.toFixed(1)}%`}</TableCell>
                   </TableRow>
                 ))}
                 {!byStore.length && (

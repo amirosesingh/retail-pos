@@ -1,8 +1,11 @@
+import { reportCsv } from "@/lib/report-columns";
+import { useReportSheet } from "@/lib/use-report-sheet";
+import { ReportBack } from "@/platforms/web/components/pos/ReportBack";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import {
   ReportTable as Table,
   downloadReport,
-  ReportFilters,
+  ReportSearch,
 } from "@/platforms/web/components/pos/report-kit";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -11,7 +14,6 @@ import { toast } from "sonner";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
 import { useAnimatedItems } from "@/components/ui/animated-list";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ThemedSelect } from "@/platforms/web/components/pos/ThemedSelect";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -30,7 +32,6 @@ import {
   listActivityEvents,
   markActivitySeen,
   mergeRemoteActivityPreferences,
-  toCsv,
   type ActivityEvent,
   type EventSeverity,
 } from "@/lib/activity-events";
@@ -59,6 +60,7 @@ const when = (iso: string) => {
 };
 
 function NotificationsReport() {
+  const sheet = useReportSheet();
   const { can, user } = useAuth();
   const mayViewAudit = can("can_view_audit_trail");
   const { stores, state } = usePos();
@@ -95,7 +97,10 @@ function NotificationsReport() {
       setMissing(isActivityLogMissing());
       markActivitySeen(list[0]?.createdAt ?? new Date().toISOString(), meKey);
     } catch(error) {
-      if(revision===loadRevision.current) setLoadError(error instanceof Error?error.message:"Could not load notifications. Try refreshing.");
+      if (revision === loadRevision.current) {
+        setRows([]);
+        setLoadError(error instanceof Error ? error.message : "Could not load notifications. Try refreshing.");
+      }
     } finally {if(revision===loadRevision.current) setBusy(false);}
   }, [type, severity, meKey]);
 
@@ -114,9 +119,9 @@ function NotificationsReport() {
       if (status === "history" && !inHistory) return false;
       if (!needle) return true;
       return (
-        row.actorName.toLowerCase().includes(needle) ||
-        row.title.toLowerCase().includes(needle) ||
-        row.message.toLowerCase().includes(needle)
+        (row.actorName ?? "").toLowerCase().includes(needle) ||
+        (row.title ?? "").toLowerCase().includes(needle) ||
+        (row.message ?? "").toLowerCase().includes(needle)
       );
     });
   }, [rows, actor, status, meKey]);
@@ -139,9 +144,20 @@ function NotificationsReport() {
   const eventKey = useCallback((row: ActivityEvent) => row.id, []);
   const animated = useAnimatedItems(visible, eventKey);
 
+  const eventRows = () => sheet("routes/reports.notifications#1", filtered, {
+    When: row => when(row.createdAt),
+    Event: row => EVENT_LABELS[row.type] ?? row.type,
+    "What happened": row => [eventText(row.title), eventText(row.message ?? "")].filter(Boolean).join(" · "),
+    Person: row => [row.actorName || "—", row.actorRole].filter(Boolean).join(" · "),
+    Terminal: row => row.terminalName || "—",
+    Branch: row => stores.find(store => store.id === row.storeId)?.name ?? "Unknown branch",
+    WhatsApp: row => row.whatsappStatus,
+    Status: row => activityAcknowledgedBy(row, meKey) ? "Cleared by me" : "Active",
+  });
+
   const exportCsv = () => {
     const url = URL.createObjectURL(
-      new Blob([toCsv(filtered)], { type: "text/csv;charset=utf-8" }),
+      new Blob([reportCsv(eventRows())], { type: "text/csv;charset=utf-8" }),
     );
     const a = document.createElement("a");
     a.href = url;
@@ -162,7 +178,7 @@ function NotificationsReport() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className="pos-page-container report-workspace">
         {loadError && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Notification history could not refresh: {loadError}</p>}
         {missing && (
           <p className="rounded-md border border-border bg-surface-2 p-3 text-sm text-muted-foreground">
@@ -172,13 +188,36 @@ function NotificationsReport() {
         )}
         <div className="flex flex-wrap items-end gap-3">
           <div className="mr-auto">
-            <h1 className="text-2xl font-semibold tracking-tight">Activity & notifications</h1>
+            <div className="flex items-center gap-2"><ReportBack /><h1 className="text-2xl font-semibold tracking-tight">Activity & notifications</h1></div>
             <p className="text-sm text-muted-foreground page-description">
-              Every recorded sign-in, shift, sale, drawer open and staff change, with WhatsApp
-              delivery status.
+              Up to 500 recent matching events with WhatsApp delivery status. Search and status filters apply to this list.
             </p>
           </div>
-          <ReportFilters title="Activity & notifications filters">
+          <Button variant="outline" size="sm" onClick={() => void load()} disabled={busy}>
+            <RefreshCw className={cn("size-4", busy && "animate-spin")} /> Refresh
+          </Button>
+          {can("can_export_reports") && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy || !!loadError || missing || !filtered.length}
+              onClick={() =>
+                downloadReport("activity-notifications", eventRows())
+              }
+            >
+              <Download className="size-4" /> Export Excel
+            </Button>
+          )}
+          {can("can_export_reports") && (
+            <Button variant="secondary" size="sm" disabled={busy || !!loadError || missing || !filtered.length} onClick={exportCsv}>
+              <Download className="size-4" /> Export CSV
+            </Button>
+          )}
+        </div>
+
+        <div className="rp-tools">
+          <div className="rp-criteria">
+            <ReportSearch value={actor} onChange={setActor} label="Search events" placeholder="Person or text" />
             <div className="space-y-1">
               <Label className="text-xs">Event</Label>
               <ThemedSelect
@@ -206,64 +245,10 @@ function NotificationsReport() {
                 options={STATUS_OPTIONS}
               />
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Search</Label>
-              <Input
-                className="h-9 w-52"
-                placeholder="Person or text"
-                value={actor}
-                onChange={(e) => setActor(e.target.value)}
-              />
-            </div>
-          </ReportFilters>
-          <Button variant="outline" size="sm" onClick={() => void load()} disabled={busy}>
-            <RefreshCw className={cn("size-4", busy && "animate-spin")} /> Refresh
-          </Button>
-          {can("can_export_reports") && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                downloadReport("activity-notifications", [
-                  [
-                    "Date & time",
-                    "Event",
-                    "Importance",
-                    "Title",
-                    "Message",
-                    "Person",
-                    "Terminal",
-                    "Branch",
-                    "Delivery",
-                    "Status",
-                  ],
-                  ...filtered.map((row) => [
-                    when(row.createdAt),
-                    EVENT_LABELS[row.type] ?? row.type,
-                    row.severity,
-                    eventText(row.title),
-                    eventText(row.message ?? ""),
-                    row.actorName || "System",
-                    row.terminalName || "",
-                    stores.find((store) => store.id === row.storeId)?.name ?? row.storeId,
-                    row.whatsappStatus,
-                    activityAcknowledgedBy(row,meKey) ? "Cleared by me" : "Active",
-                  ]),
-                ])
-              }
-            >
-              <Download className="size-4" /> Export Excel
-            </Button>
-          )}
-          {can("can_export_reports") && (
-            <Button variant="secondary" size="sm" onClick={exportCsv}>
-              <Download className="size-4" /> Export CSV
-            </Button>
-          )}
+          </div>
         </div>
-
         <div className="rounded-2xl border border-border bg-card">
-          <Table tableId="routes/reports.notifications#1">
+          <Table tableId="routes/reports.notifications#1" aria-label="Events" resultCount={filtered.length}>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-44">When</TableHead>

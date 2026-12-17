@@ -1,3 +1,119 @@
+## 17 December 2026 — Daily Sales shift dates and Production review
+
+Live Beta verification for #593 and #594 passed on `f63b2dda`. In the
+30-day all-branch view, B$119.20 includes B$1 with no item detail. The
+affected profit is unavailable and the complete shop retains B$32.20.
+[Production #595](https://github.com/amirosesingh/retail-pos/pull/595)
+is awaiting owner approval. Review found that Daily Sales looks back
+only one day for shifts. At Beta Demo Shop six bills span longer shifts.
+
+Keep the existing authorized branch and shift-history permission. Show
+the original opening for a sale during a long shift and a closing even
+without sales that day. Preserve sale dates, refunds, totals, timezone,
+pagination, source checks and the opening-date filters in Shift history
+and Stock Report. Verify an open shift, a closed shift, an unlinked bill
+and restricted access. Recheck deployed Beta, then the updated #595.
+No shift edits, database changes or release are authorized here.
+
+## 17 December 2026 — Bills without item detail
+
+The owner authorized a separate Beta PR for the difference between Retail
+Performance and Business Analytics. Keep recorded bill revenue, flag missing
+item lines and withhold unsupported profit and margin. Apply the same limits
+to affected shop and cashier groups and cashier exports. Keep genuine item
+sales visible without guessing the missing product, cost or payment.
+Check restricted access and ensure changing dates or branches clears a
+warning only when the new data supports it. Do not edit receipts or stock.
+
+Reports #591 and shift comparison #592 are on Beta. Admin checked the 14
+report pages, day and receipt drill-downs, shift differences and missing
+counts against live Beta records. Complete deployed verification of Slow
+movers and the missing-detail fix before a separate Production review.
+
+## 17 December 2026 — POS recommendations
+
+Use the [single feature checklist](POS_FEATURE_CHECKLIST.md) for all 16
+recommendations. Keep it separate from the Reports redesign. Start with
+read-only daily reconciliation in Shift history, based on the selected
+branch and shift opening dates. Respect expected, counted and variance
+permissions. Flag missing figures, outstanding reviews and differences
+without changing the close or generating bills. Bank statements remain
+a separate work item. Improve the existing Slow movers in Retail Performance
+in its own change. Check Production ledger evidence read-only. No enrollment,
+live corrections, schema changes or activation are included.
+
+## 17 December 2026 — Reports Centre and Daily Sales
+
+The owner has reviewed the local preview and authorized a Reports PR to
+Beta. This supersedes the local-only review hold below. Include the reviewed
+pages, table controls, exports and report readers. Verify CI, then verify
+the deployed Beta workflows before a separate Production promotion with
+owner approval for that PR. No installer, schema or live record changes.
+Keep the 16 recommended improvements and their completion checklist in
+separate work. Slow movers already exists in Retail Performance. Improve
+that view without creating another copy. Check the Production ledger
+read-only and keep stock history enrollment and repair separate.
+
+Reports #591 merged into Beta at 7a265343. Next, verify deployed reports.
+Extend the existing Slow movers metric and product table in Retail Performance.
+Include stocked catalogue items with no sales in the chosen period. Keep the
+existing cover threshold for sold items, restrict branches and costs, and
+verify visible-column export. Mark incomplete periods unavailable. Never
+infer inventory age or a stock movement from a lack of sales.
+
+
+Local follow-up puts View beside the report heading and exports the visible
+data columns in display order across the matching pages. Keep Details and
+other button-only cells out of files. Preserve separate stock provenance
+and branch / time / revision checks. Verified 17 export paths before and
+after hiding a column, including Excel and CSV. Payment export and breakdowns
+passed at 390, 820 and 1440 pixels. Checked the inline Daily Sales controls
+and detail dialogs down to 320 pixels. The focused suite passed 316 tests
+in 49 files, TypeScript and changed-file ESLint passed. This remains a
+local comparison with sample data pending owner review.
+
+
+Owner follow-up for the comparison preview covers all report pages and
+missing reporting workflows. Keep Per Cashier above payment details. Put
+payment method, received amount, recorded machine and status first, while
+preserving receipts, cashier, time, store, split payments and column rules.
+Review each report's actual data source, access, error and empty states,
+check the local work at phone, tablet and desktop sizes, and record gaps.
+Keep shared Beta, live data changes and Production outside this preview.
+
+Continue the local preview by updating the individual workspaces, starting
+with Sales, Stock Adjustments and Stock Report. Give each page clear filters,
+summaries and results while retaining the underlying data and actions. Verify
+the individual tabs and responsive layout, keeping port 4197 unchanged.
+
+The owner requested a separate local preview for comparison before Beta.
+Keep the current preview open and hold the Beta PR, upload and merge for review.
+Start from Beta e1472c8d. Group the permitted Reports cards, refresh the
+report workspaces and use the Inventory table treatment and a clearer
+column chooser. Keep existing views, actions, saved preferences and scopes.
+Add Daily Sales with dated totals and shift opening and closing times.
+Verify business dates, refunds, overnight and open shifts, missing history,
+access restrictions and phone, tablet and desktop navigation. Check the
+Beta build separately from live data and installed clients.
+
+Local preview on e1472c8d includes 14 report cards, Daily Sales, payment
+details below Per Cashier, five sales breakdowns and stock shortcuts. The
+readers check sales paging, shop-specific coupon matches, event access and
+date ranges. Edit History warns about its 500-row limit. Arrival dates
+use posted receiving history.
+
+TypeScript, changed-file ESLint, the web build and 308 tests in 47 suites
+passed. The isolated demo opened all 14 pages and returned at 390, 820 and
+1440 pixels. Checks covered filters, shift and receipt details, visible
+columns and five breakdowns. Reopened Excel exports at each width and
+confirmed the example completed total of B$451.20, the separate refund and
+the absence of hidden bank data. The build also refreshed the local logic
+health report with eight informational findings outside Reports. Keep that
+generated output separate from any Reports PR. Review the design before
+Beta. Verify real role and branch access, stored activity, stock history
+coverage, hosted sales and installed clients separately.
+No database change, upload, PR or release.
+
 ## 17 December 2026 — Missed-bill item review
 
 Reproduce and fix the checkout rejection for an archived zero-stock item

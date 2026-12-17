@@ -1,3 +1,6 @@
+import { reportCsv } from "@/lib/report-columns";
+import { useReportSheet } from "@/lib/use-report-sheet";
+import { ReportBack } from "@/platforms/web/components/pos/ReportBack";
 import { formatTime as systemTime } from "@/lib/time-zone";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { posDayKey, inPosDayRange } from "@/lib/time-zone";
@@ -26,7 +29,8 @@ import { toast } from "sonner";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ReportSearch } from "@/platforms/web/components/pos/report-kit";
+import { SlidersHorizontal } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -55,7 +59,6 @@ import {
   AUDIT_CATEGORIES,
   AUDIT_CATEGORY_LABELS,
   resolveCategory,
-  auditToCsv,
   logger,
   useAuditLogs,
   useAuditHistoryError,
@@ -147,6 +150,8 @@ const changedFields = (edit: RecordEditRow) => {
 };
 
 function AuditPage() {
+  const sheet = useReportSheet();
+  const [correctionTools, setCorrectionTools] = useState<HTMLDivElement | null>(null);
   const { can, staff, isAdmin, user } = useAuth();
   const { stores, currentStore } = usePos();
   const logs = useAuditLogs(can("can_view_audit_trail"));
@@ -158,6 +163,7 @@ function AuditPage() {
   const [who, setWho] = useState("all");
   const [category, setCategory] = useState("all");
   const [module, setModule] = useState("all");
+  const [moreFilters, setMoreFilters] = useState(false);
   const [showBrowse, setShowBrowse] = useState(false);
   const [riskOnly, setRiskOnly] = useState(false);
   const [mistakesOnly, setMistakesOnly] = useState(false);
@@ -275,7 +281,14 @@ function AuditPage() {
 
   function exportCsv() {
     if (!can("can_export_reports")) return;
-    const blob = new Blob([auditToCsv(rows)], { type: "text/csv;charset=utf-8" });
+    const events = sheet("routes/audit#1", rows, {
+      "Date & time": l => posDisplayDateTime(new Date(l.at)),
+      Staff: l => [l.staffName, l.staffId].filter(Boolean).join(" · "),
+      Category: l => categoryLabel(l),
+      "Action description": l => describeLog(l),
+      Sync: l => l.synced_to_cloud ? "synced" : "pending",
+    });
+    const blob = new Blob([reportCsv(events)], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -288,11 +301,11 @@ function AuditPage() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className="pos-page-container report-workspace">
         {historyError && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Audit history incomplete: {historyError}</p>}
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold">Activity Trails</h1>
+            <div className="flex items-center gap-2"><ReportBack /><h1 className="text-2xl font-semibold">Activity Trails</h1></div>
             <p className="text-sm text-muted-foreground page-description">
               {rows.length} of {logs.length} events · includes up to 2,000 recent saved events
             </p>
@@ -313,126 +326,123 @@ function AuditPage() {
           </div>
         </header>
 
-        <section className="grid gap-3 rounded-lg border border-border bg-card p-4 md:grid-cols-4">
-          <div className="space-y-1">
-            <Label className="text-xs text-muted-foreground">Date range</Label>
-            <Select value={range} onValueChange={(v) => setRange(v as RangeKey)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All time</SelectItem>
-                <SelectItem value="today">Today</SelectItem>
-                <SelectItem value="yesterday">Yesterday</SelectItem>
-                <SelectItem value="custom">Custom range</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-muted-foreground">Staff member</Label>
-            <Select value={who} onValueChange={setWho}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All staff</SelectItem>
-                <SelectItem value="admin">Store Admin</SelectItem>
-                {staff.map((s) => (
-                  <SelectItem key={s.id} value={s.staffId}>
-                    {s.name} ({s.staffId})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-muted-foreground">Category</Label>
-            <Select value={category} onValueChange={setCategory}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All categories</SelectItem>
-                {AUDIT_CATEGORIES.map((c) => (
-                  <SelectItem key={c.value} value={c.value}>
-                    {c.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-muted-foreground">Search details</Label>
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search action, module or payload"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-muted-foreground">Screen / module</Label>
-            <Select value={module} onValueChange={setModule}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All screens</SelectItem>
-                {modules.map((m) => (
-                  <SelectItem key={m} value={m} className="capitalize">
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-muted-foreground">Browsing activity</Label>
-            <Button
-              type="button"
-              variant={showBrowse ? "secondary" : "outline"}
-              className="w-full justify-start"
-              onClick={() => setShowBrowse((v) => !v)}
-            >
-              <Compass className="size-4" />
-              {showBrowse ? "Shown" : "Hidden"}
-            </Button>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-muted-foreground">Cashier trail</Label>
-            <Button
-              type="button"
-              variant={riskOnly ? "secondary" : "outline"}
-              className="w-full justify-start"
-              onClick={() => setRiskOnly((v) => !v)}
-            >
-              <ShieldAlert className="size-4" />
-              {riskOnly ? "Voids, overrides & no-sales" : "All actions"}
-            </Button>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs text-muted-foreground">Mistakes &amp; corrections</Label>
-            <Button
-              type="button"
-              variant={mistakesOnly ? "secondary" : "outline"}
-              className="w-full justify-start"
-              onClick={() => setMistakesOnly((value) => !value)}
-            >
-              <AlertTriangle className="size-4" />
-              {mistakesOnly ? "Only exceptions shown" : "Show all activity"}
+        <section className="rp-tools" aria-label="Activity filters">
+          <div className="rp-criteria">
+            <ReportSearch label="Search details" placeholder="Action, module or details" value={q} onChange={setQ} />
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Date range</Label>
+              <Select value={range} onValueChange={(v) => setRange(v as RangeKey)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All time</SelectItem>
+                  <SelectItem value="today">Today</SelectItem>
+                  <SelectItem value="yesterday">Yesterday</SelectItem>
+                  <SelectItem value="custom">Custom range</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Staff member</Label>
+              <Select value={who} onValueChange={setWho}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All staff</SelectItem>
+                  <SelectItem value="admin">Store Admin</SelectItem>
+                  {staff.map((s) => (
+                    <SelectItem key={s.id} value={s.staffId}>
+                      {s.name} ({s.staffId})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Category</Label>
+              <Select value={category} onValueChange={setCategory}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All categories</SelectItem>
+                  {AUDIT_CATEGORIES.map((c) => (
+                    <SelectItem key={c.value} value={c.value}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button variant="outline" aria-expanded={moreFilters} aria-controls="trail-filters" onClick={() => setMoreFilters(open => !open)}>
+              <SlidersHorizontal aria-hidden /> Filters
+              {(module !== "all" || showBrowse || riskOnly || mistakesOnly) && <span className="report-count">
+                {[module !== "all", showBrowse, riskOnly, mistakesOnly].filter(Boolean).length}
+              </span>}
             </Button>
           </div>
           {range === "custom" && (
-            <>
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">From</Label>
-                <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">To</Label>
-                <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-              </div>
-            </>
+            <div className="day-range">
+              <label>From<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
+              <label>To<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
+            </div>
           )}
+          <div className="rp-stock-options" id="trail-filters" hidden={!moreFilters}>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Screen / module</Label>
+              <Select value={module} onValueChange={setModule}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All screens</SelectItem>
+                  {modules.map((m) => (
+                    <SelectItem key={m} value={m} className="capitalize">
+                      {m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Browsing activity</Label>
+              <Button
+                type="button"
+                variant={showBrowse ? "secondary" : "outline"}
+                className="w-full justify-start"
+                onClick={() => setShowBrowse((v) => !v)}
+              >
+                <Compass className="size-4" />
+                {showBrowse ? "Shown" : "Hidden"}
+              </Button>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Cashier trail</Label>
+              <Button
+                type="button"
+                variant={riskOnly ? "secondary" : "outline"}
+                className="w-full justify-start"
+                onClick={() => setRiskOnly((v) => !v)}
+              >
+                <ShieldAlert className="size-4" />
+                {riskOnly ? "Voids, overrides & no-sales" : "All actions"}
+              </Button>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Mistakes &amp; corrections</Label>
+              <Button
+                type="button"
+                variant={mistakesOnly ? "secondary" : "outline"}
+                className="w-full justify-start"
+                onClick={() => setMistakesOnly((value) => !value)}
+              >
+                <AlertTriangle className="size-4" />
+                {mistakesOnly ? "Only exceptions shown" : "Show all activity"}
+              </Button>
+            </div>
+          </div>
         </section>
 
         <div className="flex justify-end">
@@ -513,7 +523,7 @@ function AuditPage() {
           </section>
         ) : (
           <section className="rounded-lg border border-border bg-card">
-            <Table tableId="routes/audit#1" clientDataControls={false}>
+            <Table tableId="routes/audit#1" aria-label="Audit events" resultCount={rows.length} clientDataControls={false}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Date &amp; time</TableHead>
@@ -576,20 +586,18 @@ function AuditPage() {
         )}
 
         <section className="rounded-lg border border-border bg-card">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
-            <div>
+          <div className="px-4 py-3">
+            <div className="rp-inline-head">
               <h2 className="text-sm font-semibold">Posted-record correction history</h2>
-              <p className="text-xs text-muted-foreground">
-                Original records stay traceable; every authorised correction stores the old and new
-                values.
-              </p>
+              <div ref={setCorrectionTools} className="rp-view-slot" />
             </div>
-            <Badge variant="outline">
-              {correctionsLoading ? "Loading…" : `${corrections.length} corrections`}
-            </Badge>
+            <p className="text-xs text-muted-foreground">
+              {correctionsLoading ? "Loading…" : `${corrections.length} corrections`} · Original records stay traceable.
+              Each authorised correction stores the old and new values.
+            </p>
           </div>
           <Separator />
-          <Table tableId="routes/audit#2">
+          <Table tableId="routes/audit#2" aria-label="Posted-record correction history" controlsTarget={correctionTools}>
             <TableHeader>
               <TableRow>
                 <TableHead>When</TableHead>

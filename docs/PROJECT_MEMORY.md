@@ -1,3 +1,48 @@
+## 17 December 2026 — Daily Sales shift coverage
+
+Daily Sales groups sales by the shop's receipt day. A shift can stay open
+across several midnights. Preserve the actual opening for linked sales
+and the closing on its own date, including a close with no sales that day.
+Keep the opening-date selection in Shift history and Stock Report.
+Reports remain read-only. Production #595 needs specific owner approval.
+
+## 17 December 2026 — Missing item details in reports
+
+Keep a saved sale in revenue even if its item lines are unavailable. The
+owner approved reporting the gap separately and withholding profit and
+margin wherever missing detail makes them unreliable. Never infer a free
+product, a zero cost or a successful payment from a missing line.
+
+## 17 December 2026 — POS improvements
+
+The owner wants a single [feature checklist](POS_FEATURE_CHECKLIST.md) with
+verified completion ticks. Keep recommendation work in separate PRs from
+Reports. Slow movers already exists in Retail Performance. Investigate its
+coverage and extend that view. Production ledger review is read-only.
+
+## 17 December 2026 — Reports
+
+The review hold for the Reports comparison below is superseded. Integrate
+the reviewed version through Beta, verify deployed behavior and prepare
+a scoped Production PR. Keep recommended improvements separate and mark
+them complete only with evidence. Reuse the existing slow movers view.
+The owner requested a read-only review of Production stock history.
+Use the existing Retail Performance report for Slow movers. Distinguish
+days of stock cover from no sales within a selected period.
+
+
+The owner wants complete report coverage with working data readers and
+useful information first. On Sales → Payments, keep Per Cashier above a
+payment-first table, with the receipt and date still available. Review in
+the separate local preview before promoting anything.
+
+The owner wants grouped Reports cards, Daily Sales with shift dates and times,
+and consistent Inventory-style tables with a simpler visible column chooser.
+Preserve existing report capabilities, permissions, themes and historical data.
+The preview includes a full layout pass on individual reports as well as the hub.
+Keep the previous interface available for comparison. Review the separate local
+preview before any shared Beta changes.
+
 ## 17 December 2026 — Review matching historical sales
 
 The owner wants a separate-sale checkbox if the original day, shop, total,

@@ -65,7 +65,7 @@ export function buildCurrentInventory(
   const rows: CurrentInventoryRow[] = [];
   const productIds = new Set<string>();
   const terms = filters.query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  let quantityTotal = 0, low = 0, zero = 0, costTotal: number | null = mayValue ? 0 : null;
+  let quantityTotal = 0, low = 0, zero = 0, negative = 0, costTotal: number | null = mayValue ? 0 : null;
   let retailTotal: number | null = mayValue ? 0 : null;
   for (const product of products) {
     if ((filters.brand && product.brand !== filters.brand) ||
@@ -98,9 +98,10 @@ export function buildCurrentInventory(
       quantityTotal += quantity;
       if (lowStock) low++;
       if (quantity === 0) zero++;
+      if (quantity < 0) negative++;
       costTotal = valueTotal(costTotal, stockCost);
       retailTotal = valueTotal(retailTotal, stockRetail);
     }
   }
-  return { rows, products: productIds.size, quantity: quantityTotal, low, zero, cost: costTotal, retail: retailTotal };
+  return { rows, products: productIds.size, quantity: quantityTotal, low, zero, negative, cost: costTotal, retail: retailTotal };
 }

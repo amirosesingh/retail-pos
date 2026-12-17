@@ -1,3 +1,4 @@
+import { useReportSheet } from "@/lib/use-report-sheet";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { PAGE_DATA_CACHE, pageDataScope } from "@/lib/page-data-cache";
@@ -6,7 +7,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { ThemedSelect } from "@/platforms/web/components/pos/ThemedSelect";
@@ -49,9 +49,10 @@ export const Route = createFileRoute("/reports/stock")({
 
 const ALL = "__all__";
 
-const reasonLabel = (v: string) => STOCK_ADJUSTMENT_REASONS.find((r) => r.value === v)?.label ?? v;
+const reasonLabel = (v: string) => STOCK_ADJUSTMENT_REASONS.find((r) => r.value === v)?.label ?? v.replace(/_/g, " ").replace(/^./, letter => letter.toUpperCase());
 
 function StockReport() {
+  const sheet = useReportSheet();
   const { user, can,ready } = useAuth();
   const showCostMargin = can('can_view_cost_margin');
   const { state, stores } = usePos();
@@ -99,52 +100,33 @@ function StockReport() {
     <AppShell>
       <div className="pos-page-container">
         <ReportHeader
-          title="Stock Adjustments & Calibration"
-          subtitle="Every correction to stock on hand, with the reason, the variance and the person responsible."
+          search={{ label: "Search adjustments", placeholder: "Product name or SKU", value: query, onChange: setQuery }}
+          title="Stock Adjustments"
+          toolbar={<div className="rp-tabs" role="group" aria-label="Direction">
+            {[[ALL, "All changes"], ["over", "Overage"], ["short", "Shortage"]].map(([value, label]) =>
+              <Button key={value} type="button" size="sm" aria-pressed={direction === value} variant={direction === value ? "default" : "ghost"}
+                onClick={() => setDirection(value!)}>{label}</Button>)}
+          </div>}
+          subtitle="Compare stock counts, variances and reasons by branch."
           from={from}
           to={to}
           onFrom={setFrom}
           onTo={setTo}
+          exportDisabled={history.isPending || history.isFetching || history.isError}
           onExport={() =>
-            downloadReport("stock-adjustments", [
-              [
-                "Time",
-                "Product",
-                "SKU",
-                "Branch",
-                "Reason",
-                "Before",
-                "After",
-                "Difference",
-                "Cost impact",
-                "Staff",
-                "Note",
-              ],
-              ...rows.map((r) => [
-                stamp(r.at),
-                r.name,
-                r.sku,
-                storeName(r.storeId),
-                reasonLabel(r.reason),
-                r.before,
-                r.after,
-                r.delta,
-                showCostMargin ? r.cost : "",
-                r.staff,
-                r.note,
-              ]),
-            ])
+            downloadReport("stock-adjustments", sheet("routes/reports.stock#1", rows, {
+              Time: r => stamp(r.at),
+              Product: r => [r.name, r.sku, r.note].filter(Boolean).join(" · "),
+              Branch: r => storeName(r.storeId),
+              Reason: r => reasonLabel(r.reason),
+              Before: r => r.before,
+              After: r => r.after,
+              Diff: r => r.delta,
+              "Cost impact": showCostMargin && (r => r.cost),
+              Staff: r => r.staff,
+            }))
           }
         >
-          <div className="space-y-1">
-            <Label className="text-sm">Product</Label>
-            <Input
-              className="h-9 w-44"
-              placeholder="Name or SKU…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
           <div className="space-y-1">
             <Label className="text-sm">Reason</Label>
             <ThemedSelect
@@ -168,20 +150,6 @@ function StockReport() {
               options={[
                 { value: ALL, label: "All branches" },
                 ...stores.map((s) => ({ value: s.id, label: s.name })),
-              ]}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-sm">Direction</Label>
-            <ThemedSelect
-              ariaLabel="Direction"
-              className="h-9 w-36"
-              value={direction}
-              onChange={setDirection}
-              options={[
-                { value: ALL, label: "Over & short" },
-                { value: "over", label: "Overage only" },
-                { value: "short", label: "Shortage only" },
               ]}
             />
           </div>
@@ -223,7 +191,7 @@ function StockReport() {
         </ConfirmedMetricCards>
 
         <div className="rounded-2xl border border-border bg-card">
-          <Table tableId="routes/reports.stock#1" loading={history.isPending}>
+          <Table tableId="routes/reports.stock#1" aria-label="Adjustments" resultCount={rows.length} loading={history.isPending}>
             <TableHeader>
               <TableRow>
                 <TableHead>Time</TableHead>

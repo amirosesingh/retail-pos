@@ -3,6 +3,7 @@
  * section can be opened as its own page instead of only expanding a list.
  */
 import { Link } from "@tanstack/react-router";
+import { ReportsCentre } from "./ReportsCentre";
 import "./review-workspace.css";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
@@ -26,6 +27,7 @@ export function SectionHub({ groupId }: { groupId: string }) {
 
   // The hub itself is never one of its own cards.
   const items = group.items.filter((i) => i.to !== group.hubTo).filter(canSee);
+  if (groupId === "reports") return <AppShell><ReportsCentre permitted={items} /></AppShell>;
 
   return (
     <AppShell>

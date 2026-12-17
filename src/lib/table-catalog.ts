@@ -1,5 +1,13 @@
 /** Stable settings keys for POS tables; update entries when adding a table. */
 export const TABLE_CATALOG = [
+  {id:"routes/reports.sales.hour#1", title:"Sales by hour", columns:["Hour","Bills","Units","Sales","Average bill","Discounts","Tax"]},
+  {id:"routes/reports.sales.weekday#1", title:"Sales by weekday", columns:["Weekday","Bills","Units","Sales","Average bill","Discounts","Tax"]},
+  {id:"routes/reports.sales.category#1", title:"Sales by category", columns:["Category","Bills","Units","Revenue ex tax"]},
+  {id:"routes/reports.sales.method#1", title:"Payments by machine", columns:["Method","Bank / machine","Bills","Amount received"]},
+  {id:"routes/reports.sales.discounts#1", title:"Discounts by cashier", columns:["Cashier","Bills","Discounted bills","Discounts","Sales"]},
+  {id:"routes/reports.daily#1", title:"Daily Sales", columns:["Date","Bills","Total sales","Discounts","Tax","Net ex tax","Refunded bills","Details"]},
+  {id:"routes/reports.daily#2", title:"Daily Sales · Shifts", columns:["Cashier","Till","Opened","Closed","Closed by","Bills","Day sales"]},
+  {id:"routes/reports.daily#3", title:"Daily Sales · Bills", columns:["Receipt","Sale time","Cashier","Payment","Status","Total"]},
   {id:"reports/inventory-current",title:"Current Stock and Valuation",columns:["Product","Product ID","SKU","Barcode","Brand","Category","Subcategory","Location","On hand","Unit cost","Stock cost value","Selling price","Retail stock value","Data status","Product status"]},
   {id:"routes/sponsorship#1",title:"Sponsorship",columns:["Reference / requested","Recipient","Products / value","Discount","Approval / handover","Actions"]},
   {
@@ -92,14 +100,16 @@ export const TABLE_CATALOG = [
   },
   {
     "id": "platforms/web/components/pos/PaymentsReport#2",
-    "title": "Payments Report 2",
+    "title": "Payments by bill",
     "columns": [
-      "Time",
-      "Bill",
+      "Date & time",
+      "Receipt",
       "Store",
       "Cashier",
-      "Tenders",
-      "Total"
+      "Payment method",
+      "Amount received",
+      "Bank / machine",
+      "Status"
     ]
   },
   {
@@ -415,7 +425,7 @@ export const TABLE_CATALOG = [
     "title": "reports business",
     "columns": [
       "Product",
-      "Arrived",
+      "Latest receiving entry",
       "Units",
       "Revenue",
       "Profit",

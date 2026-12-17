@@ -1,4 +1,5 @@
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Download, Search, X, CalendarRange } from "lucide-react";
+import "./reports.css";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { posDayKey, inPosDayRange } from "@/lib/time-zone";
 import { beginDataTask } from "@/lib/data-progress";
@@ -14,7 +15,7 @@ import {
 } from "react";
 import { Link } from "@tanstack/react-router";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { priorDay } from "@/lib/daily-sales";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/pos-auth";
 import { Table, TableBody, TableRow, TableCell } from "@/components/ui/table";
@@ -37,14 +38,17 @@ import { hasSummaryMetric } from "@/lib/summary-metric-visibility";
 export function ReportFilters({
   children,
   title = "Report filters",
+  period,
 }: {
   children: ReactNode;
   title?: string;
+  period?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
+        {period ? <><CalendarRange aria-hidden className="size-4 text-primary" />{period}<span className="mx-1 h-4 border-l" /></> : null}
         <SlidersHorizontal className="size-4" /> Filters
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -181,6 +185,25 @@ async function exportCsv(name: string, rows: (string | number)[][]) {
   }
 }
 
+type SearchField = {
+  id?: string;
+  label: string;
+  placeholder: string;
+  value: string;
+  onChange: (value: string) => void;
+};
+
+export function ReportSearch({ id, label, placeholder, value, onChange }: SearchField) {
+  return <div className="rp-search">
+    <Search aria-hidden className="size-4 shrink-0" />
+    <Input id={id} type="search" aria-label={label} placeholder={placeholder} value={value}
+      onChange={event => onChange(event.target.value)} />
+    {value && <button type="button" aria-label={"Clear " + label} onClick={() => onChange("")}>
+      <X aria-hidden className="size-4" />
+    </button>}
+  </div>;
+}
+
 export function ReportHeader({
   title,
   subtitle,
@@ -189,8 +212,10 @@ export function ReportHeader({
   onFrom,
   onTo,
   onExport,
+  exportDisabled = false,
   children,
   workspaceHeader = false,
+  search,
   toolbar,
 }: {
   title: string;
@@ -200,8 +225,10 @@ export function ReportHeader({
   onFrom: (v: string) => void;
   onTo: (v: string) => void;
   onExport?: () => void;
+  exportDisabled?: boolean;
   children?: ReactNode;
   workspaceHeader?: boolean;
+  search?: SearchField;
   toolbar?: ReactNode;
 }) {
   // Exporting report data is its own permission — hide the button when off.
@@ -227,50 +254,49 @@ export function ReportHeader({
     );
     return tools.length ? <div className="flex flex-wrap items-end gap-3">{tools}</div> : null;
   }
+  const today = posDayKey();
+  const yesterday = priorDay(today);
+  const periods = [
+    { label: "Today", from: today, to: today },
+    { label: "Yesterday", from: yesterday, to: yesterday },
+    { label: "7 days", ...defaultRange(7) },
+    { label: "30 days", ...defaultRange(30) },
+  ];
+  const reversed = !!from && !!to && from > to;
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex min-w-0 items-start gap-3">
-            <Link to="/reports" aria-label="Back to reports" title="Back to reports"
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <ChevronLeft className="size-4" aria-hidden="true" />
-            </Link>
-            <div className="min-w-0">
-              <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-              <p className="mt-1 max-w-3xl text-sm text-muted-foreground page-description">{subtitle}</p>
-            </div>
+    <div className="report-header">
+      <header className="rp-heading">
+        <Link to="/reports" aria-label="Back to reports" title="Back to reports" className="report-back">
+          <ChevronLeft className="size-4" aria-hidden="true" />
+        </Link>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <p className="mt-1 text-sm text-muted-foreground page-description">{subtitle}</p>
+        </div>
+        {onExport && canExport && (
+          <Button className="rp-export" onClick={onExport} disabled={reversed || exportDisabled}>
+            <Download aria-hidden className="size-4" /> Export Excel
+          </Button>
+        )}
+      </header>
+      {toolbar}
+      <div className="rp-tools">
+        <div className="rp-dates">
+          <div className="day-presets" role="group" aria-label="Date shortcuts">
+            {periods.map(period => <button key={period.label} type="button"
+              aria-pressed={from === period.from && to === period.to}
+              onClick={() => { onFrom(period.from); onTo(period.to); }}>{period.label}</button>)}
+          </div>
+          <div className="day-range">
+            <label>From<input type="date" value={from} onChange={event => onFrom(event.target.value)} /></label>
+            <label>To<input type="date" value={to} onChange={event => onTo(event.target.value)} /></label>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {toolbar}
-          <ReportFilters title={title + " filters"}>
-            <div className="w-full space-y-1 sm:w-auto">
-              <Label className="text-xs">From</Label>
-              <Input
-                type="date"
-                value={from}
-                onChange={(e) => onFrom(e.target.value)}
-                className="h-9 w-full sm:w-40"
-              />
-            </div>
-            <div className="w-full space-y-1 sm:w-auto">
-              <Label className="text-xs">To</Label>
-              <Input
-                type="date"
-                value={to}
-                onChange={(e) => onTo(e.target.value)}
-                className="h-9 w-full sm:w-40"
-              />
-            </div>
-            {children}
-          </ReportFilters>
-          {onExport && canExport && (
-            <Button variant="outline" onClick={onExport}>
-              Export Excel
-            </Button>
-          )}
-        </div>
+        {reversed && <p role="alert" className="text-sm text-destructive">The end date must be on or after the start date.</p>}
+        {(search || Children.count(children) > 0) && <div className="rp-criteria">
+          {search && <ReportSearch {...search} />}
+          {children}
+        </div>}
       </div>
     </div>
   );
