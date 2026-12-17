@@ -1,3 +1,5 @@
+import { ShiftReconciliation } from "@/platforms/web/components/pos/ShiftReconciliation";
+import { mayReconcile } from "@/lib/shift-reconciliation";
 import { effectiveTimeZone, formatDateTime as posDisplayDateTime, posDayKey } from "@/lib/time-zone";
 import { canOpenDrawer } from "@/lib/receipt-printer";
 import { tenderSales } from "@/lib/shift-close";
@@ -477,6 +479,11 @@ function Shifts() {
               </select>
             </div>
           </div>
+          {shiftHistoryOpen && validHistoryRange && !shiftHistory.loading && !shiftHistory.refreshing &&
+            !shiftHistory.error && mayReconcile({
+              history: mayViewShiftHistory, expected: isAdmin || can("can_shift_expected_cash_view"),
+              counted: countedCashVisible, variance: varianceVisible, hidden: historyHiddenColumns,
+            }) && <ShiftReconciliation shifts={visibleShifts} branch={currentStore.id} zone={historyTimeZone} />}
           <section className="rounded-lg border border-border bg-card">
             <h2 className="px-5 py-3 text-sm font-semibold">Shift history</h2>
             <Separator />

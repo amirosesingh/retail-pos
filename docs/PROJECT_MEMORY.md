@@ -1,3 +1,10 @@
+## 17 December 2026 — POS improvements
+
+The owner wants a single [feature checklist](POS_FEATURE_CHECKLIST.md) with
+verified completion ticks. Keep recommendation work in separate PRs from
+Reports. Slow movers already exists in Retail Performance. Investigate its
+coverage and extend that view. Production ledger review is read-only.
+
 ## 17 December 2026 — Reports
 
 The review hold for the Reports comparison below is superseded. Integrate
