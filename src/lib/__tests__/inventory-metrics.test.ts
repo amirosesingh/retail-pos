@@ -19,6 +19,31 @@ const product = (overrides: Partial<Product>): Product => ({
 });
 
 describe("inventory metrics", () => {
+  it("counts every scoped Home item once while retaining the active valuation basis", () => {
+    const rows = [
+      product({ stockByStore: { [branch]: 1.5 }, reorderLevel: 1.5 }),
+      product({ stockByStore: { [branch]: 0 } }),
+      product({ archived: true, stockByStore: { [branch.toUpperCase()]: -2.5, other: 999 } }),
+      product({ archived: true, stockByStore: { other: 7 } }),
+      product({ archived: true, stockByStore: { [branch]: 1 }, category: "Bags" }),
+    ];
+    const active = inventoryMetrics(rows, branch);
+    expect(active).toMatchObject({ products: 2, units: 1.5, categories: 1, outOfStock: 1, negativeStock: 0 });
+    expect(active.archived).toBeUndefined();
+    expect(inventoryMetrics(rows, branch, "home")).toEqual({
+      products: 5, units: 0, categories: 2, lowStock: 2, outOfStock: 2, negativeStock: 1,
+      archived: { products: 3, units: -1.5, lowStock: 1, outOfStock: 1, negativeStock: 1 },
+      costValue: 15, retailValue: 30, potentialProfit: 15,
+    });
+  });
+
+  it("reports a fully archived zero-stock branch without inventing a low-stock warning", () => {
+    const rows = Array.from({ length: 2300 }, () => product({ archived: true, stockByStore: {} }));
+    expect(inventoryMetrics(rows, branch, "home")).toMatchObject({
+      products: 2300, units: 0, outOfStock: 2300, negativeStock: 0, lowStock: 0, costValue: 0, retailValue: 0,
+    });
+  });
+
   it("uses only active branch quantities and configured unit costs for Home", () => {
     const rules = updateUnitCostRules(emptyUnitCostSettings, "selected", ["tea"], { percent: 20, amount: 3 });
     const items = [

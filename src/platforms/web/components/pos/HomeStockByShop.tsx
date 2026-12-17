@@ -11,8 +11,8 @@ import { useAuth } from "@/lib/pos-auth";
 import { usePos } from "@/lib/pos-store";
 import { useVisibility } from "@/lib/ui-visibility";
 import { pageDataScope } from "@/lib/page-data-cache";
-import { FinancialBreakdown } from "./FinancialInfo";
 import { HomeCards } from "./HomeCards";
+import { HomeStockBreakdown } from "./HomeStockBreakdown";
 
 type Props = {
   selected: Store[];
@@ -77,7 +77,7 @@ function StockRow({ shops, metrics, showCost }: RowProps) {
     return ordered.map(store => {
       const id = canonicalBranchId(store.id);
       const value = metrics?.get(id) ??
-        inventoryMetrics(products.filter(product => visibleAt(product, store.id)), store.id);
+        inventoryMetrics(products.filter(product => visibleAt(product, store.id)), store.id, "home");
       return { store, value, cluster: clusters.length > 1 ? names.get(canonicalBranchId(store.groupId)) : undefined };
     });
   }, [shops, metrics, products, visibleAt]);
@@ -88,11 +88,7 @@ function StockRow({ shops, metrics, showCost }: RowProps) {
       const row = rows.find(r => r.store.id === id);
       if (!row) return null;
       const m = row.value;
-      const amounts: [string, string][] = [
-        ["Active catalogue", String(m.products)], ["Categories", String(m.categories)],
-        ["On-hand units", units(m.units)], ["Low stock", String(m.lowStock)],
-        ["Zero stock", String(m.outOfStock)], ["Negative stock", String(m.negativeStock)],
-      ];
+      const amounts: [string, string][] = [];
       if (showCost) {
         const unitValue = onHandUnitCost(products.filter(p => visibleAt(p, id)), id,
           settings.integrations?.totalUnitCost);
@@ -101,7 +97,7 @@ function StockRow({ shops, metrics, showCost }: RowProps) {
           ["Retail value", formatMoney(m.retailValue)],
           ["Potential profit at purchase cost", formatMoney(m.potentialProfit)]);
       }
-      return <FinancialBreakdown rows={amounts} />;
+      return <HomeStockBreakdown metrics={m} values={amounts} />;
     }}>
     {rows.map(({ store, value: m, cluster }) =>
       <div key={store.id} data-home-id={store.id} aria-label={"Stock · " + store.name}>
@@ -112,7 +108,7 @@ function StockRow({ shops, metrics, showCost }: RowProps) {
           <span className={m.lowStock ? "text-warning" : undefined}>{m.lowStock} low</span><span>{m.outOfStock} zero</span>
           <span className={m.negativeStock ? "text-destructive" : undefined}>{m.negativeStock} negative</span>
         </div>
-        {showCost && <span className="home-purchase">Purchase cost {formatMoney(m.costValue)}</span>}
+        {showCost && <span className="home-purchase">Active purchase cost {formatMoney(m.costValue)}</span>}
       </div>)}
   </HomeCards>;
 }

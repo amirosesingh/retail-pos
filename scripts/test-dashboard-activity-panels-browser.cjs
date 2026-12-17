@@ -144,9 +144,12 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       for (const kind of ["dashboard", "all", "board"]) {
         const page = await open(kind, width);
         page.setDefaultTimeout(5000);
-        await patch(page, { ready:true, loading:false, admin:true, products:[
+        const stockProducts = [
           {id:"x",name:"Test tea",barcode:"T",sku:"x",category:"Tea",stockByStore:{A:2,B:4},cost:5,price:7,reorderLevel:3},
-        ] });
+          {id:"y",name:"Old tea",barcode:"Y",sku:"y",category:"Tea",archived:true,ownerStoreId:"A",stockByStore:{A:-1,B:88},cost:90,price:100,reorderLevel:3},
+          {id:"z",name:"Empty",barcode:"Z",sku:"z",category:"Tea",archived:true,ownerStoreId:"A",stockByStore:{A:0},cost:90,price:100,reorderLevel:3},
+        ];
+        await patch(page, { ready:true, loading:false, admin:true, products:stockProducts });
         const graph = page.getByRole("region", {name:"Trading graphs"});
         const button = name => graph.getByRole("button",{name,exact:true});
         const slider = graph.getByRole("slider");
@@ -203,6 +206,17 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         await checkTheme("emerald","oklch(0.985 0.008 155)","oklch(0.52 0.145 158)");
         await checkTheme("light","rgb(245, 248, 254)","rgb(37, 92, 227)");
         await page.evaluate(()=>delete document.documentElement.dataset.posTheme);
+        const isDashboard = kind === "dashboard";
+        const showStock = page.getByRole("button",{name:"Current stock by shop",exact:true});
+        if(!isDashboard) await showStock.click();
+        const area = page.getByRole("region",{name:isDashboard?"Stock · Shop A":"Current stock by shop",exact:true});
+        await area.getByText("1 negative",{exact:true}).waitFor();
+        await patch(page,{products:stockProducts.map(p=>p.id==="y"?{...p,stockByStore:{A:0}}:p)});
+        await area.getByText("2 zero",{exact:true}).waitFor();
+        assert.equal(await area.getByText("1 negative",{exact:true}).count(),0);
+        await patch(page,{products:stockProducts});
+        await area.getByText("1 negative",{exact:true}).waitFor();
+        if(!isDashboard) await showStock.click();
         if(kind!=="dashboard"){
           const toggle=page.getByRole("button",{name:"Current stock by shop",exact:true});
           const stock=page.getByRole("region",{name:"Current stock by shop",exact:true});
@@ -212,6 +226,10 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
           const detail=stock.getByRole("region",{name:"Stock · Shop A details"});
           await detail.getByText(/14\.00/).waitFor();
           await detail.getByText(/10\.00/).first().waitFor();
+          await detail.getByText("Archived units",{exact:true}).waitFor();
+          await detail.getByText("-1",{exact:true}).waitFor();
+          assert.equal(await stock.getByText("1 negative",{exact:true}).count(),1);
+          assert.equal(await stock.getByText("1 zero",{exact:true}).count(),1);
           assert.equal(await stock.locator(".home-tile").count(),2);
           await inspect("B").click();
           const other=stock.getByRole("region",{name:"Stock · Shop B details"});
@@ -262,10 +280,13 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         }
         if(kind==="dashboard"){
           const stock=page.getByRole("region",{name:"Stock · Shop A",exact:true});
+          await stock.getByText("1 zero",{exact:true}).waitFor();
+          await stock.getByText("1 negative",{exact:true}).waitFor();
           for(const title of ["Products and categories","Stock alerts","On-hand units","Purchase cost value","Total unit cost value","Retail value","Potential profit"]){
             await stock.getByRole("button",{name:"Details · "+title,exact:true}).click();
             const detail=stock.getByRole("region",{name:title+" details",exact:true});
             await detail.waitFor();
+            if(title==="On-hand units")await detail.getByText("-1",{exact:true}).waitFor();
             if(title==="Retail value")await detail.getByText(/14\.00/).waitFor();
             await detail.getByRole("button",{name:"Close details"}).click();
           }
