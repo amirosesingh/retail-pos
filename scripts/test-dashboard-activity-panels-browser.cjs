@@ -15,7 +15,7 @@ const stores=[{id:'A',code:'A',name:'Shop A',groupId:'one',active:true},{id:'B',
 const settings={receipt:{},tax:{},integrations:{},visibility:{hidden:{}}};
 export const money=value=>Number(value).toFixed(2);export const stockAt=()=>0;
 export const usePos=()=>{const s=useSnapshot();return{ready:s.ready,loadPhase:s.ready?'ready':'loading',currentStore:stores.find(x=>x.id===s.branch),stores,allStores:stores,state:{stores,products:s.products??[],members:[],sales:s.sales,transfers:[],shifts:[],settings}}};export const usePosOptional=usePos;
-export const useAuth=()=>{const s=useSnapshot();return{ready:s.authReady,isAdmin:!!s.admin,user:s.signedIn?{staffId:s.actor,name:'Fixture',role:'cashier',permissions:{can_view_sales_reports:true}}:null,terminalStoreId:s.terminal,canSwitchStores:!s.terminal,can:flag=>!!s.admin||['can_view_sales_reports','can_view_inventory'].includes(flag)}};export const useAuthOptional=useAuth;
+export const useAuth=()=>{const s=useSnapshot();return{ready:s.authReady,isAdmin:!!s.admin,user:s.signedIn?{staffId:s.actor,name:'Fixture',role:'cashier',permissions:{can_view_sales_reports:true}}:null,terminalStoreId:s.terminal,canSwitchStores:!s.terminal,can:flag=>s.denyInventory&&flag==="can_view_inventory"?false:!!s.admin||['can_view_sales_reports','can_view_inventory'].includes(flag)}};export const useAuthOptional=useAuth;
 export const useReportSales=(_seed,ids)=>{const s=useSnapshot();return{sales:s.sales.filter(x=>ids.includes(x.storeId)),loading:s.loading,refreshing:s.refreshing,error:s.error}};
 export const useAllShopsLifetime=()=>({totals:{},loading:false});
 export const useDrawerEvents=()=>useSnapshot().drawer;
@@ -82,6 +82,7 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       await page.emulateMedia({reducedMotion:"reduce"});
       assert.equal(await firstCard.evaluate(el=>getComputedStyle(el).animationName),"none");
       await page.emulateMedia({reducedMotion:"no-preference"});
+      for(const name of titles)assert.equal(await page.getByRole("heading",{name,exact:true}).count(),0,"closed activity hides every table");
       const revealActivity = async () => {
         const activity=page.getByText("Today’s activity",{exact:true});
         await activity.waitFor();
@@ -144,7 +145,7 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         const page = await open(kind, width);
         page.setDefaultTimeout(5000);
         await patch(page, { ready:true, loading:false, admin:true, products:[
-          {id:"x",name:"Test tea",barcode:"T",sku:"x",category:"Tea",stockByStore:{A:2},cost:5,price:7,reorderLevel:3},
+          {id:"x",name:"Test tea",barcode:"T",sku:"x",category:"Tea",stockByStore:{A:2,B:4},cost:5,price:7,reorderLevel:3},
         ] });
         const graph = page.getByRole("region", {name:"Trading graphs"});
         const button = name => graph.getByRole("button",{name,exact:true});
@@ -154,6 +155,67 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         assert.equal(await page.getByRole("button",{name:/^(Refresh|Export Excel)$/}).count(),0);
         assert.equal(await page.locator("h1").evaluate(el=>el.getBoundingClientRect().height),1,"active Home tab is the visible page title");
         assert.equal(await page.locator("nav[aria-label='Home pages'] [aria-current]").count(),1);
+        // Measure the real cards, not just the presence of a CSS class.
+        const sizes=await page.evaluate(()=>{
+          const el=document.querySelector(".home-tile");
+          const rect=el.getBoundingClientRect(), css=getComputedStyle(el);
+          const value=el.querySelector(".numeric");
+          return {inset:rect.left,width:rect.width,height:rect.height,gap:getComputedStyle(el.parentElement).columnGap,
+            number:getComputedStyle(value).fontSize,overflow:document.documentElement.scrollWidth>innerWidth,
+            radius:css.borderTopLeftRadius};
+        });
+        assert.equal(sizes.overflow,false);
+        assert.equal(sizes.inset,width===390?11:21);
+        assert.equal(sizes.gap,"10px");
+        assert.equal(sizes.radius,"22px");
+        assert.equal(Math.round(parseFloat(sizes.number)),width===390?17:width===800?18:23);
+        if(width===390)assert(Math.abs(sizes.width-166)<1,"two phone cards with a swipe cue");
+        if(width===1440&&kind==="all")assert(Math.abs(sizes.width-272)<1,"five desktop cards fill one row");
+        assert(sizes.height>=(width===390?93:112)&&sizes.height<=(width===390?115:135));
+        // CSS color transitions need to settle before reading the new palette.
+        const checkTheme=async(theme,bg,accent)=>{
+          await page.evaluate(theme=>{
+            const root=document.documentElement;
+            root.classList.toggle("dark",theme==="dark");
+            root.dataset.posTheme=theme==="emerald"?"emerald":"vibrant";
+          },theme);
+          await page.waitForFunction(([background,primary])=>{
+            const main=document.querySelector(".home-overview");
+            return getComputedStyle(main).backgroundColor===background &&
+              getComputedStyle(main.querySelector(".home-tile .numeric")).color===primary;
+          },[bg,accent]);
+        };
+        await checkTheme("dark","rgb(16, 23, 35)","rgb(149, 184, 255)");
+        await checkTheme("emerald","oklch(0.985 0.008 155)","oklch(0.52 0.145 158)");
+        await checkTheme("light","rgb(245, 248, 254)","rgb(37, 92, 227)");
+        await page.evaluate(()=>delete document.documentElement.dataset.posTheme);
+        if(kind!=="dashboard"){
+          const toggle=page.getByRole("button",{name:"Current stock by shop",exact:true});
+          const stock=page.getByRole("region",{name:"Current stock by shop",exact:true});
+          await toggle.click();await stock.waitFor();
+          const inspect=shop=>stock.getByRole("button",{name:"Details · Stock · Shop "+shop,exact:true});
+          await inspect("A").click();
+          const detail=stock.getByRole("region",{name:"Stock · Shop A details"});
+          await detail.getByText(/14\.00/).waitFor();
+          await detail.getByText(/10\.00/).first().waitFor();
+          assert.equal(await stock.locator(".home-tile").count(),2);
+          await inspect("B").click();
+          const other=stock.getByRole("region",{name:"Stock · Shop B details"});
+          await other.getByText(/28\.00/).waitFor();
+          await other.getByText("4",{exact:true}).waitFor();
+          await patch(page,{admin:false});
+          assert.equal(await stock.getByText(/Purchase cost|Retail value|Potential profit/).count(),0);
+          assert.equal(await stock.locator(".home-card-detail").count(),0);
+          await patch(page,{admin:true,terminal:"A"});
+          assert.equal(await inspect("B").count(),0,"registered terminal only sees its stock");
+          await patch(page,{terminal:null,denyInventory:true});
+          assert.equal(await toggle.count(),0,"revoking inventory access removes the stock comparison");
+          await patch(page,{denyInventory:false,ready:false});
+          assert.equal(await stock.count(),0,"no stale or zero stock before confirmed inventory");
+          await patch(page,{ready:true});
+          assert.equal(await toggle.getAttribute("aria-expanded"),"false","restoring permission leaves details closed");
+          await graph.getByRole("heading",{name:"Daily sales",exact:true}).waitFor();
+        }
         // Each Home view owns its rows. Pinning, hiding, restoring and
         // expanding a card must stay local to the row and the signed-in session.
         const labels=kind==="dashboard"?["Revenue summary","Stock · Shop A"]:
@@ -215,6 +277,11 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
           await bills.getByRole("button",{name:"Close",exact:true}).click();
           await panel.getByRole("button",{name:"View only this shop"}).click();
           await page.getByRole("button",{name:"Shops and clusters · Shop A",exact:true}).waitFor();
+          const stockToggle=page.getByRole("button",{name:"Current stock by shop",exact:true});
+          await stockToggle.click();
+          await page.getByRole("button",{name:"Details · Stock · Shop A",exact:true}).waitFor();
+          assert.equal(await page.getByRole("button",{name:"Details · Stock · Shop B",exact:true}).count(),0);
+          await stockToggle.click();
           await page.getByRole("button",{name:"Show all shops"}).click();
           const chooser=page.getByRole("button",{name:/^Shops and clusters · /});
           await chooser.click();

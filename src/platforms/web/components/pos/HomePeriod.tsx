@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarRange, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarCheck, CalendarRange, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -72,9 +72,12 @@ export function HomePeriod({
         type="button"
         variant="outline"
         size="sm"
+        className="home-today"
+        title="Today"
+        aria-label="Today"
         onClick={() => apply(fullDays(today, today))}
       >
-        Today
+        <CalendarCheck aria-hidden="true" /><span>Today</span>
       </Button>
       <div className="flex max-w-full min-w-0 items-center rounded-xl border bg-card p-0.5">
         <Button

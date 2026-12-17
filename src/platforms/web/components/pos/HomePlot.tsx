@@ -73,7 +73,7 @@ export function HomePlot({
     left = 44,
     right = 24,
     top = 10;
-  const height = width < 400 ? 124 : 142,
+  const height = width < 400 ? 116 : 132,
     bottom = height - 28;
   const space = Math.max(1, width - left - right);
   const extent = bar

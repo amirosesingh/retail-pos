@@ -41,7 +41,8 @@ export function InventorySummaryCards({ homeLabel, metrics, ready, loadPhase, sh
       ...(showPotentialProfit ? [{ label: "Potential profit", value: metrics.potentialProfit, moneyValue: true, info: <FinancialBreakdown rows={[["Retail value", formatMoney(metrics.retailValue)], ["Less purchase cost value", formatMoney(-metrics.costValue)], ["Potential profit", formatMoney(metrics.potentialProfit)]]}><p>Estimated difference at current prices. This is not realized sales profit.</p></FinancialBreakdown> }] : []),
     ] : []),
   ];
-  const visibleValues = values.filter(hasValue);
+  const visibleValues = values.filter(item => hasValue(item) ||
+    (homeLabel && metrics.products > 0 && item.label === "On-hand units" && item.value === 0));
   const hasCatalogue = metrics.products > 0 || metrics.categories > 0;
   return <section aria-label="Inventory summary" aria-busy={!ready} className="min-w-0 space-y-3">
     {!ready ? <p role={loadPhase === "failed" ? "alert" : "status"} className="col-span-full rounded-lg border border-border p-4 text-sm text-muted-foreground">
@@ -58,16 +59,24 @@ export function InventorySummaryCards({ homeLabel, metrics, ready, loadPhase, sh
         ]}><p>Low stock counts positive quantities at or below the reorder level.</p></FinancialBreakdown>;
         if (title === "On-hand units") return <FinancialBreakdown rows={[
           ["On-hand units", metrics.units.toLocaleString(undefined, { maximumFractionDigits: 3 })],
+          ["Low stock", String(metrics.lowStock)], ["Zero stock", String(metrics.outOfStock)],
+          ["Negative stock", String(metrics.negativeStock)],
           [productLabel, String(metrics.products)],
         ]}><p>Current branch quantities include negative balances.</p></FinancialBreakdown>;
         return visibleValues.find(item => item.label === title)?.info;
       }}>
       {hasCatalogue && <div className="summary-card min-w-0 rounded-lg border border-primary/20 bg-linear-to-br from-primary/5 to-card px-4 py-3" aria-label="Products and categories">
+        {homeLabel ? <>
+          <p>Active catalogue</p>
+          <p className="numeric"><AnimatedMetric value={metrics.products} /></p>
+          <p className="text-muted-foreground">{metrics.categories} {metrics.categories === 1 ? "category" : "categories"}</p>
+        </> : <>
         <p className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground"><Boxes className="size-3.5 shrink-0" aria-hidden="true" />Catalogue</p>
         <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-2">
           {metrics.products > 0 && <div className="min-w-0 flex-1 basis-20"><dt className="text-[11px] text-muted-foreground">{productLabel}</dt><dd className="min-w-0 text-xl font-semibold leading-tight [overflow-wrap:anywhere]"><AnimatedMetric value={metrics.products} /></dd></div>}
           {metrics.categories > 0 && <div className="min-w-0 flex-1 basis-20"><dt className="text-[11px] text-muted-foreground">Categories</dt><dd className="min-w-0 text-xl font-semibold leading-tight [overflow-wrap:anywhere]"><AnimatedMetric value={metrics.categories} /></dd></div>}
         </dl>
+        </>}
       </div>}
       {(metrics.lowStock > 0 || metrics.negativeStock > 0) && <div className="summary-card min-w-0 rounded-lg border border-warning/30 bg-card px-4 py-3" aria-label="Stock alerts">
         <p className="mb-2 text-xs font-medium text-muted-foreground">Stock alerts</p>
@@ -83,6 +92,14 @@ export function InventorySummaryCards({ homeLabel, metrics, ready, loadPhase, sh
         <p className={`min-w-0 text-xl font-semibold leading-tight [overflow-wrap:anywhere] ${tone === "danger" ? "text-destructive" : tone === "warning" ? "text-warning" : ""}`}>
           <AnimatedMetric value={value} format={moneyValue ? formatMoney : fractional ? current => current.toLocaleString(undefined, { maximumFractionDigits: 3 }) : undefined} />
         </p>
+        {homeLabel && label === "On-hand units" && <p className="home-stock-counts">
+          <span className={metrics.lowStock ? "text-warning" : undefined}>{metrics.lowStock} low</span><span>{metrics.outOfStock} zero</span>
+          <span className={metrics.negativeStock ? "text-destructive" : undefined}>{metrics.negativeStock} negative</span>
+        </p>}
+        {homeLabel && label === "Total unit cost value" && <p className="text-muted-foreground">Purchase {formatMoney(metrics.costValue)}</p>}
+        {homeLabel && label === "Purchase cost value" && <p className="text-muted-foreground">On-hand stock</p>}
+        {homeLabel && label === "Retail value" && metrics.retailValue > 0 && typeof totalUnitCostValue === "number" &&
+          <p className="text-muted-foreground">Est. margin {((metrics.retailValue - totalUnitCostValue) * 100 / metrics.retailValue).toFixed(1)}%</p>}
       </div>)}
       </StockCards>
       {!hasCatalogue && !visibleValues.length && <p role="status" className="col-span-full rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">No active products at this branch.</p>}

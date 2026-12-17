@@ -16,7 +16,12 @@ import {
   ChartLine,
   Percent,
   ShoppingBasket,
+  CalendarDays,
+  CalendarRange,
   ChevronDown,
+  ShoppingCart,
+  Banknote,
+  TriangleAlert,
 } from "lucide-react";
 import { SwipeRow } from "./SwipeRow";
 import { Button } from "@/components/ui/button";
@@ -75,12 +80,18 @@ function useOrder(name: string) {
   };
 }
 function tileIcon(title: string) {
-  if (/gross profit|profit today/i.test(title)) return TrendingUp;
+  if (/profit|retail value/i.test(title)) return TrendingUp;
+  if (/total unit cost/i.test(title)) return Banknote;
+  if (/purchase cost/i.test(title)) return ShoppingCart;
+  if (/stock alerts/i.test(title)) return TriangleAlert;
+  if (/on-hand/i.test(title)) return Layers;
   if (/margin/i.test(title)) return Percent;
   if (/catalogue|products/i.test(title)) return Boxes;
   if (/inventory|units|alerts/i.test(title)) return Layers;
   if (/cost|cogs/i.test(title)) return Package;
   if (/bills|refunds/i.test(title)) return ReceiptText;
+  if (/avg \/ day/i.test(title)) return CalendarDays;
+  if (/avg \/ month/i.test(title)) return CalendarRange;
   if (/avg|average|basket/i.test(title)) return ShoppingBasket;
   if (/net sales|net revenue/i.test(title)) return ChartLine;
   if (/given away/i.test(title)) return BadgePercent;
@@ -111,7 +122,7 @@ export function HomeCards({
   const [expanded, expand] = useState<string | null>(null);
   const order = useOrder(label);
   const folded = order.hidden.includes("$summary");
-  const heading = label.startsWith("Stock · ") ? "Inventory position" : (captions[label] ?? label);
+  const heading = label === "Current stock by shop" ? "Inventory position" : (captions[label] ?? label);
   const cards = Children.toArray(children)
     .flatMap((node, index) => {
       if (
@@ -128,12 +139,18 @@ export function HomeCards({
       const extra = node.props["data-home-id"] && detail ? true : detail?.(item);
       return [{ node, title, id: String(node.key ?? title), item, info: node.props.info, extra }];
     })
-    .sort((a, b) => order.rank(a.id) - order.rank(b.id));
+    .sort((a, b) => {
+      const pinned = order.rank(a.id) - order.rank(b.id);
+      if (pinned || !label.startsWith("Stock · ")) return pinned;
+      const stockOrder = ["Products and categories", "On-hand units", "Total unit cost value",
+        "Retail value", "Purchase cost value", "Stock alerts", "Potential profit"];
+      return stockOrder.indexOf(a.title) - stockOrder.indexOf(b.title);
+    });
   if (!cards.length) return null;
   const shown = cards.filter((card) => !order.hidden.includes(card.id));
   const chosen = !folded && shown.find((card) => card.id === expanded && (card.info || card.extra));
   return (
-    <section className="min-w-0 space-y-2" aria-label={label}>
+    <section className="home-summary min-w-0" aria-label={label}>
       <div className="flex items-center gap-1">
         <div className="mr-auto min-w-0">
           <h2 className="home-section-heading">{heading}</h2>
@@ -195,18 +212,20 @@ export function HomeCards({
         </Dialog>
       </div>
       {folded ? null : shown.length ? (
-        <SwipeRow snap className="home-summary-row" label={label + " cards"}>
+        <SwipeRow snap fitCards={location ? "locations" : "summary"} className="home-summary-row" label={label + " cards"}>
           {shown.map(({ node, id, title, item, info, extra }) => {
-            const Icon = location ? ShopIcon : tileIcon(title);
+            const Icon = label === "Cluster collections" ? Layers : location ? ShopIcon : tileIcon(title);
             return (
               <div
                 className="home-tile"
-                data-trading-card={(!label.startsWith("Stock · ") && label !== "Shop summaries") || undefined}
+                data-trading-card={(!label.startsWith("Stock · ") && label !== "Shop summaries" && label !== "Current stock by shop") || undefined}
                 data-location={location || undefined}
                 data-tone={
                   location
                     ? "shop"
-                    : /profit|margin/i.test(title)
+                    : /on-hand|stock alerts/i.test(title)
+                      ? "stock"
+                    : /profit|margin|retail value/i.test(title)
                       ? "profit"
                       : /collected/i.test(title)
                         ? "primary"

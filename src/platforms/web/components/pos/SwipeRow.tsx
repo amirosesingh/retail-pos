@@ -7,11 +7,13 @@ export function SwipeRow({
   label,
   className,
   snap = false,
+  fitCards,
 }: {
   children: ReactNode;
   label: string;
   className: string;
   snap?: boolean;
+  fitCards?: "summary" | "locations";
 }) {
   const glide = useRef(0);
   const velocity = useRef({ at: 0, x: 0, speed: 0 });
@@ -78,8 +80,27 @@ export function SwipeRow({
       bar.style.setProperty("--size", ratio * 100 + "%");
       bar.style.setProperty("--start", at * (1 - ratio) * 100 + "%");
     }
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    // Leave a sliver of the next card when there is more to swipe. Base the
+    // layout on the available rail width, including when the sidebar resizes.
+    const layout = () => {
+      const w = row.clientWidth, count = row.children.length;
+      if (fitCards && w && count) {
+        const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+        const places = fitCards === "locations";
+        const min = places ? 218 : w < 520 ? 158 : 182;
+        const slots = Math.max(1, Math.floor((w + gap) / (min + gap)));
+        const shown = Math.min(slots, count);
+        const hint = count > slots ? Math.min(26, Math.max(19, w - slots * 158 - gap * (slots - 1))) : 0;
+        const width = places && count > 1 && w < 490
+          ? Math.min(w - 26, Math.max(208, Math.round(w * .57)))
+          : Math.floor((w - gap * (shown - 1) - hint) / shown);
+        const basis = Math.min(w, count === 1 ? 340 : w, Math.max(138, width)) + "px";
+        if (row.style.getPropertyValue("--home-basis") !== basis) row.style.setProperty("--home-basis", basis);
+      }
+      measure();
+    };
+    layout();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(layout);
     observer?.observe(row);
     for (const child of row.children) observer?.observe(child);
     row.addEventListener("scroll", measure, { passive: true });
@@ -87,7 +108,7 @@ export function SwipeRow({
       observer?.disconnect();
       row.removeEventListener("scroll", measure);
     };
-  }, [children]);
+  }, [children, fitCards]);
   return (
     <div className="pos-swipe">
       <div

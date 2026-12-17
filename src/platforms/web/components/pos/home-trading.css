@@ -1,18 +1,11 @@
-.home-overview {
-  --home-curve: 19px;
-}
-.home-overview .home-tile,
-.home-overview .home-graph {
-  border-radius: var(--home-curve);
-}
 .home-graph {
   container: trading / inline-size;
   min-width: 0;
   color: var(--foreground);
   border: 1px solid var(--border);
-  border-radius: 19px;
+  border-radius: var(--home-curve, 19px);
   background: var(--card);
-  padding: 13px 16px 14px;
+  padding: 10px 15px 9px;
   font-size: 13px;
   --hg-green: var(--analytics-profit);
   --hg-blue: var(--primary);
@@ -121,16 +114,19 @@
   box-shadow: 0 1px 4px #24467522;
 }
 .hg-reading {
-  margin: 11px 1px 8px;
+  margin: 5px 1px 2px;
   gap: 10px 22px;
   flex-wrap: wrap;
   min-height: 46px;
   font-variant-numeric: tabular-nums;
 }
 .hg-reading time {
-  font-size: 13px;
-  font-weight: 650;
-  min-width: 3rem;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--hg-wash);
+  color: var(--primary);
+  border-radius: 12px;
+  padding: 5px 8px;
 }
 .hg-reading small {
   gap: 5px;
@@ -142,7 +138,7 @@
   text-align: left;
   line-height: 1.35;
   font-weight: 650;
-  font-size: clamp(15px, 2.7cqw, 19px);
+  font-size: clamp(17px, 2.7cqw, 19px);
 }
 .hg-reading button,
 .hg-link,
@@ -214,10 +210,10 @@
   box-shadow: 0 2px 7px #19355012;
 }
 .hg-prev {
-  left: -12px;
+  left: -8px;
 }
 .hg-next {
-  right: -12px;
+  right: -8px;
 }
 .hg-arrow:hover,
 .hg-info:hover,
@@ -330,7 +326,7 @@
   top: 0;
   z-index: 1;
   color: var(--muted-foreground);
-  background: var(--card);
+  background: var(--background);
   font-size: 11px;
   font-weight: 550;
 }
@@ -427,6 +423,13 @@
 .hg-more[open] > :not(summary) {
   margin-top: 0.6rem;
 }
+@container home (width <= 560px) {
+  .home-graph { padding: 9px 10px; }
+}
+.hg-reading[data-reading="collected"] b { color: var(--primary); }
+.hg-reading[data-reading="collected"] > :last-child { margin-left: auto; }
+.hg-table thead th:first-child { border-radius: 9px 0 0 9px; }
+.hg-table thead th:last-child { border-radius: 0 9px 9px 0; }
 @container trading (width < 490px) {
   .hg-heading h2 {
     font-size: 14px;
