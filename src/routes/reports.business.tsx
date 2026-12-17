@@ -1,3 +1,5 @@
+import { reportBillCoverage } from "@/lib/report-bill-coverage";
+import { ReportItemNotice } from "@/platforms/web/components/pos/ReportItemNotice";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
 import { posDayKey, formatDate as posDisplayDate } from "@/lib/time-zone";
@@ -182,6 +184,13 @@ function BusinessReport() {
     return out.sort((a, b) => showCostMargin ? b.profit - a.profit : b.revenue - a.revenue);
   }, [sales, state.products, stores, storeId, days, arrivedByProduct, showCostMargin]);
 
+  const coverage = useMemo(() => reportBillCoverage(sales), [sales]);
+  const noSalesLabel = coverage.missing ? "No recorded sales" : "No sales";
+  const cashierProfit = (row: CashierRow) => coverage.affectedCashiers.has(row.name) ? null : row.profit;
+  const displayProfit = (row: CashierRow) => {
+    const amount = cashierProfit(row);
+    return amount === null ? "Unavailable" : money(amount);
+  };
   const cashiers = useMemo(() => {
     const map = new Map<string, CashierRow>();
     for (const s of sales) {
@@ -221,6 +230,8 @@ function BusinessReport() {
     return { revenue, profit, margin: revenue ? (profit / revenue) * 100 : 0, slow: slow.length };
   }, [slow.length, sales, state.products]);
 
+  const profitVisible = showCostMargin && coverage.missing === 0;
+  const hiddenResult = showCostMargin ? "Unavailable" : "Restricted";
   const prodPage = usePagination(productRows);
   const cashPage = usePagination(cashiers);
 
@@ -235,14 +246,14 @@ function BusinessReport() {
         Margin: showCostMargin && (r => r.qty ? r.margin.toFixed(1) + "%" : "—"),
         "Units/day": r => Number(r.perDay.toFixed(2)),
         "On hand": r => r.onHand,
-        "Days cover": r => !r.qty ? "No sales" : r.daysCover ? Number(r.daysCover.toFixed(0)) : "—",
+        "Days cover": r => !r.qty ? noSalesLabel : r.daysCover ? Number(r.daysCover.toFixed(0)) : "—",
       }));
     } else {
       downloadReport("retail-performance-cashiers", sheet("routes/reports.business#2", cashiers, {
         Cashier: r => r.name,
         Bills: r => r.bills,
         Revenue: r => r.revenue,
-        Profit: showCostMargin && (r => r.profit),
+        Profit: showCostMargin && (r => cashierProfit(r) ?? "Unavailable"),
         "Discount given": r => r.discount,
         "Average bill": r => Number(r.avgBill.toFixed(2)),
       }));
@@ -283,7 +294,7 @@ function BusinessReport() {
         {view === "slow" && <div className="space-y-2 text-sm">
           <p className="text-muted-foreground">
             Current stock with more than 60 days of cover at this period’s sales rate.
-            {showUntraded && " No sales means no units sold in this period, regardless of when stock arrived."}
+            {showUntraded && " No sales means no units recorded as sold in this period, regardless of when stock arrived."}
             {" "}Revenue and margin cover all products.
           </p>
           <div className="rp-tabs" role="group" aria-label="Sales period ending today">
@@ -304,10 +315,13 @@ function BusinessReport() {
         ) : null}
         {history.error ? <p className="text-sm text-destructive">{history.error}</p> : null}
 
+        {reportReady && <ReportItemNotice coverage={coverage} />}
         <ConfirmedMetricCards label="Business report totals" scope={JSON.stringify([from,to,storeId,reportStoreIds.slice().sort()])} ready={reportReady}>
           <StatCard label="Revenue" metricValue={totals.revenue} moneyValue value={money(totals.revenue)} />
-          <StatCard label="Gross profit" metricValue={showCostMargin ? totals.profit : 0} moneyValue value={showCostMargin ? money(totals.profit) : "Restricted"} />
-          <StatCard label="Margin" metricValue={showCostMargin ? totals.margin : 0} value={showCostMargin ? `${totals.margin.toFixed(1)}%` : "Restricted"} />
+          <StatCard label="Gross profit" metricValue={profitVisible ? totals.profit : showCostMargin ? undefined : 0}
+            moneyValue value={profitVisible ? money(totals.profit) : hiddenResult} />
+          <StatCard label="Margin" metricValue={profitVisible ? totals.margin : showCostMargin ? undefined : 0}
+            value={profitVisible ? `${totals.margin.toFixed(1)}%` : hiddenResult} />
           <StatCard
             label="Slow movers" metricValue={totals.slow}
             value={String(totals.slow)}
@@ -338,7 +352,8 @@ function BusinessReport() {
                       colSpan={9}
                       className="py-8 text-center text-sm text-muted-foreground"
                     >
-                      {view !== "slow" ? "Nothing sold in this period." : !validPeriod ? "Choose a valid sales period."
+                      {view !== "slow" && coverage.missing ? "No recorded product lines in this period."
+                        : view !== "slow" ? "Nothing sold in this period." : !validPeriod ? "Choose a valid sales period."
                         : !reportStoreIds.length ? "Select an available branch." : history.error ? "Sales history unavailable."
                         : !reportReady ? "Checking sales history…" : "No slow movers in this selection."}
                     </TableCell>
@@ -359,7 +374,7 @@ function BusinessReport() {
                       <TableCell className="text-right">{r.perDay.toFixed(2)}</TableCell>
                       <TableCell className="text-right">{r.onHand}</TableCell>
                       <TableCell className="text-right">
-                        {!r.qty ? "No sales" : r.daysCover ? `${r.daysCover.toFixed(0)} d` : "—"}
+                        {!r.qty ? noSalesLabel : r.daysCover ? `${r.daysCover.toFixed(0)} d` : "—"}
                       </TableCell>
                     </TableRow>
                   ))
@@ -394,7 +409,7 @@ function BusinessReport() {
                       <TableCell className="font-medium">{r.name}</TableCell>
                       <TableCell className="text-right">{r.bills}</TableCell>
                       <TableCell className="text-right">{money(r.revenue)}</TableCell>
-                      <TableCell className="text-right">{showCostMargin ? money(r.profit) : "Restricted"}</TableCell>
+                      <TableCell className="text-right">{showCostMargin ? displayProfit(r) : "Restricted"}</TableCell>
                       <TableCell className="text-right">{money(r.discount)}</TableCell>
                       <TableCell className="text-right">{money(r.avgBill)}</TableCell>
                     </TableRow>

@@ -1,3 +1,5 @@
+import { reportBillCoverage } from "@/lib/report-bill-coverage";
+import { ReportItemNotice } from "@/platforms/web/components/pos/ReportItemNotice";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { useAuth } from "@/lib/pos-auth";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
@@ -44,14 +46,18 @@ export function ItemSalesReport() {
     [history.sales],
   );
 
-  const rows = useMemo(() => {
-    const bills = history.sales.filter(
+  const bills = useMemo(
+    () => history.sales.filter(
       (s) =>
         !s.refunded &&
         inRange(s.createdAt, from, to) &&
         (storeId === "all" || s.storeId === storeId) &&
         (cashier === "all" || s.cashier === cashier),
-    );
+    ),
+    [history.sales, from, to, storeId, cashier],
+  );
+  const coverage = useMemo(() => reportBillCoverage(bills), [bills]);
+  const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return soldLines(bills, state.products)
       .filter(
@@ -63,7 +69,7 @@ export function ItemSalesReport() {
           l.receiptNo.toLowerCase().includes(needle),
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [history.sales, state.products, from, to, storeId, cashier, q]);
+  }, [bills, state.products, q]);
 
   const totals = sumLines(rows);
   const pager = usePagination(rows);
@@ -137,13 +143,14 @@ export function ItemSalesReport() {
         ) : null}
         {history.error ? <p className="text-sm text-destructive">{history.error}</p> : null}
 
+        {!history.loading && !history.error && <ReportItemNotice coverage={coverage} />}
         <div className="rp-summary-grid grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
           <StatCard label="Lines" value={String(totals.lines)} />
           <StatCard label="Units" value={String(totals.units)} />
-          <StatCard label="Revenue" value={money(totals.revenue)} />
-          <StatCard label="Cost" value={showCostMargin ? money(totals.cost) : "Restricted"} />
-          <StatCard label="Gross profit" value={showCostMargin ? money(totals.profit) : "Restricted"} />
-          <StatCard label="Margin" value={showCostMargin ? `${totals.marginPct.toFixed(1)}%` : "Restricted"} />
+          <StatCard label={coverage.missing ? "Item revenue" : "Revenue"} value={money(totals.revenue)} />
+          <StatCard label="Cost" value={!showCostMargin ? "Restricted" : coverage.missing ? "Unavailable" : money(totals.cost)} />
+          <StatCard label="Gross profit" value={!showCostMargin ? "Restricted" : coverage.missing ? "Unavailable" : money(totals.profit)} />
+          <StatCard label="Margin" value={!showCostMargin ? "Restricted" : coverage.missing ? "Unavailable" : `${totals.marginPct.toFixed(1)}%`} />
         </div>
 
         <div className="rounded-2xl border border-border bg-card">
@@ -217,7 +224,7 @@ export function ItemSalesReport() {
                     colSpan={12}
                     className="py-10 text-center text-sm text-muted-foreground"
                   >
-                    No items sold in this window.
+                    {coverage.missing ? "No recorded item lines match this selection." : "No items sold in this window."}
                   </TableCell>
                 </TableRow>
               )}
