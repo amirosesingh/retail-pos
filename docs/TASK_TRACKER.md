@@ -1,3 +1,15 @@
+## 17 December 2026 — POS recommendations
+
+Use the [single feature checklist](POS_FEATURE_CHECKLIST.md) for all 16
+recommendations. Keep it separate from the Reports redesign. Start with
+read-only daily reconciliation in Shift history, based on the selected
+branch and shift opening dates. Respect expected, counted and variance
+permissions. Flag missing figures, outstanding reviews and differences
+without changing the close or generating bills. Bank statements remain
+a separate work item. Improve the existing Slow movers in Retail Performance
+in its own change. Check Production ledger evidence read-only. No enrollment,
+live corrections, schema changes or activation are included.
+
 ## 17 December 2026 — Missed-bill item review
 
 Reproduce and fix the checkout rejection for an archived zero-stock item
