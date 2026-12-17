@@ -568,7 +568,7 @@ permitted data, with safe formatting and no extra hidden sensitive fields.
 | Voids/refunds `/reports/voids` | Preserve original/linked correction evidence, actor, reason, approval and monetary signs. Viewing does not authorize a new refund. |
 | Edit history `/reports/history` | Retain chronological immutable change/authorization evidence with authorized detail access. No deletion/rewrite through a report control. |
 | Register activity `/reports/activity` | Display saved hold/resume/void/split/drawer events without manufacturing business state from notification ordering. |
-| Retail performance `/reports/business` | Use approved revenue/cost/margin/velocity definitions and disclose scope/coverage/estimate limitations. Protect cost data. |
+| Retail performance `/reports/business` | Use approved revenue/cost/margin/velocity definitions and disclose scope/coverage/estimate limitations. Protect cost data. Slow movers uses current positive units against sales in the selected period. Show no sales separately from estimated cover or age. |
 | Catalogue changes `/reports/catalog` | Show permitted saved product/price/movement history and ownership. A catalogue metadata change is not itself a stock movement. |
 | Business analytics `/reports/analytics` | Preserve authorized aggregation, exact business definitions and date semantics; chart choices change presentation only. |
 | Activity/notifications `/reports/notifications` | Distinguish business event, intended recipient, seen state and delivery outcome. Viewing a request notification grants no right to approve it. |

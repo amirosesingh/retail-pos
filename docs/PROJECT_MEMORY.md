@@ -5,6 +5,8 @@ the reviewed version through Beta, verify deployed behavior and prepare
 a scoped Production PR. Keep recommended improvements separate and mark
 them complete only with evidence. Reuse the existing slow movers view.
 The owner requested a read-only review of Production stock history.
+Use the existing Retail Performance report for Slow movers. Distinguish
+days of stock cover from no sales within a selected period.
 
 
 The owner wants complete report coverage with working data readers and

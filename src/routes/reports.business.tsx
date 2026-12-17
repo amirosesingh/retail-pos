@@ -3,6 +3,9 @@ import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMe
 import { posDayKey, formatDate as posDisplayDate } from "@/lib/time-zone";
 import { PAGE_DATA_CACHE, pageDataScope } from "@/lib/page-data-cache";
 import { useAuth } from "@/lib/pos-auth";
+import { slowMovers, SLOW_PERIODS } from "@/lib/slow-movers";
+import { useVisibility } from "@/lib/ui-visibility";
+import { recordId } from "@/lib/sale-identity";
 import { sameBranchId } from "@/lib/branch-id";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { createFileRoute } from "@tanstack/react-router";
@@ -71,20 +74,28 @@ type CashierRow = {
 
 function BusinessReport() {
   const sheet = useReportSheet();
-  const { state, stores } = usePos();
-  const { user, can } = useAuth();
+  const { state, stores: directory, currentStore, ready: loaded } = usePos();
+  const { ready, user, can, terminalStoreId, canSwitchStores } = useAuth();
+  const { visibleRoute } = useVisibility();
+  const bound = terminalStoreId || user?.storeId || (!canSwitchStores ? currentStore.id : null);
+  const allowed = loaded && ready && !!user && can("can_view_sales_reports") && visibleRoute("/reports/business");
+  const stores = useMemo(() => allowed
+    ? directory.filter(store => bound ? sameBranchId(store.id, bound) : canSwitchStores)
+    : [], [allowed, directory, bound, canSwitchStores]);
+  const showUntraded = allowed && can("can_view_inventory") && visibleRoute("/reports/inventory");
   const showCostMargin = can('can_view_cost_margin');
   const init = defaultRange(30);
   const [from, setFrom] = useState(init.from);
   const [to, setTo] = useState(init.to);
   const [storeId, setStoreId] = useState("all");
-  const reportStoreIds = stores.filter(store => storeId === "all" || store.id === storeId).map(store => store.id);
-  const history = useReportSales(state.sales, reportStoreIds, from, to, !!user && reportStoreIds.length > 0);
+  const reportStoreIds = useMemo(() => stores.filter(store => storeId === "all" || sameBranchId(store.id, storeId)).map(store => store.id), [stores, storeId]);
+  const validPeriod = !!from && !!to && from <= to && Number.isFinite(Date.parse(from)) && Number.isFinite(Date.parse(to));
+  const history = useReportSales(state.sales, reportStoreIds, from, to, validPeriod && reportStoreIds.length > 0);
   const arrivals = useQuery({
     queryKey: ["business-report-arrivals", pageDataScope(user), storeId, reportStoreIds.slice().sort().join("|")],
     meta: { tables: ["purchase_orders", "purchase_order_items"] },
     queryFn: () =>
-      loadCompleteReceivingHistory(storeId === "all" ? null : storeId, storeId === "all"),
+      loadCompleteReceivingHistory(reportStoreIds.length === 1 ? reportStoreIds[0] : null, reportStoreIds.length > 1),
     ...PAGE_DATA_CACHE,
     enabled: !!user && reportStoreIds.length > 0,
     refetchOnWindowFocus: false, refetchOnReconnect: false,
@@ -98,13 +109,13 @@ function BusinessReport() {
       if (!arrived || !Number.isFinite(Date.parse(arrived))) continue;
       for (const line of invoice.lines) {
         if (!line.productId || !arrived) continue;
-        const previous = dates.get(line.productId);
-        if (!previous || Date.parse(arrived) > Date.parse(previous)) dates.set(line.productId, arrived);
+        const previous = dates.get(recordId(line.productId));
+        if (!previous || Date.parse(arrived) > Date.parse(previous)) dates.set(recordId(line.productId), arrived);
       }
     }
     return dates;
   }, [arrivals.data, storeId, stores]);
-  const [view, setView] = useState<"products" | "cashiers">("products");
+  const [view, setView] = useState<"products" | "slow" | "cashiers">("products");
 
   const sales = useMemo(
     () =>
@@ -130,8 +141,8 @@ function BusinessReport() {
         if (l.qty <= 0) continue;
         const revenue = Math.max(0, revenues[index] ?? 0);
         const cost = lineCost(l, state.products);
-        const row = map.get(l.productId) ?? {
-          id: l.productId,
+        const row = map.get(recordId(l.productId)) ?? {
+          id: recordId(l.productId),
           name: l.name,
           qty: 0,
           revenue: 0,
@@ -146,10 +157,10 @@ function BusinessReport() {
         row.qty += l.qty;
         row.revenue += revenue;
         row.cost += cost;
-        map.set(l.productId, row);
+        map.set(recordId(l.productId), row);
       }
     }
-    const catalogue = new Map(state.products.map(product => [product.id, product]));
+    const catalogue = new Map(state.products.map(product => [recordId(product.id), product]));
     const out = [...map.values()].map((r) => {
       const product = catalogue.get(r.id);
       const onHand = product
@@ -196,27 +207,35 @@ function BusinessReport() {
       .sort((a, b) => b.revenue - a.revenue);
   }, [sales, state.products]);
 
+  const reportReady = validPeriod && reportStoreIds.length > 0 && !history.loading && !history.refreshing && !history.error;
+  const slow = useMemo(() => reportReady
+    ? slowMovers<ProductRow>(products, showUntraded ? state.products : [], reportStoreIds, (product, onHand) => ({
+        id: recordId(product.id), name: product.name, onHand,
+        qty: 0, revenue: 0, profit: 0, margin: 0, cost: 0, perDay: 0, daysCover: 0,
+        arrivalDate: arrivedByProduct.get(recordId(product.id)) ?? null,
+      }))
+    : [], [reportReady, products, showUntraded, state.products, reportStoreIds, arrivedByProduct]);
+  const productRows = view === "slow" ? slow : products;
   const totals = useMemo(() => {
     const { revenue, profit } = profitOf(sales, state.products);
-    const slow = products.filter((r) => r.daysCover > 60).length;
-    return { revenue, profit, margin: revenue ? (profit / revenue) * 100 : 0, slow };
-  }, [products, sales, state.products]);
+    return { revenue, profit, margin: revenue ? (profit / revenue) * 100 : 0, slow: slow.length };
+  }, [slow.length, sales, state.products]);
 
-  const prodPage = usePagination(products);
+  const prodPage = usePagination(productRows);
   const cashPage = usePagination(cashiers);
 
   const exportCsv = () => {
-    if (view === "products") {
-      downloadReport("retail-performance-products", sheet("routes/reports.business#1", products, {
+    if (view !== "cashiers") {
+      downloadReport(view === "slow" ? "slow-movers" : "retail-performance-products", sheet("routes/reports.business#1", productRows, {
         Product: r => r.name,
         "Latest receiving entry": r => r.arrivalDate ? posDisplayDate(new Date(r.arrivalDate)) : "Not recorded",
         Units: r => r.qty,
         Revenue: r => r.revenue,
         Profit: showCostMargin && (r => r.profit),
-        Margin: showCostMargin && (r => r.margin.toFixed(1) + "%"),
+        Margin: showCostMargin && (r => r.qty ? r.margin.toFixed(1) + "%" : "—"),
         "Units/day": r => Number(r.perDay.toFixed(2)),
         "On hand": r => r.onHand,
-        "Days cover": r => r.daysCover ? Number(r.daysCover.toFixed(0)) : "—",
+        "Days cover": r => !r.qty ? "No sales" : r.daysCover ? Number(r.daysCover.toFixed(0)) : "—",
       }));
     } else {
       downloadReport("retail-performance-cashiers", sheet("routes/reports.business#2", cashiers, {
@@ -236,22 +255,22 @@ function BusinessReport() {
         <ReportHeader
           title="Retail Performance"
           toolbar={<div className="rp-tabs" role="group" aria-label="Performance view">
-            {(["products", "cashiers"] as const).map(key => <button type="button" key={key} aria-pressed={view === key}
-              onClick={() => setView(key)}>{key === "products" ? "Product profitability & velocity" : "Cashier performance"}</button>)}
+            {(["products", "slow", "cashiers"] as const).map(key => <button type="button" key={key} aria-pressed={view === key}
+              onClick={() => { setView(key); prodPage.setPage(1); cashPage.setPage(1); }}>{key === "slow" ? "Slow movers" : key === "products" ? "Product profitability & velocity" : "Cashier performance"}</button>)}
           </div>}
           subtitle="Where the profit comes from, how fast stock moves, and how each cashier is trading."
           from={from}
           to={to}
-          onFrom={setFrom}
-          onTo={setTo}
-          onExport={history.loading || history.error || (view === "products" && (arrivals.isPending || arrivals.isError)) ? undefined : exportCsv}
+          onFrom={value => { setFrom(value); prodPage.setPage(1); }}
+          onTo={value => { setTo(value); prodPage.setPage(1); }}
+          onExport={!reportReady || (view !== "cashiers" && (arrivals.isPending || arrivals.isError)) ? undefined : exportCsv}
         >
           <div className="space-y-1">
             <Label className="text-sm">Branch</Label>
             <div className="w-52">
               <ThemedSelect
                 value={storeId}
-                onChange={setStoreId}
+                onChange={value => { setStoreId(value); prodPage.setPage(1); }}
                 options={[
                   { value: "all", label: "All branches" },
                   ...stores.map((s) => ({ value: s.id, label: s.name })),
@@ -261,7 +280,23 @@ function BusinessReport() {
           </div>
         </ReportHeader>
 
-        {view === "products" && arrivals.isError && <p role="alert" className="text-sm text-destructive">
+        {view === "slow" && <div className="space-y-2 text-sm">
+          <p className="text-muted-foreground">
+            Current stock with more than 60 days of cover at this period’s sales rate.
+            {showUntraded && " No sales means no units sold in this period, regardless of when stock arrived."}
+            {" "}Revenue and margin cover all products.
+          </p>
+          <div className="rp-tabs" role="group" aria-label="Sales period ending today">
+            {SLOW_PERIODS.map(period => {
+              const range = defaultRange(period);
+              return <button key={period} type="button" aria-pressed={range.from === from && range.to === to}
+                onClick={() => { setFrom(range.from); setTo(range.to); prodPage.setPage(1); }}>
+                {period} days
+              </button>;
+            })}
+          </div>
+        </div>}
+        {view !== "cashiers" && arrivals.isError && <p role="alert" className="text-sm text-destructive">
           Receiving history is unavailable. <button type="button" className="underline" onClick={() => void arrivals.refetch()}>Retry</button>
         </p>}
         {history.loading ? (
@@ -269,20 +304,20 @@ function BusinessReport() {
         ) : null}
         {history.error ? <p className="text-sm text-destructive">{history.error}</p> : null}
 
-        <ConfirmedMetricCards label="Business report totals" scope={JSON.stringify([from,to,storeId,reportStoreIds.slice().sort()])} ready={!history.loading && !history.error}>
+        <ConfirmedMetricCards label="Business report totals" scope={JSON.stringify([from,to,storeId,reportStoreIds.slice().sort()])} ready={reportReady}>
           <StatCard label="Revenue" metricValue={totals.revenue} moneyValue value={money(totals.revenue)} />
           <StatCard label="Gross profit" metricValue={showCostMargin ? totals.profit : 0} moneyValue value={showCostMargin ? money(totals.profit) : "Restricted"} />
           <StatCard label="Margin" metricValue={showCostMargin ? totals.margin : 0} value={showCostMargin ? `${totals.margin.toFixed(1)}%` : "Restricted"} />
           <StatCard
             label="Slow movers" metricValue={totals.slow}
             value={String(totals.slow)}
-            hint="More than 60 days of stock cover at the current selling rate"
+            hint={showUntraded ? "Stocked with no sales or over 60 days of cover" : "Over 60 days of stock cover"}
           />
         </ConfirmedMetricCards>
 
         <div className="rounded-2xl border border-border bg-card">
-          {view === "products" ? (
-            <Table tableId="routes/reports.business#1" aria-label="Product performance" resultCount={products.length} loading={history.loading}>
+          {view !== "cashiers" ? (
+            <Table tableId="routes/reports.business#1" aria-label={view === "slow" ? "Slow movers" : "Product performance"} resultCount={productRows.length} loading={history.loading}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Product</TableHead>
@@ -297,13 +332,15 @@ function BusinessReport() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {products.length === 0 ? (
+                {productRows.length === 0 ? (
                   <TableRow>
                     <TableCell
                       colSpan={9}
                       className="py-8 text-center text-sm text-muted-foreground"
                     >
-                      Nothing sold in this period.
+                      {view !== "slow" ? "Nothing sold in this period." : !validPeriod ? "Choose a valid sales period."
+                        : !reportStoreIds.length ? "Select an available branch." : history.error ? "Sales history unavailable."
+                        : !reportReady ? "Checking sales history…" : "No slow movers in this selection."}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -318,11 +355,11 @@ function BusinessReport() {
                       <TableCell className="text-right">{r.qty}</TableCell>
                       <TableCell className="text-right">{money(r.revenue)}</TableCell>
                       <TableCell className="text-right">{showCostMargin ? money(r.profit) : "Restricted"}</TableCell>
-                      <TableCell className="text-right">{showCostMargin ? `${r.margin.toFixed(1)}%` : "Restricted"}</TableCell>
+                      <TableCell className="text-right">{showCostMargin ? !r.qty ? "—" : `${r.margin.toFixed(1)}%` : "Restricted"}</TableCell>
                       <TableCell className="text-right">{r.perDay.toFixed(2)}</TableCell>
                       <TableCell className="text-right">{r.onHand}</TableCell>
                       <TableCell className="text-right">
-                        {r.daysCover ? `${r.daysCover.toFixed(0)} d` : "—"}
+                        {!r.qty ? "No sales" : r.daysCover ? `${r.daysCover.toFixed(0)} d` : "—"}
                       </TableCell>
                     </TableRow>
                   ))
@@ -366,7 +403,7 @@ function BusinessReport() {
               </TableBody>
             </Table>
           )}
-          {view === "products" ? (
+          {view !== "cashiers" ? (
             <TablePagination
               page={prodPage.page}
               pageCount={prodPage.pageCount}
