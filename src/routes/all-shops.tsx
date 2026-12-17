@@ -122,7 +122,7 @@ function AllShops() {
       const id = canonicalBranchId(store.id);
       if (!stockStoreIds.has(id) || result.has(id)) continue;
       const products = state.products.filter(product => catalogueVisibleAt(product, store.id));
-      result.set(id, inventoryMetrics(products, store.id));
+      result.set(id, inventoryMetrics(products, store.id, "home"));
     }
     return result;
   }, [allowed, inventoryReady, totalStores, stockStoreIds, state.products, catalogueVisibleAt]);
@@ -202,7 +202,7 @@ function AllShops() {
       !`${p.name} ${p.sku} ${p.barcode} ${p.category}`.toLowerCase().includes(query.toLowerCase())
     )
       return false;
-    if (lowOnly && (p.archived === true || !stockStores.some((s) => catalogueVisibleAt(p, s.id) && isLowStock(stockAt(p, s.id), p.reorderLevel)))) return false;
+    if (lowOnly && !stockStores.some((s) => catalogueVisibleAt(p, s.id) && isLowStock(stockAt(p, s.id), p.reorderLevel))) return false;
     return true;
   });
 
@@ -367,7 +367,7 @@ function AllShops() {
                 {showMoney ? (
                   <>
                     {s.totals ? `${s.totals.bills} bills to date` : "Shop totals unavailable"}
-                    {!s.stockVisible ? " · Private stock" : !inventoryReady ? (loadPhase === "failed" ? " · Stock unavailable" : " · Stock loading…") : !showCostMargin ? " · Stock value restricted" : Math.abs(s.stockValue) >= 0.005 ? " · current stock " + money(s.stockValue) : null}
+                    {!s.stockVisible ? " · Private stock" : !inventoryReady ? (loadPhase === "failed" ? " · Stock unavailable" : " · Stock loading…") : !showCostMargin ? " · Stock value restricted" : Math.abs(s.stockValue) >= 0.005 ? " · active stock cost " + money(s.stockValue) : null}
                   </>
                 ) : (
                   "Stock quantities only"

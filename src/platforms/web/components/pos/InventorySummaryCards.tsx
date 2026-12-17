@@ -6,6 +6,7 @@ import { AnimatedMetric } from "./AnimatedMetric";
 import { FinancialBreakdown, FinancialInfoTip } from "./FinancialInfo";
 import { SummaryCardRail } from "./SummaryCardRail";
 import { HomeCards } from "./HomeCards";
+import { HomeStockBreakdown } from "./HomeStockBreakdown";
 
 type InventoryValue = {
   label: string;
@@ -53,23 +54,17 @@ export function InventorySummaryCards({ homeLabel, metrics, ready, loadPhase, sh
         // that passed the card visibility and cost checks above.
         if (title === "Products and categories") return <FinancialBreakdown rows={[
           [productLabel, String(metrics.products)], ["Categories", String(metrics.categories)],
-        ]}><p>Active catalogue at this branch. Archived products are excluded.</p></FinancialBreakdown>;
-        if (title === "Stock alerts") return <FinancialBreakdown rows={[
-          ["Low stock", String(metrics.lowStock)], ["Negative stock", String(metrics.negativeStock)],
-        ]}><p>Low stock counts positive quantities at or below the reorder level.</p></FinancialBreakdown>;
-        if (title === "On-hand units") return <FinancialBreakdown rows={[
-          ["On-hand units", metrics.units.toLocaleString(undefined, { maximumFractionDigits: 3 })],
-          ["Low stock", String(metrics.lowStock)], ["Zero stock", String(metrics.outOfStock)],
-          ["Negative stock", String(metrics.negativeStock)],
-          [productLabel, String(metrics.products)],
-        ]}><p>Current branch quantities include negative balances.</p></FinancialBreakdown>;
+          ["Active products", String(metrics.products - (metrics.archived?.products ?? 0))],
+          ["Archived products", String(metrics.archived?.products ?? 0)],
+        ]}><p>All products in this branch’s catalogue, including company-wide archives.</p></FinancialBreakdown>;
+        if (title === "Stock alerts" || title === "On-hand units") return <HomeStockBreakdown metrics={metrics} />;
         return visibleValues.find(item => item.label === title)?.info;
       }}>
       {hasCatalogue && <div className="summary-card min-w-0 rounded-lg border border-primary/20 bg-linear-to-br from-primary/5 to-card px-4 py-3" aria-label="Products and categories">
         {homeLabel ? <>
-          <p>Active catalogue</p>
+          <p>Branch catalogue</p>
           <p className="numeric"><AnimatedMetric value={metrics.products} /></p>
-          <p className="text-muted-foreground">{metrics.categories} {metrics.categories === 1 ? "category" : "categories"}</p>
+          <p className="text-muted-foreground">{metrics.categories} {metrics.categories === 1 ? "category" : "categories"}{!!metrics.archived?.products && <> · {metrics.archived.products} archived</>}</p>
         </> : <>
         <p className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground"><Boxes className="size-3.5 shrink-0" aria-hidden="true" />Catalogue</p>
         <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-2">
@@ -88,7 +83,7 @@ export function InventorySummaryCards({ homeLabel, metrics, ready, loadPhase, sh
         </dl>
       </div>}
       {visibleValues.map(({ label, value, moneyValue, fractional, tone, info }) => <div key={label} aria-label={label} className="summary-card flex min-h-20 min-w-0 flex-col justify-center rounded-lg border border-border bg-card px-4 py-3">
-        <div className="flex min-w-0 items-center justify-between gap-1"><p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>{info && <FinancialInfoTip label={label}>{info}</FinancialInfoTip>}</div>
+        <div className="flex min-w-0 items-center justify-between gap-1"><p className="text-[11px] uppercase tracking-wide text-muted-foreground">{homeLabel && moneyValue && "Active · "}{label}</p>{info && <FinancialInfoTip label={label}>{info}</FinancialInfoTip>}</div>
         <p className={`min-w-0 text-xl font-semibold leading-tight [overflow-wrap:anywhere] ${tone === "danger" ? "text-destructive" : tone === "warning" ? "text-warning" : ""}`}>
           <AnimatedMetric value={value} format={moneyValue ? formatMoney : fractional ? current => current.toLocaleString(undefined, { maximumFractionDigits: 3 }) : undefined} />
         </p>
@@ -97,7 +92,7 @@ export function InventorySummaryCards({ homeLabel, metrics, ready, loadPhase, sh
           <span className={metrics.negativeStock ? "text-destructive" : undefined}>{metrics.negativeStock} negative</span>
         </p>}
         {homeLabel && label === "Total unit cost value" && <p className="text-muted-foreground">Purchase {formatMoney(metrics.costValue)}</p>}
-        {homeLabel && label === "Purchase cost value" && <p className="text-muted-foreground">On-hand stock</p>}
+        {homeLabel && label === "Purchase cost value" && <p className="text-muted-foreground">Active units only</p>}
         {homeLabel && label === "Retail value" && metrics.retailValue > 0 && typeof totalUnitCostValue === "number" &&
           <p className="text-muted-foreground">Est. margin {((metrics.retailValue - totalUnitCostValue) * 100 / metrics.retailValue).toFixed(1)}%</p>}
       </div>)}
