@@ -1,3 +1,18 @@
+## 17 December 2026 — Bills without item detail
+
+The owner authorized a separate Beta PR for the difference between Retail
+Performance and Business Analytics. Keep recorded bill revenue, flag missing
+item lines and withhold unsupported profit and margin. Apply the same limits
+to affected shop and cashier groups and cashier exports. Keep genuine item
+sales visible without guessing the missing product, cost or payment.
+Check restricted access and ensure changing dates or branches clears a
+warning only when the new data supports it. Do not edit receipts or stock.
+
+Reports #591 and shift comparison #592 are on Beta. Admin checked the 14
+report pages, day and receipt drill-downs, shift differences and missing
+counts against live Beta records. Complete deployed verification of Slow
+movers and the missing-detail fix before a separate Production review.
+
 ## 17 December 2026 — POS recommendations
 
 Use the [single feature checklist](POS_FEATURE_CHECKLIST.md) for all 16
