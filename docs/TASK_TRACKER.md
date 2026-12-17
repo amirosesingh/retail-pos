@@ -1,3 +1,12 @@
+## 17 December 2026 — Full-page Home
+
+Apply the reviewed full-page layout only to Live Dashboard, All Shops and
+Live Business Board. Fill the available area beside the sidebar, retaining
+the rounded cards, scrolling, themes, filters and branch permissions.
+Compare the preview with phone, tablet and wide desktop builds. Check the
+deployed Beta pages with live records after required checks and merge.
+Production and installer publication remain separate.
+
 ## 17 December 2026 — Home layout and shop comparison
 
 Check Dashboard, All Shops and Live Business Board on Beta at phone, tablet
