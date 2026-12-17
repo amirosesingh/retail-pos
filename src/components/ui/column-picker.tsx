@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Columns3, LockKeyhole, RotateCcw, Search } from "lucide-react";
 import { Button } from "./button";
+import { Checkbox } from "./checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "./dialog";
 
 type Layout = "auto" | "table" | "compact";
@@ -49,8 +50,8 @@ export function ColumnPicker({ name, columns, editable, layout, setLayout, onCha
       <div className="min-h-0 overflow-y-auto overscroll-contain rounded-xl border">
         {matches.map(({ column, label, fixed, checked }) => <label key={column}
           className="flex min-h-11 cursor-pointer items-center gap-3 border-b px-3 py-2 text-sm last:border-b-0 hover:bg-muted/50 has-disabled:cursor-default">
-          <input type="checkbox" className="size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-default" disabled={!editable || fixed} checked={checked}
-            onChange={event => onChange(column, event.target.checked)} />
+          <Checkbox aria-label={label} disabled={!editable || fixed} checked={checked}
+            onCheckedChange={next => onChange(column, next === true)} />
           <span className="min-w-0 flex-1 break-words">{label}</span>
           {fixed && <LockKeyhole aria-label="Always shown" className="size-3.5 text-muted-foreground" />}
         </label>)}
