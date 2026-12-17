@@ -91,7 +91,7 @@ describe("financial summary visibility", () => {
   it("suppresses negative amounts on the summary without hiding a positive bill count", () => {
     fixture.revenue = -20; fixture.cost = 0; fixture.given = 0; fixture.costs = true;
     const html = render();
-    expect(html).not.toContain("<p>Net revenue before adjustments</p>");
+    expect(html).not.toContain("<p>Net sales</p>");
     expect(html).not.toContain("<p>Gross profit</p>");
     expect(html).toContain("<p>Bills</p>");
     expect(html).not.toContain("<p>Given away</p>");
@@ -105,7 +105,7 @@ describe("financial summary visibility", () => {
     const html = render();
     expect(html).toContain("<p>Bills</p>");
     expect(html.match(/<article/g)).toHaveLength(1);
-    expect(html).not.toContain("<p>Net revenue before adjustments</p>");
+    expect(html).not.toContain("<p>Net sales</p>");
   });
 
   it("keeps loading and error states distinct from a loaded all-zero summary", () => {

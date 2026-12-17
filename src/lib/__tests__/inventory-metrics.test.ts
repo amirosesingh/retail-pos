@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Product } from "@/core/types/pos-types";
-import { inventoryMetrics, inventoryUnitMargin, isLowStock, needsCostReview, productMargin } from "../inventory-metrics";
+import { inventoryMetrics, inventoryUnitMargin, isLowStock, needsCostReview, onHandUnitCost, productMargin } from "../inventory-metrics";
 import { emptyUnitCostSettings, totalUnitCost, updateUnitCostRules } from "../total-unit-cost";
 
 const branch = "15a19c3f-1805-428b-8606-e82e474f0db3";
@@ -19,6 +19,18 @@ const product = (overrides: Partial<Product>): Product => ({
 });
 
 describe("inventory metrics", () => {
+  it("uses only active branch quantities and configured unit costs for Home", () => {
+    const rules = updateUnitCostRules(emptyUnitCostSettings, "selected", ["tea"], { percent: 20, amount: 3 });
+    const items = [
+      product({ id: "tea", stockByStore: { [branch]: 2, other: 999 } }),
+      product({ stockByStore: { [branch]: -0.5 } }),
+      product({ archived: true, cost: 500 }),
+      product({ cost: -1, stockByStore: { [branch]: 0 } }),
+    ];
+    expect(onHandUnitCost(items, branch, rules)).toBe(25);
+    expect(onHandUnitCost([...items, product({ cost: -1 })], branch, rules)).toBeNull();
+  });
+
   it("keeps purchase, retail and configured total unit cost valuations separate across thousands of rows", () => {
     const active = Array.from({ length: 5_000 }, (_, index) => product({
       id: `item-${index}`, cost: 10, price: 20,

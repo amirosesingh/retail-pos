@@ -151,7 +151,7 @@ try {
   await page.emulateMedia({reducedMotion:"no-preference"});
   await update({showBills:false,showDashboard:true,includeSponsor:false,ready:true,reportError:'',trackRequests:true,lastRequestKey:null,readRequests:[],hidden:[]});
   const graphHeading=page.getByRole('heading',{name:'Trading performance',exact:true});await graphHeading.waitFor();
-  const collected=page.getByText('Sales collected today',{exact:true}),period=page.getByRole('button',{name:/^Trading period ·/}),grouping=page.getByLabel('Shop chart grouping',{exact:true}),kind=page.getByLabel('Shop comparison chart',{exact:true});
+  const collected=page.locator('section[aria-label="Revenue summary"]').getByText('Sales collected',{exact:true}),period=page.getByRole('button',{name:/^Trading period ·/}),grouping=page.getByLabel('Shop chart grouping',{exact:true}),kind=page.getByLabel('Shop comparison chart',{exact:true});
   await collected.waitFor();const originalKpi=await collected.elementHandle(),originalPeriod=await period.elementHandle(),originalHeading=await graphHeading.elementHandle();
   const requestCount=()=>page.evaluate(()=>window.fixture.readRequests.length);
   assert.equal(await requestCount(),1);

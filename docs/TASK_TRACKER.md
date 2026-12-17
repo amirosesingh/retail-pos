@@ -1,3 +1,11 @@
+## 17 December 2026 — Home layout and shop comparison
+
+Check Dashboard, All Shops and Live Business Board on Beta at phone, tablet
+and desktop widths. Check theme changes, pinned cards, dates, shops, graphs,
+bills and the current stock comparison. Verify that narrowing the selection
+or revoking cost or inventory access removes affected details immediately.
+Keep installed-device acceptance and Production promotion separate.
+
 ## 15 December 2026 — Home summary rows
 
 #583 reached Beta. Exercise pin, hide, restore and details in all three

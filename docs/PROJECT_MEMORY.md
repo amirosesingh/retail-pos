@@ -1,3 +1,13 @@
+## 17 December 2026 — Home across screen sizes
+
+Use the available width of the Home panel to size the cards, including on
+desktop with the sidebar open. Keep the default preview colors local to
+Home and respect the selected palette. Keep sales, stock and chart controls
+above secondary detail. The Dashboard's stock row belongs to the current
+branch. On All Shops and Live Business Board, Stock compares the authorized
+shops in the selected scope using today's inventory. Selecting a past sales
+period does not turn these quantities into a historical stock report.
+
 ## 15 December 2026 — Home card details
 
 Keep the Dashboard on today's sales and the current branch's stock.

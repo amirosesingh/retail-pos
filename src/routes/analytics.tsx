@@ -2,6 +2,7 @@ import { TradingTooltip, TradingChartCard } from "@/platforms/web/components/pos
 import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
 import { periodLabel } from "@/lib/home-trading";
 import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
+import { HomeStockByShop } from "@/platforms/web/components/pos/HomeStockByShop";
 import { HomeCardBreakdown } from "@/platforms/web/components/pos/HomeCardBreakdown";
 import { HomeCards, HomeLocations } from "@/platforms/web/components/pos/HomeCards";
 import { positiveHomeAmount as hasMoney, fullDays, homeStores, wholeDays, withinPeriod } from "@/lib/home-trading";
@@ -213,14 +214,14 @@ function LiveBoard() {
   const summaryCards = [
     hasMoney(collected) && <StatCard key="collected" label="Sales collected" value={money(collected)} hint="Final bill totals" />,
     showCostMargin && hasMoney(totals.profit) && <StatCard key="profit" label="Gross profit" value={money(totals.profit)} hint={`${totals.marginPct.toFixed(1)}% margin`} info={<GrossProfitInfo revenue={totals.revenue} cost={totals.cost} profit={totals.profit} marginPct={totals.marginPct} />} />,
-    hasMoney(totals.revenue) && <StatCard key="revenue" label="Net revenue before adjustments" value={money(totals.revenue)} hint={totals.bills + (totals.bills === 1 ? " bill" : " bills")} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)]]}>
+    hasMoney(totals.revenue) && <StatCard key="revenue" label="Net sales" value={money(totals.revenue)} hint={totals.bills + (totals.bills === 1 ? " bill" : " bills")} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)]]}>
       <p>Completed sales after discounts, excluding tax and before saved receipt adjustments. Refunded bills are excluded.</p>
       {giveawayInfo}
       <p>This summary does not contain original bill subtotals or separate tax and rounding amounts.</p>
     </FinancialBreakdown>} />,
     hasMoney(totals.given) && <StatCard key="given" label="Given away" value={money(totals.given)} hint="Discounts, coupons, free items" info={giveawayInfo} />,
     hasMoney(totals.basket) && <StatCard key="basket" label="Avg basket" value={money(totals.basket)} hint="Per bill" info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Completed bills", String(totals.bills)], ["Average basket", money(totals.basket)]]}><p>Net revenue ÷ completed bills for these shops and dates.</p></FinancialBreakdown>} />,
-    hasMoney(totals.perDay) && <StatCard key="day" label="Avg / day" value={money(totals.perDay)} hint={`${totals.days} trading days`} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Trading days", String(totals.days)], ["Average per day", money(totals.perDay)]]}><p>Net revenue ÷ trading days represented in this report.</p></FinancialBreakdown>} />,
+    hasMoney(totals.perDay) && <StatCard key="day" label="Avg / day" value={money(totals.perDay)} hint={`${totals.days} trading ${totals.days === 1 ? "day" : "days"}`} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Trading days", String(totals.days)], ["Average per day", money(totals.perDay)]]}><p>Net revenue ÷ trading days represented in this report.</p></FinancialBreakdown>} />,
     hasMoney(totals.perMonth) && <StatCard key="month" label="Avg / month" value={money(totals.perMonth)} hint="Across the range" info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Trading months", String(totals.months)], ["Average per month", money(totals.perMonth)]]}><p>Net revenue ÷ trading months represented in this report.</p></FinancialBreakdown>} />,
     !hasMoney(totals.revenue) && totals.bills > 0 && <StatCard key="bills" label="Bills" value={String(totals.bills)} hint="Completed bills" />,
   ].filter(Boolean);
@@ -261,6 +262,7 @@ function LiveBoard() {
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <HomePeriod today={isoDay(new Date())} value={period} onChange={p=>{setPeriod(p);setInspect(false);setSelectedCategory(null)}}/>
             <HomeLocations stores={stores} picked={picked} onChange={ids=>{setPicked(ids);setInspect(false);setSelectedCategory(null)}}/>
+            <HomeStockByShop selected={selectedStores} />
           </div>
         </header>
 
@@ -309,6 +311,34 @@ function LiveBoard() {
             Loading live figures…
           </p>
         )}
+
+            {graphFrame && <ShopComparisonCharts controls={controls} rows={graphFrame.board.storeDays} collections={graphFrame.board.bills} directory={allStores}
+              home={{period,stores:allStores,receipts:allowDetails&&complete?selectedBills:undefined,
+                loadReceipts:allowDetails?()=>setInspect(true):undefined,receiptError:detail.error||undefined}}
+              selectedIds={filter ? [...filter] : storeIds} showProfit={showCostMargin}
+              range={graphFrame.range} requestedRange={{from,to}}
+              billAction={allowDetails && complete?<HomeBills sales={selectedBills} label={periodLabel(period)}/>:undefined}
+              transactionHours={transactionHours} profitHours={graphFrame.board.hourlyRows ?? null}
+              hourlyError={showCostMargin && !graphFrame.board.hourlyRows ? (graphFrame.board.hourlyIssue ?? "A verified hourly cost report has not loaded.") : undefined}
+              financialRows={graphFinancial}
+              scopeLabel={filter ? "Selected authorized shops" : "All authorized company shops"}>
+              {graphFrame.shops.length > 1 && graphFrame.shops.some(shop => Math.abs(shop.revenue) >= 0.005) && <TradingChartCard title="Revenue share by shop" description="Net revenue share for the selected authorized shops and dates.">
+                <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={graphFrame.shops} dataKey="revenue" nameKey="name" innerRadius="48%" outerRadius="78%" paddingAngle={2} cornerRadius={4}>
+                  {graphFrame.shops.map(shop => <Cell key={shop.storeId} fill={shopColors.get(canonicalBranchId(shop.storeId)) ?? branchChartColor(shop.storeId)} />)}
+                </Pie><TradingTooltip formatter={value => money(Number(value ?? 0))} /><Legend /></PieChart></ResponsiveContainer>
+              </TradingChartCard>}
+              {graphFrame.shops.some(shop => Math.abs(shop.givenAway) >= 0.005) && <TradingChartCard title="Where the money went" description="Discounts, coupons and free-item value are already reflected in revenue.">
+                <ResponsiveContainer width="100%" height="100%"><BarChart data={graphFrame.shops} barCategoryGap="30%">
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="name" fontSize={11} /><YAxis fontSize={11} width={58} />
+                  <TradingTooltip formatter={value => money(Number(value ?? 0))} /><Legend />
+                  {showCostMargin && <Bar dataKey="profit" stackId="giveaway" name="Kept as profit" fill="var(--analytics-profit)" isAnimationActive={false} radius={4} />}
+                  <Bar dataKey="itemDiscount" stackId="giveaway" name="Item discounts" fill="var(--analytics-revenue)" isAnimationActive={false} radius={4} />
+                  <Bar dataKey="billDiscount" stackId="giveaway" name="Bill discounts" fill="var(--analytics-cost)" isAnimationActive={false} radius={4} />
+                  <Bar dataKey="coupon" stackId="giveaway" name="Coupons" fill="var(--analytics-discount)" isAnimationActive={false} radius={4} />
+                  <Bar dataKey="focValue" stackId="giveaway" name="Free items" fill="var(--analytics-margin)" isAnimationActive={false} radius={4} />
+                </BarChart></ResponsiveContainer>
+              </TradingChartCard>}
+            </ShopComparisonCharts>}
 
         {confirmedBoard && !empty && (combinedCategories.length>0||categoryShops.length>0) && (
           <details className="hg-more"><summary>Category performance</summary>
@@ -459,33 +489,7 @@ function LiveBoard() {
 
           </details>
         )}
-            {graphFrame && <ShopComparisonCharts controls={controls} rows={graphFrame.board.storeDays} collections={graphFrame.board.bills} directory={allStores}
-              home={{period,stores:allStores,receipts:allowDetails&&complete?selectedBills:undefined,
-                loadReceipts:allowDetails?()=>setInspect(true):undefined,receiptError:detail.error||undefined}}
-              selectedIds={filter ? [...filter] : storeIds} showProfit={showCostMargin}
-              range={graphFrame.range} requestedRange={{from,to}}
-              billAction={allowDetails && complete?<HomeBills sales={selectedBills} label={periodLabel(period)}/>:undefined}
-              transactionHours={transactionHours} profitHours={graphFrame.board.hourlyRows ?? null}
-              hourlyError={showCostMargin && !graphFrame.board.hourlyRows ? (graphFrame.board.hourlyIssue ?? "A verified hourly cost report has not loaded.") : undefined}
-              financialRows={graphFinancial}
-              scopeLabel={filter ? "Selected authorized shops" : "All authorized company shops"}>
-              {graphFrame.shops.length > 1 && graphFrame.shops.some(shop => Math.abs(shop.revenue) >= 0.005) && <TradingChartCard title="Revenue share by shop" description="Net revenue share for the selected authorized shops and dates.">
-                <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={graphFrame.shops} dataKey="revenue" nameKey="name" innerRadius="48%" outerRadius="78%" paddingAngle={2} cornerRadius={4}>
-                  {graphFrame.shops.map(shop => <Cell key={shop.storeId} fill={shopColors.get(canonicalBranchId(shop.storeId)) ?? branchChartColor(shop.storeId)} />)}
-                </Pie><TradingTooltip formatter={value => money(Number(value ?? 0))} /><Legend /></PieChart></ResponsiveContainer>
-              </TradingChartCard>}
-              {graphFrame.shops.some(shop => Math.abs(shop.givenAway) >= 0.005) && <TradingChartCard title="Where the money went" description="Discounts, coupons and free-item value are already reflected in revenue.">
-                <ResponsiveContainer width="100%" height="100%"><BarChart data={graphFrame.shops} barCategoryGap="30%">
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="name" fontSize={11} /><YAxis fontSize={11} width={58} />
-                  <TradingTooltip formatter={value => money(Number(value ?? 0))} /><Legend />
-                  {showCostMargin && <Bar dataKey="profit" stackId="giveaway" name="Kept as profit" fill="var(--analytics-profit)" isAnimationActive={false} radius={4} />}
-                  <Bar dataKey="itemDiscount" stackId="giveaway" name="Item discounts" fill="var(--analytics-revenue)" isAnimationActive={false} radius={4} />
-                  <Bar dataKey="billDiscount" stackId="giveaway" name="Bill discounts" fill="var(--analytics-cost)" isAnimationActive={false} radius={4} />
-                  <Bar dataKey="coupon" stackId="giveaway" name="Coupons" fill="var(--analytics-discount)" isAnimationActive={false} radius={4} />
-                  <Bar dataKey="focValue" stackId="giveaway" name="Free items" fill="var(--analytics-margin)" isAnimationActive={false} radius={4} />
-                </BarChart></ResponsiveContainer>
-              </TradingChartCard>}
-            </ShopComparisonCharts>}
+
 
         </div>
         </div>
