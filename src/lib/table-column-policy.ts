@@ -1,6 +1,8 @@
 /** UI column choices. Sensitive fields still require their existing server permission checks. */
 import { TABLE_CATALOG } from "./table-catalog";
 
+export const PAYMENTS_BY_BILL = "platforms/web/components/pos/PaymentsReport#2";
+
 export const tableColumnKey = (tableId: string, column: number) => `table:${tableId}:${column}`;
 
 /** Keep saved column choices tied to the catalog when permission-gated columns are absent. */
@@ -14,8 +16,8 @@ export function catalogColumnPositions(tableId: string, labels: readonly string[
       previous = 0;
       return 0;
     }
-    // Inventory adds fields next to related values, while saved positions remain append-only.
-    if (tableId === "routes/inventory#1") {
+    // These reports lay out columns independently of the saved, append-only settings keys.
+    if (tableId === "routes/inventory#1" || tableId === PAYMENTS_BY_BILL) {
       const index = catalog.findIndex(candidate => candidate.toLowerCase() === actual ||
         (candidate === "Stock ·" && actual.startsWith("stock ·")));
       if (index >= 0) return index;
@@ -35,6 +37,11 @@ export function tableColumnHidden(
   role: string | null, userId: string | null,
   permissions: Record<string, unknown> = {},
 ): boolean {
+  // Bank and status used to be part of Tenders and Bill. Respect existing display restrictions.
+  if (tableId === PAYMENTS_BY_BILL && (column === 6 || column === 7)) {
+    const original = column === 6 ? 4 : 1;
+    if (tableColumnHidden(rules, tableId, original, role, userId, permissions)) return true;
+  }
   const scopes = rules[tableColumnKey(tableId, column)] ?? [];
   if (scopes.includes("all")) return true;
   const own = permissions[`display:${tableColumnKey(tableId, column)}`];

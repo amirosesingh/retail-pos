@@ -132,7 +132,8 @@ export function useReportSales(
                   break; // No complete local replica: use the existing cloud read.
                 }
                 found.push(...(page.rows ?? []).map(rowToSale));
-                if (!page.hasMore || !page.cursor) return found;
+                if (!page.hasMore) return found;
+                if (!page.cursor) throw new Error("The management sales report is incomplete. Please retry.");
                 if (cursor?.ts === page.cursor.ts && cursor.id === page.cursor.id) throw new Error("The management report cursor did not advance.");
                 cursor = page.cursor;
               }
@@ -148,12 +149,13 @@ export function useReportSales(
                 for (const sale of page.rows) {
                   const at = Date.parse(sale.createdAt);
                   if (at >= start && at <= end && inPosDayRange(sale.createdAt, from, to, reportZone) &&
-                    (!storeKey || ids.some(id => canonicalBranchId(id) === canonicalBranchId(sale.storeId)))) found.push(sale);
+                    (!storeId || canonicalBranchId(storeId) === canonicalBranchId(sale.storeId))) found.push(sale);
                 }
                 const oldest = page.rows.at(-1);
-                if (!page.hasMore || !page.cursor || !oldest || Date.parse(oldest.createdAt) < start)
-                  break;
-                if (cursor?.ts === page.cursor.ts && cursor.id === page.cursor.id) break;
+                if (!page.hasMore || (oldest && Date.parse(oldest.createdAt) < start)) break;
+                if (!page.cursor || !oldest || (cursor?.ts === page.cursor.ts && cursor.id === page.cursor.id)) {
+                  throw new Error("Sales history is incomplete. Please retry the report.");
+                }
                 cursor = page.cursor;
               }
             }

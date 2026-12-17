@@ -1,7 +1,12 @@
+import { usePersonalAppearance } from "@/lib/personal-appearance";
+import { useAuth } from "@/lib/pos-auth";
+import { catalogColumnPositions, PAYMENTS_BY_BILL, tableColumnHidden } from "@/lib/table-column-policy";
+import { retainedTenders } from "@/lib/daily-payment-summary";
 import { completedReportBills } from "@/lib/report-display";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { ReportReceiptLink } from "@/platforms/web/components/pos/ReportReceiptLink";
 import { useMemo } from "react";
+import { Banknote, CreditCard, Landmark, Wallet } from "lucide-react";
 import { ReportFrame as AppShell } from "@/platforms/web/components/pos/report-kit";
 import { useSalesReportFilters, useSalesReportContext } from "@/lib/sales-report-context";
 import { saleMatchesSearch } from "@/lib/sales-report-search";
@@ -13,7 +18,7 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { money, usePos } from "@/lib/pos-store";
 import { useReportSales } from "@/lib/use-report-sales";
-import { PAYMENT_LABELS, paymentsLabel, type Payment, type Sale } from "@/core/types/pos-types";
+import { methodLabel, PAYMENT_LABELS, paymentsLabel, type Payment, type Sale } from "@/core/types/pos-types";
 import {
   ReportHeader,
   StatCard,
@@ -37,8 +42,21 @@ const tenderLabel = (key: string) =>
     ? `Card · ${key.slice(5)}`
     : (PAYMENT_LABELS[key as keyof typeof PAYMENT_LABELS] ?? key);
 
+const paymentColumns = ["Payment method", "Amount received", "Bank / machine", "Status", "Receipt", "Cashier", "Date & time", "Store"];
+const paymentPositions = catalogColumnPositions(PAYMENTS_BY_BILL, paymentColumns);
+const machineName = (payment: Payment) =>
+  payment.bankName?.trim() || (payment.method === "card" ? "Not recorded" : "—");
+
 export function PaymentsReport() {
+  const { can, isAdmin, user } = useAuth();
+  const { profile } = usePersonalAppearance();
   const { state, stores } = usePos();
+  const role = isAdmin ? "admin" : user?.metaRole ?? user?.role ?? null;
+  const visible = paymentPositions.map(position => position === 0 || (
+    !profile.tableViews[PAYMENTS_BY_BILL]?.includes(position) &&
+    !tableColumnHidden(state.settings.visibility?.hidden ?? {}, PAYMENTS_BY_BILL, position, role, user?.staffId ?? null, user?.permissions)
+  ));
+  const showAmounts = visible[1];
   const init = defaultRange(7);
   const {
     from,
@@ -105,7 +123,7 @@ export function PaymentsReport() {
       const cur = map.get(s.cashier) ?? { bills: 0, total: 0, cash: 0, card: 0, other: 0 };
       cur.bills += 1;
       cur.total += s.total;
-      for (const p of tendersOf(s)) {
+      for (const p of retainedTenders(s, tendersOf(s))) {
         if (p.method === "cash") cur.cash += p.amount;
         else if (p.method === "card") cur.card += p.amount;
         else cur.other += p.amount;
@@ -131,21 +149,23 @@ export function PaymentsReport() {
           to={to}
           onFrom={setFrom}
           onTo={setTo}
-          onExport={() =>
+          onExport={() => {
+            if (!can("can_export_reports") || history.loading || history.refreshing || history.error) return;
+            const include = (_: unknown, i: number) => visible[i];
             downloadReport("cashier-payments", [
-              ["Time", "Bill", "Store", "Cashier", "Member", "Status", "Total", "Tenders"],
-              ...rows.map((s) => [
-                stamp(s.createdAt),
-                s.receiptNo,
-                storeName(s.storeId),
-                s.cashier,
-                s.memberId ?? "",
-                s.refunded ? "Refunded" : "Completed",
-                s.total.toFixed(2),
-                paymentsLabel(tendersOf(s)),
-              ]),
-            ])
-          }
+              paymentColumns.filter(include),
+              ...rows.map((s) => {
+                const payments = retainedTenders(s, tendersOf(s));
+                const methods = payments.map(p => methodLabel(p.method) +
+                  (showAmounts && payments.length > 1 ? " " + p.amount.toFixed(2) : ""));
+                return [
+                  methods.join(" + "), s.total, payments.map(machineName).join(" + "),
+                  s.refunded ? "Refunded" : "Completed", s.receiptNo, s.cashier,
+                  stamp(s.createdAt), storeName(s.storeId),
+                ].filter(include);
+              }),
+            ]);
+          }}
         >
           <div className="space-y-1">
             <Label className="text-sm">Store</Label>
@@ -202,7 +222,7 @@ export function PaymentsReport() {
         ) : null}
         {history.error ? <p className="text-sm text-destructive">{history.error}</p> : null}
 
-        <div className="grid gap-4 sm:grid-cols-4">
+        <div className="rp-summary-grid grid gap-4 sm:grid-cols-4">
           <StatCard label="Completed bills" value={String(completedRows.length)} />
           <StatCard label="Collected · excluding refunded bills" value={money(takings)} />
           <StatCard
@@ -217,11 +237,13 @@ export function PaymentsReport() {
           />
         </div>
 
-        <p className="text-xs text-muted-foreground">Summary excludes refunded bills; their original records remain in history and export. {refundedRows.length > 0 && `Refunded: ${refundedRows.length} bills · ${money(refundedRows.reduce((sum, sale) => sum + sale.total, 0))}.`} A tender filter selects whole bills, including their other payment types.</p>
+        <p className="text-xs text-muted-foreground">
+          {refundedRows.length > 0 && `Refunded bills excluded from totals · ${refundedRows.length} (${money(refundedRows.reduce((sum, sale) => sum + sale.total, 0))}). `}
+          Payments show one row per bill. Filtering by method keeps all payments on each matching bill.
+        </p>
 
         <div className="rounded-2xl border border-border bg-card">
-          <div className="border-b border-border px-4 py-2 text-sm font-medium">Per cashier</div>
-          <Table tableId="platforms/web/components/pos/PaymentsReport#1" loading={history.loading}>
+          <Table tableId="platforms/web/components/pos/PaymentsReport#1" aria-label="Per cashier" resultCount={perCashier.length} loading={history.loading}>
             <TableHeader>
               <TableRow>
                 <TableHead>Cashier</TableHead>
@@ -259,45 +281,68 @@ export function PaymentsReport() {
         </div>
 
         <div className="rounded-2xl border border-border bg-card">
-          <Table tableId="platforms/web/components/pos/PaymentsReport#2" loading={history.loading}>
+          <Table tableId="platforms/web/components/pos/PaymentsReport#2" aria-label="Payments" className="rp-payments" resultCount={rows.length} loading={history.loading}>
             <TableHeader>
               <TableRow>
-                <TableHead>Time</TableHead>
-                <TableHead>Bill</TableHead>
-                <TableHead>Store</TableHead>
+                <TableHead>Payment method</TableHead>
+                <TableHead className="text-right">Amount received</TableHead>
+                <TableHead>Bank / machine</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Receipt</TableHead>
                 <TableHead>Cashier</TableHead>
-                <TableHead>Tenders</TableHead>
-                <TableHead className="text-right">Total</TableHead>
+                <TableHead>Date &amp; time</TableHead>
+                <TableHead>Store</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {pager.pageItems.map((s) => (
-                <TableRow key={s.id}>
-                  <TableCell className="numeric whitespace-nowrap text-sm">
-                    {stamp(s.createdAt)}
-                  </TableCell>
-                  <TableCell data-sort-value={s.receiptNo}>
-                    <ReportReceiptLink sale={s} />
-                    <Badge className="ml-2" variant={s.refunded ? "destructive" : "secondary"}>{s.refunded ? "Refunded" : "Completed"}</Badge>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">{storeName(s.storeId)}</TableCell>
-                  <TableCell>{s.cashier}</TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      {tendersOf(s).map((p, i) => (
-                        <Badge key={`${s.id}-${i}`} variant="outline" className="text-xs">
-                          {tenderLabel(tenderKey(p))} {money(p.amount)}
-                        </Badge>
-                      ))}
-                    </div>
-                  </TableCell>
-                  <TableCell className="numeric text-right">{money(s.total)}</TableCell>
-                </TableRow>
-              ))}
+              {pager.pageItems.map((s) => {
+                const payments = retainedTenders(s, tendersOf(s));
+                const split = payments.length > 1;
+                return (
+                  <TableRow key={s.id}>
+                    <TableCell>
+                      <div className="rp-payment-lines">
+                        {payments.map((payment) => {
+                          const Icon = payment.method === "cash" ? Banknote : payment.method === "card" ? CreditCard
+                            : payment.method === "bank_transfer" ? Landmark : Wallet;
+                          return <span key={payment.id} className="rp-payment-method">
+                            <Icon aria-hidden className="size-4 shrink-0 text-primary" />
+                            {methodLabel(payment.method)}
+                            {showAmounts && split && <span className="numeric text-muted-foreground">{money(payment.amount)}</span>}
+                          </span>;
+                        })}
+                      </div>
+                    </TableCell>
+                    <TableCell className="numeric text-right font-semibold" data-sort-value={s.total}>
+                      <span className={s.refunded ? "text-muted-foreground line-through" : undefined}>{money(s.total)}</span>
+                    </TableCell>
+                    <TableCell>
+                      <div className="rp-payment-lines">
+                        {payments.map(payment => <span key={payment.id}>
+                          {machineName(payment)}
+                        </span>)}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={s.refunded ? "destructive" : "secondary"} className="rounded-full">
+                        {s.refunded ? "Refunded" : "Completed"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell data-sort-value={s.receiptNo}>
+                      <ReportReceiptLink sale={s} />
+                    </TableCell>
+                    <TableCell>{s.cashier}</TableCell>
+                    <TableCell className="numeric whitespace-nowrap text-sm" data-sort-value={s.createdAt}>
+                      {stamp(s.createdAt)}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{storeName(s.storeId)}</TableCell>
+                  </TableRow>
+                );
+              })}
               {!rows.length && (
                 <TableRow>
                   <TableCell
-                    colSpan={6}
+                    colSpan={8}
                     className="py-10 text-center text-sm text-muted-foreground"
                   >
                     No payment transactions match these filters.
@@ -313,7 +358,7 @@ export function PaymentsReport() {
             total={pager.total}
             from={pager.from}
             to={pager.to}
-            label="transactions"
+            label="bills"
             onPage={pager.setPage}
             onPageSize={pager.setPageSize}
           />

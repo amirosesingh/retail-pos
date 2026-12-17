@@ -50,12 +50,17 @@ export const recordSystemAudit = createServerFn({ method: "POST" })
 
 export const listSystemAudit = createServerFn({ method: "POST" })
   .validator((input: unknown) =>
-    z.object({ accessToken: z.string().min(10), limit: z.number().int().min(1).max(1000).optional() }).parse(input),
+    z.object({
+      accessToken: z.string().min(10),
+      limit: z.number().int().min(1).max(1000).optional(),
+      period: z.object({ from: z.string().datetime(), to: z.string().datetime() })
+        .refine(range => Date.parse(range.from) < Date.parse(range.to), "Invalid edit history dates").optional(),
+    }).parse(input),
   )
   .handler(async ({ data }) => {
     const { verifySupervisorToken } = await import("./system-audit-access.server");
     const ok = await verifySupervisorToken(data.accessToken);
     if (!ok) return { ok: false as const, error: "Supervisor access required", rows: [] };
     const { readSystemAudit } = await import("./system-audit.server");
-    return { ok: true as const, rows: await readSystemAudit(data.limit ?? 200) };
+    return { ok: true as const, rows: await readSystemAudit(data.limit ?? 200, data.period) };
   });

@@ -23,6 +23,6 @@ export function useReportShifts(seed: Shift[], branchId: string, from: string, t
   });
   const shifts=useMemo(()=>mergeReportShiftRows(seed,query.data??[],branchId,from,to,zone),
     [seed,query.data,branchId,from,to,zone]);
-  return { shifts:allowed?shifts:[], loading:allowed&&query.isPending, refreshing:allowed&&query.isFetching&&!query.isPending,
+  return { shifts:allowed?shifts:[], refresh: () => allowed ? query.refetch() : undefined, loading:allowed&&query.isPending, refreshing:allowed&&query.isFetching&&!query.isPending,
     error:allowed&&query.error?(query.error instanceof Error?query.error.message:String(query.error)):"" };
 }

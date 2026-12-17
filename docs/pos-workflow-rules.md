@@ -559,7 +559,9 @@ permitted data, with safe formatting and no extra hidden sensitive fields.
 
 | Page and route | Required workflow |
 | --- | --- |
-| Sales report `/reports/sales` | Keep bills/item/payment views scoped and reconciled without counting one sale multiple times. Preserve filters and drill-down authorization. |
+| Reports with selectable columns | Place View beside the heading or existing controls. Export only visible, permitted data columns in display order for all matching rows in the selected report. Omit button-only cells, preserve the report scope and keep historical evidence checks. |
+| Daily Sales `/reports/daily` | Use the Sales report grant and current authorized branch. Group each bill once by the business day of sale. Show the actual shift opening and closing only with shift history access. Identify open, unlinked or incomplete records and retry failed reads without changing a shift. Export only authorized visible daily columns. |
+| Sales report `/reports/sales` | Reuse the scoped sales read for bills, items, payments and breakdowns. Count each completed bill once, exclude cash change and show refunded bills separately. Preserve receipt permissions, split tenders, saved machine labels and visible payment columns in Excel. Mark incomplete reads and unreconciled breakdowns before export. |
 | Item history `/reports/items` | Compatibility entry to the Sales report's item view. Keep its date/scope/cost checks; redirect grants no extra access. |
 | Cashier payments `/reports/payments` | Compatibility entry to the Sales report's payments view. Preserve tender/account/cashier attribution and split/deposit/refund semantics. |
 | Stock adjustments `/reports/stock` | Read actual count/adjustment/movement evidence and variance reasons. Report incomplete coverage; do not mutate stock from a report. |

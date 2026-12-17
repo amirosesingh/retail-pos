@@ -1,4 +1,16 @@
-import type { Sale } from "@/core/types/pos-types";
+import type { Payment, Sale } from "@/core/types/pos-types";
+
+/** Keep saved method and machine information. Some till versions already saved net cash. */
+export function retainedTenders(sale: Sale, payments: Payment[]) {
+  const entered = payments.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
+  let change = Math.min(Math.max(0, sale.change || 0), Math.max(0, entered - sale.total));
+  return payments.map(payment => {
+    const amount = Number(payment.amount) || 0;
+    const returned = payment.method === "cash" ? Math.min(Math.max(0, amount), change) : 0;
+    change -= returned;
+    return { ...payment, amount: amount - returned };
+  });
+}
 
 /** Retained tender amounts: cash change is not revenue. */
 export function dailyPaymentSummary(sales: Sale[]) {
@@ -7,19 +19,9 @@ export function dailyPaymentSummary(sales: Sale[]) {
     if (sale.refunded) continue;
     const payments = sale.payments?.length
       ? sale.payments
-      : [{ method: sale.method, amount: sale.paid }];
-    // Single tenders may already store retained cash; split tenders can
-    // include change. Only subtract the overpayment represented here.
-    const entered = payments.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
-    let change = Math.min(Math.max(0, sale.change || 0), Math.max(0, entered - sale.total));
-    for (const payment of payments) {
-      let amount = Number(payment.amount) || 0;
-      if (payment.method === "cash") {
-        const returned = Math.min(Math.max(0, amount), change);
-        amount -= returned;
-        change -= returned;
-      }
-      totals.set(payment.method, (totals.get(payment.method) ?? 0) + amount);
+      : [{ id: sale.id, method: sale.method, amount: sale.paid }];
+    for (const payment of retainedTenders(sale, payments)) {
+      totals.set(payment.method, (totals.get(payment.method) ?? 0) + payment.amount);
     }
   }
   return [...totals]

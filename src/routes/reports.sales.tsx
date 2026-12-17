@@ -1,3 +1,4 @@
+import { useReportSheet } from "@/lib/use-report-sheet";
 import { useAuth } from "@/lib/pos-auth";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
@@ -29,8 +30,8 @@ import {
 
 export const Route = createFileRoute("/reports/sales")({
   validateSearch: (search: Record<string, unknown>) =>
-    ({ view: search.view === "items" || search.view === "payments" ? search.view : "bills" }) as {
-      view: "bills" | "items" | "payments";
+    ({ view: search.view === "items" || search.view === "payments" || search.view === "breakdown" ? search.view : "bills" }) as {
+      view: "bills" | "items" | "payments" | "breakdown";
     },
   head: () => ({
     meta: [
@@ -54,6 +55,7 @@ function SalesReportPage() {
 }
 
 export function BillsReport() {
+  const sheet = useReportSheet();
   const { state, stores, currentStore } = usePos();
   const { ready: authReady, user } = useAuth();
   const init = defaultRange();
@@ -107,30 +109,15 @@ export function BillsReport() {
           onFrom={setFrom}
           onTo={setTo}
           onExport={() =>
-            downloadReport("sales-summary", [
-              [
-                "Time",
-                "Receipt",
-                "Store",
-                "Cashier",
-                "Method",
-                "Subtotal",
-                "Discount",
-                ...(showTaxColumn ? ["Tax"] : []),
-                "Total",
-              ],
-              ...rows.map((s) => [
-                stamp(s.createdAt),
-                s.receiptNo,
-                stores.find((store) => store.id === s.storeId)?.name ?? s.storeName ?? s.storeId,
-                s.cashier,
-                s.payments?.length ? paymentsLabel(s.payments) : methodLabel(s.method),
-                s.subtotal,
-                s.discount,
-                ...(showTaxColumn ? [s.tax] : []),
-                s.total,
-              ]),
-            ])
+            downloadReport("sales-summary", sheet("routes/reports.sales#1", rows, {
+              Time: s => stamp(s.createdAt),
+              Receipt: s => s.receiptNo + (s.refunded ? " · Refunded" : ""),
+              Cashier: s => s.cashier,
+              Method: s => s.payments?.length ? paymentsLabel(s.payments) : methodLabel(s.method),
+              Discount: s => s.discount,
+              Tax: showTaxColumn && (s => s.tax),
+              Total: s => s.total,
+            }))
           }
         />
 
@@ -154,7 +141,7 @@ export function BillsReport() {
         {showSponsorship && sponsorship.error && <p role="alert" className="text-sm text-destructive">Sponsorship values could not be refreshed. Customer payment totals are shown separately.</p>}
 
         <div className="rounded-2xl border border-border bg-card">
-          <Table tableId="routes/reports.sales#1" loading={history.loading}>
+          <Table tableId="routes/reports.sales#1" aria-label="Bills" resultCount={rows.length} loading={history.loading}>
             <TableHeader>
               <TableRow>
                 <TableHead>Time</TableHead>
@@ -172,6 +159,7 @@ export function BillsReport() {
                   <TableCell className="numeric text-sm">{stamp(s.createdAt)}</TableCell>
                   <TableCell data-sort-value={s.receiptNo}>
                     <ReportReceiptLink sale={s} />
+                    {s.refunded && <span className="rp-refunded">Refunded</span>}
                   </TableCell>
                   <TableCell>{s.cashier}</TableCell>
                   <TableCell>
@@ -215,7 +203,7 @@ export function BillsReport() {
 
 /** Sales-only typography; other reports retain their existing appearance. */
 function SalesStatCard({ label, value, info }: { label: string; value: string; info?: ReactNode }) {
-  return <div className="min-w-0 rounded-xl border border-border bg-card p-4 font-sans">
+  return <div className="rp-bill-stat min-w-0 rounded-xl border border-border bg-card p-4 font-sans">
     <div className="flex items-center justify-between gap-1"><p className="text-sm font-normal text-muted-foreground">{label}</p>{info && <FinancialInfoTip label={label}>{info}</FinancialInfoTip>}</div>
     <p className="mt-1 min-w-0 text-xl font-medium tabular-nums [overflow-wrap:anywhere]">{value}</p>
   </div>;

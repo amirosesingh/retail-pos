@@ -10,7 +10,7 @@ export const Route = createFileRoute("/reports/inventory")({
 
 export function StockAtTimeReport() {
   const { currentStore } = usePos();
-  return <AppShell><div className="pos-page-container">
+  return <AppShell><div className="pos-page-container report-workspace">
     <AdvancedStockReport branchId={currentStore.id} branchName={currentStore.name} />
   </div></AppShell>;
 }

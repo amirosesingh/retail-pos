@@ -1,10 +1,11 @@
+import { useReportSheet } from "@/lib/use-report-sheet";
+import { useAuth } from "@/lib/pos-auth";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ThemedSelect } from "@/platforms/web/components/pos/ThemedSelect";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -83,7 +84,10 @@ const approverOf = (l: AuditLog) => {
 };
 
 function VoidsReport() {
-  const logs = useAuditLogs();
+  const sheet = useReportSheet();
+  const { can } = useAuth();
+  const readAudit = can("can_view_audit_trail");
+  const logs = useAuditLogs(readAudit || undefined);
   const auditWitness = useAuditHistoryPresentation();
   const { stores } = usePos();
   const init = defaultRange(30);
@@ -156,37 +160,25 @@ function VoidsReport() {
     <AppShell>
       <div className="pos-page-container">
         <ReportHeader
-          title="Void & Refund History"
-          subtitle="Every void, line removal, cancellation and refund — who did it, when, why and for how much."
+          search={{ label: "Search voids and refunds", placeholder: "Reason, receipt or action", value: q, onChange: setQ }}
+          title="Voids & Refunds"
+          subtitle={readAudit
+            ? "Recent voids, cancellations and refunds with staff, reasons and amounts. Activity includes up to 2,000 recent saved events plus local entries."
+            : "Recent voids, cancellations and refunds with staff, reasons and amounts. Activity is limited to this device."}
           from={from}
           to={to}
           onFrom={setFrom}
           onTo={setTo}
           onExport={() =>
-            downloadReport("void-refund-history", [
-              [
-                "Time",
-                "Type",
-                "Staff",
-                "Role",
-                "Store",
-                "Value",
-                "Reason",
-                "Approved by",
-                "Detail",
-              ],
-              ...rows.map((e) => [
-                stamp(e.log.at),
-                KIND_LABEL[e.kind],
-                e.log.staffName,
-                e.log.role,
-                storeName(e.log.storeId),
-                e.value ? e.value.toFixed(2) : "",
-                reasonOf(e.log),
-                approverOf(e.log),
-                describeLog(e.log),
-              ]),
-            ])
+            downloadReport("void-refund-history", sheet("routes/reports.voids#2", rows, {
+              Time: e => stamp(e.log.at),
+              Type: e => KIND_LABEL[e.kind],
+              Staff: e => [e.log.staffName, e.log.role].filter(Boolean).join(" · "),
+              Store: e => storeName(e.log.storeId),
+              "What happened": e => describeLog(e.log),
+              Reason: e => [reasonOf(e.log), approverOf(e.log) !== "—" && "Approved by " + approverOf(e.log)].filter(Boolean).join(" · "),
+              Value: e => e.value || "—",
+            }))
           }
         >
           <div className="space-y-1">
@@ -218,15 +210,6 @@ function VoidsReport() {
               ]}
             />
           </div>
-          <div className="space-y-1">
-            <Label className="text-sm">Search</Label>
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="reason, bill, action…"
-              className="h-9 w-56"
-            />
-          </div>
         </ReportHeader>
 
         <ConfirmedMetricCards label="Void and refund totals" scope={JSON.stringify([from,to,kind,staff,q])} ready={true} auditWitness={auditWitness}>
@@ -237,8 +220,7 @@ function VoidsReport() {
         </ConfirmedMetricCards>
 
         <div className="rounded-2xl border border-border bg-card">
-          <div className="border-b border-border px-4 py-2 text-sm font-medium">Per person</div>
-          <Table tableId="routes/reports.voids#1">
+          <Table tableId="routes/reports.voids#1" aria-label="Per person" resultCount={perStaff.length}>
             <TableHeader>
               <TableRow>
                 <TableHead>Staff</TableHead>
@@ -272,7 +254,7 @@ function VoidsReport() {
         </div>
 
         <div className="rounded-2xl border border-border bg-card">
-          <Table tableId="routes/reports.voids#2">
+          <Table tableId="routes/reports.voids#2" aria-label="Void and refund log" resultCount={rows.length}>
             <TableHeader>
               <TableRow>
                 <TableHead>Time</TableHead>
