@@ -12,6 +12,13 @@ Keep installed-device acceptance and Production promotion separate.
 Home views. Verify stock details close when cost permission is removed.
 Keep the Inventory workspace and its own card actions unchanged.
 
+## 17 December 2026 — Beta dependency audit
+
+Resolve the Vite and semver advisories blocking #585 separately from Home.
+Check the complete lockfile, updater, packaging and web build. Run the
+required checks on the combined Beta changes before integrating Home.
+No Production change or installer publication is included.
+
 ## 15 December 2026 — First sale and empty periods
 
 #582 reached Beta. Verify no trading placeholder before the first sale,
