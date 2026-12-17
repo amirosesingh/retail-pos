@@ -60,4 +60,15 @@ async function upgrade(db) {
   await db.exec(checkoutUpgrade);
   await db.exec(await readFile(new URL("../supabase/migrations/20261215085515_missed_bill_daily_receipts.sql",import.meta.url),"utf8"));
 }
-export {fixture, upgrade, productId, shiftId, machine};
+const clearance = await readFile(new URL("../supabase/migrations/20261212093400_clearance_verified_receiving.sql",import.meta.url),"utf8");
+const itemReview = await readFile(new URL("../supabase/migrations/20261217041826_missed_bill_item_review.sql",import.meta.url),"utf8");
+async function reviewUpgrade(db) {
+  await upgrade(db);
+  await db.exec(`CREATE SCHEMA private;
+    ALTER TABLE products ADD COLUMN is_archived boolean DEFAULT false;
+    CREATE TABLE verified_purchase_catalogue_receipts(product_id uuid,store_id text);
+    ${clearance.slice(0,clearance.indexOf("-- Match the importer's"))}
+  `);
+  await db.exec(itemReview);
+}
+export {fixture, upgrade, reviewUpgrade, itemReview, productId, shiftId, machine};
