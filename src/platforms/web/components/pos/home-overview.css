@@ -29,10 +29,15 @@
 .pos-page-container.home-overview {
   --home-curve: calc(var(--radius) + 10px);
   --home-soft: color-mix(in srgb, var(--primary) 9%, var(--card));
+  width: 100%;
   min-width: 0;
+  max-width: none;
+  min-height: 100%;
+  margin: 0;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 18px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
   color: var(--foreground);
   font: 14px/1.42 Inter, "Segoe UI", var(--font-sans);
   background: var(--background);
@@ -40,7 +45,7 @@
   overflow: clip;
 }
 .home-overview > :is(nav, .home-frame) {
-  --side: 20px;
+  --side: clamp(18px, 1.7cqw, 32px);
   --section-gap: 14px;
   --tile-x: 15px;
   --tile-y: 14px;
@@ -55,7 +60,8 @@
 }
 .home-overview > .home-frame {
   margin-top: var(--section-gap);
-  margin-bottom: var(--side);
+  margin-bottom: 0;
+  padding-bottom: 22px;
 }
 .home-page-name {
   font-size: 1.05rem;
@@ -513,7 +519,6 @@
 }
 @container home (width <= 740px) {
   .home-overview > :is(nav, .home-frame) {
-    --side: 13px;
     --section-gap: 13px;
     --home-top: 9px;
     --tile-x: 11px;
@@ -530,6 +535,9 @@
   .home-tools .home-today svg { display: block; }
   .home-tools .home-today span { display: none; }
 }
+@container home (width < 720px) {
+  .home-overview > :is(nav, .home-frame) { --side: 12px; }
+}
 @container home (width <= 640px) {
   .home-overview .home-period { width: 100%; }
   .home-period .home-today { width: 36px; height: 36px; padding: 0; color: var(--primary); }
@@ -542,7 +550,6 @@
 }
 @container home (width <= 560px) {
   .home-overview > :is(nav, .home-frame) {
-    --side: 10px;
     --section-gap: 11px;
     --home-top: 6px;
     --tile-x: 10px;

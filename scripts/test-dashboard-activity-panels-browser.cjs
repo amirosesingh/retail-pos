@@ -140,7 +140,7 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       assert.equal(await board.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await board.close();
       console.log(`PASS ${width}px mounted Dashboard/Board: unknown/empty hiding, live arrival/departure, scoped snapshots, truthful errors, receipt/columns actions and native branch lock`);
     }
-    for (const width of [390, 800, 1440]) {
+    for (const width of [390, 800, 1440, 1920]) {
       for (const kind of ["dashboard", "all", "board"]) {
         const page = await open(kind, width);
         page.setDefaultTimeout(5000);
@@ -160,7 +160,10 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
           const el=document.querySelector(".home-tile");
           const rect=el.getBoundingClientRect(), css=getComputedStyle(el);
           const value=el.querySelector(".numeric");
-          return {inset:rect.left,width:rect.width,height:rect.height,gap:getComputedStyle(el.parentElement).columnGap,
+          const panel=el.closest(".home-overview"), styles=getComputedStyle(panel);
+          return {pageWidth:panel.getBoundingClientRect().width,border:styles.borderTopWidth,
+            corner:styles.borderTopLeftRadius,bottom:getComputedStyle(panel.querySelector(".home-frame")).paddingBottom,
+            inset:rect.left,width:rect.width,height:rect.height,gap:getComputedStyle(el.parentElement).columnGap,
             number:getComputedStyle(value).fontSize,overflow:document.documentElement.scrollWidth>innerWidth,
             radius:css.borderTopLeftRadius};
         });
@@ -171,12 +174,17 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
           const first=await financial.boundingBox(),next=await category.boundingBox();
           assert(first&&next&&next.y>=first.y+first.height,"financial and category controls must not overlap at "+width);
         }
-        assert.equal(sizes.inset,width===390?11:21);
+        assert.equal(sizes.pageWidth,width);
+        assert.equal(sizes.border,"0px");
+        assert.equal(sizes.corner,"0px");
+        assert.equal(sizes.bottom,"22px");
+        const inset=width<720?12:Math.min(32,Math.max(18,width*0.017));
+        assert(Math.abs(sizes.inset-inset)<0.1,"cards align to the full-page gutter");
         assert.equal(sizes.gap,"10px");
         assert.equal(sizes.radius,"22px");
         assert.equal(Math.round(parseFloat(sizes.number)),width===390?17:width===800?18:23);
-        if(width===390)assert(Math.abs(sizes.width-166)<1,"two phone cards with a swipe cue");
-        if(width===1440&&kind==="all")assert(Math.abs(sizes.width-272)<1,"five desktop cards fill one row");
+        if(width===390)assert(Math.abs(sizes.width-165)<1,"two phone cards with a swipe cue");
+        if(width>=1440&&kind==="all")assert(Math.abs(sizes.width-(width-2*inset-40)/5)<1,"five desktop cards fill one row");
         assert(sizes.height>=(width===390?93:112)&&sizes.height<=(width===390?115:135));
         // CSS color transitions need to settle before reading the new palette.
         const checkTheme=async(theme,bg,accent)=>{
