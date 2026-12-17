@@ -4,7 +4,8 @@ import { posDayKey } from "@/lib/time-zone";
 import { moveHistoryDateRange } from "@/lib/history-date-range";
 
 /** Calendar-day navigation keeps explicit ranges and the store's date semantics. */
-export function HistoryDateNavigation({ from, to, onChange }: {
+export function HistoryDateNavigation({ from, to, onChange, showToday = true }: {
+  showToday?: boolean;
   from: string;
   to: string;
   onChange: (range: { from: string; to: string }) => void;
@@ -16,10 +17,10 @@ export function HistoryDateNavigation({ from, to, onChange }: {
         onClick={() => onChange(moveHistoryDateRange(from, to, -1))}>
         <ChevronLeft className="size-4" aria-hidden="true" />
       </Button>
-      <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => {
+      {showToday && <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => {
         const today = posDayKey();
         onChange({ from: today, to: today });
-      }}>Today</Button>
+      }}>Today</Button>}
       <Button type="button" size="icon" variant="outline" className="size-9"
         aria-label="Next day" title="Next day"
         onClick={() => onChange(moveHistoryDateRange(from, to, 1))}>

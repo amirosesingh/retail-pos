@@ -30,6 +30,23 @@ export type InventoryMetrics = {
   potentialProfit: number;
 };
 
+/** The value is unavailable if even one stocked product lacks a valid cost rule. */
+export function onHandUnitCost(
+  products: readonly Product[], branchId: string, rules: TotalUnitCostSettings = emptyUnitCostSettings,
+): number | null {
+  const branch = canonicalBranchId(branchId);
+  let value = 0;
+  for (const product of products) {
+    if (product.archived) continue;
+    const quantity = canonicalStockMap(product.stockByStore)[branch] ?? 0;
+    if (!quantity) continue;
+    const cost = totalUnitCost(product.cost, product.id, rules);
+    if (cost === null) return null;
+    value += quantity * cost;
+  }
+  return value;
+}
+
 export function inventoryMetrics(products: readonly Product[], branchId: string): InventoryMetrics {
   const id = canonicalBranchId(branchId);
   const active = products.filter((product) => product.archived !== true);

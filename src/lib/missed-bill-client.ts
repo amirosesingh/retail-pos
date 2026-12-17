@@ -1,4 +1,14 @@
 import { hostedFunction } from "./hosted-function-client";
-import { addMissedBill as direct, listMissedBillCashiers as listDirect } from "./missed-bill.functions";
-export const addMissedBill = hostedFunction("missed-bill.addMissedBill", direct);
-export const listMissedBillCashiers = hostedFunction("missed-bill.listMissedBillCashiers", listDirect);
+import {
+  readMissedBillAudit as auditDirect,
+  readMissedBillOptions as optionsDirect,
+  addMissedBill as direct,
+  listMissedBillCashiers as listDirect,
+} from "./missed-bill.functions";
+export const addMissedBill = hostedFunction("missed-bill.checkoutV3", direct);
+export const listMissedBillCashiers = hostedFunction(
+  "missed-bill.listMissedBillCashiers",
+  listDirect,
+);
+export const readMissedBillOptions = hostedFunction("missed-bill.optionsV2", optionsDirect);
+export const readMissedBillAudit = hostedFunction("missed-bill.audit", auditDirect);

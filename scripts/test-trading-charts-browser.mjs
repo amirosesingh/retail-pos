@@ -9,36 +9,40 @@ import { chromium } from "@playwright/test";
 assert.deepEqual(process.argv.slice(2), ["--run"]);
 const root = process.cwd(), fixture = resolve(root, ".tmp/trading-chart-browser");
 await mkdir(fixture, { recursive: true });
-await writeFile(resolve(fixture, "money.ts"), `export const money=(value:number)=>'B$'+value.toFixed(2);export const useAuth=()=>({ready:true,user:{staffId:'fixture',permissions:{}}});export const pageDataScope=()=>['fixture'];`);
+await writeFile(resolve(fixture, "money.ts"), `export const money=(value:number)=>'B$'+value.toFixed(2);export const useAuth=()=>({ready:true,user:{staffId:'fixture',permissions:{}}});export const HomeTradingPanel=()=>{throw Error("Unexpected Home panel in standalone chart")};export const pageDataScope=()=>['fixture'];`);
 await writeFile(resolve(fixture, "index.html"), `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/fixture.tsx"></script></body></html>`);
 await writeFile(resolve(fixture, "fixture.tsx"), `
 import React,{useState} from 'react';import{createRoot}from'react-dom/client';
 import '${resolve(root, "src/styles.css").replaceAll("\\", "/")}';
+import '@/platforms/web/components/pos/home-overview.css';
 import{ShopComparisonCharts}from'@/platforms/web/components/pos/ShopComparisonCharts';
 import{TradingChartCard}from'@/platforms/web/components/pos/TradingChartLayout';
 import{TradingRangePresets}from'@/platforms/web/components/pos/TradingRangePresets';
 import{useConfirmedPresentation}from'@/lib/use-confirmed-presentation';
 const stores=[{id:'A',name:'Airport'},{id:'B',name:'Town'}];
+const chain=[...stores,...Array.from({length:13},(_,i)=>({id:"S"+i,name:"Department shop "+(i+3)}))];
 const day=(id,revenue,cost)=>({store_id:id,sale_day:'2026-11-06',sale_month:'2026-11',bills:2,revenue,cost,profit:revenue-cost,discount:0,foc_value:0,units:2});
 const hours=[{store_id:'A',hour:8,bills:2,revenue:90,cost:40,profit:50},{store_id:'B',hour:9,bills:4,revenue:120,cost:150,profit:-30}];
 function Fixture(){const[scope,S]=useState('A'),[ready,R]=useState(false),[zero,Z]=useState(false),[cost,C]=useState(true),[error,E]=useState(false),[hour,H]=useState(true),[range,T]=useState({from:'2026-11-01',to:'2026-11-06'});
-const rows=zero?[]:[day('A',90,40),day('B',120,150)];
+const directory=scope==='chain'?chain:stores;
+const rows=zero?[]:scope==='chain'?chain.slice(0,14).map((shop,i)=>day(shop.id,10*(i+1),i*4)):[day('A',90,40),day('B',120,150)];
 const data=useConfirmedPresentation(scope+'|'+cost+'|'+range.from+'|'+range.to,{rows,hours},ready&&!error);
-return <main className="mx-auto max-w-7xl space-y-4 p-4"><h1>Trading chart acceptance fixture</h1><div className="flex flex-wrap gap-2">{[
+return <main className={'mx-auto max-w-7xl space-y-4 p-4'+(scope==='chain'?' home-overview':'')}><h1>Trading chart acceptance fixture</h1><div className="flex flex-wrap gap-2">{[
 ['Load',()=>{R(true);Z(false);E(false)}],['Refreshing',()=>{R(false);Z(true)}],['Failure',()=>{R(false);E(true)}],['Scope B',()=>{S('B');R(false);E(false)}],
-['Zero',()=>{R(true);Z(true)}],['Deny cost',()=>{C(false);R(false)}],['Allow cost',()=>{C(true);R(false)}],['Missing hours',()=>H(false)],['All shops',()=>{S('all');R(false)}]
+['Zero',()=>{R(true);Z(true)}],['Deny cost',()=>{C(false);R(false)}],['Allow cost',()=>{C(true);R(false)}],['Missing hours',()=>H(false)],['All shops',()=>{S('all');R(false)}],['15 shops',()=>{S('chain');R(false)}]
 ].map(([label,run])=><button className="rounded border p-2" key={label} onClick={run}>{label}</button>)}</div>
 <TradingRangePresets today="2026-11-06" from={range.from} to={range.to} onChange={(next)=>{T(next);R(false)}}/><p data-range>{range.from} / {range.to}</p>
 <p role="status">{error?'Refresh failed; showing last confirmed values':!ready?'Loading current report':'Confirmed report'}</p>
-{data&&<ShopComparisonCharts rows={data.rows} directory={stores} selectedIds={scope==='all'?stores.map(shop=>shop.id):[scope]} showProfit={cost} scopeLabel={scope==='A'?'Airport':scope==='all'?'All shops':'Town'} range={range} childrenFirst
-financialRows={data.rows.map(row=>({id:row.store_id,name:stores.find(s=>s.id===row.store_id).name,...row,marginPct:row.revenue?row.profit/row.revenue*100:0}))}
+{data&&<ShopComparisonCharts rows={data.rows} directory={directory} selectedIds={scope==='all'||scope==='chain'?directory.map(shop=>shop.id):[scope]} showProfit={cost} scopeLabel={scope==='A'?'Airport':scope==='all'?'All shops':'Town'} range={range} childrenFirst
+collections={scope==='all'?[{store_id:'A',created_at:'2026-11-06T03:00:00Z',total:95},{store_id:'B',created_at:'2026-11-06T03:00:00Z',total:125}]:undefined}
+financialRows={data.rows.map(row=>({id:row.store_id,name:directory.find(s=>s.id===row.store_id).name,...row,marginPct:row.revenue?row.profit/row.revenue*100:0}))}
 transactionHours={data.hours} profitHours={hour?data.hours:null} hourlyError={hour?undefined:'The hourly read failed; no zero substitution.'}>{data.rows.length>0&&<TradingChartCard title="Sales value including sponsorship" description="Existing confirmed sales value goes first."><div>Confirmed sales value</div></TradingChartCard>}</ShopComparisonCharts>}
 </main>};createRoot(document.getElementById('root')).render(<Fixture/>);`);
 let server, browser;
 try {
   server = await createServer({ configFile: false, envDir: false, root: fixture,
     cacheDir: resolve(fixture, "vite-cache"), plugins: [tailwind(), react()],
-    resolve: { alias: [ ...["@/lib/pos-store","@/lib/pos-auth","@/lib/page-data-cache"].map(find=>({find,replacement:resolve(fixture,"money.ts")})), { find: "@", replacement: resolve(root, "src") }] },
+    resolve: { alias: [ ...["./HomeTradingPanel","@/lib/pos-store","@/lib/pos-auth","@/lib/page-data-cache"].map(find=>({find,replacement:resolve(fixture,"money.ts")})), { find: "@", replacement: resolve(root, "src") }] },
     server: { host: "127.0.0.1", port: 0, fs: { allow: [resolve(root, "../.."), root, fixture] } },
   });
   await server.listen(); const url = server.resolvedUrls.local[0];
@@ -74,6 +78,7 @@ try {
   await cards.filter({has:page.getByRole("heading",{name:"Revenue and gross profit",exact:true})}).locator("header").focus();
   await page.keyboard.press("Tab");
   assert(await page.locator(".recharts-surface").first().evaluate(node=>node.matches(":focus-visible")),"actual keyboard Tab reaches the chart");
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector(".recharts-surface")).outlineWidth==="2px");
   assert.equal(await page.locator(".recharts-surface").first().evaluate(node=>getComputedStyle(node).outlineWidth),"2px","keyboard chart focus remains visible");
   await page.screenshot({path:resolve(fixture,"keyboard-chart.png"),fullPage:true});
   await page.mouse.click(2,2);
@@ -135,7 +140,7 @@ try {
   await page.getByRole("button", { name: "Scope B", exact: true }).click(); assert.equal(await cards.count(), 0);
   await page.getByRole("button", { name: "Load", exact: true }).click(); assert.equal(await cards.count(), 5);
   assert(await page.getByRole("heading", { name: "Revenue and gross profit", exact: true }).count(), "negative profit remains meaningful");
-  await page.getByLabel("Shop comparison chart", { exact: true }).selectOption("bar");
+  await page.getByRole("button", { name: "Bar chart", exact: true }).click();
   await page.getByLabel("Shop chart grouping", { exact: true }).selectOption("monthly");
   assert.equal(await cards.count(), 5);
   await page.getByRole("button", { name: "Deny cost", exact: true }).click(); assert.equal(await cards.count(), 0);
@@ -156,16 +161,88 @@ try {
   assert.equal(await page.locator("[data-range]").textContent(), "2026-10-18 / 2026-11-06");
   // A one-bucket Today report must still draw both actual financial points.
   await page.getByRole("button",{name:"Load",exact:true}).click();
-  await page.getByLabel("Shop comparison chart",{exact:true}).selectOption("line");
+  await page.getByRole("button", { name: "Line chart", exact: true }).click();
   await page.getByLabel("Shop chart grouping",{exact:true}).selectOption("daily");
   await page.getByRole("button",{name:"Today",exact:true}).click();
   await page.getByRole("button",{name:"Load",exact:true}).click();
   const trendCard=cards.filter({has:page.getByRole("heading",{name:"Revenue and gross profit",exact:true})});
   assert.equal(await trendCard.locator(".recharts-line-dot").count(),2);
+  await page.getByRole("button",{name:"15 days",exact:true}).click();
   await page.getByRole("button",{name:"All shops",exact:true}).click();
   await page.getByRole("button",{name:"Load",exact:true}).click();
-  assert.equal(await trendLegend.locator("li").count(),4);
-  assert.equal(await trendLegend.locator("li span").evaluateAll(nodes=>new Set(nodes.map(node=>node.style.backgroundColor)).size),4,"two shops × two measures use four categorical hues");
+  // Each metric gets its own card so one shop keeps the same color across measures.
+  const byTitle = name => cards.filter({has:page.getByRole("heading",{name,exact:true})});
+  const revenueCard = byTitle("Daily net revenue");
+  const profitCard = byTitle("Daily gross profit");
+  const colors = card => card.locator(".recharts-line-curve").evaluateAll(nodes=>nodes.sort((a,b)=>a.getAttribute('name').localeCompare(b.getAttribute('name'))).map(n=>n.getAttribute("stroke")));
+  await revenueCard.locator(".recharts-line-curve").first().waitFor();
+  const palette = await colors(revenueCard);
+  assert.equal(new Set(palette).size,2);
+  assert.deepEqual(await colors(profitCard),palette);
+  assert.deepEqual(await colors(byTitle("Daily sales collected")),palette);
+  assert.deepEqual(await colors(byTitle("Transactions by hour")),palette);
+  await revenueCard.getByRole("button",{name:"Town",exact:true}).click();
+  assert.deepEqual(await colors(revenueCard),[palette[1]]);
+  assert.deepEqual(await colors(profitCard),[palette[1]]);
+  await revenueCard.getByRole("button",{name:"Show all",exact:true}).click();
+  assert.deepEqual(await colors(revenueCard),palette);
+  await page.getByRole("button",{name:"Bar chart",exact:true}).click();
+  await revenueCard.locator(".recharts-bar-rectangle path").first().waitFor();
+  assert.deepEqual(await revenueCard.locator(".recharts-bar-rectangle path").evaluateAll(nodes=>[...new Set(nodes.map(n=>n.getAttribute("fill")))].sort()),[...palette].sort());
+  await page.getByRole("button",{name:"15 shops",exact:true}).click();
+  await page.getByRole("button",{name:"Load",exact:true}).click();
+  await revenueCard.locator(".recharts-line-curve").first().waitFor();
+  const chainPalette=await colors(revenueCard);
+  assert.equal(new Set(chainPalette).size,15,"Include shops with no sales");
+  assert.deepEqual(await colors(profitCard),chainPalette);
+  assert.equal(await revenueCard.getByRole("list",{name:"Shop colors"}).locator("li").count(),15);
+  const zeroColor=await revenueCard.locator('.recharts-line-curve[name="Department shop 15"]').getAttribute('stroke');
+  await revenueCard.getByRole("button",{name:"Net revenue by shop"}).click();
+  const breakdown=page.getByRole("dialog",{name:"Net revenue by shop"});
+  await breakdown.waitFor();
+  assert((await breakdown.innerText()).includes("Total B$1050.00"));
+  assert((await breakdown.getByRole("button",{name:/Department shop 15/}).textContent()).includes("B$0.00"));
+  await breakdown.getByLabel("Chart period").selectOption("2026-11-05");
+  assert((await breakdown.innerText()).includes("Total B$0.00"));
+  await breakdown.getByRole("button",{name:/Department shop 15/}).click();
+  await breakdown.waitFor({state:"hidden"});
+  assert.deepEqual(await colors(revenueCard),[zeroColor],"Zero-sale shop is independently selectable");
+  await revenueCard.getByRole("button",{name:"Show all",exact:true}).click();
+  await page.getByRole("button",{name:"Bar chart",exact:true}).click();
+  await revenueCard.locator(".recharts-bar-rectangle path").first().waitFor();
+  for (const width of [390,800,1440]) {
+    await page.setViewportSize({width,height:840});
+    await revenueCard.scrollIntoViewIfNeeded();
+    const groupRail=revenueCard.getByRole("region",{name:"Shop bars by period"});
+    await page.waitForFunction(()=>[...document.querySelectorAll("[data-shop-bars]")].some(node=>node.clientWidth===node.parentElement.parentElement.clientWidth));
+    await groupRail.evaluate(node=>{node.scrollLeft=node.scrollWidth});
+    const lastGroup=groupRail.locator("[data-shop-bars]").last();
+    await lastGroup.locator(".recharts-bar-rectangle path").last().waitFor({state:"attached"});
+    const bars=await lastGroup.locator(".recharts-bar-rectangle path").evaluateAll(nodes=>nodes.map(node=>{
+      const r=node.getBoundingClientRect();return {x:r.x,width:r.width,height:r.height,bottom:r.bottom};
+    }).filter(r=>r.height>0.1).sort((a,b)=>a.x-b.x));
+    assert.equal(bars.length,14,"14 trading branches and a reserved zero-sales slot");
+    assert(bars.every((bar,i)=>bar.width>5 && (!i || bar.x>=bars[i-1].x+bars[i-1].width-0.1)),"Stores have separate bars");
+    assert(bars.every(bar=>Math.abs(bar.bottom-bars[0].bottom)<1),"Shop values start at the baseline");
+    assert(await groupRail.evaluate(node=>node.scrollWidth>node.clientWidth),"Long periods can scroll");
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth), false);
+    await page.mouse.move(2,2);
+    await revenueCard.screenshot({path:resolve(fixture,"comparison-"+width+".png")});
+    const firstBar=lastGroup.locator(".recharts-bar-rectangle path").filter({visible:true}).first();
+    await firstBar.hover();
+    const tip=lastGroup.getByRole("tooltip");
+    await tip.waitFor();
+    assert.match(await tip.textContent(),/Airport.*2026-11-06.*B\$10\.00/);
+    assert(!/Department shop/.test(await tip.textContent()),"Crowded charts show just the hovered shop");
+    const before=await groupRail.evaluate(node=>node.scrollLeft);
+    const rect=await groupRail.boundingBox();
+    await page.mouse.move(rect.x+30,rect.y+40);
+    await page.mouse.down();
+    await page.mouse.move(rect.x+rect.width-30,rect.y+40,{steps:12});
+    await page.mouse.up();
+    assert(await groupRail.evaluate(node=>node.scrollLeft)<before-50,"Drag back to earlier days");
+  }
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth), false);
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
   console.log("PASS actual Chrome charts: 1440px/390px equal heights, fixed plots, one finite horizontal rail, keyboard horizontal scroll, hidden bar, no horizontal overflow, confirmed loading/refresh/error/scope, negative/cost denial, in-place controls and date presets.");
 } finally { await browser?.close(); await server?.close(); }

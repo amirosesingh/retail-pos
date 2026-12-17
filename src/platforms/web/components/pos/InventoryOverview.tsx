@@ -1,3 +1,4 @@
+import { SwipeRow } from "./SwipeRow";
 import { useState, type ReactNode } from "react";
 import { Banknote, Boxes, ChartNoAxesCombined, Layers } from "lucide-react";
 import {
@@ -78,7 +79,7 @@ export function InventoryOverview({
   );
   return (
     <>
-      <div className="inventory-overview" aria-label="Inventory summary">
+      <SwipeRow className="inventory-overview" label="Inventory summary">
         {stat(
           <Boxes />,
           "Catalogue",
@@ -126,7 +127,7 @@ export function InventoryOverview({
             )}
           </>
         )}
-      </div>
+      </SwipeRow>
       {showValue && unitValue === null && (
         <p role="status" className="text-sm text-warning">
           Total unit cost value unavailable. Review product costs and Total Unit Cost rules.

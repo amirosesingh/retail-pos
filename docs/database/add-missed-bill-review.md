@@ -1,3 +1,42 @@
+## 15 December 2026 — Daily numbers for new late entries
+
+Apply `20261215085515_missed_bill_daily_receipts.sql` only after the checkout
+migration, independent review and exact target approval. The provider owns
+the transaction. Check both preconditions, ledger, grants, function bodies
+and unchanged business data. Only the two function definitions change.
+
+Version 3 records use the original business day in the effective timezone.
+A transaction lock protects the next number for each branch code and day,
+for example BETADEMO-MB01-20261203-0001. The original cashier is distinct
+from the authenticated administrator entering the receipt. Replays must
+match the original operation, including the stored receipt and payment.
+Older clients and issued references remain supported. Roll back the web
+client first if required. Never renumber a saved sale or reset a sequence.
+
+## 15 December 2026 — Checkout details and verified receipt
+
+Apply `20261215075959_missed_bill_checkout.sql` only with exact database
+approval. Use one transaction owned by the migration runner. The script
+checks the existing writer body and preserves the live financial wrapper,
+service-only privileges, original receipt paths and exact legacy requests.
+The new reader returns scoped payment labels and up to six same-amount
+receipts for a bounded business day. No payment account numbers are returned.
+New clients require the upgraded reader before attempting the original
+historical writer. The writer rechecks methods, machines, accepted cards
+and references after checking for a prior exact commit.
+
+Cash handed over includes change. Only cash retained enters the payment
+ledger. The administrator comes from verified credentials. The original
+cashier remains separately attributed. Reopening the receipt as an admin
+reads the actor and entry time through a scoped service. Retain the original
+operation ID and payload for uncertain retries while the form is mounted.
+After reload or device restart, check history before entering anything again.
+
+For rollback restore the previous app first. The schema is backward
+compatible. Keep completed bills and audit evidence. Replacing the writer
+with its original definition or removing the new reader requires another
+reviewed upgrade after new clients stop writing.
+
 # Add missed bill: implementation and database review
 
 Owner approved implementation on 2026-10-29 (DEC-57). Branch:

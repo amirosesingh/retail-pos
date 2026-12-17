@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { sessionEpoch } from "./session-epoch";
 import { effectiveDatabaseMode } from "@/core/local-db/db-mode";
 import { supabaseConfig } from "./external-supabase-config";
@@ -9,6 +10,15 @@ export const PAGE_DATA_CACHE = {
   // Change hints invalidate inactive reports too; reopening must then re-read.
   refetchOnMount: true,
 } as const;
+
+/** A verified late sale changes past periods. Re-read when the view is next opened. */
+export function invalidateMissedBillReports(client: QueryClient) {
+  return client.invalidateQueries({
+    predicate: ({ queryKey }) =>
+      ["report-sales", "analytics-board", "all-shops-lifetime"].includes(String(queryKey[0])),
+    refetchType: "none",
+  });
+}
 
 export function pageDataScope(user: {
   staffId?: string; role?: string; permissions?: unknown;

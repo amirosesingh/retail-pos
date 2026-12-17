@@ -14,8 +14,25 @@ permissions:
   contents: read
 
 jobs:
-  guardrails:
-    name: Role & permission regression checks
+  tests:
+    name: Application tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit
+      - name: Permission, route and application tests
+        run: npx vitest run --shard=${{ matrix.shard }}/4
+
+  database:
+    name: Database, sync and release contracts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,9 +40,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - run: npm ci
-      - name: Permission & route-guard tests
-        run: npx vitest run
+      - run: npm ci --prefer-offline --no-audit
       - name: Account permission database lifecycle
         run: |
           node scripts/check-permission-migrations.mjs
@@ -47,8 +62,6 @@ jobs:
         run: node scripts/test-transfer-dispatch-atomic.mjs
       - name: Stock request creation, legacy retry and item ownership tests
         run: node scripts/test-stock-request-creation.mjs
-      - name: Guarded request-line repair and audit rollback tests
-        run: node scripts/test-request-line-repair.mjs
       - name: History bootstrap UUID paging and scope regressions
         run: node scripts/test-change-history-bootstrap-keyset.mjs
       - name: Notification acknowledgement ownership and delivery regressions
@@ -62,6 +75,32 @@ jobs:
         run: node --test scripts/test-updater.cjs scripts/test-windows-publish.cjs scripts/test-update-history.cjs scripts/test-release-version.cjs scripts/test-windows-revision.cjs scripts/test-shutdown-sync.cjs scripts/test-report-days.cjs scripts/test-beta-release.cjs scripts/test-beta-domains.cjs scripts/test-beta-retention.cjs scripts/test-beta-publication.cjs scripts/test-android-update-setup.cjs scripts/test-mobile-interface.cjs
       - name: iPhone stable and beta release boundaries
         run: node --test scripts/test-ios-stable-release.cjs scripts/test-ios-beta-publish.cjs scripts/test-ios-ota-packaging.cjs
+
+  stock:
+    name: Stock repair and rollback
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit
+      - name: Guarded request-line repair and audit rollback tests
+        run: node scripts/test-request-line-repair.mjs
+
+  quality:
+    name: Audit, lint and web build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit
+      - name: Dependency vulnerability audit
+        run: npm audit --audit-level=high
       - name: Lint
         run: npm run lint
       - name: Typecheck & build
@@ -69,8 +108,24 @@ jobs:
           npx tsc --noEmit
           npm run build
           node scripts/verify-approval-build.cjs web dist/client
-      - name: Dependency vulnerability audit
-        run: npm audit --audit-level=high
+
+  # Publication and branch checks depend on this exact name. A failed,
+  # cancelled or skipped group must never look like a successful release gate.
+  guardrails:
+    name: Role & permission regression checks
+    needs: [tests, database, stock, quality]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every check group
+        env:
+          TESTS: ${{ needs.tests.result }}
+          DATABASE: ${{ needs.database.result }}
+          STOCK: ${{ needs.stock.result }}
+          QUALITY: ${{ needs.quality.result }}
+        run: |
+          echo "Tests=$TESTS database=$DATABASE stock=$STOCK quality=$QUALITY"
+          test "$TESTS" = success && test "$DATABASE" = success && test "$STOCK" = success && test "$QUALITY" = success
       - name: Report findings to the app
         if: always() && github.ref == 'refs/heads/main'
         env:

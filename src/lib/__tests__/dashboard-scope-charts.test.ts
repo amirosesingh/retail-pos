@@ -82,6 +82,9 @@ describe("per-shop chart values and identity", () => {
     const twelve = comparisonShopSeries(Array.from({length:12},(_,index)=>({id:String(index),name:String(index)})));
     expect(new Set(twelve.map(shop=>shop.color)).size).toBe(12);
     expect(twelve.every(shop=>shop.color!==shop.profitColor)).toBe(true);
+    const large = comparisonShopSeries(Array.from({length:24},(_,i)=>({id:String(i),name:"Shop "+i})));
+    expect(new Set(large.map(shop=>shop.color)).size).toBe(24);
+    expect(large.slice(12).every(shop=>shop.revenueDash)).toBe(true);
     const two = comparisonShopSeries(directory);
     expect(new Set(two.flatMap(shop=>[shop.color,shop.profitColor])).size).toBe(4);
 

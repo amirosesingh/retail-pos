@@ -194,8 +194,10 @@ describe("route guards", () => {
 
     expect(reportKit).toContain('can("can_export_reports")');
     expect(reportKit).toMatch(/onExport && canExport/);
-    expect(analytics).toContain('const canExport = can("can_export_reports")');
-    expect(analytics).toMatch(/\{canExport && \([\s\S]{0,180}?Export Excel/);
+    // Home has no direct Business Board download. Its bill dialog owns the remaining export.
+    expect(analytics).not.toMatch(/downloadReport|exportRows|Export Excel/);
+    const homeBills = readFileSync(join(process.cwd(), "src/platforms/web/components/pos/HomeBills.tsx"), "utf8");
+    expect(homeBills).toMatch(/\{can\("can_export_reports"\) && \(\s*<Button[^>]+onClick=\{exportBills\}/);
     expect(notifications).toMatch(
       /\{can\("can_export_reports"\) && \(\s*<Button[\s\S]*?Export Excel\s*<\/Button>\s*\)\}/,
     );

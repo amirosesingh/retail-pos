@@ -1,17 +1,25 @@
-import { TradingRangePresets } from "@/platforms/web/components/pos/TradingRangePresets";
+import { positiveHomeAmount } from "@/lib/home-trading";
+import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
+import { periodLabel } from "@/lib/home-trading";
+import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
+import { HomeStockByShop } from "@/platforms/web/components/pos/HomeStockByShop";
+import { HomeCardBreakdown } from "@/platforms/web/components/pos/HomeCardBreakdown";
+import { HomeCards, HomeLocations } from "@/platforms/web/components/pos/HomeCards";
+import { fullDays, homeStores, storeGroups, withinPeriod } from "@/lib/home-trading";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
 import { comparisonSalesDays, comparisonSalesHours } from "@/lib/shop-comparison";
 import { receiptAdjustmentLabel } from "@/lib/report-display";
 import { companyStoreScope } from "@/lib/company-store-scope";
-import { allShopsScope, allShopsTotalsScope, shopClusterKey } from "@/lib/all-shops-scope";
+import { allShopsScope } from "@/lib/all-shops-scope";
 import { useAllShopsLifetime } from "@/lib/use-all-shops-lifetime";
 import { FinancialBreakdown, FinancialInfoTip, GrossProfitInfo, SalesTotalInfo } from "@/platforms/web/components/pos/FinancialInfo";
 import { salesReconciliation } from "@/lib/sales-reconciliation";
-import { SummaryCardRail } from "@/platforms/web/components/pos/SummaryCardRail";
+
+import { useHomeFilters } from "@/platforms/web/components/pos/use-home-filters";
 import { HomeShortcuts } from "@/platforms/web/components/pos/HomeShortcuts";
-import { effectiveTimeZone, formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
+import { effectiveTimeZone, shiftCalendarDay, formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { inventoryMetrics, isLowStock } from "@/lib/inventory-metrics";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState, type ReactNode } from "react";
@@ -72,13 +80,9 @@ function AllShops() {
   const stores = useMemo(() => allShopsScope(directoryStores, terminalStoreId || user?.storeId || currentStore.id,
     unrestrictedManagement),
   [directoryStores, terminalStoreId, user?.storeId, currentStore.id, unrestrictedManagement]);
-  const [totalsSelection, setTotalsSelection] = useState<string | null>(null);
-  const selectedCluster = totalsSelection && (totalsSelection === "all" ? unrestrictedManagement : stores.some(store=>shopClusterKey(store)===totalsSelection))
-    ? totalsSelection : shopClusterKey(stores.find(store=>sameBranchId(store.id,currentStore.id)) ?? stores[0] ?? currentStore);
-  const totalStores = useMemo(() => allShopsTotalsScope(stores, selectedCluster), [stores, selectedCluster]);
-  const clusterOptions = useMemo(() => [...new Map(stores.map(store => [shopClusterKey(store), {
-    key: shopClusterKey(store), label: store.groupId ? `Cluster ${store.groupId}` : store.name,
-  }])).values()], [stores]);
+  const {picked,setPicked,selectedPeriod,setPeriod,controls,switchTab}=useHomeFilters("/all-shops",currentStore.id);
+  const totalStores=useMemo(()=>homeStores(stores,picked),[stores,picked]);
+  const scopeLabel=!picked.length?"All authorized clusters":totalStores.length===1?totalStores[0]!.name:totalStores.length+" selected shops";
   const catalogueVisibleAt = useMemo(() => createCatalogueVisibility(state.settings, state.stores, state.transfers),
     [state.settings, state.stores, state.transfers]);
   const stockStores = useMemo(
@@ -98,8 +102,8 @@ function AllShops() {
   const storeIds = useMemo(() => totalStores.map((store) => store.id), [totalStores]);
   const periodStoreIds = useMemo(() => totalStores.map(store=>store.id),[totalStores]);
   const today = isoDay(new Date());
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
+  const period=useMemo(()=>selectedPeriod??fullDays(shiftCalendarDay(today,-29),today),[today,selectedPeriod]);
+  const {from,to}=period;
   const history = useReportSales(state.sales, periodStoreIds, from, to, isAdmin && periodStoreIds.length > 0);
   const lifetime = useAllShopsLifetime(storeIds,today,showMoney,showCostMargin);
   const [query, setQuery] = useState("");
@@ -111,14 +115,26 @@ function AllShops() {
     [state.products, stockStores, catalogueVisibleAt],
   );
 
+  const shopMetrics = useMemo(() => {
+    const result = new Map<string, ReturnType<typeof inventoryMetrics>>();
+    if (!allowed || !inventoryReady) return result;
+    for (const store of totalStores) {
+      const id = canonicalBranchId(store.id);
+      if (!stockStoreIds.has(id) || result.has(id)) continue;
+      const products = state.products.filter(product => catalogueVisibleAt(product, store.id));
+      result.set(id, inventoryMetrics(products, store.id));
+    }
+    return result;
+  }, [allowed, inventoryReady, totalStores, stockStoreIds, state.products, catalogueVisibleAt]);
+
   const perStore = totalStores.map((store) => {
     const totals = lifetime.totals?.[canonicalBranchId(store.id)];
     const shift = state.shifts.find(
       (s) => sameBranchId(s.storeId, store.id) && s.status !== "CLOSED" && !s.closedAt,
     );
-    const metrics = inventoryMetrics(state.products.filter(product => catalogueVisibleAt(product, store.id)), store.id);
-    const stockValue = metrics.costValue;
-    const low = metrics.lowStock;
+    const metrics = shopMetrics.get(canonicalBranchId(store.id));
+    const stockValue = metrics?.costValue ?? 0;
+    const low = metrics?.lowStock ?? 0;
     return {
       store,
       totals,
@@ -132,7 +148,7 @@ function AllShops() {
   /** Group-wide live performance — administrators only. */
   const live = useMemo(() => {
     const visibleStoreIds = new Set(totalStores.map((store) => canonicalBranchId(store.id)));
-    const todays = history.sales.filter(
+    const todays = withinPeriod(history.sales,period).filter(
       (sale) =>
         visibleStoreIds.has(canonicalBranchId(sale.storeId)) &&
         inRange(sale.createdAt, from, to) &&
@@ -140,6 +156,7 @@ function AllShops() {
     );
     const financial = profitOf(todays, state.products);
     return {
+      collected: todays.reduce((sum,sale)=>sum+sale.total,0),
       revenue: financial.revenue,
       cost: financial.cogs,
       profit: financial.profit,
@@ -148,11 +165,21 @@ function AllShops() {
       basket: todays.length ? financial.revenue / todays.length : 0,
       feed: [...todays].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     };
-  }, [history.sales, state.products, totalStores, from, to]);
-  const billPager = usePagination(live.feed, 25);
-  const confirmedLive = useConfirmedPresentation(isAdmin && periodStoreIds.length > 0 ? JSON.stringify([pageDataScope(user), periodStoreIds, from, to, effectiveTimeZone()]) : null,
+  }, [history.sales, state.products, totalStores, from, to,period]);
+  const confirmedLive = useConfirmedPresentation(isAdmin && periodStoreIds.length > 0 ? JSON.stringify([pageDataScope(user), periodStoreIds, period, effectiveTimeZone()]) : null,
     live, inventoryReady && !history.loading && !history.error);
-  const graphAuthority=isAdmin&&periodStoreIds.length>0?JSON.stringify([pageDataScope(user),periodStoreIds,effectiveTimeZone(),showCostMargin]):null;
+  const billPager = usePagination(confirmedLive?.feed??[], 25);
+  const locationSales=useMemo(()=>{
+    const summary=new Map<string,{collected:number;bills:number}>();
+    for(const sale of confirmedLive?.feed??[]){
+      const id=canonicalBranchId(sale.storeId);
+      const row=summary.get(id)??{collected:0,bills:0};
+      row.collected+=sale.total;row.bills++;
+      summary.set(id,row);
+    }
+    return summary;
+  },[confirmedLive]);
+  const graphAuthority=isAdmin&&periodStoreIds.length>0?JSON.stringify([pageDataScope(user),periodStoreIds,effectiveTimeZone(),showCostMargin,period.start,period.end]):null;
   const graphPayload=useMemo(()=>confirmedLive?{live:confirmedLive,products:state.products,range:{from,to}}:null,[confirmedLive,state.products,from,to]);
   const graphFrame=useConfirmedPresentation(graphAuthority,graphPayload,!!confirmedLive);
   const comparisonFeed = graphFrame?.live.feed;
@@ -163,6 +190,7 @@ function AllShops() {
     const totals = profitOf((comparisonFeed ?? []).filter(sale => sameBranchId(sale.storeId, store.id)), graphFrame?.products ?? []);
     return { id: store.id, name: store.name, revenue: totals.revenue, cost: totals.cogs, profit: totals.profit, marginPct: totals.marginPct };
   }), [totalStores, comparisonFeed, graphFrame]);
+  const profitsByShop=useMemo(()=>new Map(comparisonFinancial.map(s=>[canonicalBranchId(s.id),s.profit])),[comparisonFinancial]);
   const confirmedShops = useConfirmedPresentation(stores.length > 0 ? JSON.stringify([pageDataScope(user), storeIds, today, showMoney, showCostMargin]) : null,
     perStore, inventoryReady && (!showMoney || (!lifetime.loading && !lifetime.error && !!lifetime.totals)));
 
@@ -204,46 +232,20 @@ function AllShops() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
-        <header className="min-w-0 space-y-3">
-          <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
-            <h1 className="text-2xl font-semibold">All shops</h1>
-            <HomeShortcuts />
-          </div>
-          <div>
-            <p className="text-sm text-muted-foreground page-description">
-              Shop cards follow the selected cluster and show sales and profit to date through {today}. The date filters apply to sales performance and bills below, using the store time zone. Stock and shifts show the current state; the stock table/export use the operating branch’s cluster.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+      <div className="pos-page-container home-overview">
+        <HomeShortcuts page="/all-shops" onSwitch={switchTab} />
+        <div className="home-frame">
+        <div className="home-panel">
+        <h1 className="home-page-name">All shops</h1>
+        <header className="home-tools min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {isAdmin && <HomePeriod today={today} value={period} onChange={setPeriod}/>}
+            <HomeLocations stores={stores} picked={picked} onChange={setPicked}/>
+            <HomeStockByShop selected={totalStores} metrics={shopMetrics} />
             <ReportFilters title="All Shops filters">
-              {isAdmin && (
-                <div className="flex flex-wrap gap-3">
-                  <TradingRangePresets today={today} from={from} to={to} onChange={range => { setFrom(range.from); setTo(range.to); }} />
-                  <label className="space-y-1 text-sm">
-                    <span>From</span>
-                    <Input
-                      type="date"
-                      value={from}
-                      max={to}
-                      onChange={(e) => {
-                        if (e.target.value) setFrom(e.target.value > to ? to : e.target.value);
-                      }}
-                    />
-                  </label>
-                  <label className="space-y-1 text-sm">
-                    <span>To</span>
-                    <Input
-                      type="date"
-                      value={to}
-                      min={from}
-                      onChange={(e) => {
-                        if (e.target.value) setTo(e.target.value < from ? from : e.target.value);
-                      }}
-                    />
-                  </label>
-                </div>
-              )}{" "}
+              <p className="text-xs text-muted-foreground">
+                The period applies to sales. Stock and shifts are current. Stock exports cover the operating branch’s cluster.
+              </p>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -274,12 +276,12 @@ function AllShops() {
                   Below reorder level
                 </Button>
               </div>
-            </ReportFilters>{" "}
-            {canExport && (
-              <Button variant="outline" size="sm" onClick={exportCsv}>
-                <Download className="size-4" /> Export Excel
-              </Button>
-            )}
+              {canExport && (
+                <Button variant="outline" size="sm" onClick={exportCsv}>
+                  <Download className="size-4" /> Download stock report
+                </Button>
+              )}
+            </ReportFilters>
           </div>
         </header>
 
@@ -302,26 +304,60 @@ function AllShops() {
           </p>
         )}
 
-        <label className="flex flex-wrap items-center gap-2 text-sm">Shops and period charts
-          <select aria-label="Cluster for shop cards and charts" value={selectedCluster} onChange={event => setTotalsSelection(event.target.value)} className="h-9 max-w-full rounded-md border border-border bg-background px-2">
-            {unrestrictedManagement && <option value="all">All authorized clusters</option>}
-            {clusterOptions.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
-          </select>
-        </label>
-        {confirmedShops && <SummaryCardRail label="Shop summaries">
+            {isAdmin && confirmedLive && <HomeCards label="Selected-period shop totals" key={graphAuthority}
+              detail={title=>title==="Sales collected" || title==="Bills" ?
+                <HomeCardBreakdown sales={confirmedLive.feed} period={periodLabel(period)} net={confirmedLive.revenue}/> : null}>
+              {positiveHomeAmount(confirmedLive.collected) && <Kpi key="collected" label="Sales collected" value={money(confirmedLive.collected)} hint={confirmedLive.bills+(confirmedLive.bills===1?" bill":" bills")}/>}
+              {showCostMargin && positiveHomeAmount(confirmedLive.profit) && <Kpi label="Gross profit" hint={confirmedLive.revenue?(100*confirmedLive.profit/confirmedLive.revenue).toFixed(1)+"% margin":undefined} value={money(confirmedLive.profit)} info={<GrossProfitInfo revenue={confirmedLive.revenue} cost={confirmedLive.cost} profit={confirmedLive.profit} />} />}
+              {positiveHomeAmount(confirmedLive.revenue) && <Kpi label="Net sales" hint={periodLabel(period)} value={money(confirmedLive.revenue)} info={<SalesTotalInfo totals={confirmedLive.totals} adjustmentLabel={receiptAdjustmentLabel(confirmedLive.feed)} />} />}
+              {confirmedLive.bills > 0 && <Kpi label="Bills" value={<HomeBills key={JSON.stringify(period)} sales={confirmedLive.feed} inline label={periodLabel(period)} trigger={String(confirmedLive.bills)}/>} />}
+              {positiveHomeAmount(confirmedLive.basket) && <Kpi label="Average basket · net sales" hint="Net sales per bill" value={money(confirmedLive.basket)} info={<FinancialBreakdown rows={[["Net sales", money(confirmedLive.revenue)], ["Completed bills", String(confirmedLive.bills)], ["Average basket", money(confirmedLive.basket)]]}><p>Net sales ÷ completed bills for the selected dates.</p></FinancialBreakdown>} />}
+            </HomeCards>}
+        {confirmedLive && storeGroups(totalStores).length>1 && <HomeCards label="Cluster collections" key={"clusters"+graphAuthority} location
+          detail={id=>{
+            const group=storeGroups(totalStores).find(g=>g.id===id);
+            if(!group)return null;
+            const ids=group.stores.map(store=>store.id);
+            return <HomeCardBreakdown ids={ids} cluster sales={confirmedLive.feed} period={periodLabel(period)}
+              focus={ids.length<totalStores.length ? ()=>setPicked(ids) : undefined}/>;
+          }}>
+          {storeGroups(totalStores).map(group=>{
+            const totals=group.stores.reduce((sum,store)=>{
+              const row=locationSales.get(canonicalBranchId(store.id));
+              return {bills:sum.bills+(row?.bills??0),collected:sum.collected+(row?.collected??0)};
+            },{bills:0,collected:0});
+            if(!positiveHomeAmount(totals.collected))return null;
+            return <div key={group.id} data-home-id={group.id} aria-label={group.label} className="rounded-xl border bg-card p-4">
+              <p className="text-sm text-muted-foreground">{group.label}</p>
+              <b className="numeric text-xl">{money(totals.collected)}</b>
+              <p className="text-xs text-muted-foreground">{group.stores.length} {group.stores.length===1?"shop":"shops"} · {totals.bills} {totals.bills===1?"bill":"bills"} · {periodLabel(period)}</p>
+            </div>
+          })}
+        </HomeCards>}
+        {confirmedShops && <HomeCards label="Shop summaries" location key={"shops"+graphAuthority}
+          detail={!confirmedLive ? undefined : id=>{
+            const values=comparisonFinancial.find(v=>sameBranchId(v.id,id));
+            return <HomeCardBreakdown period={periodLabel(period)} ids={[id]} sales={confirmedLive.feed}
+              net={values?.revenue} profit={showCostMargin ? values?.profit : undefined}
+              focus={totalStores.length>1 ? ()=>setPicked([id]) : undefined}/>;
+          }}
+          description={storeGroups(totalStores).length===1 && storeGroups(totalStores)[0]?.stores.length===totalStores.length?storeGroups(totalStores)[0]?.label+" · "+totalStores.length+" shops":undefined}>
           {confirmedShops.map((s) => (
-            <div key={s.store.id} className="min-w-0 rounded-lg border border-border bg-card p-4 [overflow-wrap:anywhere]">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{s.store.name}</p>
-                  <p className="text-xs text-muted-foreground">{s.store.code}</p>
-                </div>
+            <div key={s.store.id} data-home-id={s.store.id} aria-label={s.store.name} className="min-w-0 rounded-lg border border-border bg-card p-4 [overflow-wrap:anywhere]">
+              <p className="truncate text-sm font-medium">{s.store.name}</p>
+              {confirmedLive && positiveHomeAmount(locationSales.get(canonicalBranchId(s.store.id))?.collected??0) && <div className="mt-2 home-positive-amount">
+                <b className="numeric text-xl">{money(locationSales.get(canonicalBranchId(s.store.id))?.collected??0)}</b>
+                <p className="mt-1 text-xs text-muted-foreground">{(locationSales.get(canonicalBranchId(s.store.id))?.bills??0)===1?"1 bill":(locationSales.get(canonicalBranchId(s.store.id))?.bills??0)+" bills"}
+                  {showCostMargin && <> · {money(profitsByShop.get(canonicalBranchId(s.store.id))??0)} profit</>}
+                </p>
+              </div>}
+              <details className="mt-2">
+                <summary className="cursor-pointer text-xs text-muted-foreground">Shop details · {s.store.code}</summary>
                 {showMoney && (
                   <Badge variant={s.shift ? "secondary" : "destructive"}>
                     {s.shift ? "Current shift open" : "Current shift closed"}
                   </Badge>
                 )}
-              </div>
               <p className="numeric mt-3 min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">
                 {showMoney && s.totals ? money(s.totals.revenue) : "—"}
               </p>
@@ -340,34 +376,26 @@ function AllShops() {
               {s.stockVisible && inventoryReady && s.low > 0 && (
                 <p className="mt-1 text-xs text-warning">{s.low} below reorder level</p>
               )}
+              </details>
             </div>
           ))}
-        </SummaryCardRail>}
+        </HomeCards>}
 
         {isAdmin && (
-          <section className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold">Sales performance · {selectedCluster === "all" ? "all authorized clusters" : clusterOptions.find(option=>option.key===selectedCluster)?.label ?? "selected cluster"}</h2>
-              <span className="text-[11px] text-muted-foreground">
-                Visible to administrators only
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <span className="text-xs text-muted-foreground">{from} to {to} · Shop cards and charts follow this cluster selection; card amounts remain lifetime totals.</span>
-            </div>
-            <p className="text-xs text-muted-foreground">Net sales exclude tax and are before saved receipt adjustments. Collected is the final bill total after those adjustments. Refunded bills are excluded.</p>
-            {confirmedLive && <SummaryCardRail label="Selected-period shop totals">
-              {Math.abs(confirmedLive.revenue) >= 0.005 && <Kpi label="Net sales before adjustments · selected dates" value={money(confirmedLive.revenue)} info={<SalesTotalInfo totals={confirmedLive.totals} adjustmentLabel={receiptAdjustmentLabel(confirmedLive.feed)} />} />}
-              {showCostMargin && Math.abs(confirmedLive.profit) >= 0.005 && <Kpi label="Gross profit" value={money(confirmedLive.profit)} info={<GrossProfitInfo revenue={confirmedLive.revenue} cost={confirmedLive.cost} profit={confirmedLive.profit} />} />}
-              {confirmedLive.bills > 0 && <Kpi label="Bills" value={String(confirmedLive.bills)} />}
-              {Math.abs(confirmedLive.basket) >= 0.005 && <Kpi label="Average basket · net sales" value={money(confirmedLive.basket)} info={<FinancialBreakdown rows={[["Net sales", money(confirmedLive.revenue)], ["Completed bills", String(confirmedLive.bills)], ["Average basket", money(confirmedLive.basket)]]}><p>Net sales ÷ completed bills for the selected dates.</p></FinancialBreakdown>} />}
-            </SummaryCardRail>}
-            {graphFrame && <ShopComparisonCharts rows={comparisonDays} directory={state.stores}
+          <section aria-label={"Sales performance · "+scopeLabel} className="min-w-0 space-y-3">
+            {graphFrame && <ShopComparisonCharts controls={controls} rows={comparisonDays} collections={comparisonFeed} directory={stores}
+              home={{period,stores,receipts:confirmedLive?.feed}}
               selectedIds={periodStoreIds} showProfit={showCostMargin}
               range={graphFrame.range} requestedRange={{from,to}}
               transactionHours={comparisonHours} profitHours={comparisonHours} financialRows={comparisonFinancial}
-              scopeLabel={selectedCluster === "all" ? "All authorized clusters" : "Selected cluster"} />}
-            <div className="overflow-auto rounded-md border border-border bg-card">
+              billAction={confirmedLive && <HomeBills sales={confirmedLive.feed} label={periodLabel(period)}/>} scopeLabel={scopeLabel} />}
+
+          {confirmedLive && <details className="hg-more">
+            <summary>Receipt history · {confirmedLive.bills} {confirmedLive.bills===1?"bill":"bills"}</summary>
+            <p className="text-xs text-muted-foreground">{periodLabel(period)} · Completed bills only</p>
+
+
+            {confirmedLive && <div className="overflow-auto rounded-md border border-border bg-card">
               <Table tableId="routes/all-shops#1">
                 <TableHeader>
                   <TableRow>
@@ -396,7 +424,7 @@ function AllShops() {
                       </TableCell>
                     </TableRow>
                   ))}
-                  {!live.feed.length && (
+                  {!confirmedLive.feed.length && (
                     <TableRow>
                       <TableCell
                         colSpan={5}
@@ -414,19 +442,23 @@ function AllShops() {
                 onPage={billPager.setPage}
                 onPageSize={billPager.setPageSize}
               />
-            </div>
+            </div>}
+          </details>}
           </section>
         )}
+        </div>
+        </div>
       </div>
     </AppShell>
   );
 }
 
-function Kpi({ label, value, info }: { label: string; value: string; info?: ReactNode }) {
+function Kpi({ label, value, info, hint }: { label: string; value: ReactNode; info?: ReactNode; hint?:string }) {
   return (
     <div className="summary-card rounded-lg border border-border bg-card p-4">
-      <div className="flex items-center justify-between gap-1"><p className="text-xs text-muted-foreground">{label}</p>{info && <FinancialInfoTip label={label}>{info}</FinancialInfoTip>}</div>
+      <div className="flex items-center justify-between gap-1"><p className="text-xs text-muted-foreground" title={label}>{label === "Average basket · net sales" ? "Average basket" : label}</p>{info && <FinancialInfoTip label={label}>{info}</FinancialInfoTip>}</div>
       <p className="numeric mt-1 min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">{value}</p>
+      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }

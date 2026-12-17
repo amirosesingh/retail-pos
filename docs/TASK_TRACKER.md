@@ -1,3 +1,139 @@
+## 17 December 2026 — Full-page Home
+
+Apply the reviewed full-page layout only to Live Dashboard, All Shops and
+Live Business Board. Fill the available area beside the sidebar, retaining
+the rounded cards, scrolling, themes, filters and branch permissions.
+Compare the preview with phone, tablet and wide desktop builds. Check the
+deployed Beta pages with live records after required checks and merge.
+Production and installer publication remain separate.
+
+## 17 December 2026 — Home layout and shop comparison
+
+Check Dashboard, All Shops and Live Business Board on Beta at phone, tablet
+and desktop widths. Check theme changes, pinned cards, dates, shops, graphs,
+bills and the current stock comparison. Verify that narrowing the selection
+or revoking cost or inventory access removes affected details immediately.
+Keep installed-device acceptance and Production promotion separate.
+
+## 15 December 2026 — Home summary rows
+
+#583 reached Beta. Exercise pin, hide, restore and details in all three
+Home views. Verify stock details close when cost permission is removed.
+Keep the Inventory workspace and its own card actions unchanged.
+
+## 17 December 2026 — Beta dependency audit
+
+Resolve the Vite and semver advisories blocking #585 separately from Home.
+Check the complete lockfile, updater, packaging and web build. Run the
+required checks on the combined Beta changes before integrating Home.
+No Production change or installer publication is included.
+
+## 15 December 2026 — First sale and empty periods
+
+#582 reached Beta. Verify no trading placeholder before the first sale,
+positive sales cards on confirmed changes, reduced motion and retained
+report errors. Exercise sales arrival in isolation without posting live bills.
+Measure the tab underline and color between positions in both directions
+on phone, tablet and desktop. Keep the reduced motion setting effective.
+
+## 15 December 2026 — Home card interactions
+
+#581 merged to Beta. Verify tap versus drag, receipt scope, location focus
+and reset on the three Home layouts after the card update deploys.
+No database, Inventory page or Bill Search & History changes.
+
+## 15 December 2026 — Home headings and automatic updates
+
+#580 reached Beta and restored hourly profit on the signed-in Business Board.
+Match the preview headings and location picker. Check automatic updates,
+denied exports and shop reset. Verify all three deployed views with the
+authorized Beta records and avoid creating transactions for layout checks.
+
+## 15 December 2026 — Complete Home transitions and verify report hours
+
+#579 reached Beta. A signed-in comparison confirmed All Shops and the
+Business Board agreed on collections. The Board suppressed hourly profit
+when the hourly report and bill headers used different clocks.
+Check the full-width navigation, nested swipes, period continuity, aggregate
+and device-clock reports, receipt access, and reduced motion. Verify live
+Beta after deployment. There is no migration or installer in this change.
+
+## 15 December 2026 — Home graph interaction parity
+
+The owner requests the functionality of the reviewed Home preview across
+Live Dashboard, All Shops and Live Business Board. #578 retained the earlier
+graph strip. Use a compact primary panel, changing readings, graph navigation,
+date and hour selection, comparison by shop or cluster and scoped bill access.
+Keep distinct side-by-side shop bars and consistent colors. Preserve report
+permissions, actual stock and payment calculations, confirmed data transitions
+and the existing supplementary reports. No live data or schema edits.
+
+Verify all three mounted pages, graph gestures, date boundaries, responsive
+layouts, zero sales, partial hourly data and denied access. Deploy to Beta
+after checks. Production #577 stays a draft.
+
+## 15 December 2026 — Home and Inventory follow-up
+
+Beta verification in progress. Match the reviewed Home layout and keep
+Inventory cards in a swipeable row. Compare all authorized shops by default
+on All Shops and Live Business Board. Use separate side-by-side bars in each
+period, consistent shop colors and a complete list of amounts for each date
+or hour. Retain current branch restrictions and cost visibility.
+
+Isolated checks on the Beta candidate based on 05b8478d covered 287 focused
+tests, the three Home pages, two- and fifteen-shop graphs, focus/reset, date
+ranges, cost denial and a 2,292-product Inventory fixture at 320/390/800/1440
+pixels. Confirm the reviewed commit, CI and deployed site before promotion.
+Hold Production #577 for separate approval. No installer publication.
+
+The single authorized Beta Demo Shop missed cash bill was accepted under
+MB01 for 14 December. Receipt, payment, audit and unchanged stock were
+checked. Navigating back to Home briefly reused the old report. Mark the
+three relevant report caches stale after confirmed entry. A local test
+checks the next read without entering another bill.
+
+## 15 December 2026 — Daily receipt series for late entries
+
+Supersede MB-UUID on new entries from updated clients. Verify MB01 allocation
+across dates, branches, exact retry, duplicate references, rollback, viewer
+labels, original business timezone and legacy compatibility. Do not renumber
+existing records. The owner selected a separate daily sequence. Record the
+entering administrator and time alongside the sale date in admin history.
+Isolated verification passed 18 database cases and 414 focused tests plus
+type checking and scoped lint. Hosted daily numbering and the single
+approved synthetic receipt remain pending.
+The previous Beta migration passed all six applicable checks. The applied
+migration was recorded as 20261215083950. The two function hashes, restricted
+grants and all 12 compared table fingerprints matched. #572 merged to Beta.
+Hold the one authorized synthetic cash receipt until numbering is installed.
+
+## 15 December 2026 — Add missed bill from Bill Search & History
+
+Extend DEC-57 in Beta. The action belongs only to administrators on the
+receipts route. Use the branch catalogue, original quantities, price, cost,
+date, cashier and configured payment methods. Track cash handed over and
+change, card machine, configured card type and transfer reference. Keep each
+original cashier distinct from the administrator entering the bill.
+Verify single and split payments, audit and receipt read-back, branch limits,
+both stock choices, closed shifts, connection failure and exact retry.
+No new charge or offline sale. Live schema changes require exact approval.
+
+Owner clarification supersedes the sample card choices. Payment accounts
+alone define the list. Show no manual issuer or invented type. A configured
+machine with an empty list records the machine and bank only.
+
+From Beta 9068336f, the local web build, TypeScript, ESLint, 375 focused
+Vitest cases and 16 isolated PostgreSQL cases passed. The application service
+test uses mocked authentication and an in-memory database. It loses the first
+reply after commit, recovers the same receipt, and checks the cashier,
+administrator, stock movement, payment ledger and denied audit access.
+The owner approved only the exact Beta file after checks and one synthetic
+cash receipt through the admin workflow in Beta Demo Shop with no stock
+movement. The first full run caught a missing entry in the SQL file list.
+Register the migration in that test without altering its approved contents.
+Pending CI, hosted admin acceptance and installed device checks.
+Keep Production and installer publication separate.
+
 ## 30 November — Automatic Stock History on Web Management
 
 ### 7 December — Hosted background opening and verification
@@ -770,6 +906,18 @@ existing checkpoint, then proved that a missing opening is distinct from
 pending work. The test left the profile contents unchanged. Keep PR #514
 draft until hosted setup, opening publication and installed Beta Demo
 acceptance are complete.
+## 15 December 2026 — Home overview
+
+Update Dashboard, All Shops and Live Business Board together. Verify authorized
+scope and reset, pin and hide preferences, shop and cluster selection, business
+timezone periods, collected versus net sales, hourly bills and export, graphs
+and touch navigation. Reuse the existing report paths and retain protected
+data gates. Verify pre-merge and hosted behavior separately. No live writes.
+
+116 local tests passed, including selected-hour export beyond the visible
+page, and the two isolated browser suites passed at 390 and 1440 pixels.
+TypeScript and scoped lint passed. Verify the deployed pages after CI.
+
 ## 1 December — Database clock for same-day Stock History Verification
 
 The owner asked to finish the Stock History work. Integrate the independently
@@ -11615,3 +11763,17 @@ The owner clarified the review. Restore a working Details action on each approve
 ### 15 December - Prepare v1.4.95 for Windows and mobile
 
 The owner selected v1.4.95 for the corrected installers. Preserve the live v1.4.94 web tag and all four completed database updates. Address the eight moderate audit entries from the installer tooling on Beta. Verify a clean dependency tree, Windows NSIS packaging and startup, SQL and sync tests, mobile builds and runtime checks. Record what runs on an actual device separately. This is preparation and testing only. Keep Production promotion, installer publication, offer activation and the larger clearance limit on hold.
+
+### 15 December — Receipt period and Inventory summary
+
+Verify daily, historical, multi-day and whole-month selection, shift scope,
+paged branch history and store dates across calendar boundaries. Keep the
+rest of the receipt screen unchanged. Inventory needs a single touch-scroll
+row above the existing workspace with all permitted values and shortcuts.
+Check wide and narrow layouts, the hidden summary state and cost permissions.
+Track the complete Home preview separately, including all three Home views,
+date and time, scoped performance, graph navigation and bill export.
+
+The local Inventory browser suite passed at 320, 390, 800 and 1440 pixels
+with 2,292 synthetic branch products. The cards stay on one line and fit
+or scroll within their container. Verify the deployed pages after Beta CI.

@@ -48,6 +48,14 @@ reprints and shift-report reprints each require their own action grant.
 A Windows history-only search uses the branch report reader for retained bills
 and the signed-in branch reader for older online bills. Viewing an archived
 receipt posts no data to the local financial tables.
+Only administrators on Bill Search & History can add an already-paid missed
+bill online. Confirm branch, date, historical amounts, prior receipt matches,
+cashier, references and stock handling. Accept only the selected shop’s active
+card machines and their configured accepted cards. An empty accepted list
+means machine only. Preserve the original cashier and entering administrator,
+payment time and actual entry time separately. A failed or ambiguous save
+keeps the original payload and key for retry. Never initiate a charge, drawer
+operation or another stock movement to recover a missing acknowledgement.
 
 T10 means the device must already hold verified synchronized authorization; the
 person need not have previously signed in there. Download only the terminal's
@@ -221,6 +229,14 @@ Management assignment or automatic rewrite of existing records.
 | C8 | Shared settings inherit only through approved section ownership: Global → Cluster → Branch or Global → Cluster → Terminal. Show effective source, locks and overrides. Personal/private preferences retain their separate path. A cluster override must not silently edit unrelated clusters or global defaults. |
 | C9 | Apply catalogue scope consistently to search, scan, product detail, import/export, pricing/cost views, checkout, booking and stock workflows. Keep each action's grant and protected-column rights independent. Do not guess ownership of ambiguous legacy products to make them appear. |
 | C10 | Keep Dashboard on the selected registered/authorized branch. All Shops cards/charts follow the explicit selected cluster; All clusters includes every authorized shop, including zero-data shops. Business Board uses its authorized company directory. A filter narrows existing authority and never creates more. |
+| C10a | Allocate shop colors from the full authorized directory before filtering. Use the same shop color for separate collection, revenue, profit and hourly comparisons. Group shop bars side by side per period without stacking branches. Graph focus and reset are local presentation actions. Preserve permission gates and distinguish missing data from confirmed zero. |
+| C10b | One graph at a time on Home. Pointing previews the matching breakdown. Tapping, scrubbing the axis or using the keyboard selects it. Use the same authorized period and location for readings, bills and exports. Never estimate hourly profit from daily data. |
+| C10c | Direct Home tab changes slide both panels and move the active underline. Respect reduced motion. Card, table and graph gestures stay local. Carry only display choices across permitted tabs and reapply branch and report authority. Use the same trading clock for the selected interval, hours and receipts. |
+| C10d | Use the active Home tab as the visible heading. Retain the accessible title and summary headings. Keep Refresh and Export Excel off the Home headers. Use the existing scoped update subscriptions and catch-up reader. Preserve permission checks on selected bill exports and the All Shops stock report in Filters. |
+| C10e | Omit empty trading placeholders and nonpositive trading cards on Home. Show positive counts independently of monetary values. Animate newly shown cards and slide the tab selection between stationary labels unless motion is reduced. Keep read failures, branch access, inventory warnings and signed underlying financial data intact. |
+| C10f | Use the same scrolling, pin, hide, restore and detail controls for Home card rows. Keep stock details on the Dashboard branch, sales comparisons within the chosen locations and period, and cost details within the existing cost permission. |
+| C10g | On All Shops and Live Business Board, compare current stock only for selected, authorized locations in the active directory. Respect account and terminal restrictions and inventory and cost visibility. Keep the sales period separate from current stock. Changing the display must never switch the operating branch. |
+| C10h | Let all three Home views fill the available page width and height without an outer border or width cap. Keep the controls aligned with the card and graph rows as the sidebar or screen size changes. |
 | C11 | Cluster/report totals include only authorized contributing branches and the requested period. Preserve existing financial definitions, currency/time semantics and receipt identities; never double-count transfers, deposits or the same sale. Protect costs and expose incomplete coverage. Consolidation does not merge underlying histories. |
 | C12 | Catalogue/settings inheritance does not make branch sales, payments, shifts, staff credentials or private data cluster-wide. Each sync relation keeps its declared direction, field ownership and branch/cluster/global/private projection. Replica contents confer no person-session access. |
 | C13 | Changing a branch's cluster requires authorized location management, validation, save/read-back and an audit. Re-evaluate catalogue, settings, caches and eligible sync scope without relabeling historical transactions or pending work. Any ownership migration or catalogue merge is separate reviewed work. |

@@ -1,4 +1,4 @@
-import { ShopComparisonCharts, TradingGraphControls } from "@/platforms/web/components/pos/ShopComparisonCharts";
+import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
 import { useChartTransition } from "@/lib/use-chart-transition";
 import { TradingTooltip, ChartPlotStage, TradingChartCard } from "@/platforms/web/components/pos/TradingChartLayout";
 import { comparisonSalesDays, comparisonSalesHours } from "@/lib/shop-comparison";
@@ -7,6 +7,7 @@ import { pageDataScope } from "@/lib/page-data-cache";
 import { receiptAdjustmentLabel } from "@/lib/report-display";
 import {useSponsorshipTotals} from "@/lib/use-sponsorship-totals";
 import { CashierBillList } from "@/platforms/web/components/pos/CashierBillList";
+import { useHomeFilters } from "@/platforms/web/components/pos/use-home-filters";
 import { HomeShortcuts } from "@/platforms/web/components/pos/HomeShortcuts";
 import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { createFileRoute } from "@tanstack/react-router";
@@ -18,7 +19,12 @@ import { terminalRuntimePlatform } from "@/core/activation/terminal-platform";
 import { FinancialBreakdown, FinancialInfoTip, GrossProfitInfo, SalesTotalInfo } from "@/platforms/web/components/pos/FinancialInfo";
 import { salesReconciliation } from "@/lib/sales-reconciliation";
 import { InventorySummaryCards } from "@/platforms/web/components/pos/InventorySummaryCards";
-import { SummaryCardRail } from "@/platforms/web/components/pos/SummaryCardRail";
+import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
+import { periodLabel } from "@/lib/home-trading";
+import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
+import { HomeCardBreakdown } from "@/platforms/web/components/pos/HomeCardBreakdown";
+import { HomeCards } from "@/platforms/web/components/pos/HomeCards";
+import { positiveHomeAmount as hasMoney, fullDays, wholeDays, withinPeriod } from "@/lib/home-trading";
 import {
   Bar,
   BarChart,
@@ -32,7 +38,6 @@ import {
 import { AlertTriangle } from "lucide-react";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import {
   Table,
@@ -50,7 +55,7 @@ import { effectiveTimeZone, formatTime, posDayKey, shiftCalendarDay } from "@/li
 import { defaultReviewThresholds } from "@/lib/pos-seed";
 import { sameBranchId } from "@/lib/branch-id";
 import { cashierReviewTotals, hasSplitPayments } from "@/lib/cashier-review";
-import { inventoryMetrics } from "@/lib/inventory-metrics";
+import { inventoryMetrics, onHandUnitCost } from "@/lib/inventory-metrics";
 import { useAuth } from "@/lib/pos-auth";
 import { useVisibility } from "@/lib/ui-visibility";
 import { DisplayElement } from "@/components/shared/DisplayElement";
@@ -76,9 +81,6 @@ export const Route = createFileRoute("/dashboard")({
   component: Dashboard,
 });
 
-const chartDay = (value: string, fallback: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : fallback;
-const hasMoney = (value: number) => Number.isFinite(value) && Math.abs(value) >= 0.005;
-
 function Dashboard() {
   const { state, currentStore, ready: inventoryReady, loadPhase } = usePos();
   const { ready: authReady, can, canSwitchStores, terminalStoreId, user } = useAuth();
@@ -89,13 +91,12 @@ function Dashboard() {
   const thresholds = defaultReviewThresholds;
 
   const [today, setToday] = useState(() => posDayKey());
-  const [revenuePeriod, setRevenuePeriod] = useState<"1" | "7" | "14" | "15" | "20" | "30" | "90" | "month" | "custom">("14");
-  const [chartGrouping, setChartGrouping] = useState<"daily" | "monthly">("daily");
-  const [chartKind, setChartKind] = useState<"line" | "bar">("line");
+  const {selectedPeriod,setPeriod,controls,switchTab}=useHomeFilters("/dashboard",currentStore.id);
+  const period=useMemo(()=>selectedPeriod??fullDays(shiftCalendarDay(today,-29),today),[today,selectedPeriod]);
+  const {from:revenueFrom,to:revenueTo}=period;
+  const {grouping:chartGrouping,kind:chartKind}=controls;
   const [drawerColumnsTarget, setDrawerColumnsTarget] = useState<HTMLElement | null>(null);
   const [splitColumnsTarget, setSplitColumnsTarget] = useState<HTMLElement | null>(null);
-  const [customFrom, setCustomFrom] = useState(() => shiftCalendarDay(posDayKey(), -13));
-  const [customTo, setCustomTo] = useState(() => posDayKey());
   useEffect(() => {
     const refresh = () => setToday(posDayKey());
     const timer = window.setInterval(refresh, 30_000);
@@ -107,28 +108,15 @@ function Dashboard() {
   const dashboardStore = reportStores[0];
   const scopeLabel = dashboardStore?.name || "Selected branch unavailable";
   const cloudHome = terminalRuntimePlatform() === "web";
-  const revenueFrom = useMemo(() => {
-    if (revenuePeriod === "custom") {
-      const from = chartDay(customFrom, today);
-      const to = chartDay(customTo, today);
-      return from <= to ? from : to;
-    }
-    if (revenuePeriod === "month") return `${today.slice(0, 7)}-01`;
-    return shiftCalendarDay(today, 1 - Number(revenuePeriod));
-  }, [revenuePeriod, customFrom, customTo, today]);
-  const revenueTo = revenuePeriod === "custom"
-    ? (chartDay(customFrom, today) <= chartDay(customTo, today)
-        ? chartDay(customTo, today) : chartDay(customFrom, today))
-    : today;
-  // Today's cards still need today's sales when the selected graph range is
-  // entirely historical. Extend only the read window, not the graph buckets.
-  const readFrom = revenueFrom < today ? revenueFrom : today;
-  const readTo = revenueTo > today ? revenueTo : today;
-  // The report reader scans a generous UTC boundary and filters exact business
-  // days. Date-only keys must never pass through the viewing device's timezone.
-  const { sales, loading: reportLoading, error: reportError } = useReportSales(state.sales, storeIds, readFrom, readTo, storeIds.length > 0, cloudHome ? "cloud" : "auto");
+  const separateToday = revenueTo < today || revenueFrom > today;
+  const periodReport = useReportSales(state.sales,storeIds,revenueFrom,revenueTo,storeIds.length>0,cloudHome?"cloud":"auto");
+  const dayReport = useReportSales(state.sales,storeIds,today,today,separateToday && storeIds.length>0,cloudHome?"cloud":"auto");
+  const {sales, loading:reportLoading,error:reportError}=separateToday?dayReport:periodReport;
   const includeSponsorship=state.settings.integrations.includeSponsorshipInDailySales===true;
-  const sponsorship=useSponsorshipTotals(storeIds,readFrom,readTo,includeSponsorship);
+  const chartSponsorship=includeSponsorship && wholeDays(period);
+  const chartSponsors=useSponsorshipTotals(storeIds,revenueFrom,revenueTo,chartSponsorship);
+  const daySponsors=useSponsorshipTotals(storeIds,today,today,includeSponsorship&&(separateToday||!chartSponsorship));
+  const sponsorship=separateToday||!chartSponsorship?daySponsors:chartSponsors;
   const todaySponsorship = useMemo(() => sponsorship.rows.filter(row => row.day === today).reduce((sum, row) => sum + Number(row.value), 0), [sponsorship.rows, today]);
   const todaySales = useMemo(() => sales.filter((s) => posDayKey(s.createdAt) === today), [sales, today]);
   const live = useMemo(() => todaySales.filter((s) => !s.refunded), [todaySales]);
@@ -140,27 +128,30 @@ function Dashboard() {
   const margin = profit.marginPct;
   const refunds = useMemo(() => todaySales.filter((s) => s.refunded), [todaySales]);
   const catalogueVisible = useMemo(() => createCatalogueVisibility(state.settings, state.stores, state.transfers), [state.settings, state.stores, state.transfers]);
-  const stock = useMemo(
-    () => inventoryMetrics(dashboardStore ? state.products.filter(product => catalogueVisible(product, dashboardStore.id)) : [], dashboardStore?.id ?? ""),
-    [state.products, catalogueVisible, dashboardStore],
-  );
+  const {stock,unitValue} = useMemo(() => {
+    const products = dashboardStore ? state.products.filter(product => catalogueVisible(product, dashboardStore.id)) : [];
+    const branch=dashboardStore?.id ?? "";
+    const stock=inventoryMetrics(products,branch);
+    if(!showStockValue || !branch) return {stock,unitValue:undefined};
+    return {stock,unitValue:onHandUnitCost(products,branch,state.settings.integrations?.totalUnitCost)};
+  },[state.products,state.settings.integrations?.totalUnitCost,catalogueVisible,dashboardStore,showStockValue]);
 
-  const chartSales = useMemo(() => sales.filter(sale => {
+  const chartSales = useMemo(() => withinPeriod(periodReport.sales,period).filter(sale => {
     const day = posDayKey(sale.createdAt);
     return !sale.refunded && day >= revenueFrom && day <= revenueTo;
-  }), [sales, revenueFrom, revenueTo]);
+  }), [periodReport.sales, period, revenueFrom, revenueTo]);
   const chartProfit = useMemo(() => profitOf(chartSales, state.products), [chartSales, state.products]);
   const chartDays = useMemo(() => comparisonSalesDays(chartSales, state.products), [chartSales, state.products]);
   const chartHours = useMemo(() => comparisonSalesHours(chartSales, state.products), [chartSales, state.products]);
 
   const chartScope = authReady && user && storeIds.length > 0
-    ? JSON.stringify([pageDataScope(user), storeIds, revenueFrom, revenueTo, effectiveTimeZone(), showCostMargin, includeSponsorship]) : null;
-  const chartData = useMemo(()=>({days:chartDays,hours:chartHours,profit:chartProfit,dailySales:chartSales,sponsorshipRows:sponsorship.rows,range:{from:revenueFrom,to:revenueTo}}),[chartDays,chartHours,chartProfit,chartSales,sponsorship.rows,revenueFrom,revenueTo]);
+    ? JSON.stringify([pageDataScope(user), storeIds, period, effectiveTimeZone(), showCostMargin, includeSponsorship]) : null;
+  const chartData = useMemo(()=>({days:chartDays,hours:chartHours,profit:chartProfit,dailySales:chartSales,sponsorshipRows:chartSponsors.rows,range:{from:revenueFrom,to:revenueTo}}),[chartDays,chartHours,chartProfit,chartSales,chartSponsors.rows,revenueFrom,revenueTo]);
   const confirmedCharts = useConfirmedPresentation(chartScope,chartData,
-    !reportLoading && !reportError && inventoryReady && (!includeSponsorship || (!sponsorship.loading && !sponsorship.error)));
-  const chartAuthority=authReady&&user&&storeIds.length>0?JSON.stringify([pageDataScope(user),storeIds,effectiveTimeZone(),showCostMargin,includeSponsorship]):null;
+    !periodReport.loading && !periodReport.error && inventoryReady && (!chartSponsorship || (!chartSponsors.loading && !chartSponsors.error)));
+  const chartAuthority=authReady&&user&&storeIds.length>0?JSON.stringify([pageDataScope(user),storeIds,effectiveTimeZone(),showCostMargin,chartSponsorship,period.start,period.end]):null;
   const chartFrame=useConfirmedPresentation(chartAuthority,confirmedCharts,!!confirmedCharts);
-  const firstPlot=useMemo(()=>chartFrame?({key:JSON.stringify([chartFrame.range,chartGrouping,chartKind]),value:{daily:dashboardDailyTrading(chartFrame.dailySales,chartFrame.sponsorshipRows,chartFrame.range.from,chartFrame.range.to,includeSponsorship,chartGrouping),kind:chartKind,range:chartFrame.range}}):null,[chartFrame,chartGrouping,chartKind,includeSponsorship]);
+  const firstPlot=useMemo(()=>chartFrame?({key:JSON.stringify([chartFrame.range,chartGrouping,chartKind]),value:{daily:dashboardDailyTrading(chartFrame.dailySales,chartFrame.sponsorshipRows,chartFrame.range.from,chartFrame.range.to,chartSponsorship,chartGrouping),kind:chartKind,range:chartFrame.range}}):null,[chartFrame,chartGrouping,chartKind,chartSponsorship]);
   const firstPlotSnapshot=useMemo(()=>firstPlot?{...firstPlot,signature:JSON.stringify(firstPlot.value)}:null,[firstPlot]);
   const firstTransition=useChartTransition(chartAuthority,JSON.stringify([{from:revenueFrom,to:revenueTo},chartGrouping,chartKind]),firstPlotSnapshot);
   const graphDaily=firstTransition.data?.daily??firstPlot?.value.daily??[];
@@ -201,16 +192,24 @@ function Dashboard() {
   // Drawer events are actual locally saved events, not a paged sales read.
   const confirmedDrawer = useConfirmedPresentation(activityScope, todayDrawer, inventoryReady);
   const flagged = confirmedActivity?.cashiers.filter((c) => c.flags.length) ?? [];
+  const refundAmount = money(refunds.reduce((sum, sale) => sum + Math.abs(sale.total), 0));
   const summaryCards = [
     includeSponsorship && !sponsorship.loading && !sponsorship.error && hasMoney(todaySponsorship) && hasMoney(revenue + todaySponsorship) && <Kpi key="daily-value" label="Sales value with sponsorship · not collections" value={money(revenue + todaySponsorship)} highlight info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} sponsorshipValue={todaySponsorship} />} />,
     includeSponsorship && !sponsorship.loading && !sponsorship.error && hasMoney(todaySponsorship) && <Kpi key="sponsorship" label="Sponsorship value included" value={money(todaySponsorship)} info={<FinancialBreakdown rows={[["Sponsorship value", money(todaySponsorship)]]}><p>Included under the saved daily-sales policy. Stock value is separate from customer payments.</p></FinancialBreakdown>} />,
-    hasMoney(revenue) && <Kpi key="collected" label="Sales collected today" value={money(revenue)} highlight info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} />} />,
-    hasMoney(profit.revenue) && <Kpi key="net" label="Net sales before receipt adjustments (ex tax)" value={money(profit.revenue)} info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} />} />,
-    showCostMargin && hasMoney(profit.cogs) && <Kpi key="cogs" label="Total COGS" value={money(profit.cogs)} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} />} />,
-    showCostMargin && Math.abs(margin) >= 0.05 && <Kpi key="margin" label="Gross margin" value={`${margin.toFixed(1)}%`} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} marginPct={margin} />} />,
-    live.length !== 0 && <Kpi key="bills" label="Bills" value={String(live.length)} />,
-    refunds.length !== 0 && <Kpi key="refunds" label="Refunds" value={`${refunds.length} · ${money(refunds.reduce((a, s) => a + Math.abs(s.total), 0))}`} />,
-    todayDrawer.length !== 0 && <Kpi key="drawer" label="No-sale drawer opens" value={String(todayDrawer.length)} />,
+    hasMoney(revenue) && <Kpi key="collected" label="Sales collected today" value={money(revenue)} hint={"Today · " + new Date(today + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })} highlight info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} />} />,
+    live.length !== 0 && <Kpi key="bills" label="Bills" hint={"Avg. bill "+money(revenue/live.length)} value={<HomeBills sales={live} label={today} inline trigger={String(live.length)}/>} />,
+    hasMoney(profit.revenue) && <Kpi key="net" label="Net sales before receipt adjustments (ex tax)" hint="Before tax & rounding" value={money(profit.revenue)} info={can("can_view_sales_reports") && <SalesTotalInfo totals={todayTotals} adjustmentLabel={receiptAdjustmentLabel(live)} />} />,
+    showCostMargin && Number.isFinite(margin) && margin >= 0.05 && <Kpi key="margin" label="Gross margin" hint={"Gross profit "+money(profit.profit)} value={`${margin.toFixed(1)}%`} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} marginPct={margin} />} />,
+    showCostMargin && hasMoney(profit.cogs) && <Kpi key="cogs" label="Total COGS" hint={profit.revenue > 0 ? (profit.cogs / profit.revenue * 100).toFixed(1) + "% of net sales" : undefined} value={money(profit.cogs)} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} />} />,
+    showCostMargin && hasMoney(profit.profit) && <Kpi key="profit" label="Gross profit today" value={money(profit.profit)} info={<GrossProfitInfo revenue={profit.revenue} cost={profit.cogs} profit={profit.profit} />} />,
+    refunds.length !== 0 && <Kpi key="refunds" label="Refunds" value={`${refunds.length} · ${refundAmount}`}
+      info={<FinancialBreakdown rows={[["Sale date", today], ["Refunded bills", String(refunds.length)], ["Bill totals", refundAmount]]}>
+        <p>These bills are excluded from sales collected.</p>
+      </FinancialBreakdown>} />,
+    todayDrawer.length !== 0 && <Kpi key="drawer" label="No-sale drawer opens" value={String(todayDrawer.length)}
+      info={<FinancialBreakdown rows={[["Date", today], ["Drawer opens without a sale", String(todayDrawer.length)]]}>
+        <p>These events add no sales or receipts.</p>
+      </FinancialBreakdown>} />,
   ].filter(Boolean);
   const confirmedCards = useConfirmedPresentation(
     authReady && user && storeIds.length > 0 ? JSON.stringify([pageDataScope(user), storeIds, today, effectiveTimeZone(), includeSponsorship]) : null,
@@ -219,16 +218,11 @@ function Dashboard() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
-        <header className="min-w-0 space-y-2">
-          <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
-            <h1 className="min-w-0 text-2xl font-semibold">Live dashboard · {scopeLabel}</h1>
-            <HomeShortcuts />
-          </div>
-          <p className="text-sm text-muted-foreground page-description">
-            Today&apos;s revenue, margin, peak trading hours and behaviour flags.
-          </p>
-        </header>
+      <div className="pos-page-container home-overview">
+        <HomeShortcuts page="/dashboard" onSwitch={switchTab} />
+        <div className="home-frame">
+        <div className="home-panel">
+        <h1 className="home-page-name">Live dashboard · {scopeLabel}</h1>
 
 
         {reportError && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Report incomplete: {reportError}</p>}
@@ -237,65 +231,49 @@ function Dashboard() {
         {reportLoading && <p role="status" className="text-sm text-muted-foreground">Loading the complete sales history for these shops…</p>}
         {includeSponsorship && sponsorship.loading && <p role="status" className="text-sm text-muted-foreground">Sponsorship values are loading; the combined summary is not complete yet.</p>}
         {includeSponsorship && sponsorship.error && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Sponsorship totals could not be loaded. Sales collections remain separate.</p>}
-        <DisplayElement name="dashboard.revenueSummary">{confirmedCards && (confirmedCards.length ? <SummaryCardRail label="Revenue summary">
+        <DisplayElement name="dashboard.revenueSummary">{!!confirmedCards?.length && <HomeCards label="Revenue summary" key={JSON.stringify([pageDataScope(user),storeIds,today])}
+          detail={title=>!reportLoading&&!reportError&&(title==="Sales collected today"||title==="Bills") ?
+            <HomeCardBreakdown sales={live} period={today}/> : null}>
           {confirmedCards}
-        </SummaryCardRail> : <p role="status" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">No trading totals to show today.</p>)}</DisplayElement>
+        </HomeCards>}</DisplayElement>
 
-        <DisplayElement name="dashboard.inventorySummary"><section className="rounded-lg border border-border bg-card p-4">
-          <div className="mb-3">
-            <h2 className="text-sm font-semibold">Inventory position · {scopeLabel}</h2>
-            <p className="text-xs text-muted-foreground">
-              Current active catalogue and on-hand value at this branch.
-            </p>
-          </div>
-          <InventorySummaryCards metrics={stock} ready={inventoryReady && !!dashboardStore} loadPhase={loadPhase} showStockValue={showStockValue} showPotentialProfit />
-        </section></DisplayElement>
+
+        <DisplayElement name="dashboard.inventorySummary">
+          <InventorySummaryCards key={JSON.stringify([pageDataScope(user),storeIds])} homeLabel={"Stock · "+scopeLabel} metrics={stock} ready={inventoryReady && !!dashboardStore} loadPhase={loadPhase} showStockValue={showStockValue} totalUnitCostValue={unitValue} showPotentialProfit />
+        </DisplayElement>
 
         <DisplayElement name="dashboard.tradingGraphs"><section aria-label="Live dashboard graphs" className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1"><h2 className="text-sm font-semibold">Trending graphs</h2>
-              <span className="text-xs text-muted-foreground">{revenueFrom} to {revenueTo}</span></div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select aria-label="Trading graphs period" value={revenuePeriod}
-                  onChange={(event) => setRevenuePeriod(event.target.value as typeof revenuePeriod)}
-                  className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
-                  <option value="1">Today</option>
-                  <option value="7">7 days</option>
-                  <option value="15">15 days</option>
-                  <option value="20">20 days</option>
-                  <option value="14">14 days</option>
-                  <option value="30">30 days</option>
-                  <option value="90">90 days</option>
-                  <option value="month">This month</option>
-                  <option value="custom">Custom dates</option>
-                </select>
-                <TradingGraphControls grouping={chartGrouping} kind={chartKind} onGroupingChange={setChartGrouping} onKindChange={setChartKind} />
-                {revenuePeriod === "custom" && <>
-                  <Input aria-label="Graphs from date" type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} className="h-8 w-36 text-xs" />
-                  <Input aria-label="Graphs to date" type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} className="h-8 w-36 text-xs" />
-                </>}
-              </div>
-          </div>
-          {!confirmedCharts && <p role="status" className="mb-3 text-sm text-muted-foreground">{reportError ? "Graphs could not be refreshed for these dates." : "Loading graphs for the selected dates…"}</p>}
-          {chartFrame && <ShopComparisonCharts rows={chartFrame.days} directory={state.stores}
-            selectedIds={storeIds} childrenFirst showToolbar={false} controls={{grouping:chartGrouping,kind:chartKind,onGroupingChange:setChartGrouping,onKindChange:setChartKind}} showProfit={showCostMargin} scopeLabel={scopeLabel} range={chartFrame.range} requestedRange={{from:revenueFrom,to:revenueTo}}
+          <h2 className="sr-only">Trading performance</h2>
+          <HomePeriod today={today} value={period} onChange={setPeriod}/>
+          {includeSponsorship && !wholeDays(period) && <p className="mb-2 text-xs text-muted-foreground">Sponsorship is reported by full day. These times show collections only.</p>}
+          {periodReport.error && periodReport.error !== reportError && <p role="alert" className="text-sm text-destructive">{periodReport.error}</p>}
+          {chartSponsorship && chartSponsors.error && <p role="alert">Sponsorship report unavailable.</p>}
+          {!confirmedCharts && <p role="status" className="mb-3 text-sm text-muted-foreground">{periodReport.error || chartSponsors.error ? "Graphs could not be refreshed for these dates." : "Loading graphs for the selected dates…"}</p>}
+          {chartFrame && <ShopComparisonCharts rows={chartFrame.days} directory={reportStores} collections={chartFrame.dailySales}
+            home={{period,stores:reportStores,receipts:confirmedCharts?.dailySales}}
+            selectedIds={storeIds} childrenFirst showToolbar={false} controls={controls} showProfit={showCostMargin} scopeLabel={scopeLabel} range={chartFrame.range} requestedRange={{from:revenueFrom,to:revenueTo}}
             transactionHours={chartFrame.hours} profitHours={chartFrame.hours}
-            financialRows={graphFinancial}>
-            {graphDaily.some(row => Math.abs(row.total) >= 0.005) && <TradingChartCard
-              title={includeSponsorship ? "Sales value including sponsorship" : "Sales collected"}
-              description={includeSponsorship ? "Sponsorship is product value, not money collected." : "Final collected bill totals for the selected dates."}>
+            financialRows={graphFinancial}
+            billAction={confirmedCharts && <HomeBills sales={confirmedCharts.dailySales} label={periodLabel(period)}/>}>
+            {chartSponsorship && graphDaily.some(row => Math.abs(row.total) >= 0.005) && <TradingChartCard
+              title={chartSponsorship ? "Sales value including sponsorship" : "Sales collected"}
+              description={chartSponsorship ? "Sponsorship is product value, not money collected." : "Final collected bill totals for the selected dates."}>
               <ChartPlotStage phase={firstTransition.phase} stamp={firstTransition.stamp} previousLabel={firstTransition.data?`${firstTransition.data.range.from} to ${firstTransition.data.range.to}`:undefined}><ResponsiveContainer width="100%" height="100%">{firstKind === "bar" ? <BarChart data={graphDaily}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" /><XAxis dataKey="day" fontSize={11} />
-                <YAxis fontSize={11} /><TradingTooltip /><Bar dataKey="total" name={includeSponsorship ? "Sales value" : "Sales collected"} fill="var(--primary)" radius={4} isAnimationActive={false} />
+                <YAxis fontSize={11} /><TradingTooltip /><Bar dataKey="total" name={chartSponsorship ? "Sales value" : "Sales collected"} fill="var(--primary)" radius={4} isAnimationActive={false} />
               </BarChart> : <LineChart data={graphDaily}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" /><XAxis dataKey="day" fontSize={11} />
                 <YAxis fontSize={11} /><TradingTooltip /><Line strokeLinecap="round" strokeLinejoin="round" type="monotone" dataKey="total"
-                  name={includeSponsorship ? "Sales value" : "Sales collected"} stroke="var(--primary)" strokeWidth={2.5} dot={graphDaily.length === 1 ? {r:3} : false} isAnimationActive={false} />
+                  name={chartSponsorship ? "Sales value" : "Sales collected"} stroke="var(--primary)" strokeWidth={2.5} dot={graphDaily.length === 1 ? {r:3} : false} isAnimationActive={false} />
               </LineChart>}</ResponsiveContainer></ChartPlotStage>
             </TradingChartCard>}
           </ShopComparisonCharts>}
         </section></DisplayElement>
 
+        {((visible("dashboard.cashierReview") && !!confirmedActivity?.cashiers.length) ||
+          (visible("dashboard.drawerHistory") && !!confirmedDrawer?.length) ||
+          (visible("dashboard.splitPayments") && !!confirmedActivity?.splitSales.length)) && (
+          <details className="hg-more"><summary>Today’s activity</summary>
         <DisplayElement name="dashboard.cashierReview">{confirmedActivity && confirmedActivity.cashiers.length > 0 && <section className="rounded-lg border border-border bg-card motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300">
           <div className="flex items-center gap-2 px-5 py-3">
             <AlertTriangle className="size-4 text-warning" />
@@ -336,7 +314,6 @@ function Dashboard() {
             ))}
           </div>
         </section>}</DisplayElement>
-
         <DisplayElement name="dashboard.drawerHistory">{confirmedDrawer && confirmedDrawer.length > 0 && <section className="rounded-lg border border-border bg-card motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300">
           <div className="flex items-center justify-between gap-2 px-5 py-3"><h2 className="min-w-0 flex-1 text-sm font-semibold">Cash drawer opens without a sale</h2><div ref={setDrawerColumnsTarget} className="ml-auto flex shrink-0 items-center justify-end" /></div>
           <Separator />
@@ -392,6 +369,12 @@ function Dashboard() {
             </TableBody>
           </Table>
         </section>}</DisplayElement>
+          </details>
+        )}
+
+
+        </div>
+        </div>
       </div>
     </AppShell>
   );
@@ -400,12 +383,14 @@ function Dashboard() {
 function Kpi({
   label,
   value,
+  hint,
   highlight,
   danger,
   info,
 }: {
   label: string;
   value: ReactNode;
+  hint?:string;
   highlight?: boolean;
   danger?: boolean;
   info?: ReactNode;
@@ -413,7 +398,12 @@ function Kpi({
   return (
     <div className="summary-card flex h-full min-h-24 min-w-0 snap-start flex-col rounded-lg border border-border bg-card px-4 py-3">
       <div className="flex min-h-10 items-start justify-between gap-1">
-        <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
+        <p className="text-[11px] uppercase tracking-wide text-muted-foreground" title={label}>{
+          label === "Net sales before receipt adjustments (ex tax)" ? "Net sales" :
+          label === "Sales collected today" ? "Sales collected" :
+          label === "Gross profit today" ? "Gross profit" :
+          label === "Total COGS" ? "Cost of goods sold" : label
+        }</p>
         {info && <FinancialInfoTip label={label}>{info}</FinancialInfoTip>}
       </div>
       <p
@@ -421,6 +411,7 @@ function Kpi({
       >
         {value}
       </p>
+      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }

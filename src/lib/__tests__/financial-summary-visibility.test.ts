@@ -9,11 +9,18 @@ vi.mock("@/lib/pos-auth", () => ({ useAuth: () => ({
 }) }));
 vi.mock("@/lib/pos-store", () => ({
   money: (value: number) => value.toFixed(2),
-  usePos: () => ({ allStores: [{ id: "a", code: "A", name: "Shop A" }], currentStore: { id: "a" } }),
+  usePos: () => ({ allStores: [{ id: "a", code: "A", name: "Shop A" }], currentStore: { id: "a" }, state: { sales: [] }, ready: true }),
+}));
+vi.mock("@/lib/ui-visibility", () => ({ useVisibility: () => ({ visibleRoute: () => true }) }));
+vi.mock("@/lib/use-report-sales", () => ({
+  useReportSales: (_seed: unknown, _ids: string[], _from: string, _to: string, enabled: boolean) => {
+    expect(enabled).toBe(false);
+    return { sales: [], loading: false, error: "" };
+  },
 }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: (options: unknown) => {
   fixture.queries(options);
-  return { data: { storeNames: {}, storeDays: [], itemDays: [] }, isLoading: fixture.loading, isFetching: fixture.loading, isError: fixture.error, error: new Error("Read failed"), refetch: vi.fn() };
+  return { data: { storeNames: {}, bills: [], storeDays: [], itemDays: [] }, isLoading: fixture.loading, isFetching: fixture.loading, isError: fixture.error, error: new Error("Read failed"), refetch: vi.fn() };
 } }));
 vi.mock("@tanstack/react-router", () => ({ createFileRoute: () => (options: unknown) => ({ options }) }));
 vi.mock("@/lib/page-data-cache", () => ({ PAGE_DATA_CACHE: {}, pageDataScope: () => [] }));
@@ -73,19 +80,20 @@ describe("financial summary visibility", () => {
     expect(html).not.toContain("Less cost of goods sold");
   });
 
-  it("hides loaded zero cards with an explanatory empty summary", () => {
+  it("omits zero trading cards and empty messages", () => {
     fixture.revenue = 0; fixture.cost = 0; fixture.bills = 0; fixture.given = 0;
     const html = render();
-    expect(html).toContain("No financial totals to show");
+    expect(html).not.toContain("No financial totals");
+    expect(html).not.toContain("No sales in this range");
     expect(html).not.toContain("<article");
   });
 
-  it("preserves negative money and reveals the same cards as values change", () => {
+  it("suppresses negative amounts on the summary without hiding a positive bill count", () => {
     fixture.revenue = -20; fixture.cost = 0; fixture.given = 0; fixture.costs = true;
     const html = render();
-    expect(html).toContain("<p>Net revenue before adjustments</p>");
-    expect(html).toContain("<p>Gross profit</p>");
-    expect(html).toContain("-20.00");
+    expect(html).not.toContain("<p>Net sales</p>");
+    expect(html).not.toContain("<p>Gross profit</p>");
+    expect(html).toContain("<p>Bills</p>");
     expect(html).not.toContain("<p>Given away</p>");
     expect(html).not.toContain("No financial totals");
   });
@@ -97,7 +105,7 @@ describe("financial summary visibility", () => {
     const html = render();
     expect(html).toContain("<p>Bills</p>");
     expect(html.match(/<article/g)).toHaveLength(1);
-    expect(html).not.toContain("<p>Net revenue before adjustments</p>");
+    expect(html).not.toContain("<p>Net sales</p>");
   });
 
   it("keeps loading and error states distinct from a loaded all-zero summary", () => {

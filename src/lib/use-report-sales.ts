@@ -1,6 +1,6 @@
 import { subscribeBackgroundRefresh } from "./background-refresh";
 import { subscribeSalesChange } from "./sync-engine";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { PAGE_DATA_CACHE, pageDataScope } from "./page-data-cache";
 import { loadSalesPage, rowToSale } from "@/core/api/pos-db";
@@ -44,7 +44,7 @@ export function useReportSales(
   to: string,
   enabled = true,
   source: "auto" | "cloud" = "auto",
-): { sales: Sale[]; loading: boolean; refreshing: boolean; error: string } {
+): { sales: Sale[]; loading: boolean; refreshing: boolean; error: string; refresh: () => void } {
   const { ready, user } = useAuth();
   const queryClient = useQueryClient();
   enabled = enabled && ready && Boolean(user);
@@ -66,13 +66,14 @@ export function useReportSales(
   const [revision, setRevision] = useState(0);
   const completedRevision = useRef(0);
   const refreshState = useRef({ running: false, queued: false });
+  const refresh = useCallback(() => {
+    if (!enabled) return;
+    if (refreshState.current.running) refreshState.current.queued = true;
+    else setRevision(value => value + 1);
+  }, [enabled]);
   useEffect(() => {
     if (!enabled) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = () => {
-      if (refreshState.current.running) refreshState.current.queued = true;
-      else setRevision(value => value + 1);
-    };
     const scopedStores = new Set(storeKey ? storeKey.split("|") : []);
     const off = subscribeSalesChange((change) => {
       // A sale in another branch cannot change this report. Management's
@@ -92,7 +93,7 @@ export function useReportSales(
       if (timer) clearTimeout(timer);
       offCatchup();
     };
-  }, [enabled, storeKey, offlineRead]);
+  }, [enabled, storeKey, offlineRead, refresh]);
   const rangeKey = JSON.stringify([pageDataScope(user), storeKey, from, to, reportZone, source, managementReplica]);
   const cachedRows = enabled ? queryClient.getQueryData<Sale[]>(["report-sales", rangeKey]) : undefined;
   const [loaded, setLoaded] = useState<{ key: string; rows: Sale[] } | null>(cachedRows ? { key: rangeKey, rows: cachedRows } : null);
@@ -199,5 +200,5 @@ export function useReportSales(
   // own error, while a confirmed cached scope remains usable during refresh.
   const loading = currentRead?.loading ?? !sameScope;
   const error = currentRead?.error ?? "";
-  return { sales: enabled ? sales : [], loading: enabled && loading && !sameScope, refreshing: enabled && loading && sameScope, error: enabled ? error : "" };
+  return { refresh, sales: enabled ? sales : [], loading: enabled && loading && !sameScope, refreshing: enabled && loading && sameScope, error: enabled ? error : "" };
 }

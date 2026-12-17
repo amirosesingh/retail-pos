@@ -221,6 +221,29 @@ async function exercise(browser, assets, width, height) {
     await expect(rows.first()).toContainText("Trail runner");
     await expect(page.locator(".inv-tabs")).toContainText("2,292");
     await fits();
+    const row = await page.locator(".inventory-overview").evaluate((rail) => ({
+      tops: [...rail.children].map((card) => card.offsetTop),
+      overflow: rail.scrollWidth > rail.clientWidth,
+      layout: getComputedStyle(rail).overflowX,
+      scrollbar: getComputedStyle(rail).scrollbarWidth,
+      indicator: !rail.parentElement.querySelector(".pos-swipe-track").hidden,
+    }));
+    assert.equal(new Set(row.tops).size, 1, "Summary cards share one row");
+    assert.equal(row.layout, "auto");
+    assert.equal(row.scrollbar, "none");
+    assert.equal(row.indicator, row.overflow);
+    assert.equal(row.overflow, width < 920);
+    if (row.overflow) {
+      const rail = page.locator(".inventory-overview");
+      const box = await rail.boundingBox();
+      await page.mouse.move(box.x + box.width - 24, box.y + 28);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 18, box.y + 28, {steps: 12});
+      await page.mouse.up();
+      await expect.poll(() => rail.evaluate(node => node.scrollLeft)).toBeGreaterThan(40);
+      await rail.evaluate(node => node.scrollTo({left:0,behavior:"instant"}));
+      await expect(rows).toHaveCount(25);
+    }
     await snap("home");
     if (width < 920) await button("Hide summary").tap();
     else await click("Hide summary");

@@ -1,3 +1,103 @@
+## 17 December 2026 — Full-page Home
+
+The owner chose the full-page preview. Remove the outer frame and width
+limit on the three Home views. Size the gutters against the space left by
+the sidebar. Keep the existing application navigation and rounded cards
+and charts. Preview controls and sample records stay outside the app.
+
+## 17 December 2026 — Home across screen sizes
+
+Use the available width of the Home panel to size the cards, including on
+desktop with the sidebar open. Keep the default preview colors local to
+Home and respect the selected palette. Keep sales, stock and chart controls
+above secondary detail. The Dashboard's stock row belongs to the current
+branch. On All Shops and Live Business Board, Stock compares the authorized
+shops in the selected scope using today's inventory. Selecting a past sales
+period does not turn these quantities into a historical stock report.
+
+## 15 December 2026 — Home card details
+
+Keep the Dashboard on today's sales and the current branch's stock.
+All Shops shows period totals, clusters when applicable and shop cards.
+The Business Board shows business totals and revenue share. Reuse the
+same card controls. Stock details use only the displayed branch metrics
+and permitted valuation rows. Preserve separate Inventory actions.
+
+## 15 December 2026 — Positive Home sales cards
+
+Show a summary card when its value is positive at display precision.
+Keep empty trading sections silent and animate new cards on arrival.
+Positive bill counts, stock and operational branch access remain independent.
+Keep signed values in graphs, reports and receipt breakdowns.
+Home tabs use stable label widths and carry the selection animation across
+route changes. Only the selected report runs.
+
+## 15 December 2026 — Inspect Home cards
+
+Keep Home cards interactive like the reviewed preview. A tap reveals
+the authorized breakdown and relevant receipt links. Dragging scrolls.
+Shop and cluster cards can narrow the management report, with a visible
+return to all permitted shops. Preserve the independent pin and info
+controls. Keep Inventory and Add missed bill unchanged.
+
+## 15 December 2026 — Home header and refresh decisions
+
+The owner wants the preview headings without repeating page names or
+explanatory paragraphs. Keep the report date, authorized location selector
+and section titles. The Board updates in the background. Omit the manual
+Refresh and Export Excel header actions. Receipt selection retains its
+permission-gated export, including time filters.
+
+## 15 December 2026 — Home movement and trading clock
+
+The owner wants the full-width tab slide, moving underline, graph movement
+and smooth cards from the reviewed local design. Keep direct Home navigation
+choices within one authorized session. Keep the operating branch fixed on
+Dashboard. New management visits start at all eligible locations.
+On Beta the unconfigured shop clock caused the hourly aggregate to use UTC
+while bill headers used device time. In that configuration the authorized
+Board can use the existing time-bounded receipt reader for all its figures.
+Never guess a timezone offset or change shop settings to reconcile reports.
+
+## 15 December 2026 — Home graph interaction parity
+
+The owner requests the functionality of the reviewed Home preview across
+Live Dashboard, All Shops and Live Business Board. #578 retained the earlier
+graph strip. Use a compact primary panel, changing readings, graph navigation,
+date and hour selection, comparison by shop or cluster and scoped bill access.
+Keep distinct side-by-side shop bars and consistent colors. Preserve report
+permissions, actual stock and payment calculations, confirmed data transitions
+and the existing supplementary reports. No live data or schema edits.
+
+## 15 December 2026 — Home comparison and Inventory cards
+
+Match the reviewed Home layout. Keep important cards above compact graphs,
+a single swipe row, hide/show, choice and pin controls. Avoid native horizontal
+scrollbars on summary cards. Retain all table columns and horizontal access.
+By default compare the full authorized multi-shop directory. Keep shop colors
+consistent across daily, monthly and hourly measures.
+Each date or hour must have one separate bar per shop. Never stack shops
+into a combined bar. Allow horizontal swiping for dense ranges. Support a temporary
+shop focus without changing totals, report scope or the underlying data.
+The Live Dashboard stays on the authorized current branch.
+
+## 15 December 2026 — DEC-57 daily missed receipt numbers
+
+The owner chose BRANCH-MB01-YYYYMMDD-0001 for late entries. The day is
+the original business date. Use a separate atomic daily sequence and retain
+the internal operation ID and old references. Keep original cashier, original
+sale date, entry timestamp and entering account distinct. Preserve normal till
+reservations and historical tax, audit, stock, tender and drawer rules.
+
+## 15 December 2026 — DEC-57 follow-up
+
+The owner wants the missed-bill action only on Bill Search & History for
+administrators. Preserve the original sale time, cashier and payment details,
+including the configured machine and only its accepted card types. The
+owner ruled out sample or manually entered card types and issuers.
+Identify the entering account from the verified session. Retain the two
+stock modes, atomic historical ledger and original DEC-57 approval boundaries.
+
 ## 30 November — Separate Stock History ledgers by branch
 
 The owner requires Operations terminals to use the ledger of their verified
@@ -36,6 +136,15 @@ automatically after every applicable check is green on the exact reviewed PR
 head. Unfinished work and unresolved checks hold the PR open. Production
 promotion, installer publication and database changes retain their separate
 approval steps.
+
+## 15 December 2026 — Home pages
+
+Use the reviewed Home layout with the live authorized directory and confirmed
+report data. Keep Dashboard on its selected branch. Default management totals
+to all permitted shops, allow clearable branch and cluster filters and local
+card pinning. Include date/time, bill inspection and export by selected hour.
+Keep summary rows touch-scrollable, graph controls at the edges and charts
+below the main information. Preserve existing financial and access rules.
 
 ## 26 November — Advanced Inventory Reports architecture
 
@@ -2512,3 +2621,10 @@ The requested release is web v1.4.94 after passing checks. The four database cha
 ### 15 December - Next native release
 
 Web v1.4.94 is live after [#569](https://github.com/amirosesingh/retail-pos/pull/569). The owner chose v1.4.95 for installer fixes and testing. Do not move the stable tag, ship the older installer tooling or publish native updates as part of preparation.
+
+### 15 December — Bill Search & History and Inventory
+
+The user now wants one period picker alongside direct shift and Today actions.
+Match the Bill Search & History menu label and preserve /receipts, its branch
+scope, search and all receipt actions. Only the Inventory summary cards may
+change, retaining access checks and all existing actions. Home is separate.
