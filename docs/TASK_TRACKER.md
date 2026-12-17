@@ -7,6 +7,14 @@ Compare the preview with phone, tablet and wide desktop builds. Check the
 deployed Beta pages with live records after required checks and merge.
 Production and installer publication remain separate.
 
+## 17 December 2026 — Live Home stock accuracy
+
+Check the three Home pages against authorized database records. Include
+archived products in branch stock counts and show their contribution to
+on-hand units and alerts. Preserve Inventory, permission checks and current
+valuation scope. Verify zero, low and negative quantities separately, along
+with real data refresh and the report date and branch filters.
+
 ## 17 December 2026 — Home layout and shop comparison
 
 Check Dashboard, All Shops and Live Business Board on Beta at phone, tablet
