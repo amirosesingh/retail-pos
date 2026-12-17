@@ -5,6 +5,27 @@ verified completion ticks. Keep recommendation work in separate PRs from
 Reports. Slow movers already exists in Retail Performance. Investigate its
 coverage and extend that view. Production ledger review is read-only.
 
+## 17 December 2026 — Reports
+
+The review hold for the Reports comparison below is superseded. Integrate
+the reviewed version through Beta, verify deployed behavior and prepare
+a scoped Production PR. Keep recommended improvements separate and mark
+them complete only with evidence. Reuse the existing slow movers view.
+The owner requested a read-only review of Production stock history.
+
+
+The owner wants complete report coverage with working data readers and
+useful information first. On Sales → Payments, keep Per Cashier above a
+payment-first table, with the receipt and date still available. Review in
+the separate local preview before promoting anything.
+
+The owner wants grouped Reports cards, Daily Sales with shift dates and times,
+and consistent Inventory-style tables with a simpler visible column chooser.
+Preserve existing report capabilities, permissions, themes and historical data.
+The preview includes a full layout pass on individual reports as well as the hub.
+Keep the previous interface available for comparison. Review the separate local
+preview before any shared Beta changes.
+
 ## 17 December 2026 — Review matching historical sales
 
 The owner wants a separate-sale checkbox if the original day, shop, total,

@@ -1,5 +1,6 @@
+import { useReportSheet } from "@/lib/use-report-sheet";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
-import { formatDate as posDisplayDate } from "@/lib/time-zone";
+import { posDayKey, formatDate as posDisplayDate } from "@/lib/time-zone";
 import { PAGE_DATA_CACHE, pageDataScope } from "@/lib/page-data-cache";
 import { useAuth } from "@/lib/pos-auth";
 import { sameBranchId } from "@/lib/branch-id";
@@ -69,6 +70,7 @@ type CashierRow = {
 };
 
 function BusinessReport() {
+  const sheet = useReportSheet();
   const { state, stores } = usePos();
   const { user, can } = useAuth();
   const showCostMargin = can('can_view_cost_margin');
@@ -76,29 +78,32 @@ function BusinessReport() {
   const [from, setFrom] = useState(init.from);
   const [to, setTo] = useState(init.to);
   const [storeId, setStoreId] = useState("all");
-  const reportStoreIds = storeId === "all" ? stores.map((store) => store.id) : [storeId];
-  const history = useReportSales(state.sales, reportStoreIds, from, to);
+  const reportStoreIds = stores.filter(store => storeId === "all" || store.id === storeId).map(store => store.id);
+  const history = useReportSales(state.sales, reportStoreIds, from, to, !!user && reportStoreIds.length > 0);
   const arrivals = useQuery({
     queryKey: ["business-report-arrivals", pageDataScope(user), storeId, reportStoreIds.slice().sort().join("|")],
     meta: { tables: ["purchase_orders", "purchase_order_items"] },
     queryFn: () =>
       loadCompleteReceivingHistory(storeId === "all" ? null : storeId, storeId === "all"),
     ...PAGE_DATA_CACHE,
+    enabled: !!user && reportStoreIds.length > 0,
     refetchOnWindowFocus: false, refetchOnReconnect: false,
   });
   const arrivedByProduct = useMemo(() => {
     const dates = new Map<string, string>();
     for (const invoice of arrivals.data ?? []) {
-      if (storeId !== "all" && invoice.storeId && !sameBranchId(invoice.storeId, storeId)) continue;
-      const arrived = invoice.entryDate || invoice.createdAt;
+      if (!invoice.storeId || !stores.some(store => sameBranchId(store.id, invoice.storeId))) continue;
+      if (storeId !== "all" && !sameBranchId(invoice.storeId, storeId)) continue;
+      const arrived = invoice.entryDate;
+      if (!arrived || !Number.isFinite(Date.parse(arrived))) continue;
       for (const line of invoice.lines) {
         if (!line.productId || !arrived) continue;
         const previous = dates.get(line.productId);
-        if (!previous || arrived > previous) dates.set(line.productId, arrived);
+        if (!previous || Date.parse(arrived) > Date.parse(previous)) dates.set(line.productId, arrived);
       }
     }
     return dates;
-  }, [arrivals.data, storeId]);
+  }, [arrivals.data, storeId, stores]);
   const [view, setView] = useState<"products" | "cashiers">("products");
 
   const sales = useMemo(
@@ -144,8 +149,9 @@ function BusinessReport() {
         map.set(l.productId, row);
       }
     }
+    const catalogue = new Map(state.products.map(product => [product.id, product]));
     const out = [...map.values()].map((r) => {
-      const product = state.products.find((p) => p.id === r.id);
+      const product = catalogue.get(r.id);
       const onHand = product
         ? storeId === "all"
           ? stores.reduce((sum, store) => sum + stockAt(product, store.id), 0)
@@ -159,11 +165,11 @@ function BusinessReport() {
         onHand,
         perDay,
         daysCover: perDay > 0 ? onHand / perDay : 0,
-        arrivalDate: arrivedByProduct.get(r.id) ?? product?.createdAt ?? null,
+        arrivalDate: arrivedByProduct.get(r.id) ?? null,
       };
     });
-    return out.sort((a, b) => b.profit - a.profit);
-  }, [sales, state.products, stores, storeId, days, arrivedByProduct]);
+    return out.sort((a, b) => showCostMargin ? b.profit - a.profit : b.revenue - a.revenue);
+  }, [sales, state.products, stores, storeId, days, arrivedByProduct, showCostMargin]);
 
   const cashiers = useMemo(() => {
     const map = new Map<string, CashierRow>();
@@ -201,44 +207,26 @@ function BusinessReport() {
 
   const exportCsv = () => {
     if (view === "products") {
-      downloadReport("retail-performance-products", [
-        [
-          "Product",
-          "Arrived",
-          "Units",
-          "Revenue",
-          "Cost",
-          "Profit",
-          "Margin %",
-          "Units/day",
-          "On hand",
-          "Days cover",
-        ],
-        ...products.map((r) => [
-          r.name,
-          r.arrivalDate ? r.arrivalDate.slice(0, 10) : "",
-          r.qty,
-          r.revenue.toFixed(2),
-          showCostMargin ? r.cost.toFixed(2) : "",
-          showCostMargin ? r.profit.toFixed(2) : "",
-          showCostMargin ? r.margin.toFixed(1) : "",
-          r.perDay.toFixed(2),
-          r.onHand,
-          r.daysCover ? r.daysCover.toFixed(1) : "",
-        ]),
-      ]);
+      downloadReport("retail-performance-products", sheet("routes/reports.business#1", products, {
+        Product: r => r.name,
+        "Latest receiving entry": r => r.arrivalDate ? posDisplayDate(new Date(r.arrivalDate)) : "Not recorded",
+        Units: r => r.qty,
+        Revenue: r => r.revenue,
+        Profit: showCostMargin && (r => r.profit),
+        Margin: showCostMargin && (r => r.margin.toFixed(1) + "%"),
+        "Units/day": r => Number(r.perDay.toFixed(2)),
+        "On hand": r => r.onHand,
+        "Days cover": r => r.daysCover ? Number(r.daysCover.toFixed(0)) : "—",
+      }));
     } else {
-      downloadReport("retail-performance-cashiers", [
-        ["Cashier", "Bills", "Revenue", "Profit", "Discount given", "Average bill"],
-        ...cashiers.map((r) => [
-          r.name,
-          r.bills,
-          r.revenue.toFixed(2),
-          showCostMargin ? r.profit.toFixed(2) : "",
-          r.discount.toFixed(2),
-          r.avgBill.toFixed(2),
-        ]),
-      ]);
+      downloadReport("retail-performance-cashiers", sheet("routes/reports.business#2", cashiers, {
+        Cashier: r => r.name,
+        Bills: r => r.bills,
+        Revenue: r => r.revenue,
+        Profit: showCostMargin && (r => r.profit),
+        "Discount given": r => r.discount,
+        "Average bill": r => Number(r.avgBill.toFixed(2)),
+      }));
     }
   };
 
@@ -246,13 +234,17 @@ function BusinessReport() {
     <AppShell>
       <div className="pos-page-container">
         <ReportHeader
-          title="Retail performance"
+          title="Retail Performance"
+          toolbar={<div className="rp-tabs" role="group" aria-label="Performance view">
+            {(["products", "cashiers"] as const).map(key => <button type="button" key={key} aria-pressed={view === key}
+              onClick={() => setView(key)}>{key === "products" ? "Product profitability & velocity" : "Cashier performance"}</button>)}
+          </div>}
           subtitle="Where the profit comes from, how fast stock moves, and how each cashier is trading."
           from={from}
           to={to}
           onFrom={setFrom}
           onTo={setTo}
-          onExport={exportCsv}
+          onExport={history.loading || history.error || (view === "products" && (arrivals.isPending || arrivals.isError)) ? undefined : exportCsv}
         >
           <div className="space-y-1">
             <Label className="text-sm">Branch</Label>
@@ -267,21 +259,11 @@ function BusinessReport() {
               />
             </div>
           </div>
-          <div className="space-y-1">
-            <Label className="text-sm">View</Label>
-            <div className="w-64">
-              <ThemedSelect
-                value={view}
-                onChange={(v: string) => setView(v === "cashiers" ? "cashiers" : "products")}
-                options={[
-                  { value: "products", label: "Product profitability & velocity" },
-                  { value: "cashiers", label: "Cashier performance" },
-                ]}
-              />
-            </div>
-          </div>
         </ReportHeader>
 
+        {view === "products" && arrivals.isError && <p role="alert" className="text-sm text-destructive">
+          Receiving history is unavailable. <button type="button" className="underline" onClick={() => void arrivals.refetch()}>Retry</button>
+        </p>}
         {history.loading ? (
           <p className="text-sm text-muted-foreground">Updating report data…</p>
         ) : null}
@@ -300,11 +282,11 @@ function BusinessReport() {
 
         <div className="rounded-2xl border border-border bg-card">
           {view === "products" ? (
-            <Table tableId="routes/reports.business#1" loading={history.loading}>
+            <Table tableId="routes/reports.business#1" aria-label="Product performance" resultCount={products.length} loading={history.loading}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Product</TableHead>
-                  <TableHead>Arrived</TableHead>
+                  <TableHead>Latest receiving entry</TableHead>
                   <TableHead className="text-right">Units</TableHead>
                   <TableHead className="text-right">Revenue</TableHead>
                   <TableHead className="text-right">Profit</TableHead>
@@ -329,7 +311,7 @@ function BusinessReport() {
                     <TableRow key={r.id}>
                       <TableCell className="font-medium">{r.name}</TableCell>
                       <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                        {r.arrivalDate
+                        {arrivals.isError ? "Unavailable" : arrivals.isPending ? "Loading…" : r.arrivalDate
                           ? posDisplayDate(new Date(r.arrivalDate))
                           : "Not recorded"}
                       </TableCell>
@@ -348,7 +330,7 @@ function BusinessReport() {
               </TableBody>
             </Table>
           ) : (
-            <Table tableId="routes/reports.business#2" loading={history.loading}>
+            <Table tableId="routes/reports.business#2" aria-label="Cashier performance" resultCount={cashiers.length} loading={history.loading}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Cashier</TableHead>

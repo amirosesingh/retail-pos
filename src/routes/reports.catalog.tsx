@@ -1,11 +1,11 @@
+import { useReportSheet } from "@/lib/use-report-sheet";
+import { useAuth } from "@/lib/pos-auth";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { useAuditHistoryPresentation, useAuditLogs } from "@/lib/audit-log";
@@ -38,7 +38,10 @@ export const Route = createFileRoute("/reports/catalog")({
 });
 
 function CatalogReport() {
-  const logs = useAuditLogs();
+  const sheet = useReportSheet();
+  const { can } = useAuth();
+  const readAudit = can("can_view_audit_trail");
+  const logs = useAuditLogs(readAudit || undefined);
   const auditWitness = useAuditHistoryPresentation();
   const init = defaultRange(90);
   const [from, setFrom] = useState(init.from);
@@ -69,34 +72,24 @@ function CatalogReport() {
     <AppShell>
       <div className="pos-page-container">
         <ReportHeader
-          title="Catalog Change History"
-          subtitle="Product creations, price changes and stock movements with who and when."
+          search={{ label: "Search catalogue changes", placeholder: "Product, SKU or price", value: q, onChange: setQ }}
+          title="Catalog Changes"
+          subtitle={readAudit
+            ? "Recent product, price and stock changes by staff member. Activity includes up to 2,000 recent saved events plus local entries."
+            : "Recent product, price and stock changes by staff member. Activity is limited to this device."}
           from={from}
           to={to}
           onFrom={setFrom}
           onTo={setTo}
           onExport={() =>
-            downloadReport("catalog-changes", [
-              ["Time", "Staff", "Action", "Description", "Details"],
-              ...rows.map((l) => [
-                stamp(l.at),
-                l.staffName,
-                l.action,
-                describeLog(l),
-                JSON.stringify(l.details),
-              ]),
-            ])
+            downloadReport("catalog-changes", sheet("routes/reports.catalog#1", rows, {
+              Time: l => stamp(l.at),
+              Staff: l => [l.staffName, l.role].filter(Boolean).join(" · "),
+              Action: l => l.action,
+              "What changed": l => describeLog(l),
+            }))
           }
         >
-          <div className="space-y-1">
-            <Label className="text-sm">Search</Label>
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="product, sku, price…"
-              className="h-9 w-64"
-            />
-          </div>
         </ReportHeader>
 
         <ConfirmedMetricCards label="Catalogue activity totals" scope={JSON.stringify([from,to,q])} ready={true} auditWitness={auditWitness}>
@@ -107,7 +100,7 @@ function CatalogReport() {
         </ConfirmedMetricCards>
 
         <div className="rounded-2xl border border-border bg-card">
-          <Table tableId="routes/reports.catalog#1">
+          <Table tableId="routes/reports.catalog#1" aria-label="Catalogue changes" resultCount={rows.length}>
             <TableHeader>
               <TableRow>
                 <TableHead>Time</TableHead>

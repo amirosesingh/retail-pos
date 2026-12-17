@@ -54,6 +54,7 @@ import { Route as ReportsAnalyticsRouteImport } from './routes/reports.analytics
 import { Route as ReportsBusinessRouteImport } from './routes/reports.business'
 import { Route as ReportsCatalogRouteImport } from './routes/reports.catalog'
 import { Route as ReportsCouponsRouteImport } from './routes/reports.coupons'
+import { Route as ReportsDailyRouteImport } from './routes/reports.daily'
 import { Route as ReportsHistoryRouteImport } from './routes/reports.history'
 import { Route as ReportsInventoryRouteImport } from './routes/reports.inventory'
 import { Route as ReportsItemsRouteImport } from './routes/reports.items'
@@ -357,6 +358,11 @@ const ReportsCatalogRoute = ReportsCatalogRouteImport.update({
 const ReportsCouponsRoute = ReportsCouponsRouteImport.update({
   id: '/reports/coupons',
   path: '/reports/coupons',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReportsDailyRoute = ReportsDailyRouteImport.update({
+  id: '/reports/daily',
+  path: '/reports/daily',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReportsHistoryRoute = ReportsHistoryRouteImport.update({
@@ -804,6 +810,7 @@ export interface FileRoutesByFullPath {
   '/reports/business': typeof ReportsBusinessRoute
   '/reports/catalog': typeof ReportsCatalogRoute
   '/reports/coupons': typeof ReportsCouponsRoute
+  '/reports/daily': typeof ReportsDailyRoute
   '/reports/history': typeof ReportsHistoryRoute
   '/reports/inventory': typeof ReportsInventoryRoute
   '/reports/items': typeof ReportsItemsRoute
@@ -930,6 +937,7 @@ export interface FileRoutesByTo {
   '/reports/business': typeof ReportsBusinessRoute
   '/reports/catalog': typeof ReportsCatalogRoute
   '/reports/coupons': typeof ReportsCouponsRoute
+  '/reports/daily': typeof ReportsDailyRoute
   '/reports/history': typeof ReportsHistoryRoute
   '/reports/inventory': typeof ReportsInventoryRoute
   '/reports/items': typeof ReportsItemsRoute
@@ -1057,6 +1065,7 @@ export interface FileRoutesById {
   '/reports/business': typeof ReportsBusinessRoute
   '/reports/catalog': typeof ReportsCatalogRoute
   '/reports/coupons': typeof ReportsCouponsRoute
+  '/reports/daily': typeof ReportsDailyRoute
   '/reports/history': typeof ReportsHistoryRoute
   '/reports/inventory': typeof ReportsInventoryRoute
   '/reports/items': typeof ReportsItemsRoute
@@ -1185,6 +1194,7 @@ export interface FileRouteTypes {
     | '/reports/business'
     | '/reports/catalog'
     | '/reports/coupons'
+    | '/reports/daily'
     | '/reports/history'
     | '/reports/inventory'
     | '/reports/items'
@@ -1311,6 +1321,7 @@ export interface FileRouteTypes {
     | '/reports/business'
     | '/reports/catalog'
     | '/reports/coupons'
+    | '/reports/daily'
     | '/reports/history'
     | '/reports/inventory'
     | '/reports/items'
@@ -1437,6 +1448,7 @@ export interface FileRouteTypes {
     | '/reports/business'
     | '/reports/catalog'
     | '/reports/coupons'
+    | '/reports/daily'
     | '/reports/history'
     | '/reports/inventory'
     | '/reports/items'
@@ -1564,6 +1576,7 @@ export interface RootRouteChildren {
   ReportsBusinessRoute: typeof ReportsBusinessRoute
   ReportsCatalogRoute: typeof ReportsCatalogRoute
   ReportsCouponsRoute: typeof ReportsCouponsRoute
+  ReportsDailyRoute: typeof ReportsDailyRoute
   ReportsHistoryRoute: typeof ReportsHistoryRoute
   ReportsInventoryRoute: typeof ReportsInventoryRoute
   ReportsItemsRoute: typeof ReportsItemsRoute
@@ -1961,6 +1974,13 @@ declare module '@tanstack/react-router' {
       path: '/reports/coupons'
       fullPath: '/reports/coupons'
       preLoaderRoute: typeof ReportsCouponsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reports/daily': {
+      id: '/reports/daily'
+      path: '/reports/daily'
+      fullPath: '/reports/daily'
+      preLoaderRoute: typeof ReportsDailyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reports/history': {
@@ -2574,6 +2594,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReportsBusinessRoute: ReportsBusinessRoute,
   ReportsCatalogRoute: ReportsCatalogRoute,
   ReportsCouponsRoute: ReportsCouponsRoute,
+  ReportsDailyRoute: ReportsDailyRoute,
   ReportsHistoryRoute: ReportsHistoryRoute,
   ReportsInventoryRoute: ReportsInventoryRoute,
   ReportsItemsRoute: ReportsItemsRoute,

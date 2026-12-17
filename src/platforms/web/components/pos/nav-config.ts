@@ -339,6 +339,14 @@ const originalGroups: NavGroup[] = [
         blurb: "All reporting in one place.",
       },
       {
+        to: "/reports/daily",
+        label: "Daily Sales",
+        icon: CalendarClock,
+        flag: "can_view_sales_reports",
+        keywords: "daily totals day close open sales shifts",
+        blurb: "Daily totals, bills and shift times.",
+      },
+      {
         to: "/reports/sales",
         label: "Sales Summary",
         icon: BarChart3,
@@ -367,8 +375,8 @@ const originalGroups: NavGroup[] = [
         label: "Stock report",
         icon: CalendarClock,
         flag: "can_view_inventory",
-        keywords: "inventory reports current stock historical movements quantity valuation date time shift closing",
-        blurb: "Current stock, historical balances, inventory movements and valuation.",
+        keywords: "inventory reports current stock low zero negative archived historical movements quantity valuation date time shift closing",
+        blurb: "Low, zero and negative stock, history, movements and valuation.",
       },
       {
         to: "/reports/payments",
@@ -476,7 +484,7 @@ export const navGroups: NavGroup[] = [
       item.to === "/analytics" ? "Live Business Board" : item.to === "/audit" ? "Audit History" : item.label })) },
   { ...group("reports"), items: [...group("reports").items, ...items("company", ["/audit"]).map(item => ({ ...item, label: "Audit History" }))]
     .filter(item => !["/reports/items", "/reports/payments"].includes(item.to))
-    .map(item => item.to === "/reports/sales" ? { ...item, label: "Sales Report", blurb: "Bills, item sales and cashier payments in one workspace." } : item) },
+    .map(item => item.to === "/reports/sales" ? { ...item, label: "Sales Report", keywords: "sales bills items receipt payments hour weekday category bank machine cashier discounts revenue tender tax", blurb: "Bills, items, payments and sales breakdowns." } : item) },
 ];
 
 export const navItemKey = (i: NavItem) => `${i.to}#${i.hash ?? ""}?${i.section ?? ""}`;

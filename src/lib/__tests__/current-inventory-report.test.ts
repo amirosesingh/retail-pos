@@ -17,6 +17,14 @@ const defaults = currentInventoryDefaults(branch.id);
 const all = { ...defaults, location: ALL_INVENTORY_LOCATIONS };
 
 describe("current inventory reporting", () => {
+  it("counts and filters negative, zero and low balances separately, including archived items", () => {
+    const entries = [-3, 0, 2, 8].map((qty, i) => product(String(i), { archived: i < 2, stockByStore: { branch: qty } }));
+    const read = (availability: string) => buildCurrentInventory(entries, [branch], { ...defaults, availability }, () => true, branch.id, false);
+    expect(read("")).toMatchObject({ negative: 1, zero: 1, low: 1, quantity: 7 });
+    expect(read("negative").rows.map(row => row.quantity)).toEqual([-3]);
+    expect(read("low").rows.map(row => row.quantity)).toEqual([2]);
+    expect(read("zero").rows.map(row => row.quantity)).toEqual([0]);
+  });
   it("keeps product and location identity with barcode aliases and branch-limited valuation", () => {
     const first = product("p1", { variants: [{ code: "0000007", label: "Blue" }], barcodes: ["0012345", "0000007"] });
     const second = product("p2");

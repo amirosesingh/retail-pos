@@ -82,6 +82,7 @@ function AnalyticsBoard() {
     stores.map((store) => store.id),
     from,
     to,
+    authReady && !!user && stores.length > 0,
   );
   const [trend, setTrend] = useState<"daily" | "monthly">("daily");
   const reportScope = authReady && user ? JSON.stringify([pageDataScope(user), stores.map(store => store.id).sort(), from, to]) : null;
@@ -171,7 +172,7 @@ function AnalyticsBoard() {
       <div className="pos-page-container">
         <ReportHeader
           title="Business Analytics"
-          subtitle="Top sellers, shop performance, trends, savings and profit for your accessible shops and selected dates."
+          subtitle="Top sellers, shop performance and profit for the selected period."
           from={from}
           to={to}
           onFrom={setFrom}
@@ -491,8 +492,7 @@ function AnalyticsBoard() {
         </ChartPlotScope>}
         <div>
           <section className="min-w-0 rounded-2xl border border-border bg-card p-4">
-            <h2 className="mb-3 text-sm font-semibold">Profit by shop</h2>
-            <Table tableId="routes/reports.analytics#1" loading={history.loading}>
+            <Table tableId="routes/reports.analytics#1" aria-label="Profit by shop" resultCount={byStore.length} loading={history.loading}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Shop</TableHead>

@@ -21,7 +21,7 @@ vi.mock("@/core/api/relay-policy.server", () => ({ resolveRelayScope }));
 
 import { recordSystemAudit } from "../system-audit.functions";
 import { handleSystemAuditRequest } from "../system-audit-endpoint.server";
-import { writeSystemAudit } from "../system-audit.server";
+import { readSystemAudit, writeSystemAudit } from "../system-audit.server";
 import { auditReportFields } from "../audit-report-format";
 
 const report = {
@@ -149,5 +149,18 @@ describe("client audit report trust boundary", () => {
       action_type: "CLIENT_REPORT_UNVERIFIED",
       new_value: JSON.stringify({ action_key: "forged", approved_by_name: "Admin", outcome: "approved" }),
     })).toMatchObject({ action: "Client report: Unknown action", outcome: "Unverified", approvedBy: "Unknown (reporter)" });
+  });
+});
+
+describe("bounded edit history", () => {
+  it("applies the period before limiting the result and distinguishes failure from no records", async () => {
+    const period = { from: "2026-12-16T16:00:00.000Z", to: "2026-12-17T16:00:00.000Z" };
+    serviceRest.mockResolvedValueOnce(Response.json([]));
+    await expect(readSystemAudit(501, period)).resolves.toEqual([]);
+    const query = new URL(serviceRest.mock.calls[0]![0], "https://example.invalid").searchParams;
+    expect(query.getAll("created_at")).toEqual(["gte." + period.from, "lt." + period.to]);
+    expect(query.get("limit")).toBe("501");
+    serviceRest.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(readSystemAudit(501, period)).rejects.toThrow("503");
   });
 });

@@ -1,11 +1,14 @@
+import { useReportSheet } from "@/lib/use-report-sheet";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { pageDataScope } from "@/lib/page-data-cache";
+import { reportSalesBounds } from "@/lib/report-sales-bounds";
+import { effectiveTimeZone } from "@/lib/time-zone";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import {
@@ -58,35 +61,37 @@ type Row = {
 };
 
 function EditHistoryReport() {
-  const { can } = useAuth();
-  const allowed = can("can_view_audit_trail");
-  const [rows, setRows] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const sheet = useReportSheet();
+  const { can, user, ready } = useAuth();
+  const allowed = ready && !!user && can("can_view_audit_trail");
   const [q, setQ] = useState("");
   const init = defaultRange(30);
   const [from, setFrom] = useState(init.from);
   const [to, setTo] = useState(init.to);
 
-  const load = useCallback(async () => {
-    if (!allowed) {setRows([]);setLoading(false);return;}
-    setLoading(true);
-    try {
+  const zone = effectiveTimeZone();
+  const valid = !!from && !!to && from <= to;
+  const history = useQuery({
+    queryKey: ["report-edit-history", pageDataScope(user), from, to, zone],
+    enabled: allowed && valid,
+    retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
       const accessToken = await adminAccessToken();
-      if (!accessToken) throw new Error("Sign in with a supervisor or administrator account to view the edit history.");
-      const res = await listSystemAudit({data:{accessToken,limit:500}});
+      if (!accessToken) throw new Error("Sign in with a supervisor or administrator account to view edit history.");
+      signal.throwIfAborted();
+      const { start, end } = reportSalesBounds(from, to, zone);
+      const period = { from: new Date(start).toISOString(), to: new Date(end).toISOString() };
+      const res = await listSystemAudit({ data: { accessToken, limit: 501, period } });
+      signal.throwIfAborted();
       if (!res.ok) throw new Error(res.error ?? "Could not load the edit history");
-      setError("");
-      setRows(Array.isArray(res.rows) ? res.rows as Row[] : []);
-    } catch (cause) {
-      setError(cause instanceof Error?cause.message:"Could not load the edit history. Try refreshing.");
-    } finally {setLoading(false);}
-  }, [allowed]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
+      if (!Array.isArray(res.rows)) throw new Error("Edit history is unavailable. Try refreshing.");
+      return res.rows as Row[];
+    },
+  });
+  const loading = history.isFetching || (valid && history.isPending);
+  const error = history.error?.message;
+  const rows = useMemo(() => history.data?.slice(0, 500) ?? [], [history.data]);
+  const limited = (history.data?.length ?? 0) > 500;
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const dated = rows.filter((r) => inRange(r.created_at, from, to));
@@ -116,43 +121,17 @@ function EditHistoryReport() {
   const page = usePagination(filtered);
 
   const exportCsv = () => {
-    downloadReport("edit-history", [
-      [
-        "When",
-        "Requested by",
-        "Approved / acted by",
-        "Role",
-        "Action",
-        "Outcome",
-        "Method",
-        "Where",
-        "Requested value",
-        "Purpose",
-        "Reference",
-        "Before",
-        "After",
-        "Terminal",
-      ],
-      ...filtered.map((r) => {
-        const display = auditReportFields(r);
-        return [
-          stamp(r.created_at),
-          display.requestedBy,
-          display.approvedBy,
-          r.actor_role ?? "",
-          display.action,
-          display.outcome,
-          display.method,
-          display.location,
-          display.requestedAmount,
-          display.purpose,
-          display.reference,
-          r.old_value ?? "",
-          r.new_value ?? "",
-          r.terminal_id ?? "",
-        ];
-      }),
-    ]);
+    const changes = filtered.map(row => ({ row, display: auditReportFields(row) }));
+    downloadReport("edit-history", sheet("routes/reports.history#1", changes, {
+      When: r => stamp(r.row.created_at),
+      "Requested by": r => r.display.requestedBy || "—",
+      "Approved / acted by": r => [r.display.approvedBy, r.row.actor_role].filter(Boolean).join(" · "),
+      Action: r => [r.display.action, r.display.outcome].filter(Boolean).join(" · "),
+      Method: r => r.display.method,
+      "Where / reference": r => [r.display.location, r.display.reference, r.display.requestedAmount].filter(Boolean).join(" · "),
+      "Purpose / details": r => r.display.purpose,
+      Terminal: r => r.row.terminal_id?.slice(0, 8) || "—",
+    }));
   };
 
   if (!allowed) {
@@ -169,39 +148,33 @@ function EditHistoryReport() {
     <AppShell>
       <div className="pos-page-container">
         <ReportHeader
+          search={{ id: "history-search", label: "Search changes", placeholder: "Person, action or reference", value: q, onChange: setQ }}
           title="Edit History"
-          subtitle="Permanent history of recorded actions and unverified client reports. Entries cannot be changed or removed."
+          subtitle={`Recorded actions and unverified client reports · ${zone}`}
           from={from}
           to={to}
           onFrom={setFrom}
           onTo={setTo}
-          onExport={exportCsv}
+          onExport={valid && !loading && !error && !limited && filtered.length ? exportCsv : undefined}
         >
-          <div className="grid gap-1">
-            <Label htmlFor="history-search">Search</Label>
-            <Input
-              id="history-search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Person, action or reference"
-              className="w-64"
-            />
-          </div>
-          <Button variant="outline" onClick={() => void load()} disabled={loading}>
+          <Button variant="outline" onClick={() => void history.refetch()} disabled={loading || !valid}>
             Refresh
           </Button>
         </ReportHeader>
 
-        {loading ? (
+        {limited && !loading && !error && <p role="status" className="text-sm text-muted-foreground">
+          Showing the latest 500 changes in this period. Narrow the dates to see earlier changes or export.
+        </p>}
+        {!valid ? <p role="status">Choose a valid date range.</p> : loading ? (
           <p className="text-sm text-muted-foreground">Loading the edit history…</p>
         ) : error ? (
           <p className="text-sm text-destructive">{error}</p>
         ) : !filtered.length ? (
-          <p className="text-sm text-muted-foreground">No recorded actions yet.</p>
+          <p className="text-sm text-muted-foreground">No recorded actions match these filters.</p>
         ) : (
           <>
             <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-              <Table tableId="routes/reports.history#1">
+              <Table tableId="routes/reports.history#1" aria-label="Recorded changes" resultCount={filtered.length}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>When</TableHead>

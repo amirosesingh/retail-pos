@@ -1,8 +1,9 @@
-import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
-import { ReportFilters } from "@/platforms/web/components/pos/report-kit";
+import { ReportBack } from "@/platforms/web/components/pos/ReportBack";
+import { formatDateTime as posDisplayDateTime, posDateTimeToIso, shiftCalendarDay } from "@/lib/time-zone";
+import { ReportFilters, ReportSearch } from "@/platforms/web/components/pos/report-kit";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw, Search } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,14 +57,20 @@ const when = (value: string) => {
   return Number.isNaN(date.getTime()) ? "—" : posDisplayDateTime(date);
 };
 
-const dateBound = (value: string, end = false) =>
-  value ? new Date(`${value}T${end ? "23:59:59.999" : "00:00:00"}`).toISOString() : undefined;
+const dateBound = (value: string, end = false) => {
+  if (!value) return undefined;
+  const midnight = posDateTimeToIso(`${end ? shiftCalendarDay(value, 1) : value}T00:00`);
+  return end ? new Date(Date.parse(midnight) - 1).toISOString() : midnight;
+};
 
 function AlertsHistory() {
+  const [alertTools, setAlertTools] = useState<HTMLDivElement | null>(null);
   const { can, user } = useAuth();
   const mayViewAudit = can("can_view_audit_trail");
   const { stores, state } = usePos();
   const [rows, setRows] = useState<ActivityEvent[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [exactTotal, setExactTotal] = useState(true);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -104,6 +111,8 @@ function AlertsHistory() {
         sortDirection,
       });
       if (requestId !== requestSequence.current) return;
+      setLoadFailed(false);
+      setExactTotal(result.totalExact !== false);
       setRows(result.rows);
       setTotal(result.total);
       setMissing(isActivityLogMissing());
@@ -112,7 +121,13 @@ function AlertsHistory() {
         user?.staffId ?? user?.name ?? "",
       );
     } catch (error) {
-      if (requestId === requestSequence.current) notifyError(error, "Loading alerts");
+      if (requestId === requestSequence.current) {
+        setRows([]);
+        setTotal(0);
+        setLoadFailed(true);
+        setSelected(null);
+        notifyError(error, "Loading alerts");
+      }
     } finally {
       if (requestId === requestSequence.current) setBusy(false);
     }
@@ -132,7 +147,13 @@ function AlertsHistory() {
 
   useEffect(() => {
     if (mayViewAudit) void load();
+    return () => { requestSequence.current++; };
   }, [mayViewAudit, load]);
+  useEffect(() => {
+    setRows([]);
+    setSelected(null);
+    setTotal(0);
+  }, [user?.staffId, mayViewAudit]);
 
   useEffect(() => {
     if (!mayViewAudit) return;
@@ -168,51 +189,39 @@ function AlertsHistory() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className="pos-page-container report-workspace">
         <header className="flex items-start gap-3">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Alert History</h1>
+            <div className="flex items-center gap-2"><ReportBack /><h1 className="text-2xl font-semibold tracking-tight">Alert History</h1></div>
             <p className="text-sm text-muted-foreground page-description">
               Every system alert, with branch, item, quantity, delivery state and full details.
             </p>
           </div>
-          <div className="ml-auto">
+        </header>
+        <div className="rp-tools">
+          <div className="rp-criteria">
+            <ReportSearch value={query} onChange={setQuery} label="Search alerts" placeholder="Message, item, person or reference" />
+            <Filter label="Category">
+              <ThemedSelect
+                value={type}
+                onChange={setType}
+                options={[{ value: "all", label: "All categories" }, ...ALERT_TYPES]}
+              />
+            </Filter>
+            <Filter label="Importance">
+              <ThemedSelect
+                value={severity}
+                onChange={setSeverity}
+                options={[
+                  { value: "all", label: "All severities" },
+                  { value: "critical", label: "Critical" },
+                  { value: "warning", label: "Warning" },
+                  { value: "info", label: "Information" },
+                ]}
+              />
+            </Filter>
             <ReportFilters title="Alert History filters">
-              <section
-                aria-label="Alert filters"
-                className="grid grid-cols-1 gap-4 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2"
-              >
-                <div className="space-y-1 sm:col-span-2 xl:col-span-2">
-                  <Label className="text-xs">Search</Label>
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      className="pl-9"
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                      placeholder="Message, item, person or reference"
-                    />
-                  </div>
-                </div>
-                <Filter label="Category">
-                  <ThemedSelect
-                    value={type}
-                    onChange={setType}
-                    options={[{ value: "all", label: "All categories" }, ...ALERT_TYPES]}
-                  />
-                </Filter>
-                <Filter label="Importance">
-                  <ThemedSelect
-                    value={severity}
-                    onChange={setSeverity}
-                    options={[
-                      { value: "all", label: "All severities" },
-                      { value: "critical", label: "Critical" },
-                      { value: "warning", label: "Warning" },
-                      { value: "info", label: "Information" },
-                    ]}
-                  />
-                </Filter>
+              <section aria-label="Alert filters" className="grid w-full min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
                 <Filter label="Branch">
                   <ThemedSelect
                     value={storeId}
@@ -259,7 +268,7 @@ function AlertsHistory() {
               </section>
             </ReportFilters>
           </div>
-        </header>
+        </div>
         {missing && (
           <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
             The activity log is not installed on this database yet. Run the current Supabase schema
@@ -268,13 +277,14 @@ function AlertsHistory() {
         )}
 
         <div className="overflow-hidden rounded-2xl border border-border bg-card">
-          <div className="flex items-center justify-between border-b border-border px-4 py-3">
-            <p className="text-sm font-medium">{total.toLocaleString()} alerts</p>
-            <span role="status" className="text-xs text-muted-foreground">
+          <div className="rp-inline-head border-b border-border px-4 py-2">
+            <p className="text-sm font-medium">{loadFailed || missing ? "Alerts unavailable" : `${total.toLocaleString()}${exactTotal ? "" : "+"} alerts`}</p>
+            <span role="status" className="hidden text-xs text-muted-foreground sm:inline">
               {busy ? "Updating…" : "Select an alert to see full details"}
             </span>
+            <div ref={setAlertTools} className="rp-view-slot" />
           </div>
-          <Table tableId="routes/alerts#1" clientDataControls={false} className="report-table text-sm">
+          <Table tableId="routes/alerts#1" controlsTarget={alertTools} aria-label="Alerts" clientDataControls={false} className="report-table text-sm">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[42%]">Alert</TableHead>
@@ -291,7 +301,7 @@ function AlertsHistory() {
                     colSpan={5}
                     className="py-10 text-center text-sm text-muted-foreground"
                   >
-                    {busy ? "Loading alerts…" : "No alerts match these filters."}
+                    {busy ? "Loading alerts…" : loadFailed ? "Could not load alerts. Refresh to try again." : missing ? "Alert history is unavailable." : "No alerts match these filters."}
                   </TableCell>
                 </TableRow>
               ) : (

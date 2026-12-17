@@ -1,11 +1,11 @@
+import { useReportSheet } from "@/lib/use-report-sheet";
+import { useAuth } from "@/lib/pos-auth";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { useAuditHistoryPresentation, useAuditLogs } from "@/lib/audit-log";
@@ -40,7 +40,10 @@ export const Route = createFileRoute("/reports/activity")({
 const REGISTER = new Set(["sale", "payment", "refund", "drawer", "discount"]);
 
 function ActivityReport() {
-  const logs = useAuditLogs();
+  const sheet = useReportSheet();
+  const { can } = useAuth();
+  const readAudit = can("can_view_audit_trail");
+  const logs = useAuditLogs(readAudit || undefined);
   const auditWitness = useAuditHistoryPresentation();
   const init = defaultRange(7);
   const [from, setFrom] = useState(init.from);
@@ -70,35 +73,24 @@ function ActivityReport() {
     <AppShell>
       <div className="pos-page-container">
         <ReportHeader
-          title="Register Activity Trail"
-          subtitle="Everything that happened on the till, in plain English, with timestamps."
+          search={{ label: "Search register activity", placeholder: "Hold, void, split or receipt number", value: q, onChange: setQ }}
+          title="Register Activity"
+          subtitle={readAudit
+            ? "Recent register activity by staff member and time. Activity includes up to 2,000 recent saved events plus local entries."
+            : "Recent register activity by staff member and time. Activity is limited to this device."}
           from={from}
           to={to}
           onFrom={setFrom}
           onTo={setTo}
           onExport={() =>
-            downloadReport("register-activity", [
-              ["Time", "Staff", "Role", "Action", "Description", "Details"],
-              ...rows.map((l) => [
-                stamp(l.at),
-                l.staffName,
-                l.role,
-                l.action,
-                describeLog(l),
-                JSON.stringify(l.details),
-              ]),
-            ])
+            downloadReport("register-activity", sheet("routes/reports.activity#1", rows, {
+              Time: l => stamp(l.at),
+              Staff: l => [l.staffName, l.role].filter(Boolean).join(" · "),
+              Action: l => l.action,
+              "What happened": l => describeLog(l),
+            }))
           }
         >
-          <div className="space-y-1">
-            <Label className="text-sm">Search</Label>
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="hold, void, split, receipt no…"
-              className="h-9 w-64"
-            />
-          </div>
         </ReportHeader>
 
         <ConfirmedMetricCards label="Register activity totals" scope={JSON.stringify([from,to,q])} ready={true} auditWitness={auditWitness}>
@@ -109,7 +101,7 @@ function ActivityReport() {
         </ConfirmedMetricCards>
 
         <div className="rounded-2xl border border-border bg-card">
-          <Table tableId="routes/reports.activity#1">
+          <Table tableId="routes/reports.activity#1" aria-label="Register events" resultCount={rows.length}>
             <TableHeader>
               <TableRow>
                 <TableHead>Time</TableHead>

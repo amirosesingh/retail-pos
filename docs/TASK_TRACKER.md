@@ -10,6 +10,71 @@ a separate work item. Improve the existing Slow movers in Retail Performance
 in its own change. Check Production ledger evidence read-only. No enrollment,
 live corrections, schema changes or activation are included.
 
+## 17 December 2026 — Reports Centre and Daily Sales
+
+The owner has reviewed the local preview and authorized a Reports PR to
+Beta. This supersedes the local-only review hold below. Include the reviewed
+pages, table controls, exports and report readers. Verify CI, then verify
+the deployed Beta workflows before a separate Production promotion with
+owner approval for that PR. No installer, schema or live record changes.
+Keep the 16 recommended improvements and their completion checklist in
+separate work. Slow movers already exists in Retail Performance. Improve
+that view without creating another copy. Check the Production ledger
+read-only and keep stock history enrollment and repair separate.
+
+
+Local follow-up puts View beside the report heading and exports the visible
+data columns in display order across the matching pages. Keep Details and
+other button-only cells out of files. Preserve separate stock provenance
+and branch / time / revision checks. Verified 17 export paths before and
+after hiding a column, including Excel and CSV. Payment export and breakdowns
+passed at 390, 820 and 1440 pixels. Checked the inline Daily Sales controls
+and detail dialogs down to 320 pixels. The focused suite passed 316 tests
+in 49 files, TypeScript and changed-file ESLint passed. This remains a
+local comparison with sample data pending owner review.
+
+
+Owner follow-up for the comparison preview covers all report pages and
+missing reporting workflows. Keep Per Cashier above payment details. Put
+payment method, received amount, recorded machine and status first, while
+preserving receipts, cashier, time, store, split payments and column rules.
+Review each report's actual data source, access, error and empty states,
+check the local work at phone, tablet and desktop sizes, and record gaps.
+Keep shared Beta, live data changes and Production outside this preview.
+
+Continue the local preview by updating the individual workspaces, starting
+with Sales, Stock Adjustments and Stock Report. Give each page clear filters,
+summaries and results while retaining the underlying data and actions. Verify
+the individual tabs and responsive layout, keeping port 4197 unchanged.
+
+The owner requested a separate local preview for comparison before Beta.
+Keep the current preview open and hold the Beta PR, upload and merge for review.
+Start from Beta e1472c8d. Group the permitted Reports cards, refresh the
+report workspaces and use the Inventory table treatment and a clearer
+column chooser. Keep existing views, actions, saved preferences and scopes.
+Add Daily Sales with dated totals and shift opening and closing times.
+Verify business dates, refunds, overnight and open shifts, missing history,
+access restrictions and phone, tablet and desktop navigation. Check the
+Beta build separately from live data and installed clients.
+
+Local preview on e1472c8d includes 14 report cards, Daily Sales, payment
+details below Per Cashier, five sales breakdowns and stock shortcuts. The
+readers check sales paging, shop-specific coupon matches, event access and
+date ranges. Edit History warns about its 500-row limit. Arrival dates
+use posted receiving history.
+
+TypeScript, changed-file ESLint, the web build and 308 tests in 47 suites
+passed. The isolated demo opened all 14 pages and returned at 390, 820 and
+1440 pixels. Checks covered filters, shift and receipt details, visible
+columns and five breakdowns. Reopened Excel exports at each width and
+confirmed the example completed total of B$451.20, the separate refund and
+the absence of hidden bank data. The build also refreshed the local logic
+health report with eight informational findings outside Reports. Keep that
+generated output separate from any Reports PR. Review the design before
+Beta. Verify real role and branch access, stored activity, stock history
+coverage, hosted sales and installed clients separately.
+No database change, upload, PR or release.
+
 ## 17 December 2026 — Missed-bill item review
 
 Reproduce and fix the checkout rejection for an archived zero-stock item
