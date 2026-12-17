@@ -1,3 +1,4 @@
+import { useReportSheet } from "@/lib/use-report-sheet";
 import { useAuth } from "@/lib/pos-auth";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { ReportReceiptLink } from "@/platforms/web/components/pos/ReportReceiptLink";
@@ -26,6 +27,7 @@ import { branchDisplayName } from "@/lib/human-readable";
 
 
 export function ItemSalesReport() {
+  const sheet = useReportSheet();
   const { can } = useAuth();
   const showCostMargin = can('can_view_cost_margin');
   const { state, stores } = usePos();
@@ -78,46 +80,21 @@ export function ItemSalesReport() {
           onFrom={setFrom}
           onTo={setTo}
           onExport={() =>
-            downloadReport("item-sales", [
-              [
-                "Date & time",
-                "Receipt",
-                "Store",
-                "Cashier",
-                "Product",
-                "SKU",
-                "Barcode",
-                "Unit",
-                "Qty",
-                "Unit price",
-                "Discount",
-                "Tax",
-                "Revenue",
-                "Unit cost",
-                "Cost",
-                "Profit",
-                "Margin %",
-              ],
-              ...rows.map((l) => [
-                stamp(l.createdAt),
-                l.receiptNo,
-                storeName(l.storeId),
-                l.cashier,
-                l.name,
-                l.sku,
-                l.barcode,
-                l.unit,
-                l.qty,
-                l.price,
-                l.discount,
-                l.tax,
-                l.revenue,
-                showCostMargin ? l.unitCost : "",
-                showCostMargin ? l.cost : "",
-                showCostMargin ? l.profit : "",
-                showCostMargin ? l.marginPct : "",
-              ]),
-            ])
+            downloadReport("item-sales", sheet("platforms/web/components/pos/ItemSalesReport#1", rows, {
+              "Date & time": l => stamp(l.createdAt),
+              Receipt: l => l.receiptNo,
+              Store: l => storeName(l.storeId),
+              Cashier: l => l.cashier,
+              Item: l => [l.name, l.foc && "FOC", l.credit && "Return", l.sku, l.barcode,
+                (l.sku || l.barcode) && l.unit].filter(Boolean).join(" · "),
+              Qty: l => l.qty,
+              Price: l => l.price,
+              Discount: l => l.discount,
+              Revenue: l => l.revenue,
+              Cost: showCostMargin && (l => l.estimatedCost ? l.cost.toFixed(2) + " est." : l.cost),
+              Profit: showCostMargin && (l => l.profit),
+              Margin: showCostMargin && (l => l.marginPct.toFixed(1) + "%"),
+            }))
           }
         >
           <div className="space-y-1">
@@ -160,7 +137,7 @@ export function ItemSalesReport() {
         ) : null}
         {history.error ? <p className="text-sm text-destructive">{history.error}</p> : null}
 
-        <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="rp-summary-grid grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
           <StatCard label="Lines" value={String(totals.lines)} />
           <StatCard label="Units" value={String(totals.units)} />
           <StatCard label="Revenue" value={money(totals.revenue)} />
@@ -170,7 +147,7 @@ export function ItemSalesReport() {
         </div>
 
         <div className="rounded-2xl border border-border bg-card">
-          <Table tableId="platforms/web/components/pos/ItemSalesReport#1" loading={history.loading}>
+          <Table tableId="platforms/web/components/pos/ItemSalesReport#1" aria-label="Items sold" resultCount={rows.length} loading={history.loading}>
             <TableHeader>
               <TableRow>
                 <TableHead>Date &amp; time</TableHead>

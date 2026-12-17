@@ -119,6 +119,23 @@ describe("complete report readiness before the first effect", () => {
     expect(fixture.load).toHaveBeenCalledTimes(2);
   });
 
+  it.each([null, { ts: sale.createdAt, id: sale.id }])("rejects incomplete history with a missing or repeated cursor %j", async cursor => {
+    fixture.load.mockResolvedValue({ rows: [full], hasMore: true, cursor });
+    await complete({ seed: [] });
+    const result = render({ seed: [] });
+    expect(result.error).toMatch(/incomplete/i);
+    expect(result.sales).toEqual([]);
+    expect(fixture.load).toHaveBeenCalledTimes(cursor ? 2 : 1);
+  });
+
+  it("returns both pages once and rejects out-of-scope rows", async () => {
+    fixture.load.mockResolvedValueOnce({ rows: [sale], hasMore: true, cursor: { ts: sale.createdAt, id: sale.id } })
+      .mockResolvedValueOnce({ rows: [sale, full, { ...sale, id: "other", storeId: "b" }], hasMore: false, cursor: null });
+    await complete({ seed: [] });
+    expect(render({ seed: [] }).sales).toEqual([sale, full]);
+    expect(fixture.load).toHaveBeenCalledTimes(2);
+  });
+
   it("recognizes a confirmed empty range as complete rather than reopening its loader", async () => {
     fixture.load.mockResolvedValueOnce({ rows: [], hasMore: false, cursor: null });
     await complete({ seed: [] }); remount();

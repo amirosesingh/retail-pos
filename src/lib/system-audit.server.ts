@@ -95,11 +95,14 @@ export type SystemAuditRow = {
   created_at: string;
 };
 
-export async function readSystemAudit(limit = 200): Promise<SystemAuditRow[]> {
+export async function readSystemAudit(limit = 200, period?: { from: string; to: string }): Promise<SystemAuditRow[]> {
+  const range = period
+    ? `&created_at=gte.${encodeURIComponent(period.from)}&created_at=lt.${encodeURIComponent(period.to)}`
+    : "";
   const res = await serviceRest(
-    `system_audit_logs?select=*&order=created_at.desc&limit=${Math.min(Math.max(limit, 1), 1000)}`,
+    `system_audit_logs?select=*${range}&order=created_at.desc,id.desc&limit=${Math.min(Math.max(limit, 1), 1000)}`,
   );
-  if (!res.ok) return [];
+  if (!res.ok) throw new Error(`Edit history could not be loaded (${res.status}). Please retry.`);
   const rows = (await res.json()) as (Omit<SystemAuditRow, "old_value" | "new_value"> & {
     old_value?: unknown;
     new_value?: unknown;

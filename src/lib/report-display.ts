@@ -12,3 +12,13 @@ export function receiptAdjustmentLabel(rows: Sale[]): string {
   const labels = new Set(adjusted.map(sale => sale.roundingLabel?.trim() || "Receipt adjustment"));
   return labels.size === 1 ? [...labels][0] : "Receipt adjustments";
 }
+
+/** A bill number is only meaningful inside its branch and for the same coupon. */
+export function recordedRedemptions(events: { status: string; receipt: string; code: string; storeId: string }[]) {
+  const key = (store: string, receipt: string, code: string) =>
+    JSON.stringify([canonicalBranchId(store), receipt.trim(), code.trim().toLowerCase()]);
+  const seen = new Set(events.filter(e => e.status === "Redeemed" && e.storeId && e.receipt && e.receipt !== "—")
+    .map(e => key(e.storeId, e.receipt, e.code)));
+  return (sale: Pick<Sale, "storeId" | "receiptNo" | "couponCode">) =>
+    !!sale.couponCode && !!sale.receiptNo && seen.has(key(sale.storeId, sale.receiptNo, sale.couponCode));
+}

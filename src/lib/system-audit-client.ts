@@ -31,10 +31,11 @@ export const recordSystemAudit = (input: NonNullable<Parameters<typeof recordSys
 
 export const listSystemAudit = (input: NonNullable<Parameters<typeof listSystemAuditFn>[0]>) =>
   (async () => {
-    const data = input.data as { accessToken: string; limit?: number };
+    const data = input.data as { accessToken: string; limit?: number; period?: { from: string; to: string } };
     if (isTerminalApp()) {
       try {
         const rows = await routedQuery("system_audit_logs", {
+          ...(data.period && { dateRange: { column: "created_at", ...data.period } }),
           orderBy: { column: "created_at", ascending: false },
           limit: Math.min(data.limit ?? 200, 1000),
         });

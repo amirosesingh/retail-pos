@@ -1,3 +1,4 @@
+import { ReceiptText, Package, WalletCards, ChartColumn } from "lucide-react";
 import { companyStoreScope } from "@/lib/company-store-scope";
 import { useAuth } from "@/lib/pos-auth";
 import { salesReportScope } from "@/lib/sales-report-scope";
@@ -9,7 +10,6 @@ import { SalesReportContext, useSalesReportFilters } from "@/lib/sales-report-co
 import { useReportSales } from "@/lib/use-report-sales";
 import { usePos } from "@/lib/pos-store";
 import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ThemedSelect } from "./ThemedSelect";
 import { paymentTenderKey, paymentTenderLabel } from "@/lib/sales-report-search";
@@ -22,7 +22,10 @@ const Items = lazy(() =>
 const Payments = lazy(() =>
   import("./PaymentsReport").then((module) => ({ default: module.PaymentsReport })),
 );
-export type SalesReportView = "bills" | "items" | "payments";
+const Breakdown = lazy(() =>
+  import("./SalesBreakdownReport").then(module => ({ default: module.SalesBreakdownReport })),
+);
+export type SalesReportView = "bills" | "items" | "payments" | "breakdown";
 export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: SalesReportView }) {
   const { state, stores, currentStore } = usePos();
   const { user, terminalStoreId, canSwitchStores } = useAuth();
@@ -51,13 +54,14 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
     <div
       role="tablist"
       aria-label="Sales report views"
-      className="flex gap-1 rounded-xl border border-border bg-muted/40 p-1"
+      className="rp-tabs"
     >
       {(
         [
           ["bills", "Bills"],
           ["items", "Items"],
           ["payments", "Payments"],
+          ["breakdown", "Breakdowns"],
         ] as const
       ).map(([key, label]) => (
         <Button
@@ -73,13 +77,16 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
             setView(key);
           }}
         >
+          {key === "bills" ? <ReceiptText aria-hidden /> : key === "items" ? <Package aria-hidden /> : key === "payments" ? <WalletCards aria-hidden /> : <ChartColumn aria-hidden />}
           {label}
         </Button>
       ))}
     </div>
   );
   const storeIds = reportScope.storeIds;
-  const history = useReportSales(state.sales, storeIds, filters.from, filters.to, storeIds.length > 0);
+  const valid = !!filters.from && !!filters.to && filters.from <= filters.to;
+  const history = useReportSales(state.sales, storeIds, filters.from, filters.to, valid && storeIds.length > 0);
+  const available = valid && !!storeIds.length && !history.loading && !history.error;
   const cashiers = useMemo(
     () => [...new Set(history.sales.map((sale) => sale.cashier).filter(Boolean))].sort(),
     [history.sales],
@@ -100,16 +107,20 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
   return (
     <AppShell>
       <SalesReportContext.Provider value={{ ...filters, history, reportStoreIds: storeIds, exportAction }}>
-        <div className="pos-page-boundary">
+        <div className="pos-page-boundary report-workspace rp-sales">
           <div className="space-y-4 px-4 pt-4 sm:px-6 sm:pt-6">
             <ReportHeader
+              search={{
+                id: "sales-report-search",
+                label: view === "payments" ? "Search payments" : "Bill or item search",
+                placeholder: view === "payments" ? "Receipt, cashier, method or bank" : "Receipt, item, SKU or barcode",
+                value: filters.q, onChange: filters.setQ,
+              }}
               workspaceHeader
               toolbar={tabs}
-              onExport={() => exportAction.current?.()}
+              onExport={view !== "breakdown" && available && !history.refreshing ? () => exportAction.current?.() : undefined}
               title="Sales Report"
               subtitle={
-                [filters.from || "Any start date", filters.to || "Any end date"].join(" → ") +
-                " · " +
                 (filters.storeId === "all"
                   ? "All permitted company branches"
                   : (stores.find((store) => store.id === filters.storeId)?.name ??
@@ -146,17 +157,6 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
                   ]}
                 />
               </div>
-              <div className="min-w-48 flex-[2] space-y-1">
-                <Label htmlFor="sales-report-search" className="text-xs">
-                  Bill or item search
-                </Label>
-                <Input
-                  id="sales-report-search"
-                  value={filters.q}
-                  onChange={(event) => filters.setQ(event.target.value)}
-                  placeholder="Receipt, item, SKU or barcode"
-                />
-              </div>
               {view === "payments" && (
                 <div className="min-w-40 flex-1 space-y-1">
                   <Label className="text-xs">Payment method / machine</Label>
@@ -184,7 +184,13 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
                 </p>
               }
             >
-              {view === "bills" ? <Bills /> : view === "items" ? <Items /> : <Payments />}
+              {!storeIds.length ? <p role="alert" className="p-6">No authorised branch is available.</p>
+                : !valid ? <p role="status" className="p-6">Choose a valid date range to see sales.</p>
+                : history.error ? <div role="alert" className="flex flex-wrap items-center gap-3 p-6 text-sm">
+                    {history.error}<Button type="button" variant="outline" onClick={history.refresh}>Retry</Button>
+                  </div>
+                : history.loading ? <p role="status" className="p-6">Loading sales history…</p>
+                : view === "bills" ? <Bills /> : view === "items" ? <Items /> : view === "payments" ? <Payments /> : <Breakdown />}
             </Suspense>
           </div>
         </div>

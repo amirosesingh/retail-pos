@@ -1,3 +1,7 @@
+import { useReportSheet } from "@/lib/use-report-sheet";
+import { recordedRedemptions } from "@/lib/report-display";
+import { sameBranchId } from "@/lib/branch-id";
+import { useAuth } from "@/lib/pos-auth";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { ReportReceiptLink } from "@/platforms/web/components/pos/ReportReceiptLink";
@@ -5,7 +9,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { ThemedSelect } from "@/platforms/web/components/pos/ThemedSelect";
@@ -58,8 +61,11 @@ const ALL = "__all__";
 const UNATTRIBUTED = "Unattributed";
 
 function CouponReport() {
+  const sheet = useReportSheet();
   const { state, stores } = usePos();
-  const logs = useAuditLogs();
+  const { can } = useAuth();
+  const readAudit = can("can_view_audit_trail");
+  const logs = useAuditLogs(readAudit || undefined);
   const auditWitness = useAuditHistoryPresentation();
   const init = defaultRange();
   const [from, setFrom] = useState(init.from);
@@ -70,8 +76,8 @@ function CouponReport() {
   const [status, setStatus] = useState(ALL);
   const [staff, setStaff] = useState(ALL);
   const [store, setStore] = useState(ALL);
-  const reportStoreIds = store === ALL ? stores.map((row) => row.id) : [store];
-  const history = useReportSales(state.sales, reportStoreIds, from, to);
+  const reportStoreIds = stores.filter(row => store === ALL || sameBranchId(row.id, store)).map(row => row.id);
+  const history = useReportSales(state.sales, reportStoreIds, from, to, reportStoreIds.length > 0);
 
   /** Resolve a coupon back to the promotion that issued it, then its partner. */
   const partnerOf = useMemo(() => {
@@ -113,9 +119,10 @@ function CouponReport() {
       });
 
     // Bills already stored with a coupon (covers history synced from cloud).
+    const hasRedemption = recordedRedemptions(events);
     const bills: Row[] = history.sales
       .filter((s) => s.couponCode && inRange(s.createdAt, from, to))
-      .filter((s) => !events.some((e) => e.receipt === s.receiptNo && e.status === "Redeemed"))
+      .filter((s) => !hasRedemption(s))
       .map((s) => ({
         at: s.createdAt,
         code: s.couponCode!,
@@ -147,7 +154,7 @@ function CouponReport() {
           (scope === ALL || r.scope === scope) &&
           (status === ALL || r.status === status) &&
           (staff === ALL || r.staff === staff) &&
-          (store === ALL || r.storeId === store),
+          (store === ALL || sameBranchId(r.storeId, store)),
       ),
     [allRows, codeQuery, partner, scope, status, staff, store],
   );
@@ -181,48 +188,30 @@ function CouponReport() {
     <AppShell>
       <div className="pos-page-container">
         <ReportHeader
-          title="Coupon & Discount Usage"
-          subtitle="Which coupon was used, on which bill or item, by whom and when."
+          search={{ label: "Coupon code", placeholder: "Search coupon code", value: codeQuery, onChange: setCodeQuery }}
+          title="Coupon Usage"
+          subtitle={readAudit
+            ? "Saved coupon redemptions and recent activity by bill or item. Activity includes up to 2,000 recent saved events plus local entries."
+            : "Saved coupon redemptions and recent activity by bill or item. Activity is limited to this device."}
           from={from}
           to={to}
           onFrom={setFrom}
           onTo={setTo}
+          exportDisabled={history.loading || !!history.error || !reportStoreIds.length}
           onExport={() =>
-            downloadReport("coupon-usage", [
-              [
-                "Time",
-                "Coupon",
-                "Partner",
-                "Scope",
-                "Applied to",
-                "Value",
-                "Receipt",
-                "Staff",
-                "Status",
-              ],
-              ...rows.map((r) => [
-                stamp(r.at),
-                r.code,
-                r.partner,
-                r.scope,
-                r.target,
-                r.value,
-                r.receipt,
-                r.staff,
-                r.status,
-              ]),
-            ])
+            downloadReport("coupon-usage", sheet("routes/reports.coupons#2", rows, {
+              Time: r => stamp(r.at),
+              Coupon: r => r.code,
+              Partner: r => r.partner,
+              "Applied to": r => r.target,
+              Scope: r => r.scope,
+              Receipt: r => r.receipt,
+              Staff: r => r.staff,
+              Value: r => r.value,
+              Status: r => r.status,
+            }))
           }
         >
-          <div className="space-y-1">
-            <Label className="text-sm">Coupon code</Label>
-            <Input
-              value={codeQuery}
-              onChange={(e) => setCodeQuery(e.target.value)}
-              placeholder="Search code…"
-              className="h-9 w-40"
-            />
-          </div>
           <div className="space-y-1">
             <Label className="text-sm">Partner</Label>
             <ThemedSelect
@@ -313,10 +302,7 @@ function CouponReport() {
 
         {byCode.length > 0 && (
           <div className="rounded-2xl border border-border bg-card">
-            <div className="border-b border-border px-4 py-2 text-sm font-medium">
-              Redemptions by coupon code
-            </div>
-            <Table tableId="routes/reports.coupons#1" loading={history.loading}>
+            <Table tableId="routes/reports.coupons#1" aria-label="Redemptions by coupon code" resultCount={byCode.length} loading={history.loading}>
               <TableHeader>
                 <TableRow>
                   <TableHead>Coupon</TableHead>
@@ -340,7 +326,7 @@ function CouponReport() {
         )}
 
         <div className="rounded-2xl border border-border bg-card">
-          <Table tableId="routes/reports.coupons#2" loading={history.loading}>
+          <Table tableId="routes/reports.coupons#2" aria-label="Discount history" resultCount={rows.length} loading={history.loading}>
             <TableHeader>
               <TableRow>
                 <TableHead>Time</TableHead>
@@ -366,7 +352,7 @@ function CouponReport() {
                     <ReportReceiptLink
                       receiptNo={r.receipt}
                       sale={history.sales.find(
-                        (sale) => sale.receiptNo === r.receipt && sale.storeId === r.storeId,
+                        (sale) => sale.receiptNo === r.receipt && sameBranchId(sale.storeId, r.storeId),
                       )}
                     />
                   </TableCell>
