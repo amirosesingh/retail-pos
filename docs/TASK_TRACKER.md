@@ -22,6 +22,13 @@ separate work. Slow movers already exists in Retail Performance. Improve
 that view without creating another copy. Check the Production ledger
 read-only and keep stock history enrollment and repair separate.
 
+Reports #591 merged into Beta at 7a265343. Next, verify deployed reports.
+Extend the existing Slow movers metric and product table in Retail Performance.
+Include stocked catalogue items with no sales in the chosen period. Keep the
+existing cover threshold for sold items, restrict branches and costs, and
+verify visible-column export. Mark incomplete periods unavailable. Never
+infer inventory age or a stock movement from a lack of sales.
+
 
 Local follow-up puts View beside the report heading and exports the visible
 data columns in display order across the matching pages. Keep Details and
