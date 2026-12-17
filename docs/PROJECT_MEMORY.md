@@ -1,3 +1,10 @@
+## 17 December 2026 — Missing item details in reports
+
+Keep a saved sale in revenue even if its item lines are unavailable. The
+owner approved reporting the gap separately and withholding profit and
+margin wherever missing detail makes them unreliable. Never infer a free
+product, a zero cost or a successful payment from a missing line.
+
 ## 17 December 2026 — POS improvements
 
 The owner wants a single [feature checklist](POS_FEATURE_CHECKLIST.md) with

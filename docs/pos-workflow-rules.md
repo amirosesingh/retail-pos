@@ -570,7 +570,7 @@ permitted data, with safe formatting and no extra hidden sensitive fields.
 | Register activity `/reports/activity` | Display saved hold/resume/void/split/drawer events without manufacturing business state from notification ordering. |
 | Retail performance `/reports/business` | Use approved revenue/cost/margin/velocity definitions and disclose scope/coverage/estimate limitations. Protect cost data. Slow movers uses current positive units against sales in the selected period. Show no sales separately from estimated cover or age. |
 | Catalogue changes `/reports/catalog` | Show permitted saved product/price/movement history and ownership. A catalogue metadata change is not itself a stock movement. |
-| Business analytics `/reports/analytics` | Preserve authorized aggregation, exact business definitions and date semantics; chart choices change presentation only. |
+| Business analytics `/reports/analytics` | Preserve authorized aggregation, exact business definitions and date semantics; chart choices change presentation only. If a completed bill has no item lines, keep its revenue and shop share. Mark the gap in Analytics, Retail Performance and Item Sales. Withhold affected aggregate cost, profit and margin, including cashier exports. |
 | Activity/notifications `/reports/notifications` | Distinguish business event, intended recipient, seen state and delivery outcome. Viewing a request notification grants no right to approve it. |
 | Coupon usage `/reports/coupons` | Link actual redemption/discount evidence to permitted bills/items without duplicate totals. Preserve Membership hold boundaries. |
 | Activity trails `/audit` | Require audit access and enforce branch/actor scope on reads/export. Preserve immutable business/security audit evidence. |
