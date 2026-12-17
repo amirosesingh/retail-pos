@@ -77,7 +77,7 @@ function DailyWorkspace({ branch, zone, times }: { branch: string; zone: string;
   const { from, to } = range;
   const valid = !!from && !!to && from <= to;
   const sales = useReportSales(state.sales, [branch], from, to, valid);
-  const shifts = useReportShifts(times ? state.shifts : [], branch, priorDay(from), to, valid && times);
+  const shifts = useReportShifts(times ? state.shifts : [], branch, from, to, valid && times, "auto", "overlap");
   const sponsored = state.settings.integrations.includeSponsorshipInDailySales === true;
   const gifts = useSponsorshipTotals([branch], from, to, valid && sponsored);
   const ready = valid && !sales.loading && !sales.error;

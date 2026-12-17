@@ -1,3 +1,11 @@
+## 17 December 2026 — Daily Sales shift coverage
+
+Daily Sales groups sales by the shop's receipt day. A shift can stay open
+across several midnights. Preserve the actual opening for linked sales
+and the closing on its own date, including a close with no sales that day.
+Keep the opening-date selection in Shift history and Stock Report.
+Reports remain read-only. Production #595 needs specific owner approval.
+
 ## 17 December 2026 — Missing item details in reports
 
 Keep a saved sale in revenue even if its item lines are unavailable. The
