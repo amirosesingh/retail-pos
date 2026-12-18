@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld("pos", {
   supabaseRequest: (request) => invoke("cloud:request", request),
   write: (context, op) => invoke("business:write-batch", context, [op]),
   writeBatch: (context, ops) => invoke("business:write-batch", context, ops),
+  ...(process.env.POS_WHOLESALE_TILL_ENROLLMENT ? { wholesale: input => invoke("business:wholesale", input) } : {}),
   commitAggregate: (aggregate) => invoke("business:commit-aggregate", aggregate),
   authorizeOfflineDiscount: (value) => invoke("approval:authorize-offline-discount", value),
   authorizeRefund: (value) => invoke("approval:authorize-refund", value),

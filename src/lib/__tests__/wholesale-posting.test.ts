@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { prepareFixture } from "../../../scripts/lib/wholesale-fixture.cjs";
 import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { expect, it } from "vitest";
@@ -8,43 +9,8 @@ import type { WholesaleDocument } from "../wholesale-documents";
 it("issues, settles and replays wholesale invoices independently of retail in a disposable database", async () => {
   const db = new PGlite();
   const admin = randomUUID(), item = randomUUID(), shipmentId = randomUUID(), second = randomUUID();
-  const schema = readFileSync("supabase/schema.sql", "utf8");
-  const start = schema.indexOf("CREATE OR REPLACE FUNCTION public.stock_apply_delta(");
-  const stock = schema.slice(start, schema.indexOf("$$;", start) + 3);
-  const migration = readFileSync("supabase/migrations/20261218143000_wholesale_documents.sql", "utf8");
   try {
-    await db.exec(`
-      CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-      CREATE TABLE app_users(id uuid, is_active bool, full_name text, store_id text, role text, role_slug text);
-      CREATE TABLE stores(id text,name text,group_id text,address text,phone text,is_active bool,archived_at timestamptz,deleted_at timestamptz);
-      CREATE TABLE store_groups(id text,name text,is_active bool,archived_at timestamptz);
-      CREATE TABLE products(id uuid,name text,barcode text,sku text,selling_price numeric,stock_by_store jsonb,
-        stock_quantity int, is_archived bool,deleted_at timestamptz,updated_at timestamptz);
-      CREATE TABLE bookings(store_id text,status text,lines jsonb);
-      CREATE TABLE stock_transfers(id uuid,ref text,from_store_id text,to_store_id text,kind text,status text,
-        from_group_id text,to_group_id text,dispatched_at text);
-      CREATE TABLE stock_transfer_items(id uuid,transfer_id uuid,product_id uuid,quantity_dispatched int);
-      CREATE TABLE item_activity_logs(id uuid PRIMARY KEY,product_id uuid,store_id text,activity_type text,
-        reference text,quantity_delta integer,staff_name text,note text,product_name text,sku text,barcode text,stock_before int,stock_after int);
-      CREATE TABLE stock_delta_applied(movement_id uuid PRIMARY KEY,product_id uuid,store_id text,delta int);
-      CREATE TABLE settings_scoped(scope text,scope_id text,key text,value jsonb);
-      CREATE TABLE settings_locks(section text,locked bool);
-      CREATE TABLE settings_overrides(section text,scope text,scope_id text,patch jsonb);
-      CREATE TABLE pos_settings(id int,integration_settings jsonb);
-      CREATE FUNCTION store_visible(text) RETURNS bool LANGUAGE sql AS 'SELECT true';
-      CREATE FUNCTION product_available_in_catalogue(uuid,text) RETURNS bool LANGUAGE sql AS 'SELECT true';
-      ${stock}
-      INSERT INTO app_users VALUES ('${admin}',true,'Operator',null,'admin',null);
-      INSERT INTO stores VALUES ('A','Warehouse','east','','',true,null,null),('B','Shop','west','','',true,null,null);
-      INSERT INTO store_groups VALUES ('east','East',true,null),('west','West',true,null);
-      INSERT INTO products VALUES ('${item}','Racket','001','r',10.99,'{"A":5,"B":7}',12,false,null,now());
-      INSERT INTO bookings VALUES ('A','active','[{"productId":"${item}","qty":2}]');
-      INSERT INTO stock_transfers VALUES ('${shipmentId}','TR-1','A','B','transfer','dispatched','east','west','2026-12-18'),
-        ('${second}','TR-2','A','B','transfer','dispatched','east','west','2026-12-18');
-      INSERT INTO stock_transfer_items VALUES(gen_random_uuid(),'${shipmentId}','${item}',6),(gen_random_uuid(),'${second}','${item}',6);
-      INSERT INTO pos_settings VALUES (1,'{"paymentAccounts":[{"id":"01","type":"card_machine","active":true,"name":"Till 1","storeIds":["A"],"acceptedCards":["Visa"]}]}');
-    `);
-    await db.exec(migration);
+    await prepareFixture(db, { admin, item, shipmentId, second });
     const call = async <T = WholesaleDocument>(cmd: object, scope: string | null = null) => {
       const input = wholesaleCommand.parse({ source: "A", ...cmd });
       return (await db.query<{ result: T }>("select public.pos_wholesale_v1($1,$2,$3)->'result' as result",
@@ -98,6 +64,89 @@ it("issues, settles and replays wholesale invoices independently of retail in a 
     expect((await read("B")).report.payable).toBe(3050);
     expect((await read()).report.outstanding).toBe(3050);
     expect((await state()).rows[0]).toEqual({ stock_by_store: { A: 3, B: 7 }, logs: 1 });
+    const terminal=randomUUID(), other=randomUUID(), installation=randomUUID(), grantId=randomUUID();
+    await db.query("insert into public.terminal_tokens values ($1,'A','pc','used','one',now(),now(),null,null),($2,'A','pc','used','two',now(),now(),null,null)",[terminal,other]);
+    const reserve = (id:string, till:string) => db.query<{ value: { registration:string; numbers:string[] } }>(
+      "select pos_wholesale.reserve($1,$2,'A',$3,$4,$5,1) as value",
+      [id,admin,till,installation,JSON.stringify([{ productId:item, quantity:1 }])]);
+    const peerInstall=randomUUID();
+    const fleet=[{id:terminal,version:"pilot",installation},{id:other,version:"pilot",installation:peerInstall}];
+    const items=[{productId:item,quantity:1}];
+    const relay=async (task:string, extra:object={},peer=false) => (await db.query<{value:{id:string;registration:string;numbers:string[];waiting?:boolean}}>(
+      "select public.pos_wholesale_till_v1($1,'A',$2,$3,$4)->'result' as value",
+      [admin,peer?other:terminal,peer?peerInstall:installation,JSON.stringify({fleet,id:grantId,task,...extra})])).rows[0].value;
+    await expect(relay("prepare",{items,count:1})).rejects.toThrow(/every selling device/);
+    await db.exec("update terminal_tokens set app_version='pilot',last_seen_at=now()");
+    await db.exec("set role service_role");
+    const cancelled=randomUUID();
+    await relay("close",{id:cancelled,accepted:[]});
+    await expect(relay("prepare",{id:cancelled,items,count:1})).rejects.toThrow(/closed/);
+    await relay("prepare",{items,count:1});
+    await relay("protect",{items});
+    expect((await relay("reserve")).waiting).toBe(true);
+    await expect(relay("protect",{items:[]},true)).rejects.toThrow();
+    await relay("protect",{items},true);
+    const grant=await relay("reserve");
+    expect(await relay("reserve")).toEqual(grant);
+    await db.exec("reset role");
+    expect((await reserve(grantId,terminal)).rows[0].value).toEqual(grant);
+    await expect(reserve(randomUUID(),other)).rejects.toThrow(/unreserved/);
+    await expect(db.exec("update products set stock_quantity=0")).rejects.toThrow(/reserved/);
+    await expect(db.exec("delete from products")).rejects.toThrow();
+    await expect(db.exec("update products set is_archived=true")).rejects.toThrow(/reserved/);
+    await expect(db.query("select public.stock_apply_delta($1,$2,'A',-3)",[randomUUID(),item])).rejects.toThrow(/reserved/);
+    expect((await state()).rows[0]).toEqual({stock_by_store:{A:3,B:7},logs:1});
+    await expect(db.exec("update products set stock_by_store='{}'")).rejects.toThrow(/reserved/);
+    await expect(db.exec("update bookings set lines=jsonb_set(lines,'{0,qty}','3')")).rejects.toThrow(/reserved/);
+    expect(await call({ action:"products", query:"001" })).toEqual([]);
+    // Run the canonical warehouse picker in a disposable transaction. The
+    // document, item and activity effects must all roll back with the stock.
+    const schema=readFileSync("supabase/schema.sql","utf8").replaceAll("\r","");
+    const picker=schema.indexOf("CREATE OR REPLACE FUNCTION private.stock_transfer_dispatch(");
+    expect(picker).toBeGreaterThan(0);
+    await db.exec("BEGIN");
+    try {
+      await db.exec(`CREATE SCHEMA private; CREATE SCHEMA auth;
+        CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS 'select null::uuid';
+        CREATE FUNCTION public.is_staff(uuid) RETURNS boolean LANGUAGE sql AS 'select true';
+        ALTER TABLE stores ADD parent_id text,ADD location_type text,ADD is_primary_sub boolean,ADD code text;
+        ALTER TABLE stock_transfers ADD dispatched_by text;
+        ALTER TABLE stock_transfer_items ADD quantity int,ADD quantity_approved int;
+        ALTER TABLE products ADD cost_price numeric;
+        ALTER TABLE item_activity_logs ADD unit_cost numeric,ALTER COLUMN id SET DEFAULT gen_random_uuid();
+        UPDATE stock_transfers SET status='approved' WHERE ref='TR-1';
+        UPDATE stock_transfer_items SET quantity=3,quantity_approved=3,quantity_dispatched=0;
+        `+schema.slice(picker,schema.indexOf("END $$;",picker)+7));
+      await db.exec("SAVEPOINT picked");
+      const ship=()=>db.query("SELECT private.stock_transfer_dispatch($1,'Fixture',NULL)",[shipmentId]);
+      await expect(ship()).rejects.toThrow(/reserved/);
+      await db.exec("ROLLBACK TO SAVEPOINT picked");
+      expect((await state()).rows[0]).toEqual({stock_by_store:{A:3,B:7},logs:1});
+      expect((await db.query("select status,quantity_dispatched from stock_transfers t join stock_transfer_items i on t.id=i.transfer_id where ref='TR-1'")).rows[0])
+        .toEqual({status:"approved",quantity_dispatched:0});
+      await db.exec("UPDATE pos_wholesale.till_units SET remaining=0");
+      await ship();
+      expect((await state()).rows[0]).toEqual({stock_by_store:{A:0,B:7},logs:2});
+    } finally { await db.exec("ROLLBACK"); }
+    const offline = { ...bill, source:'A', operationId:randomUUID(),entries:[{ ...line,quantity:1 }] };
+    const evidence = { grantId,terminal,registration:grant.registration,installation,number:grant.numbers[0],total:550,
+      movements:{[item]:randomUUID()},issuedAt:new Date().toISOString() };
+    const settle = (proof:object, input=offline) => db.query<{doc:WholesaleDocument}>(
+      "select pos_wholesale.process($1,'A',$2,$3)->'result' as doc",[admin,JSON.stringify(input),JSON.stringify(proof)]);
+    await expect(settle({ ...evidence,terminal:other })).rejects.toThrow(/allocation/);
+    await expect(settle({ ...evidence,total:560 })).rejects.toThrow(/Price/);
+    await expect(call({ ...offline,operationId:randomUUID() })).rejects.toThrow(/Insufficient/);
+    const delivered = (await settle(evidence)).rows[0].doc;
+    expect(delivered.reference).toBe("WH-"+grant.numbers[0]);
+    expect((await settle(evidence)).rows[0].doc).toEqual(delivered);
+    await expect(settle(evidence,{ ...offline,operationId:randomUUID() })).rejects.toThrow(/Number/);
+    expect((await state()).rows[0]).toEqual({ stock_by_store:{ A:2,B:7 },logs:2 });
+    await expect(relay("close",{accepted:[]})).rejects.toThrow(/every invoice/);
+    const close={accepted:[offline.operationId]};
+    expect(await relay("close",close)).toEqual({id:grantId,closed:true});
+    expect(await relay("close",close)).toEqual({id:grantId,closed:true});
+    await expect(relay("reserve")).rejects.toThrow(/closed/);
+    expect((await settle(evidence)).rows[0].doc).toEqual(delivered);
     await db.exec("update app_users set is_active=false");
     await expect(call(bill)).rejects.toThrow(/Forbidden/);
   } finally { await db.close(); }

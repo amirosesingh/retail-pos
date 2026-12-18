@@ -241,6 +241,27 @@ function createShiftAuthorKeys({ safeStorage, directory }) {
     const saved=load(parsedBinding,{expectedKeyId:keyId});if(!saved.enrolled)throw failure('ESYNC_SHIFT_AUTHOR_ENROLLMENT_PENDING');
     return Object.freeze(stock.normalizeStockCoverageFrontierProof({...unsigned,signature:crypto.sign(null,Buffer.from(stock.stockCoverageFrontierMessage(unsigned)),saved.privateKey).toString('base64url')}));
   }
-  return { prepare, enrollment, signIntent, signClosingStart, signFinancialBasis, signOpeningFinancialBasis, signFinancialOperation, signCashCheckout, signLegacyRecovery, signStockEvent, signStockSourceCohort, signStockCoverageFrontier, markEnrolled };
+  function signWholesaleIssue(binding, expectedKeyId, evidence) {
+    const keyId = expected({expectedKeyId});
+    if (!keyId) throw failure("ESYNC_SHIFT_AUTHOR_INVALID");
+    const saved = load(protocol.normalizeBinding(binding), {expectedKeyId: keyId});
+    if (!saved.enrolled) throw failure("ESYNC_SHIFT_AUTHOR_ENROLLMENT_PENDING");
+    const bytes = JSON.stringify(evidence);
+    const message = require("./wholesale-author.cjs").message(binding, keyId, bytes);
+    return { bytes, keyId, signature: crypto.sign(null, message, saved.privateKey).toString("base64url") };
+  }
+  function sealWholesale(binding, expectedKeyId, purpose, value) {
+    if (!["reserve","grant","receipt"].includes(purpose)) throw failure("ESYNC_SHIFT_AUTHOR_INVALID");
+    const keyId = expected({expectedKeyId});
+    if (!keyId) throw failure("ESYNC_SHIFT_AUTHOR_INVALID");
+    const source = protocol.normalizeBinding(binding);
+    const saved = load(source,{expectedKeyId:keyId});
+    if (!saved.enrolled) throw failure("ESYNC_SHIFT_AUTHOR_ENROLLMENT_PENDING");
+    const bytes = JSON.stringify(value);
+    if (typeof bytes !== "string" || Buffer.byteLength(bytes,"utf8") > 1048576) throw failure("ESYNC_SHIFT_AUTHOR_INVALID");
+    const message = JSON.stringify(["pos.wholesale."+purpose+".v1",source.projectOrigin,source.terminalId,source.authorId,keyId,bytes]);
+    return {bytes,keyId,signature:crypto.sign(null,Buffer.from(message,"utf8"),saved.privateKey).toString("base64url")};
+  }
+  return { sealWholesale, signWholesaleIssue, prepare, enrollment, signIntent, signClosingStart, signFinancialBasis, signOpeningFinancialBasis, signFinancialOperation, signCashCheckout, signLegacyRecovery, signStockEvent, signStockSourceCohort, signStockCoverageFrontier, markEnrolled };
 }
 module.exports = { createShiftAuthorKeys };

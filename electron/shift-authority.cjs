@@ -9,6 +9,7 @@ const permissions = {
   FINANCIAL_VOID: ["can_void_item"],
   FINANCIAL_CONTEXT: [],
   CASH_CHECKOUT: ["can_process_sale"],
+  WHOLESALE: ["can_view_inventory"],
   START_CLOSE: ["can_close_shift"],
   ORIGINAL: ["can_shift_cash_count", "can_close_shift"],
   RECOUNT: ["can_shift_cash_recount"],
@@ -84,6 +85,7 @@ class ShiftAuthorAuthority {
       !Object.hasOwn(permissions, action) ||
       !identity ||
       identity.source !== "pos" ||
+      (action === "WHOLESALE" && identity.level !== "admin") ||
       (management && action !== "ENROLL") ||
       (permissions[action].length &&
         !permissions[action].some((key) => this.session.hasPermission(key)))
@@ -117,6 +119,7 @@ class ShiftAuthorAuthority {
         if (
           !now ||
           now.source !== "pos" ||
+          (action === "WHOLESALE" && now.level !== "admin") ||
           this.session.epoch() !== epoch ||
           now.authorId !== binding.authorId ||
           now.canonicalSubject !== subject ||
@@ -196,7 +199,7 @@ class ShiftAuthorAuthority {
       )
         fail("ESYNC_SHIFT_AUTHOR_KEY_MISMATCH");
       const expectedKeyId = saved?.key_id ?? references[0]?.key_id;
-      if (capture.action === "CASH_CHECKOUT" && !expectedKeyId) fail("ESYNC_SHIFT_AUTHOR_ENROLLMENT_PENDING");
+      if (["CASH_CHECKOUT","WHOLESALE"].includes(capture.action) && !expectedKeyId) fail("ESYNC_SHIFT_AUTHOR_ENROLLMENT_PENDING");
       const info = this.keys.prepare(
         capture.binding,
         expectedKeyId ? { expectedKeyId: String(expectedKeyId).toLowerCase() } : {},

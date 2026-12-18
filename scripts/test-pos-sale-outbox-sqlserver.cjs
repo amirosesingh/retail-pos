@@ -74,6 +74,25 @@ async function main() {
         permissions: identity.permissions, ...aggregatePolicy("sale", operations, identity) };
     }
 
+    if (mode === "--run") {
+      // Exercise the same local transaction used by regular retail checkout.
+      // A peer floor for all ten units must roll back every row of a sale.
+      await manager.pool.request().batch(readFileSync(resolve(__dirname,"../database/sqlserver/prepared/wholesale-till-reservations.sql"),"utf8"));
+      const reservation = randomUUID();
+      await manager.pool.request().input("grant",reservation).input("branch",branchId).input("terminal",terminalId)
+        .input("items",JSON.stringify([{productId,quantity:10}])).query(`INSERT dbo.wholesale_plans
+          (grant_id,branch_id,terminal_id,installation,actor_id,own_plan,lines,phase)
+          VALUES(@grant,@branch,@terminal,NEWID(),NEWID(),0,@items,'protected')`);
+      const held=checkout(10);
+      await assert.rejects(legacy.commit("sale",held),{code:"ESQLSERVER_WRITE",sqlNumber:51201,table:"products"});
+      assert.equal(await stock(),10);
+      assert.equal(await count("sales","id=@id",held.saleId),0);
+      assert.equal(await count("sale_items","sale_id=@id",held.saleId),0);
+      assert.equal(await count("payment_transactions","sale_id=@id",held.saleId),0);
+      assert.equal(await count("sync_change_journal","aggregate_id=@id",held.operationId),0);
+      await manager.pool.request().input("grant",reservation).query("UPDATE dbo.wholesale_plans SET phase='closed' WHERE grant_id=@grant");
+      console.log("PASS protected retail checkout rolled back the entire bill");
+    }
     const old = checkout(10);
     await legacy.commit("sale", old);
     assert.equal(await stock(), 9);

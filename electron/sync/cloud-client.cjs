@@ -257,7 +257,7 @@ class CloudClient {
       if (!operation && captured?.managementSyncBranches === true && Object.keys(captured).length === 1) return work();
       const upload = captured?.sqlServerBatch || captured?.sqlServerAggregate || captured?.sqlServerFinancialEvent ||
         captured?.sqlServerFinancialObservation || captured?.sqlServerLegacyRecovery || captured?.sqlServerSettingsEdit ||
-        captured?.sqlServerCashCheckout || captured?.sqlServerStockHistory || captured?.sqlServerStockFrontier ||
+        captured?.sqlServerWholesale || captured?.sqlServerCashCheckout || captured?.sqlServerStockHistory || captured?.sqlServerStockFrontier ||
         captured?.sqlServerProductMerge?.action === "merge";
       return this.requestLane.run(upload ? "upload" : "download", Buffer.byteLength(capturedJson, "utf8"), work);
     } catch (error) { return Promise.reject(error); }
@@ -298,6 +298,7 @@ class CloudClient {
     // UUID cleanup is for ordinary rows, never for already-signed labels.
     // Raw JSON and proof objects remain exactly those captured by Main.
     if(payload?.sqlServerFinancialEvent)outbound.sqlServerFinancialEvent={...outbound.sqlServerFinancialEvent,operationJson:payload.sqlServerFinancialEvent.operationJson,proof:payload.sqlServerFinancialEvent.proof,...(payload.sqlServerFinancialEvent.refundApproval!==undefined?{refundApproval:payload.sqlServerFinancialEvent.refundApproval}:{})};
+    if (payload?.sqlServerWholesale) outbound.sqlServerWholesale = payload.sqlServerWholesale;
     if (payload?.sqlServerCashCheckout) outbound.sqlServerCashCheckout = payload.sqlServerCashCheckout;
     if (payload?.sqlServerRefund) outbound.sqlServerRefund = payload.sqlServerRefund;
     if (payload?.sqlServerProductMerge) outbound.sqlServerProductMerge = payload.sqlServerProductMerge;
@@ -333,7 +334,7 @@ class CloudClient {
       throw Object.assign(new Error("The reviewed closing exceeds the bounded recovery upload. Its saved evidence remains available for review."), { code:"ELEGACY_RECOVERY_OVERSIZED", table:"shifts" });
     try { response = await fetch(`${base}/api/v1/pos/sync${suffix}`, {
       method: "POST",
-      ...(groupedRead || payload?.sqlServerSettingsEdit || payload?.sqlServerCashCheckout || payload?.sqlServerRefund ||
+      ...(groupedRead || payload?.sqlServerSettingsEdit || payload?.sqlServerWholesale || payload?.sqlServerCashCheckout || payload?.sqlServerRefund ||
         payload?.sqlServerStockHistory || payload?.sqlServerStockFrontier || stockDownload || stocktakeCutover || productMerge || financialAggregate?.stockSourceCohorts ? { redirect: "error" } : {}),
       headers: {
         "content-type": "application/json",
@@ -430,7 +431,7 @@ class CloudClient {
     this.assertRequestContext(source, governance, payload);
     // Versioned history rows already contain exact JSON/decimal text. Generic
     // entity-key JSON parsing would round its evidence before validation.
-    const normalized=groupedRead || historyRead || payload?.sqlServerHeldSaleReview || payload?.sqlServerProductMerge
+    const normalized=groupedRead || payload?.sqlServerWholesale || historyRead || payload?.sqlServerHeldSaleReview || payload?.sqlServerProductMerge
       ? data : normalizeSyncPayload(data);
     if (legacyRecoveryBody !== undefined && normalized && typeof normalized === "object")
       legacyRecoveryResponses.set(normalized, legacyRecoveryBody);
@@ -1142,8 +1143,11 @@ class CloudClient {
       // OUTPUT INTO also works when an installed schema has DML triggers.
       const capture = protectedGraph ? "DECLARE @sync_actions TABLE(sync_action nvarchar(10)); " : "";
       const output = protectedGraph ? " OUTPUT $action INTO @sync_actions; SELECT sync_action FROM @sync_actions;" : ";";
+      // The marker has statement-batch lifetime and cannot remove an active floor.
+      const download = table.sqlServerTable==="products" ?
+        "IF OBJECT_ID(N'dbo.wholesale_plans',N'U') IS NOT NULL CREATE TABLE #wholesale_stock_download(verified bit); " : "";
       const merged = await request.query(
-        `${capture}WITH CHANGE_TRACKING_CONTEXT (0x434C4F5544) MERGE dbo.[${table.sqlServerTable}] WITH(HOLDLOCK) AS target USING(SELECT ${source}) AS source ON ${on} ${matched} WHEN NOT MATCHED THEN INSERT(${names.map(([name]) => `[${name}]`).join(",")}) VALUES(${names.map(([name]) => `source.[${name}]`).join(",")})${output}`,
+        `${download}${capture}WITH CHANGE_TRACKING_CONTEXT (0x434C4F5544) MERGE dbo.[${table.sqlServerTable}] WITH(HOLDLOCK) AS target USING(SELECT ${source}) AS source ON ${on} ${matched} WHEN NOT MATCHED THEN INSERT(${names.map(([name]) => `[${name}]`).join(",")}) VALUES(${names.map(([name]) => `source.[${name}]`).join(",")})${output}${download ? " DROP TABLE IF EXISTS #wholesale_stock_download;" : ""}`,
       );
       const applied = (merged.recordset?.length ?? merged.rowsAffected?.[0] ?? 0) > 0;
       let confirmed = true;

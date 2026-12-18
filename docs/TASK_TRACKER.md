@@ -1,3 +1,92 @@
+## 18 December 2026 — Beta stock protection on every issue path
+
+Owner approved extending stock controls in a separate Beta change. Reserve
+units per registered Windows till online. Physical on-hand changes only at
+issue. Retail, transfers, bookings, adjustments and other stock writers must
+respect holds. A software version alone cannot confirm a disconnected PC.
+Require a committed local floor and a signed acknowledgement from each
+relevant registration before handing out numbers. Close the issuing till's
+allocation only after verifying its accepted operation set. Preserve earlier
+work on lost replies, restart or enrollment changes. No new schema, real
+device enrollment, installer or Production deployment is authorized by this
+scope approval.
+
+### PR #609 verification and next steps
+
+The later approval covers the exact Beta schema file and Beta integration
+after checks and offline issuance on two isolated Windows tills. It supersedes
+the original schema hold for Retail POS Beta only. Keep existing PCs and
+Production unchanged. Track the final head, checks, merge and deployment in
+[#609](https://github.com/amirosesingh/retail-pos/pull/609).
+
+- Applied `20261218151500_wholesale_till_reservations.sql` once on Beta.
+  Ledger 20261218154554 matches SHA-256
+  `08b5a18233a323f7730144d1a1a7310f7539f1139c352c31ebe202f691822ee1`.
+  All eight function bodies matched. Contents of 14 business tables matched
+  across the migration. Both guards were enabled, with 22 active PC
+  registrations and no live allocations.
+- At d95221d0 the isolated SQL Server test below passed. Two disposable
+  Windows Electron profiles with independent databases, test identities and
+  a local signed relay each reserved one of two units. Physical stock stayed
+  at two until issue. Both issued offline and reopened the same documents
+  after restart without reusing a unit. Reconnect and retry produced two
+  invoices, two stock movements, B$3.00 collected and B$18.98 due. The other
+  branch stayed at seven units. These were synthetic transactions only.
+
+The first CI run at 27a3b480 exposed an outdated simulated SQL reader.
+Wholesale receipt ownership now has an independent query. Pending retail
+and wholesale ownership both run in the serializable row read. The
+additional regression covers the branch that previously missed the query.
+
+The isolated Windows retail sale writer rolled back every bill, line,
+payment and stock write on a protected item. The web sale routine and
+warehouse picker also rolled back in PostgreSQL. Peer closure now requires
+a fresh branch quantity comparison. The isolated exercise blocked issue on
+a stale peer, applied a cloud product through the normal download adapter
+and rechecked before clearing the hold. Run the updated stock and permission
+suites and recheck the exact GitHub head after each correction.
+
+- Beta inventory layout #606, purchase descriptions #607 and online
+  wholesale #608 merged. Hosted Beta Demo Shop reopened the approved draft
+  GRN-BETADEMO-WEB01-20261218-0001. Invoice WH-1 and delivery DO-1 showed
+  one unit at 5.00, paid 2.00 and then 3.00 in cash. Stock fell from 15 to
+  14 once. The independent read found one movement and zero due. No change
+  to retail receipts or retail payment records. Do not repeat these writes.
+- The Windows follow-up starts at bc5d23b3. Isolated runs covered two
+  disposable LocalDB stores with the real Main repository, enrolled test keys,
+  push worker, an in-memory PostgreSQL relay fixture, an interrupted commit,
+  missing responses, restart, denied operator, replays, return of allocations,
+  blocked bookings and ordinary stock deductions, and one local stock-history
+  movement. Run node scripts/test-wholesale-offline-sqlserver.cjs --run only
+  with disposable test databases. Separate Chromium bridge fixtures passed at
+  320, 390, 820 and 1440 px. No physical till was used.
+- Keep offline reservations disabled on operator PCs. The prepared Windows
+  SQL file was used only on disposable test databases. Before rollout verify
+  registration changes during holds, peer reconciliation after cloud sales,
+  the installed Windows app with the hosted relay, stock-history acknowledgement,
+  pending work during long disconnects and installed checkout and transfer
+  paths. Protect other devices while resolving any unavailable
+  peer. No automatic time-based release. If pausing, stop new reservations
+  while preserving existing grants, upload proofs and original receipts.
+  No Production, installer or Membership action is included.
+
+## 18 December 2026 — Wholesale on registered Windows tills
+
+Online #608 merged into Beta at bc5d23b3 after the owner-approved
+wholesale schema change (ledger 20261218142319). Before and after
+fingerprints matched for products, purchases, transfers, payments
+and retail sales. The approved purchase draft reopened on Beta with
+Route 04 intact and no product, receipt or payment effect.
+
+The owner chose stock reserved per registered till while online. Offline
+issuance must consume only that till’s remaining allocation. Never authorize
+a second PC from the first PC’s reservation or from cached on-hand stock.
+For registered Windows tills keep full issuance isolated until a
+trusted terminal-bound number grant, local stock, business receipt,
+existing journal ownership and verified reconnect agree. Preserve
+offline work across restarts. No operator database or installer
+changes are authorized by the isolated tests.
+
 ## 18 December 2026 — Inventory implementation and release
 
 Wholesale sales, outstanding invoices and later collections use a separate

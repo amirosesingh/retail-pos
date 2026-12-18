@@ -19,7 +19,7 @@ type Data = WholesaleWorkspaceData;
 type Paper = { doc: WholesaleDocument; delivery: boolean; draft?: boolean };
 const modes = { internal: "Internal transfer", wholesale: "Wholesale sale" };
 
-function DocumentView({ paper, onBack, onToggle, data, onPaid }: { data: Data; onPaid: (doc: WholesaleDocument) => void; paper: Paper; onBack: () => void; onToggle: () => void }) {
+export function DocumentView({ paper, onBack, onToggle, data, onPaid }: { data: Data; onPaid: (doc: WholesaleDocument) => void; paper: Paper; onBack: () => void; onToggle: () => void }) {
   const { doc, delivery, draft } = paper;
   const internal = doc.mode === "internal";
   const title = delivery ? "Delivery order" : internal ? "Internal transfer invoice" : "Wholesale invoice";

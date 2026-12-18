@@ -12,6 +12,7 @@ import type { NavItem } from "./nav-config";
 import "./reports.css";
 import "./inventory-operations.css";
 
+const WholesaleTill = lazy(() => import("./WholesaleTill"));
 const WholesaleConnected = lazy(() => import("./WholesaleConnected"));
 const WholesaleWorkspace = lazy(() => import("./WholesaleWorkspace"));
 
@@ -50,10 +51,11 @@ export function InventoryCentre({ permitted, section }: { permitted: NavItem[]; 
   const { isAdmin, can } = useAuth();
   const preview = useContext(WholesalePreview);
   const nativeTill = typeof window !== "undefined" && !!(window as { pos?: unknown }).pos;
-  const wholesale = isAdmin && can("can_view_inventory") && (preview || !nativeTill);
+  const enrolled = nativeTill && typeof (window as unknown as {pos:{wholesale?:unknown}}).pos.wholesale === "function";
+  const wholesale = isAdmin && can("can_view_inventory") && (preview || !nativeTill || enrolled);
   if (section === "wholesale") return wholesale
     ? <Suspense fallback={<p role="status" className="p-6">Loading wholesale…</p>}>
-        {preview ? <WholesaleWorkspace data={preview} /> : <WholesaleConnected />}
+        {preview ? <WholesaleWorkspace data={preview} /> : enrolled ? <WholesaleTill /> : <WholesaleConnected />}
       </Suspense>
     : <p role="alert" className="p-6">Wholesale is unavailable for this account.</p>;
   const groups = sections.map(section => ({
