@@ -1,0 +1,147 @@
+import { useMemo, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { matchesInventorySearch } from "@/lib/inventory-page-search";
+import { money } from "@/lib/pos-store";
+import {
+  applyPricing, priceEntries, unitPrice, type InvoiceDraft, type InvoiceEntry,
+  type PriceEntry, type PriceMode, type WholesaleDocument, type WholesaleWorkspaceData,
+} from "@/lib/wholesale-documents";
+import { InventoryHeader, InventorySearch } from "./InventoryWorkspace";
+
+function PriceField({ name, price, setPrice }: {
+  name: string; price: PriceEntry; setPrice: (price: PriceEntry) => void;
+}) {
+  return <div className="wholesale-price">
+    <select aria-label={"Pricing for " + name} value={price.method}
+      onChange={e => setPrice({ method: e.target.value as PriceMode, value: "" })}>
+      <option value="discount">% off</option><option value="price">Unit price</option>
+    </select>
+    <Input aria-label={"Value for " + name} inputMode="decimal" value={price.value}
+      placeholder={price.method === "price" ? "0.00" : "0–100"}
+      aria-invalid={price.value !== "" && unitPrice(0, price) === null}
+      onChange={e => setPrice({ method: price.method, value: e.target.value })} />
+  </div>;
+}
+
+export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
+  data: WholesaleWorkspaceData; initial: InvoiceDraft; onCancel: () => void; onIssued: (doc: WholesaleDocument) => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulk, setBulk] = useState<PriceEntry>({ method: "discount", value: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const shipment = data.shipments.find(item => item.id === initial.shipmentId);
+  const linked = !!initial.shipmentId;
+  const products = useMemo(() => new Map(data.products(draft.originId).map(p => [p.id, p])), [data, draft.originId]);
+  const results = query.trim() ? [...products.values()].filter(p => p.available > 0 &&
+    matchesInventorySearch(query, p.name, p.sku, p.barcode)).slice(0, 6) : [];
+  const { entries } = draft;
+  function change(patch: Partial<InvoiceDraft>) {
+    setDraft(current => ({ ...current, ...patch }));
+    setError("");
+  }
+  function edit(id: string, values: Partial<InvoiceEntry>) {
+    change({ entries: entries.map(item => item.productId === id ? { ...item, ...values } : item) });
+  }
+  function apply(all: boolean) {
+    change({ entries: applyPricing(entries, bulk, all ? undefined : new Set(selected)) });
+    setSelected([]);
+  }
+  async function issue() {
+    if (busy) return;
+    setBusy(true);
+    try { onIssued(await data.issue(draft)); }
+    catch (err) { setError(err instanceof Error ? err.message : "The invoice could not be created."); }
+    finally { setBusy(false); }
+  }
+  let total: number | undefined;
+  let invalid = "";
+  if (entries.length) {
+    try { total = priceEntries(entries, products).total; }
+    catch (err) { invalid = err instanceof Error ? err.message : "Check the items."; }
+  }
+  const canApply = unitPrice(0, bulk) !== null;
+  return <>
+    <InventoryHeader path="/inventory-hub" title={linked ? "Review invoice" : "New wholesale invoice"}
+      description={shipment ? shipment.reference + " · Dispatch quantities are locked" : "Local demo · Prices apply to this invoice only"}>
+      <Button variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
+    </InventoryHeader>
+    <fieldset className="stock-panel wholesale-fields p-4" disabled={busy}>
+      <label>Dispatch from<select value={draft.originId} disabled={linked || entries.length > 0}
+        onChange={e => change({ originId: e.target.value })}>
+        {data.sources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}
+      </select></label>
+      <label>{linked ? "Receiving branch" : "Customer"}<Input value={draft.customer} readOnly={linked}
+        placeholder="Business name" onChange={e => change({ customer: e.target.value })} /></label>
+      <label>Delivery address<Input value={draft.address} onChange={e => change({ address: e.target.value })} /></label>
+      <label>Description (optional)<Input placeholder="Route or order number" value={draft.description ?? ""}
+        onChange={e => change({ description: e.target.value })} /></label>
+    </fieldset>
+    <section className="stock-panel min-w-0" inert={busy}>
+      {!linked && <div className="space-y-2 border-b p-4">
+        <InventorySearch label="Find product, SKU or barcode" value={query} onChange={setQuery} />
+        {query.trim() && !results.length && <p>No available products match.</p>}
+        {results.map(p => <div key={p.id} className="flex items-center justify-between gap-2 border-t pt-2">
+          <span>{p.name}<small className="block text-muted-foreground">{p.sku} · {p.available} available · {money(p.retail / 100)}</small></span>
+          <Button variant="outline" size="sm" disabled={entries.some(item => item.productId === p.id)}
+            onClick={() => {
+              change({ entries: [...entries, { productId: p.id, method: "discount", value: "0", quantity: 1 }] });
+              setQuery("");
+            }}><Plus /> Add</Button>
+        </div>)}
+      </div>}
+      {entries.length > 0 && <>
+        <div className="stock-toolbar bg-muted/30">
+          <div><h2 className="font-semibold">Set prices together</h2>
+            <p className="text-xs text-muted-foreground">Discounts use the original selling price.</p></div>
+          <PriceField name="group" price={bulk} setPrice={setBulk} />
+          <div className="stock-actions">
+            <Button variant="outline" disabled={!canApply || !selected.length} onClick={() => apply(false)}>
+              Apply to selected ({selected.length})</Button>
+            <Button disabled={!canApply} onClick={() => apply(true)}>Apply to all</Button>
+          </div>
+        </div>
+        <Table clientDataControls={false}>
+          <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Units</TableHead><TableHead>Pricing</TableHead>
+            <TableHead>Unit price</TableHead><TableHead>Amount</TableHead>{!linked && <TableHead>Remove</TableHead>}
+          </TableRow></TableHeader>
+          <TableBody>{entries.map(line => {
+            const id = line.productId;
+            const p = products.get(id);
+            const unit = p ? unitPrice(p.retail, line) : null;
+            return <TableRow key={id}>
+              <TableCell><label className="flex items-start gap-2">
+                <Checkbox className="mt-1" checked={selected.includes(id)} aria-label={"Select " + p?.name}
+                  onCheckedChange={checked => setSelected(checked === true ? [...selected, id] : selected.filter(value => value !== id))} />
+                <span>{p?.name ?? "Product unavailable"}{p && <small className="block text-muted-foreground">{p.sku} · Retail {money(p.retail / 100)}</small>}</span>
+              </label></TableCell>
+              <TableCell>{linked ? line.quantity : <Input className="w-20" inputMode="numeric" aria-label={"Units for " + p?.sku}
+                value={line.quantity || ""} onChange={e => {
+                  if (/^\d{0,8}$/.test(e.target.value)) edit(id, { quantity: Number(e.target.value) });
+                }} />}</TableCell>
+              <TableCell><PriceField name={p?.sku ?? id} price={line} setPrice={entry => edit(id, entry)} /></TableCell>
+              <TableCell>{unit === null ? "—" : money(unit / 100)}</TableCell>
+              <TableCell>{unit === null || !Number.isSafeInteger(unit * line.quantity) ? "—" : money(unit * line.quantity / 100)}</TableCell>
+              {!linked && <TableCell><Button variant="ghost" size="icon" aria-label={"Remove " + p?.sku} onClick={() => {
+                change({ entries: entries.filter(item => item.productId !== id) });
+                setSelected(selected.filter(value => value !== id));
+              }}><Trash2 /></Button></TableCell>}
+            </TableRow>;
+          })}</TableBody>
+        </Table>
+      </>}
+      <p role="alert" className="p-4 text-destructive empty:hidden">{invalid || error}</p>
+      <div className="stock-toolbar">
+        <p>{entries.length} items · {entries.reduce((sum, item) => sum + item.quantity, 0)} units</p>
+        <strong className="text-lg">{draft.mode === "internal" ? "Transfer value" : "Total"} {total === undefined ? "—" : money(total / 100)}</strong>
+        <Button onClick={issue} disabled={busy || total === undefined || !draft.customer.trim()}>Create demo invoice</Button>
+      </div>
+    </section>
+  </>;
+}

@@ -1,3 +1,4 @@
+import { InventoryHeader } from "@/platforms/web/components/pos/InventoryWorkspace";
 import { stockReferencePlan } from "@/lib/stock-ref";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -59,6 +60,7 @@ export const Route = createFileRoute("/sponsorship")({
 function SponsorshipPage() {
   const { state, currentStore, stores } = usePos();
   const { can, user, terminalStoreId } = useAuth();
+  const [columnTools, setColumnTools] = useState<HTMLDivElement | null>(null);
   const [source, setSource] = useState(currentStore.id),
     [offset, setOffset] = useState(0),
     [records, setRecords] = useState<SponsorshipRecord[]>([]);
@@ -352,16 +354,9 @@ function SponsorshipPage() {
   }
   return (
     <AppShell>
-      <div className="pos-page-container">
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold">Sponsorship</h1>
-            <p className="text-sm text-muted-foreground">
-              Give products from a shop or warehouse. Administrators and selected direct issuers can
-              hand over directly; other users need approval. The operational reporting policy
-              controls whether sponsored value is included in daily sales summaries.
-            </p>
-          </div>
+      <div className="pos-page-container stock-workspace">
+        <InventoryHeader path="/sponsorship" title="Sponsorship"
+          description="Issue products from a shop or warehouse. The reporting policy controls whether sponsored value appears in daily sales.">
           <div className="flex gap-2">
             <Button variant="outline" disabled={!!busy || loading} onClick={() => void load()}>
               <RefreshCw className="size-4" />
@@ -374,39 +369,41 @@ function SponsorshipPage() {
               </Button>
             )}
           </div>
-        </header>
+        </InventoryHeader>
         {!allowed ? (
           <p role="alert">Sponsorship viewing permission is required.</p>
         ) : (
           <>
-            <label className="grid max-w-md gap-2 text-sm">
-              Source shop or warehouse
-              <select
-                aria-label="Sponsorship source"
-                className="h-10 rounded-md border bg-background px-3"
-                value={source}
-                disabled={!!busy || formOpen}
-                onChange={(event) => {
-                  setSource(event.target.value);
-                  setOffset(0);
-                }}
-              >
-                {sourceChoices.map((store) => (
-                  <option key={store.id} value={store.id}>
-                    {store.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="rounded-lg border bg-muted/25 p-3 text-sm">
-              {direct
-                ? "Your account may issue sponsorship directly. Other users need an eligible person’s approval in "
-                : "Your sponsorships need another eligible person’s approval in "}{" "}
-              <Link to="/approvals" className="underline">
-                Approvals
-              </Link>
-              , including zero-value products. Nothing is deducted when you send a request.
-            </p>
+            <div className="stock-source">
+              <label className="grid min-w-0 gap-2 text-sm font-medium">
+                Source shop or warehouse
+                <select
+                  aria-label="Sponsorship source"
+                  className="h-10 rounded-md border bg-background px-3"
+                  value={source}
+                  disabled={!!busy || formOpen}
+                  onChange={(event) => {
+                    setSource(event.target.value);
+                    setOffset(0);
+                  }}
+                >
+                  {sourceChoices.map((store) => (
+                    <option key={store.id} value={store.id}>
+                      {store.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="rounded-lg border bg-muted/25 p-3 text-sm">
+                {direct
+                  ? "Your account may issue sponsorship directly. Other users need an eligible person’s approval in "
+                  : "Your sponsorships need another eligible person’s approval in "}{" "}
+                <Link to="/approvals" className="underline">
+                  Approvals
+                </Link>
+                , including zero-value products. Nothing is deducted when you send a request.
+              </p>
+            </div>
             {error && (
               <p
                 role="alert"
@@ -423,8 +420,12 @@ function SponsorshipPage() {
             {loading ? (
               <p role="status">Loading sponsorship records…</p>
             ) : (
-              <div className="overflow-x-auto">
-                <Table tableId="routes/sponsorship#1" className="w-full text-sm">
+              <div className="stock-panel">
+                <div className="stock-toolbar">
+                  <h2 className="font-semibold">Sponsorship records</h2>
+                  <div className="stock-column-tools" ref={setColumnTools} />
+                </div>
+                <Table tableId="routes/sponsorship#1" toolbarFilters controlsTarget={columnTools} className="w-full text-sm">
                   <TableHeader>
                     <TableRow className="border-b">
                       <TableHead className="p-3 text-left">Reference / requested</TableHead>
@@ -432,14 +433,15 @@ function SponsorshipPage() {
                       <TableHead className="p-3 text-left">Products / value</TableHead>
                       <TableHead className="p-3 text-left">Discount</TableHead>
                       <TableHead className="p-3 text-left">Approval / handover</TableHead>
-                      <TableHead className="p-3 text-left">Actions</TableHead>
+                      <TableHead className="p-3 text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {records.map((record) => (
                       <TableRow key={record.id} className="border-b align-top">
-                        <TableCell className="max-w-56 break-words p-3">
-                          <p>{record.reference}</p>
+                        <TableCell className="stock-reference max-w-56 break-words p-3">
+                          <strong>{record.reference}</strong>
+                          <time dateTime={record.created_at}>{formatDateTime(new Date(record.created_at))} · {record.created_by_name}</time>
                           {direct &&
                             record.status !== "issued" &&
                             record.approval_status === "not_submitted" &&
@@ -455,9 +457,6 @@ function SponsorshipPage() {
                                 Assign document number
                               </Button>
                             )}
-                          <p className="text-xs text-muted-foreground">
-                            {formatDateTime(new Date(record.created_at))} · {record.created_by_name}
-                          </p>
                         </TableCell>
                         <TableCell className="p-3">
                           <p className="font-medium">{record.recipient_name}</p>
@@ -518,6 +517,7 @@ function SponsorshipPage() {
                           )}
                         </TableCell>
                         <TableCell className="p-3">
+                          <div className="stock-actions">
                           {record.status === "issued" ? (
                             <Button
                               variant="outline"
@@ -552,6 +552,7 @@ function SponsorshipPage() {
                               View approvals
                             </Link>
                           )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -588,7 +589,7 @@ function SponsorshipPage() {
             if (!busy) setFormOpen(open);
           }}
         >
-          <DialogContent showCloseButton={!busy} className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          <DialogContent showCloseButton={!busy} className="stock-dialog max-h-[90vh] max-w-2xl overflow-y-auto">
             <DialogHeader>
               <DialogTitle>New sponsorship</DialogTitle>
               <DialogDescription>
@@ -656,7 +657,7 @@ function SponsorshipPage() {
               )}
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <Table aria-label="Sponsorship items" clientDataControls={false} className="w-full text-sm">
                 <thead>
                   <tr className="border-b">
                     <th className="p-2 text-left">Product</th>
@@ -775,7 +776,7 @@ function SponsorshipPage() {
                     );
                   })}
                 </tbody>
-              </table>
+              </Table>
             </div>
             <p className="text-right text-sm font-medium">
               Sponsored value:{" "}
@@ -814,7 +815,7 @@ function SponsorshipPage() {
             if (!open && !busy) setHandover(null);
           }}
         >
-          <DialogContent showCloseButton={!busy}>
+          <DialogContent showCloseButton={!busy} className="stock-dialog">
             <DialogHeader>
               <DialogTitle>Confirm sponsorship handover</DialogTitle>
               <DialogDescription>

@@ -627,7 +627,7 @@ export function StockCountDialog({
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent showCloseButton={!posting} className="max-h-[92vh] w-[min(96vw,90rem)] max-w-none overflow-y-auto">
+      <DialogContent showCloseButton={!posting} className="stock-dialog max-h-[92vh] w-[min(96vw,90rem)] max-w-none overflow-y-auto">
         {worksheetDialog}
         <DialogHeader>
           <DialogTitle>
@@ -852,13 +852,13 @@ export function StockCountDialog({
             />
           </div>
           <div>
-            <Label htmlFor="so-note">Note</Label>
+            <Label htmlFor="so-note">Description or branch reference (optional)</Label>
             <Textarea
               id="so-note"
               rows={2}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Optional context for the audit trail"
+              placeholder="e.g. Branch 03 · Aisle 2 recount"
             />
           </div>
           <div className="flex flex-wrap items-end justify-end gap-3">

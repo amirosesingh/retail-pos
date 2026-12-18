@@ -1084,14 +1084,16 @@ export function shiftReportPreview(shift: Shift, sales: Sale[]) {
   return shell("Z report", shiftBody(shift, sales, "zreport"), false);
 }
 
-function transferBody(transfer: Transfer, products: Product[], from: Store, to: Store) {
+function transferBody(transfer: Transfer, products: Product[], from: Store, to: Store, showCosts: boolean) {
   const label = transfer.kind === "request" ? "STOCK REQUEST NOTE" : "STOCK TRANSFER NOTE";
   const lines = transfer.items.map((item) => ({
     item,
     product: products.find((p) => p.id === item.productId) ?? null,
   }));
   const units = transfer.items.reduce((a, i) => a + i.qty, 0);
-  const value = lines.reduce((a, l) => a + (l.product?.cost ?? 0) * l.item.qty, 0);
+  const priced = showCosts && lines.every(line => Number.isFinite(line.product?.cost));
+  const value = priced ? lines.reduce((a, l) => a + l.product!.cost * l.item.qty, 0) : null;
+  setTokens({ ...placeTokens(), ...dateTokens(transfer.createdAt), receipt_number: transfer.ref, item_count: String(units) });
   return `${header(label)}
     <table>
       <tr><td>Reference</td><td class="r b">${esc(transfer.ref)}</td></tr>
@@ -1107,14 +1109,14 @@ function transferBody(transfer: Transfer, products: Product[], from: Store, to: 
       ${lines
         .map(
           (l) => `<tr><td>${esc(l.product?.name ?? "Unknown item")}
-            <div class="muted">${esc(l.product?.sku ?? "")} · ${fmt(l.product?.cost ?? 0)} ea</div></td>
+            <div class="muted">${esc(l.product?.sku ?? "")}${showCosts && Number.isFinite(l.product?.cost) ? " · " + fmt(l.product!.cost) + " ea" : ""}</div></td>
           <td class="r b big">${l.item.qty}</td></tr>`,
         )
         .join("")}
     </table><hr>
     <table>
       <tr><td>Lines / units</td><td class="r">${lines.length} / ${units}</td></tr>
-      <tr class="b"><td>Value</td><td class="r">${fmt(value)}</td></tr>
+      ${showCosts ? `<tr class="b"><td>Estimated cost</td><td class="r">${value === null ? "Unavailable" : fmt(value)}</td></tr>` : ""}
     </table>
     ${transfer.note ? `<hr><div class="muted">Note: ${esc(transfer.note)}</div>` : ""}
     <hr>
@@ -1123,8 +1125,8 @@ function transferBody(transfer: Transfer, products: Product[], from: Store, to: 
     <div class="c muted">${esc(transfer.ref)}</div>`;
 }
 
-export function printTransferNote(transfer: Transfer, products: Product[], from: Store, to: Store) {
-  printHtml(transfer.ref, transferBody(transfer, products, from, to), false);
+export function printTransferNote(transfer: Transfer, products: Product[], from: Store, to: Store, showCosts = false) {
+  return printHtml(transfer.ref, transferBody(transfer, products, from, to, showCosts), false);
 }
 export function printSponsorshipReceipt(record: SponsorshipRecord) {
   const details = sponsorshipReceiptDetails(

@@ -1,3 +1,83 @@
+## 18 December 2026 — Inventory implementation and release
+
+The owner requested the full pending list after the design review. This
+supersedes the earlier preview-only scope for implementation. Preserve the
+Catalog and the local sample preview. Start at Beta c1456e3f. Keep the
+responsive Inventory change separately reviewable from database and
+financial changes. Finish purchase descriptions, authorized wholesale
+rules, dispatch-linked documents, numbering, payments and ledger effects.
+Verify stock exactly once, approved financial rules, branch and warehouse
+isolation, replay after lost replies, native restart and reconnect,
+permissions and responsive layouts. Record isolated checks separately
+from hosted and installed acceptance. Use the existing Beta PR gates,
+exact database approvals, and a separately approved Production PR.
+No live data corrections or installer publication are authorized.
+
+## 18 December 2026 — Wholesale and inter-cluster workflow
+
+Remove category counts from navigation headings. Complete the stock
+register design first. Next design a separate Inventory entry under
+Purchasing & suppliers for wholesale invoices and inter-cluster deliveries.
+Keep internal movement separate from external revenue. Preview invoice
+and delivery documents using isolated demo data. Defer SQL and live
+writes until after UI and application workflow review.
+
+The local admin preview now has Invoices, Inter-cluster and Cluster rules.
+Each sending and receiving cluster pair has its own rule. Dispatched units
+are locked. A linked document uses the original movement. A delivery order
+omits price fields. The editor accepts agreed unit prices and percentages
+off the original selling price per item, for a selection or for all items.
+Chrome exercised the mixed pricing case, switching a pair's rule, locked
+quantities, the delivery print view and denial of staff access.
+
+Still pending after design review are authorized persistence of purchase
+descriptions, rules and documents, authoritative source and price checks,
+safe numbering and replay, and testing of sales, returns, stock and ledger
+effects on each supported platform. The sample provider only holds data
+in the local preview. No live writer, migration or automatic posting was
+enabled.
+
+## 18 December 2026 — Stock registers, local review
+
+Simplify Stock Movements and Stock Requests. Keep product lines in the
+opened document, put matching totals in the cards above the register,
+and place Columns beside the route or request filters. Show transfer and
+request amounts only to admins with existing cost visibility. Preserve
+backend calculations, branch access and stock handling. Use demo data.
+
+Local preview checks passed with 544 tests across 59 suites, TypeScript
+and scoped ESLint. At 320, 390, 820 and 1440 pixels, Chrome checked the
+Inventory routes and forms, including reference times, description search
+and reopening saved drafts. Admin and staff checks covered movement and
+request lists and details. Transfer, request and count descriptions use
+their existing note fields. A branch reference in this field is optional
+and does not change document numbering.
+
+## 18 December 2026 — Inventory pages, local review
+
+Start at c1456e3f. Open the existing Inventory hub before building the
+comparison. Categorize all authorized links, including Sponsorship,
+Suppliers, Purchasing, Goods Receiving, Stock Operations, transfers and
+requests. Keep the Inventory Catalog layout
+and its controls unchanged. Review lists, new and detail views, actions
+and dialogs on phone, tablet and desktop with synthetic records only.
+Preserve real permissions, readers and writers. This request is for a
+local preview. No live changes, publication or database updates.
+
+Local implementation uses the eight current Inventory destinations.
+Approvals and Verification Log keep their own navigation groups. The
+directory uses the existing permission and page visibility checks.
+Published changes and live transaction acceptance remain outside this review.
+
+Local checks passed on 18 December. TypeScript, scoped ESLint and 125
+tests in 18 suites passed. Chrome checked 14 Inventory routes and nine
+form and detail scenarios at 320, 390, 820 and 1440 pixels. At the three
+larger widths the original and new Catalog had identical visible text
+and the same measured table and first-row geometry. Search, filters,
+navigation, supplier controls, sponsorship source selection, transfer
+and request product selection used sample records. No live writes,
+physical device tests or offline acceptance were performed.
+
 ## 18 December 2026 — Background HTTP 400 investigation
 
 The owner requested a fix for the intermittent HTTP 400 responses seen

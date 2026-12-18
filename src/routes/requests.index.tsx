@@ -1,6 +1,11 @@
+import { formatDateTime } from "@/lib/time-zone";
+import { matchesInventorySearch } from "@/lib/inventory-page-search";
+import { InventoryHeader } from "@/platforms/web/components/pos/InventoryWorkspace";
 import { sameBranchId } from "@/lib/branch-id";
-import { useStockTableCosts } from "@/lib/use-stock-table-costs";
-import { transferTableTotals } from "@/lib/stock-table-totals";
+import { useAuth } from "@/lib/pos-auth";
+import { useVisibility } from "@/lib/ui-visibility";
+import { StockRegister } from "@/platforms/web/components/pos/StockRegister";
+import { requestedItems } from "@/lib/stock-register";
 /**
  * Stock requests register.
  *
@@ -15,14 +20,13 @@ import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { money, usePos } from "@/lib/pos-store";
+import { usePos } from "@/lib/pos-store";
 import { TRANSFER_STATUS_LABELS } from "@/core/types/pos-types";
 
 export const Route = createFileRoute("/requests/")({
@@ -50,24 +54,28 @@ type Scope = "all" | "ours" | "theirs" | "open";
 
 function RequestsIndex() {
   const { state, stores, currentStore } = usePos();
-  const showCosts = useStockTableCosts();
-  const productsById = useMemo(() => new Map(state.products.map(product => [product.id, product])), [state.products]);
+  const { can } = useAuth();
+  const { visibleRoute } = useVisibility();
+  const canRequest = can("can_create_transfer") && visibleRoute("/requests");
   const [scope, setScope] = useState<Scope>("all");
 
-  const storeName = (id: string) => stores.find((s) => s.id === id)?.name ?? "—";
+  const storeName = (id: string) => {
+    const store = stores.find(s => sameBranchId(s.id, id));
+    return store ? [store.code, store.name].filter(Boolean).join(" · ") : "—";
+  };
 
-  const rows = useMemo(() => {
-    const mine = state.transfers.filter(
+  const [query, setQuery] = useState("");
+  const mine = useMemo(() => state.transfers.filter(
       (t) =>
         t.kind === "request" &&
         (sameBranchId(t.fromStoreId, currentStore.id) || sameBranchId(t.toStoreId, currentStore.id)),
-    );
-    if (scope === "ours") return mine.filter((t) => sameBranchId(t.toStoreId, currentStore.id));
-    if (scope === "theirs") return mine.filter((t) => sameBranchId(t.fromStoreId, currentStore.id));
-    if (scope === "open")
-      return mine.filter((t) => t.status === "awaiting_approval" || t.status === "approved");
-    return mine;
-  }, [state.transfers, currentStore.id, scope]);
+  ), [state.transfers, currentStore.id]);
+  const ours = mine.filter(t => sameBranchId(t.toStoreId, currentStore.id));
+  const theirs = mine.filter(t => sameBranchId(t.fromStoreId, currentStore.id));
+  const open = mine.filter(t => t.status === "awaiting_approval" || t.status === "approved");
+  const scoped = { all: mine, ours, theirs, open }[scope];
+  const rows = !query ? scoped : scoped.filter(t => matchesInventorySearch(query, t.ref, t.note,
+    storeName(t.fromStoreId), storeName(t.toStoreId), TRANSFER_STATUS_LABELS[t.status]));
 
   const tabs: Array<{ id: Scope; label: string }> = [
     { id: "all", label: "All" },
@@ -78,97 +86,88 @@ function RequestsIndex() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold">Stock requests</h1>
-            <p className="text-sm text-muted-foreground page-description">
-              Requests touching <span className="text-primary">{currentStore.name}</span>. A request
-              moves no stock until the supplying branch approves and dispatches it.
-            </p>
-          </div>
-          <Button asChild>
+      <div className="pos-page-container stock-workspace">
+        <InventoryHeader path="/requests" title="Stock requests"
+          description={<>Requests for <strong>{currentStore.name}</strong>. Stock moves when the supplying branch approves and dispatches it.</>}>
+          {canRequest && <Button asChild>
             <Link to="/requests/new" search={{ items: undefined, draft: undefined }}>
               <ListPlus className="size-4" />
               New request
             </Link>
-          </Button>
-        </header>
+          </Button>}
+        </InventoryHeader>
 
-        <div className="flex flex-wrap gap-2">
-          {tabs.map((t) => (
-            <Button
-              key={t.id}
-              size="sm"
-              variant={scope === t.id ? "default" : "outline"}
-              onClick={() => setScope(t.id)}
-            >
-              {t.label}
-            </Button>
-          ))}
-        </div>
-
-        <div className="rounded-lg border border-border">
-          <Table tableId="routes/requests.index#1" managed summaryFormats={{ Amount: money, "Net impact": money, "Requested estimate": money, "Sent estimate": money }}>
+        <StockRegister kind="requests" query={query} setQuery={setQuery} filters={tabs.map((t) => (
+                <Button
+                  key={t.id}
+                  size="sm"
+                  variant={scope === t.id ? "default" : "outline"}
+                  aria-pressed={scope === t.id}
+                  onClick={() => setScope(t.id)}
+                >
+                  {t.label}
+                </Button>
+              ))}>
             <TableHeader>
               <TableRow>
                 <TableHead>Reference</TableHead>
                 <TableHead>From</TableHead>
                 <TableHead>To</TableHead>
-                <TableHead className="text-right">Lines</TableHead>
+                <TableHead className="text-right">Items</TableHead>
                 <TableHead className="text-right">Requested units</TableHead>
-                <TableHead className="text-right">Sent units</TableHead>
-                {showCosts && <TableHead className="text-right">Requested estimate</TableHead>}
                 <TableHead>Status</TableHead>
-                <TableHead className="w-24" />
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={showCosts ? 9 : 8}
+                    colSpan={7}
                     className="py-10 text-center text-sm text-muted-foreground"
                   >
-                    No stock requests yet. Raise one with “New request”.
+                    {query || scope !== "all" ? "No requests match these filters." : "No stock requests yet. Raise one with “New request”."}
                   </TableCell>
                 </TableRow>
               )}
               {rows.map((t) => {
-                const totals = transferTableTotals(t.items, productsById, showCosts);
+                const totals = requestedItems(t.items);
                 return (
-                <TableRow key={t.id} summaryValues={totals}>
-                  <TableCell className="font-mono text-xs">{t.ref}</TableCell>
+                <TableRow key={t.id} summaryValues={{ ...totals, open: Number(t.status === "awaiting_approval" || t.status === "approved") }}>
+                  <TableCell className="stock-reference">
+                    <strong>{t.ref}</strong>
+                    <time dateTime={t.createdAt}>Created · {formatDateTime(t.createdAt)}</time>
+                    {t.note && <span title={t.note}>{t.note}</span>}
+                  </TableCell>
                   <TableCell>{storeName(t.fromStoreId)}</TableCell>
                   <TableCell>{storeName(t.toStoreId)}</TableCell>
-                  <TableCell className="numeric text-right">{t.items.length}</TableCell>
-                  <TableCell className="numeric text-right">{totals.Requested}</TableCell>
-                  <TableCell className="numeric text-right">{totals.Sent}</TableCell>
-                  {showCosts && <TableCell className="numeric text-right">{totals["Unpriced lines"] ? "Cost unavailable" : money(totals["Requested estimate"])}</TableCell>}
+                  <TableCell className="numeric text-right">{totals.items}</TableCell>
+                  <TableCell className="numeric text-right">{totals.units}</TableCell>
                   <TableCell>
                     <Badge status={t.status} variant="outline">{TRANSFER_STATUS_LABELS[t.status]}</Badge>
                   </TableCell>
-                  <TableCell>
-                    <Button asChild size="sm" variant="ghost">
-                      {t.status === "draft" ? (
-                        <Link to="/requests/new" search={{ items: undefined, draft: t.id }}>
-                          <Eye className="size-4" />
-                          Resume
-                        </Link>
-                      ) : (
-                        <Link to="/requests/$id" params={{ id: t.id }}>
-                          <Eye className="size-4" />
-                          Open
-                        </Link>
-                      )}
-                    </Button>
+                  <TableCell className="text-right">
+                    <div className="stock-actions">
+                      <Button asChild size="sm" variant="outline">
+                        {t.status === "draft" ? (
+                          <Link to="/requests/new" search={{ items: undefined, draft: t.id }}>
+                            <Eye className="size-4" />
+                            Resume
+                          </Link>
+                        ) : (
+                          <Link to="/requests/$id" params={{ id: t.id }}>
+                            <Eye className="size-4" />
+                            Open
+                          </Link>
+                        )}
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
                 );
               })}
             </TableBody>
-          </Table>
-        </div>
+        </StockRegister>
 
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
           <Send className="size-3.5" />

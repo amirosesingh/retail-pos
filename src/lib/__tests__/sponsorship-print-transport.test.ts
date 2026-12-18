@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import type { Sale } from "@/core/types/pos-types";
+import type { Product, Sale, Store, Transfer } from "@/core/types/pos-types";
 import type { SponsorshipRecord } from "../sponsorship";
 const printer = vi.hoisted(() => ({
   silent: vi.fn(),
@@ -18,6 +18,7 @@ vi.mock("../receipt-printer", () => ({
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 import {
   printSponsorshipReceipt,
+  printTransferNote,
   saleReceiptPreview,
   setPrintSettings,
   setPrintStore,
@@ -107,6 +108,22 @@ it("prints the current sponsorship reference and discount even after a different
   expect(printer.silent.mock.calls[0].slice(1)).toEqual([defaultReceiptSettings.paper, false]);
   expect(printer.drawer).not.toHaveBeenCalled();
 });
+it("never carries sponsorship totals onto an unpriced transfer note", async () => {
+  await printSponsorshipReceipt(record);
+  const t: Transfer = { id: "transfer-1", kind: "transfer", ref: "T-100", status: "approved",
+    createdAt: record.created_at, updatedAt: record.created_at, createdBy: "Staff",
+    fromStoreId: "from", toStoreId: "to", note: "", items: [{ productId: "p", qty: 2 }] };
+  const products = [{ id: "p", name: "Racket", sku: "RX", cost: 81.25 }] as Product[];
+  const branch = { name: "Test", code: "TT" } as Store;
+  await printTransferNote(t, products, branch, branch);
+  const html = printer.silent.mock.calls[1][0] as string;
+  expect(html).toContain("Racket");
+  expect(html).toContain("T-100");
+  expect(html).not.toMatch(/81\.25|162\.50|Estimated cost|Total 15\.00/);
+  await printTransferNote(t, products, branch, branch, true);
+  expect(printer.silent.mock.calls[2][0]).toContain("162.50");
+});
+
 it("reprinting leaves the recorded document unchanged and repeats only the print transport", async () => {
   const before = structuredClone(record);
   await printSponsorshipReceipt(record);

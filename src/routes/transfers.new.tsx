@@ -1,3 +1,4 @@
+import "@/platforms/web/components/pos/inventory-operations.css";
 import { sameBranchId } from "@/lib/branch-id";
 /**
  * Raise a direct transfer — stock this branch is sending to another one with
@@ -60,7 +61,7 @@ function NewTransferPage() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className="pos-page-container stock-workspace">
         <WorkspaceHeader
           back="/transfers"
           backLabel="Back to stock movements"

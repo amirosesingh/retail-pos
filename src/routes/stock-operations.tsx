@@ -1,3 +1,7 @@
+import { useRecordTools } from "@/platforms/web/components/pos/use-record-tools";
+import { useStockField } from "@/lib/use-stock-field";
+import { matchesInventorySearch } from "@/lib/inventory-page-search";
+import { InventoryHeader, InventorySearch } from "@/platforms/web/components/pos/InventoryWorkspace";
 import { reconcileLiveRows } from "@/lib/live-state";
 import { createRefreshQueue, subscribeBackgroundRefresh } from "@/lib/background-refresh";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
@@ -79,6 +83,8 @@ function StockOperationsPage() {
   const refreshSequence = useRef(0);
   const loadedScope = useRef<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
+  const recordTools = useRecordTools("counts");
+  const showEntryTime = useStockField("routes/stock-operations#1", 2);
   const [statusFilter, setStatusFilter] = useState<string>(ALL);
   const [branchFilter, setBranchFilter] = useState<string>("current");
   const [countOpen, setCountOpen] = useState(false);
@@ -166,9 +172,11 @@ function StockOperationsPage() {
     };
   }, [refresh]);
 
+  const [query, setQuery] = useState("");
   const visible = useMemo(
-    () => records.filter((r) => statusFilter === ALL || r.status === statusFilter),
-    [records, statusFilter],
+    () => records.filter(r => (statusFilter === ALL || r.status === statusFilter) &&
+      matchesInventorySearch(query, r.reference ?? "", r.note ?? "", r.store_code || r.store_id || "", r.staff_name ?? "", r.posted_by ?? "")),
+    [records, statusFilter, query],
   );
   const activeStores = useMemo(
     () => state.stores.filter((store) => store.active !== false),
@@ -261,7 +269,7 @@ function StockOperationsPage() {
   };
 
   const recordActions = (r: StockRecordRow) => <>
-                          <Button size="sm" variant="ghost" onClick={() => setViewing(r)}>
+                          <Button size="sm" variant="outline" onClick={() => setViewing(r)}>
                             View
                           </Button>
                           {r.status === "draft" ? (
@@ -325,7 +333,9 @@ function StockOperationsPage() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className="pos-page-container stock-workspace">
+        <InventoryHeader path="/stock-operations" title="Stock operations"
+          description="Start a physical count, review adjustments or resume a draft." />
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="h-auto max-w-full flex-wrap">
             <TabsTrigger value="records">
@@ -341,10 +351,12 @@ function StockOperationsPage() {
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="records" className="space-y-4">
+          <TabsContent value="records" className="stock-record-list space-y-4">
+            {recordTools.summary}
             {readError && <p role="alert" className="text-sm text-destructive">Stock count records: {readError}</p>}
-            <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-border bg-card p-3 sm:p-4">
-              <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-end sm:gap-3">
+            <div className="stock-toolbar stock-panel">
+              <InventorySearch label="Reference, description, branch or staff" value={query} onChange={setQuery} />
+              <div className="grid w-full min-w-0 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-end sm:gap-3">
                 <div className="min-w-0 sm:w-44">
                   <ThemedSelect
                     value={statusFilter}
@@ -372,9 +384,10 @@ function StockOperationsPage() {
                   </div>
                 )}
               </div>
-              <div className="flex w-full min-w-0 items-end gap-2 sm:w-auto sm:flex-wrap">
+              {recordTools.tools}
+              <div className="flex w-full min-w-0 flex-wrap items-end gap-2 sm:w-auto">
                 {mayPickCountStore ? (
-                  <div className="min-w-0 flex-1 sm:w-64 sm:flex-none">
+                  <div className="min-w-0 flex-[1_1_12rem] sm:w-64 sm:flex-none">
                     <p className="mb-1 text-[11px] font-medium text-muted-foreground">
                       New count writes to
                     </p>
@@ -401,16 +414,15 @@ function StockOperationsPage() {
               </p>
             ) : visible.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                No stock count records yet. Start one with “New count”.
+                {query || statusFilter !== ALL ? "No counts match these filters." : "No stock count records yet. Start one with “New count”."}
               </p>
             ) : (
               <div className="min-w-0 rounded-xl border border-border">
-                <Table tableId="routes/stock-operations#1" managed summaryFormats={{ Amount: money, "Net impact": money, "Estimated cost": money }}>
+                <Table tableId="routes/stock-operations#1" {...recordTools.table}>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Reference</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead>Date</TableHead>
                       <TableHead>Branch</TableHead>
                       <TableHead className="text-right">Items</TableHead>
                       <TableHead className="text-right">Impact</TableHead>
@@ -422,7 +434,12 @@ function StockOperationsPage() {
                   <TableBody>
                     {visible.map((r) => (
                       <TableRow key={r.id} summaryValues={{ Items: Number(r.line_count ?? 0), "Net impact": Number(r.total_impact ?? 0) }}>
-                        <TableCell className="font-mono">{r.reference || "—"}</TableCell>
+                        <TableCell className="stock-reference">
+                          <strong>{r.reference || "—"}</strong>
+                          {showEntryTime && r.created_at && <time dateTime={r.created_at}>Created · {posDisplayDateTime(r.created_at)}</time>}
+                          {showEntryTime && r.posted_at && <time dateTime={r.posted_at}>Posted · {posDisplayDateTime(r.posted_at)}</time>}
+                          {r.note && <span title={r.note}>{r.note}</span>}
+                        </TableCell>
                         <TableCell>
                           <Badge status={r.status}
                             variant="outline"
@@ -437,12 +454,6 @@ function StockOperationsPage() {
                             {r.status}
                           </Badge>
                         </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {r.created_at ? posDisplayDateTime(new Date(r.created_at)) : "—"}
-                          {r.posted_at && <span className="block text-xs text-muted-foreground">
-                            Posted {posDisplayDateTime(new Date(r.posted_at))}
-                          </span>}
-                        </TableCell>
                         <TableCell>{r.store_code || r.store_id || "—"}</TableCell>
                         <TableCell className="numeric text-right">{r.line_count ?? 0}</TableCell>
                         <TableCell className="numeric text-right">
@@ -453,7 +464,7 @@ function StockOperationsPage() {
                           {r.posted_by || "—"}
                         </TableCell>
                         <TableCell className="space-x-2 whitespace-nowrap text-right">
-                          {recordActions(r)}
+                          <div className="stock-actions">{recordActions(r)}</div>
                         </TableCell>
                       </TableRow>
                     ))}
