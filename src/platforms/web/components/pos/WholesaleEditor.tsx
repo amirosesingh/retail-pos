@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,6 +11,9 @@ import {
   type PriceEntry, type PriceMode, type WholesaleDocument, type WholesaleWorkspaceData,
 } from "@/lib/wholesale-documents";
 import { InventoryHeader, InventorySearch } from "./InventoryWorkspace";
+
+import { emptyTender, tenderValue } from "@/lib/wholesale-tender";
+import { PaymentFields } from "./WholesalePayment";
 
 function PriceField({ name, price, setPrice }: {
   name: string; price: PriceEntry; setPrice: (price: PriceEntry) => void;
@@ -38,8 +41,24 @@ export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
   const [error, setError] = useState("");
   const shipment = data.shipments.find(item => item.id === initial.shipmentId);
   const linked = !!initial.shipmentId;
-  const products = useMemo(() => new Map(data.products(draft.originId).map(p => [p.id, p])), [data, draft.originId]);
-  const results = query.trim() ? [...products.values()].filter(p => p.available > 0 &&
+  const [tender, setTender] = useState(emptyTender);
+  const [paid, setPaid] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [hits, setHits] = useState<ReturnType<WholesaleWorkspaceData["products"]>>([]);
+  const [added, setAdded] = useState<typeof hits>([]);
+  const search = data.searchProducts;
+  useEffect(() => {
+    if (!query.trim() || !search) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      search(query.trim()).then(rows => { if (active) setHits(rows); })
+        .catch(() => { if (active) setError("Product search failed. Please retry."); })
+        .finally(() => { if (active) setSearching(false); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [query, search]);
+  const products = useMemo(() => new Map([...data.products(draft.originId), ...added].map(p => [p.id, p])), [data, draft.originId, added]);
+  const results = search ? hits : query.trim() ? [...products.values()].filter(p => p.available > 0 &&
     matchesInventorySearch(query, p.name, p.sku, p.barcode)).slice(0, 6) : [];
   const { entries } = draft;
   function change(patch: Partial<InvoiceDraft>) {
@@ -56,7 +75,12 @@ export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
   async function issue() {
     if (busy) return;
     setBusy(true);
-    try { onIssued(await data.issue(draft)); }
+    try {
+      const payment = draft.mode === "wholesale" && paid ? tenderValue(tender, total ?? 0, data) : undefined;
+      onIssued(await data.issue({ ...draft, payment, entries: entries.map(line => ({
+        ...line, retail: products.get(line.productId)?.retail,
+      })) }));
+    }
     catch (err) { setError(err instanceof Error ? err.message : "The invoice could not be created."); }
     finally { setBusy(false); }
   }
@@ -69,7 +93,7 @@ export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
   const canApply = unitPrice(0, bulk) !== null;
   return <>
     <InventoryHeader path="/inventory-hub" title={linked ? "Review invoice" : "New wholesale invoice"}
-      description={shipment ? shipment.reference + " · Dispatch quantities are locked" : "Local demo · Prices apply to this invoice only"}>
+      description={shipment ? shipment.reference + " · Dispatch quantities are locked" : (data.demo ? "Local demo · " : "") + "Prices apply to this invoice only"}>
       <Button variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
     </InventoryHeader>
     <fieldset className="stock-panel wholesale-fields p-4" disabled={busy}>
@@ -77,22 +101,32 @@ export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
         onChange={e => change({ originId: e.target.value })}>
         {data.sources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}
       </select></label>
-      <label>{linked ? "Receiving branch" : "Customer"}<Input value={draft.customer} readOnly={linked}
+      <label>{linked ? "Receiving branch" : "Customer"}<Input maxLength={180} value={draft.customer} readOnly={linked}
         placeholder="Business name" onChange={e => change({ customer: e.target.value })} /></label>
-      <label>Delivery address<Input value={draft.address} onChange={e => change({ address: e.target.value })} /></label>
-      <label>Description (optional)<Input placeholder="Route or order number" value={draft.description ?? ""}
+      {linked && <label>Issue as<select value={draft.mode} onChange={e => {
+        setPaid(false); setTender(emptyTender); change({ mode: e.target.value as InvoiceDraft["mode"] });
+      }}>
+        <option value="internal">Internal · no revenue or payable</option>
+        <option value="wholesale">Wholesale sale</option>
+      </select></label>}
+      <label>Delivery address<Input maxLength={500} value={draft.address} onChange={e => change({ address: e.target.value })} /></label>
+      <label>Description (optional)<Input maxLength={500} placeholder="Route or order number" value={draft.description ?? ""}
         onChange={e => change({ description: e.target.value })} /></label>
     </fieldset>
     <section className="stock-panel min-w-0" inert={busy}>
       {!linked && <div className="space-y-2 border-b p-4">
-        <InventorySearch label="Find product, SKU or barcode" value={query} onChange={setQuery} />
-        {query.trim() && !results.length && <p>No available products match.</p>}
+        <InventorySearch label="Find product, SKU or barcode" value={query} onChange={value => {
+          setQuery(value); setHits([]); setSearching(!!value.trim() && !!search); setError("");
+        }} />
+        {searching && <p role="status">Finding products…</p>}
+        {query.trim() && !error && !searching && !results.length && <p>No available products match.</p>}
         {results.map(p => <div key={p.id} className="flex items-center justify-between gap-2 border-t pt-2">
           <span>{p.name}<small className="block text-muted-foreground">{p.sku} · {p.available} available · {money(p.retail / 100)}</small></span>
           <Button variant="outline" size="sm" disabled={entries.some(item => item.productId === p.id)}
             onClick={() => {
               change({ entries: [...entries, { productId: p.id, method: "discount", value: "0", quantity: 1 }] });
-              setQuery("");
+              if (search) setAdded([...added.filter(item => item.id !== p.id), p]);
+              setHits([]); setQuery("");
             }}><Plus /> Add</Button>
         </div>)}
       </div>}
@@ -136,11 +170,21 @@ export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
           })}</TableBody>
         </Table>
       </>}
+      {draft.mode === "wholesale" && total !== undefined && total > 0 && <>
+        <div className="stock-toolbar border-t">
+          <span className="font-medium">Payment</span>
+          <div className="stock-tabs">
+            <Button variant={paid ? "outline" : "default"} aria-pressed={!paid} onClick={() => setPaid(false)}>Unpaid</Button>
+            <Button variant={paid ? "default" : "outline"} aria-pressed={paid} onClick={() => setPaid(true)}>Record payment</Button>
+          </div>
+        </div>
+        {paid && <PaymentFields data={data} balance={total} value={tender} change={setTender} />}
+      </>}
       <p role="alert" className="p-4 text-destructive empty:hidden">{invalid || error}</p>
       <div className="stock-toolbar">
         <p>{entries.length} items · {entries.reduce((sum, item) => sum + item.quantity, 0)} units</p>
         <strong className="text-lg">{draft.mode === "internal" ? "Transfer value" : "Total"} {total === undefined ? "—" : money(total / 100)}</strong>
-        <Button onClick={issue} disabled={busy || total === undefined || !draft.customer.trim()}>Create demo invoice</Button>
+        <Button onClick={issue} disabled={busy || total === undefined || !draft.customer.trim()}>{data.demo ? "Create demo invoice" : "Issue invoice"}</Button>
       </div>
     </section>
   </>;

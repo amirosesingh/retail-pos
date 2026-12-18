@@ -7,18 +7,19 @@ import { matchesInventorySearch } from "@/lib/inventory-page-search";
 import { money } from "@/lib/pos-store";
 import { formatDateTime } from "@/lib/time-zone";
 import {
-  dispatchDraft, quoteDocument, type ClusterMode, type InvoiceDraft, type WholesaleDocument,
+  dispatchDraft, outstanding, quoteDocument, type ClusterMode, type InvoiceDraft, type WholesaleDocument,
   type WholesaleWorkspaceData,
 } from "@/lib/wholesale-documents";
 import { InventoryHeader, InventorySearch } from "./InventoryWorkspace";
 import { WholesaleEditor } from "./WholesaleEditor";
+import { CollectPayment } from "./WholesalePayment";
 import "./wholesale.css";
 
 type Data = WholesaleWorkspaceData;
 type Paper = { doc: WholesaleDocument; delivery: boolean; draft?: boolean };
 const modes = { internal: "Internal transfer", wholesale: "Wholesale sale" };
 
-function DocumentView({ paper, onBack, onToggle }: { paper: Paper; onBack: () => void; onToggle: () => void }) {
+function DocumentView({ paper, onBack, onToggle, data, onPaid }: { data: Data; onPaid: (doc: WholesaleDocument) => void; paper: Paper; onBack: () => void; onToggle: () => void }) {
   const { doc, delivery, draft } = paper;
   const internal = doc.mode === "internal";
   const title = delivery ? "Delivery order" : internal ? "Internal transfer invoice" : "Wholesale invoice";
@@ -33,7 +34,7 @@ function DocumentView({ paper, onBack, onToggle }: { paper: Paper; onBack: () =>
     </div>
     <article className="stock-panel wholesale-paper space-y-6 p-4 sm:p-7">
       <header className="flex flex-wrap justify-between gap-4">
-        <div><p className="text-xs font-semibold uppercase tracking-wider text-primary">Demo {draft && " · Draft"}</p>
+        <div><p className="text-xs font-semibold uppercase tracking-wider text-primary">{data.demo && "Demo "}{draft && "Draft"}</p>
           <h2 className="text-2xl font-semibold">{title}</h2>
           {internal && !delivery && <p>For stock records only. No payment due.</p>}
         </div>
@@ -64,12 +65,22 @@ function DocumentView({ paper, onBack, onToggle }: { paper: Paper; onBack: () =>
         <p>{doc.lines.length} items · {totalUnits} units</p>
         {!delivery && <strong className="text-lg">{internal ? "Transfer value" : "Invoice total"} {money(doc.total / 100)}</strong>}
       </div>
+      {!delivery && !internal && <section className="space-y-2 border-t pt-3">
+        {doc.collections?.map(row => <div key={row.id} className="flex flex-wrap justify-between gap-2">
+          <span>{[row.method === "cash" ? "Cash" : row.method === "bank" ? "Bank transfer" : row.machine ?? "Card",
+            row.cardType, row.reference].filter(Boolean).join(" · ")}
+            <small className="block text-muted-foreground">{formatDateTime(row.at)} · {row.operator}</small></span>
+          <strong>{money(row.amount / 100)}</strong>
+        </div>)}
+        <p className="text-right font-semibold">{outstanding(doc) ? "Outstanding " + money(outstanding(doc) / 100) : "Paid in full"}</p>
+      </section>}
       {doc.description && <p>{doc.description}</p>}
       <p>Prepared by {doc.operator}</p>
       {delivery && <div className="grid grid-cols-2 gap-5 pt-8">
         <p className="border-t pt-2">Released by / date</p><p className="border-t pt-2">Received by / date</p>
       </div>}
     </article>
+    {!delivery && outstanding(doc) > 0 && data.collect && <CollectPayment key={doc.id + "-" + outstanding(doc)} doc={doc} data={data} done={onPaid} />}
   </>;
 }
 
@@ -86,7 +97,7 @@ function PairRules({ data }: { data: Data }) {
     setBusy(true);
     try {
       await data.saveRule({ from, to, mode });
-      toast.success("Demo rule saved");
+      toast.success(data.demo ? "Demo rule saved" : "Cluster rule saved");
     } catch (error) { toast.error(String(error)); } finally { setBusy(false); }
   }
   return <section className="stock-panel">
@@ -126,46 +137,73 @@ function PairRules({ data }: { data: Data }) {
   </section>;
 }
 
-export default function WholesaleWorkspace({ data }: { data: Data }) {
+export default function WholesaleWorkspace({ data, location }: { data: Data; location?: React.ReactNode }) {
   const [tab, setTab] = useState("Invoices");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(data.page?.search ?? "");
   const [editor, setEditor] = useState<InvoiceDraft>();
   const [paper, setPaper] = useState<Paper>();
   const issued = new Map(data.documents.filter(doc => doc.shipmentId).map(doc => [doc.shipmentId, doc]));
   const inter = tab === "Inter-cluster";
-  const showTab = (next: string) => { setTab(next); setQuery(""); };
+  const reporting = tab === "Sales & balances";
+  const report = data.report ?? data.documents.reduce((totals, d) => {
+    if (d.mode === "wholesale") {
+      totals.sales += d.total; totals.outstanding += outstanding(d); totals.collected += d.total - outstanding(d);
+    }
+    return totals;
+  }, { sales: 0, collected: 0, outstanding: 0, payable: 0 });
+  const showTab = (next: string) => {
+    setTab(next); setQuery("");
+    if (data.page?.search || data.page?.index) data.page.change(0, "");
+  };
   const rows = inter ? data.shipments.map(shipment => ({
     id: shipment.id, ref: shipment.reference, at: shipment.at, from: shipment.origin.name,
-    to: shipment.destination.name, doc: issued.get(shipment.id), draft: dispatchDraft(shipment, data.rules),
+    to: shipment.destination.name, doc: shipment.issued ?? issued.get(shipment.id), draft: dispatchDraft(shipment, data.rules),
     quantity: shipment.lines.reduce((sum, entry) => sum + entry.quantity, 0),
   })) : data.documents.map(doc => ({
     id: doc.id, ref: doc.reference, at: doc.issuedAt, from: doc.origin.name,
     to: doc.customer, doc, draft: undefined, quantity: doc.lines.reduce((sum, entry) => sum + entry.quantity, 0),
   }));
-  const visible = rows.filter(row => matchesInventorySearch(query, row.ref, row.from, row.to,
+  const visible = rows.filter(row => (!reporting || row.doc?.mode === "wholesale") && matchesInventorySearch(data.page ? "" : query, row.ref, row.from, row.to,
     row.doc?.delivery, row.doc?.reference, row.doc?.shipmentRef, row.doc?.description));
   return <div className="pos-page-container stock-workspace wholesale">
-    {paper ? <DocumentView paper={paper} onBack={() => setPaper(undefined)}
+    {paper ? <DocumentView paper={paper} data={data} onPaid={doc => setPaper({ doc, delivery: false })} onBack={() => setPaper(undefined)}
       onToggle={() => setPaper({ ...paper, delivery: !paper.delivery })} /> :
     editor ? <WholesaleEditor data={data} initial={editor} onCancel={() => setEditor(undefined)}
       onIssued={doc => { setEditor(undefined); setQuery(""); setPaper({ doc, delivery: false }); }} /> : <>
-      <InventoryHeader path="/inventory-hub" title="Wholesale" description="Local demo · Stock and accounts stay unchanged">
+      <InventoryHeader path="/inventory-hub" title="Wholesale" description={data.demo ? "Local demo · Stock and accounts stay unchanged" : data.sources[0]?.name ?? "Invoices and collections"}>
+        {location}
         <Button disabled={!data.sources.length} onClick={() => setEditor({
           operationId: crypto.randomUUID(), originId: data.sources[0].id, customer: "", address: "",
           mode: "wholesale", entries: [],
         })}><Plus /> New invoice</Button>
       </InventoryHeader>
       <div className="stock-toolbar">
-        <div className="stock-tabs">{["Invoices", "Inter-cluster", "Cluster rules"].map(name =>
+        <div className="stock-tabs">{["Invoices", "Inter-cluster", ...(data.mayEditRules !== false ? ["Cluster rules"] : []), "Sales & balances"].map(name =>
           <Button key={name} aria-pressed={tab === name} variant={tab === name ? "default" : "outline"}
             onClick={() => showTab(name)}>{name}</Button>)}</div>
-        {tab !== "Cluster rules" && <InventorySearch label="Search reference or name" value={query} onChange={setQuery} />}
+        {tab !== "Cluster rules" && <form className="stock-actions" onSubmit={e => { e.preventDefault(); data.page?.change(0, query); }}>
+          <InventorySearch label="Search reference or name" value={query} onChange={text => {
+            setQuery(text); if (!text && data.page?.search) data.page.change(0, "");
+          }} />
+          {data.page && <Button type="submit" variant="outline">Search</Button>}
+        </form>}
       </div>
+      {reporting && <div>
+        <h2 className="mb-2 font-semibold">Wholesale sales and balances · All dates</h2>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {Object.entries({ Sales: report.sales, Collected: report.collected, Outstanding: report.outstanding, "Cluster payable": report.payable })
+            .map(([title, value]) => <div className="stock-panel p-3" key={title}>
+              <p className="text-muted-foreground">{title}</p><strong className="text-lg">{money(value / 100)}</strong>
+            </div>)}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">Totals include every wholesale invoice at this location. Search filters the list only.</p>
+      </div>}
       {tab === "Cluster rules" ? <PairRules data={data} /> : <section className="stock-panel">
         {inter && <p className="border-b p-4 text-muted-foreground">Only dispatched transfers between different clusters appear here.</p>}
         {!visible.length ? <p className="p-5">No matching records.</p> : <Table clientDataControls={false}>
           <TableHeader><TableRow><TableHead>Reference</TableHead><TableHead>Route</TableHead>
             <TableHead>Type</TableHead><TableHead>{inter ? "Units sent" : "Value"}</TableHead>
+            {reporting && <><TableHead>Collected</TableHead><TableHead>Outstanding</TableHead></>}
             <TableHead className="text-right">Documents</TableHead></TableRow></TableHeader>
           <TableBody>{visible.map(({ id, ref, at, from, to, doc, draft, quantity }) => {
             const mode = doc?.mode ?? draft?.mode;
@@ -175,10 +213,12 @@ export default function WholesaleWorkspace({ data }: { data: Data }) {
               <TableCell><div className="stock-route">{from} → {to}</div></TableCell>
               <TableCell>{mode ? modes[mode] : "Rule needed"}{!doc && mode && <small className="block text-primary">Draft</small>}</TableCell>
               <TableCell>{inter ? quantity : doc && money(doc.total / 100)}</TableCell>
+              {reporting && doc && <><TableCell>{money((doc.total - outstanding(doc)) / 100)}</TableCell>
+                <TableCell>{money(outstanding(doc) / 100)}</TableCell></>}
               <TableCell><div className="stock-actions">
                 {doc ? <Button size="sm" variant="outline" onClick={() => setPaper({ doc, delivery: false })}><FileText /> Invoice</Button>
-                  : draft ? <Button size="sm" onClick={() => setEditor(draft)}>Review invoice</Button>
-                  : <Button size="sm" onClick={() => showTab("Cluster rules")}>Set rule</Button>}
+                  : draft ? <Button size="sm" onClick={() => setEditor({ ...draft, operationId: crypto.randomUUID() })}>Review invoice</Button>
+                  : data.mayEditRules !== false ? <Button size="sm" onClick={() => showTab("Cluster rules")}>Set rule</Button> : "Ask an administrator to set a rule."}
                 {(doc || draft) && <Button variant="outline" size="sm" onClick={() => {
                   try {
                     const preview = doc ?? (draft && quoteDocument(data, draft, {
@@ -193,6 +233,10 @@ export default function WholesaleWorkspace({ data }: { data: Data }) {
           })}</TableBody>
         </Table>}
       </section>}
+      {data.page && tab !== "Cluster rules" && (!!data.page.index || data.page.more) && <div className="stock-toolbar">
+        <Button variant="outline" disabled={!data.page.index} onClick={() => data.page?.change(data.page.index - 1, data.page.search)}>Previous</Button>
+        <Button variant="outline" disabled={!data.page.more} onClick={() => data.page?.change(data.page.index + 1, data.page.search)}>Next</Button>
+      </div>}
     </>}
   </div>;
 }

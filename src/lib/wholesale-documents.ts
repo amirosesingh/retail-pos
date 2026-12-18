@@ -10,20 +10,26 @@ export type QuotedProduct = {
   id: string; name: string; sku: string; barcode: string; retail: number;
 };
 export type PriceEntry = { method: PriceMode; value: string };
-export type InvoiceEntry = PriceEntry & { productId: string; quantity: number };
+export type CardMachine = { id: string; name: string; bankName: string; acceptedCards: string[] };
+export type Collection = { amount: number; method: "cash" | "bank" | "card"; reference: string;
+  accountId?: string; cardType?: string; machine?: string };
+export type InvoiceEntry = PriceEntry & { productId: string; quantity: number; retail?: number };
 export type QuotedLine = InvoiceEntry & { product: QuotedProduct; unit: number; amount: number };
 export type Shipment = {
-  id: string; reference: string; origin: WholesaleSource; destination: WholesaleSource;
-  at: string; lines: { productId: string; quantity: number }[];
+  issued?: WholesaleDocument; id: string; reference: string; origin: WholesaleSource; destination: WholesaleSource;
+  at: string; lines: { productId: string; quantity: number; product?: QuotedProduct }[];
 };
 export type InvoiceDraft = {
   operationId: string; originId: string; customer: string; address: string;
   shipmentId?: string; mode: ClusterMode; entries: InvoiceEntry[]; description?: string;
+  payment?: Collection; defaultMode?: ClusterMode | null;
 };
 export type WholesaleDocument = {
   id: string; reference: string; delivery: string; origin: WholesaleSource; customer: string;
   address: string; shipmentRef?: string; mode: ClusterMode; issuedAt: string; operator: string;
   lines: QuotedLine[]; total: number; shipmentId?: string; description?: string;
+  collections?: (Collection & { id: string; operator: string; at: string })[];
+  destinationId?: string;
 };
 
 // All currency is in integer cents. A percentage is stored in hundredths of a percent.
@@ -91,7 +97,8 @@ export function checkShipment(draft: InvoiceDraft, shipment: Shipment | undefine
   }
   if (!shipment || draft.shipmentId !== shipment.id || draft.originId !== shipment.origin.id ||
       draft.customer !== shipment.destination.name ||
-      pairMode(rules, shipment.origin.cluster, shipment.destination.cluster) !== draft.mode)
+      (pairMode(rules, shipment.origin.cluster, shipment.destination.cluster) ?? null) !==
+        (draft.defaultMode === undefined ? draft.mode : draft.defaultMode))
     throw new Error("Check the dispatch and the current cluster rule.");
   const quantities = new Map(shipment.lines.map(line => [line.productId, line.quantity]));
   if (quantities.size !== shipment.lines.length || draft.entries.length !== quantities.size ||
@@ -101,6 +108,13 @@ export function checkShipment(draft: InvoiceDraft, shipment: Shipment | undefine
 }
 
 export type WholesaleWorkspaceData = {
+  demo?: boolean;
+  machines?: CardMachine[];
+  report?: { sales: number; collected: number; outstanding: number; payable: number };
+  page?: { index: number; more: boolean; search: string; change: (index: number, query: string) => void };
+  mayEditRules?: boolean;
+  searchProducts?: (query: string) => Promise<(QuotedProduct & { available: number })[]>;
+  collect?: (id: string, operationId: string, payment: Collection) => Promise<WholesaleDocument>;
   sources: WholesaleSource[];
   clusters: { id: string; name: string }[];
   products: (originId: string) => (QuotedProduct & { available: number })[];
@@ -122,11 +136,26 @@ export function dispatchDraft(shipment: Shipment, rules: ClusterRule[]): Invoice
   const mode = pairMode(rules, shipment.origin.cluster, shipment.destination.cluster);
   if (!mode) return;
   return {
-    operationId: "dispatch-" + shipment.id, shipmentId: shipment.id, mode,
+    operationId: "dispatch-" + shipment.id, shipmentId: shipment.id, mode, defaultMode: mode,
     originId: shipment.origin.id, customer: shipment.destination.name,
     address: shipment.destination.address ?? "",
-    entries: shipment.lines.map(line => ({ ...line, method: "discount", value: "0" })),
+    entries: shipment.lines.map(({ productId, quantity }) => ({ productId, quantity, method: "discount", value: "0" })),
   };
+}
+
+export function outstanding(doc: WholesaleDocument) {
+  if (doc.mode === "internal") return 0;
+  return doc.total - (doc.collections ?? []).reduce((sum, row) => sum + row.amount, 0);
+}
+
+export function validateCollection(payment: Collection, balance: number) {
+  if (!Number.isSafeInteger(payment.amount) || payment.amount <= 0 || payment.amount > balance)
+    throw new Error("Enter an amount within the outstanding balance.");
+  if (payment.method !== "cash" && payment.method !== "bank" && payment.method !== "card")
+    throw new Error("Choose a valid payment method.");
+  if (payment.method !== "cash" && !payment.reference.trim())
+    throw new Error("Enter the payment reference.");
+  if (payment.method === "card" && !payment.accountId) throw new Error("Choose a card machine.");
 }
 
 /** Build a document snapshot without posting a sale, payment or stock adjustment. */
@@ -138,6 +167,7 @@ export function quoteDocument(data: Pick<WholesaleWorkspaceData, "sources" | "sh
   checkShipment(draft, shipment, data.rules);
   const products = new Map(data.products(origin.id).map(product => [product.id, product]));
   const quote = priceEntries(draft.entries, products);
+  if (draft.payment) validateCollection(draft.payment, draft.mode === "internal" ? 0 : quote.total);
   if (!shipment) {
     for (const line of quote.lines) {
       const available = products.get(line.productId)?.available;
@@ -148,6 +178,8 @@ export function quoteDocument(data: Pick<WholesaleWorkspaceData, "sources" | "sh
   return {
     ...stamp, ...quote, id: draft.operationId, origin: { ...origin }, mode: draft.mode,
     shipmentId: shipment?.id, shipmentRef: shipment?.reference,
+    destinationId: shipment?.destination.id,
+    collections: draft.payment ? [{ ...draft.payment, id: draft.operationId, operator: stamp.operator, at: stamp.issuedAt }] : [],
     customer: draft.customer.trim(), address: draft.address.trim(), description: draft.description?.trim(),
   };
 }
