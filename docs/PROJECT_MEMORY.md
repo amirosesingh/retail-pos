@@ -32,6 +32,21 @@ and the closing on its own date, including a close with no sales that day.
 Keep the opening-date selection in Shift history and Stock Report.
 Reports remain read-only. Production #595 needs specific owner approval.
 
+## 18 December 2026 — Campaign compatibility on web and offline
+
+Web management uses authenticated staff permissions and authorized locations.
+Never require a browser activation token. Last known compatible versions on
+the current registered PC or mobile device remain valid when offline.
+The 15-minute threshold describes connectivity only. Keep the Coupons page
+separate and omit its shortcut in Promotions & discounts.
+
+## 18 December 2026 — Device compatibility
+
+Check registered device compatibility automatically. Manage it in Settings,
+with Marketing reserved for actual issues relevant to the offer. This
+supersedes manual device confirmations inside Marketing. Keep compatibility
+separate from turning on a campaign or granting a cashier discount.
+
 ## 17 December 2026 — Missing item details in reports
 
 Keep a saved sale in revenue even if its item lines are unavailable. The

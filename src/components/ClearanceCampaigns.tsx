@@ -20,17 +20,12 @@ import {
   clearanceEdit,
   clearanceCount,
   CLEARANCE_ITEM_LIMIT,
-  LEGACY_CLEARANCE_ITEM_LIMIT,
   type ClearanceEdit,
 } from "@/lib/clearance-campaign";
 import { effectiveTimeZone, posDateTimeInput, posDateTimeToIso } from "@/lib/time-zone";
-import {
-  ITEM_LIMITS_CLIENTS_READY,
-  LARGE_CLEARANCE_CLIENTS_READY,
-  CLEARANCE_CLIENTS_READY,
-  usePublicFlags,
-  setPublicFlag,
-} from "@/lib/public-flags";
+import { campaignSupport } from "@/lib/clearance-devices";
+import type { DeviceCheck } from "@/lib/use-clearance-devices";
+import { CampaignDeviceNotice } from "./CampaignDeviceNotice";
 import type { Promotion } from "@/core/types/pos-types";
 import { notifyError } from "@/lib/notify";
 import { toast } from "sonner";
@@ -57,6 +52,7 @@ function editFor(rule: Promotion): ClearanceEdit {
 
 export function ClearanceCampaigns({
   rules,
+  devices,
   now,
   draft,
   setDraft,
@@ -64,15 +60,14 @@ export function ClearanceCampaigns({
 }: {
   children: ReactNode;
   rules: Promotion[];
+  devices: DeviceCheck;
   now: number;
   draft: ClearanceEdit | null;
   setDraft: Dispatch<SetStateAction<ClearanceEdit | null>>;
 }) {
   const { state, saveClearanceCampaign } = usePos();
-  const { isAdmin, can, canSwitchStores, terminalStoreId, user } = useAuth();
+  const { canSwitchStores, terminalStoreId, user } = useAuth();
   const groups = useStoreGroups();
-  const { flags, ready } = usePublicFlags();
-  const [confirmDevices, setConfirmDevices] = useState(false);
   const [importPending, setImportPending] = useState(false);
   const [importedItems, setImportedItems] = useState<Record<string, ClearanceTableItem>>({});
   const [savedItems, setSavedItems] = useState<Record<string, ClearanceTableItem>>({});
@@ -250,8 +245,8 @@ export function ClearanceCampaigns({
       itemLimits: draft.value.mode === "item_limits" ? limits : undefined,
     });
   };
-  const canEnable = (mode?: string) =>
-    flags.clearanceReady && (mode !== "item_limits" || flags.itemLimitsReady);
+  const canEnable = (mode?: string, count = 0) =>
+    campaignSupport(devices.report, mode, count).canEnable;
   const selected = useMemo(
     () =>
       (draft?.value.productIds ?? []).map((id) => {
@@ -267,8 +262,9 @@ export function ClearanceCampaigns({
       }),
     [draft?.value.productIds, catalogue, importedItems, savedItems],
   );
-  const largeSaveBlocked =
-    selected.length > LEGACY_CLEARANCE_ITEM_LIMIT && !flags.largeClearanceReady;
+  const support = campaignSupport(devices.report, draft?.value.mode, selected.length);
+  const largeSaveBlocked = !support.canSavePaused;
+  const activeBlocked = draft?.value.active && !support.canEnable;
   const filterSelection = selected.length > 25;
   const shown = useMemo(() => {
     const needle = selectedQuery.trim().toLowerCase();
@@ -315,7 +311,7 @@ export function ClearanceCampaigns({
                 },
                 value: {
                   name: "",
-                  active: flags.clearanceReady,
+                  active: false,
                   percent: 10,
                   mode: "fixed",
                   productIds: [],
@@ -354,7 +350,7 @@ export function ClearanceCampaigns({
                   {locationName(c.scope, c.scopeId)}
                 </>
               }
-              canEnable={canEnable(c.mode)}
+              canEnable={canEnable(c.mode, c.productIds.length)}
               onEdit={() => open(editFor(rule))}
               onToggle={(active) => {
                 let e = uncertainToggle.current;
@@ -373,67 +369,6 @@ export function ClearanceCampaigns({
             />
           );
         })}
-        {!flags.clearanceReady && (
-          <div className="text-sm text-muted-foreground">
-            You can save paused campaigns. Activation requires all selling devices to support fixed
-            and up-to clearance with approvals.
-            {isAdmin && (
-              <Button
-                variant="outline"
-                className="ml-2"
-                disabled={!ready || confirmDevices}
-                onClick={async () => {
-                  if (
-                    !window.confirm(
-                      "Have all selling devices been updated and verified to support fixed and up-to clearance with coupon and discount approvals?",
-                    )
-                  )
-                    return;
-                  setConfirmDevices(true);
-                  try {
-                    await setPublicFlag(CLEARANCE_CLIENTS_READY, true);
-                  } catch (e) {
-                    notifyError(e, "Confirming device support");
-                  } finally {
-                    setConfirmDevices(false);
-                  }
-                }}
-              >
-                Confirm device support
-              </Button>
-            )}
-          </div>
-        )}
-        {flags.clearanceReady && !flags.itemLimitsReady && (
-          <div className="text-sm text-muted-foreground">
-            Per-item campaigns can be saved paused until all selling devices support individual
-            limits.
-            {isAdmin && (
-              <Button
-                variant="outline"
-                disabled={!ready || confirmDevices}
-                onClick={async () => {
-                  if (
-                    !window.confirm(
-                      "Have all selling devices been updated and verified to enforce each item's own clearance limit?",
-                    )
-                  )
-                    return;
-                  setConfirmDevices(true);
-                  try {
-                    await setPublicFlag(ITEM_LIMITS_CLIENTS_READY, true);
-                  } catch (e) {
-                    notifyError(e, "Confirming device support");
-                  } finally {
-                    setConfirmDevices(false);
-                  }
-                }}
-              >
-                Confirm per-item support
-              </Button>
-            )}
-          </div>
-        )}
         </section>}
       </>
     );
@@ -460,7 +395,7 @@ export function ClearanceCampaigns({
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (importPending || needsLimit || largeSaveBlocked || !selected.length) return;
+          if (importPending || needsLimit || largeSaveBlocked || activeBlocked || !selected.length) return;
           const fields = new FormData(e.currentTarget);
           const instant = (field: "startsAt" | "endsAt") => {
             const wallTime = String(fields.get(field) ?? "");
@@ -603,11 +538,16 @@ export function ClearanceCampaigns({
                 type="button"
                 aria-label="Campaign enabled"
                 checked={draft.value.active}
-                disabled={!canEnable(draft.value.mode) && !draft.value.active}
+                disabled={!support.canEnable && !draft.value.active}
                 onCheckedChange={(active) => setValue({ active })}
               />
               Campaign enabled
             </label>
+            <CampaignDeviceNotice
+              devices={devices}
+              feature={largeSaveBlocked ? "large" : draft.value.mode === "item_limits" ? "perItem" : "pricing"}
+              action="enable"
+            />
             <p className="text-xs text-muted-foreground">
               Changes save online. Offline tills use their last synchronized campaign and follow its
               saved end time.
@@ -726,39 +666,6 @@ export function ClearanceCampaigns({
                   Campaign full. You can still update discounts or remove items.
                 </p>
               )}
-              {largeSaveBlocked && (
-                <div className="campaign-result campaign-warning space-y-2">
-                  <p>
-                    Older devices cannot read more than 1,000 items, even when paused. An
-                    administrator must verify all devices before saving this campaign.
-                  </p>
-                  {isAdmin && can("can_access_pos_settings") && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!ready || confirmDevices}
-                      onClick={async () => {
-                        if (
-                          !window.confirm(
-                            "Have you verified every POS and management device can read 5,000 items? This confirms support for all locations. It does not activate any campaign.",
-                          )
-                        )
-                          return;
-                        setConfirmDevices(true);
-                        try {
-                          await setPublicFlag(LARGE_CLEARANCE_CLIENTS_READY, true);
-                        } catch (error) {
-                          notifyError(error, "Confirming large campaign support");
-                        } finally {
-                          setConfirmDevices(false);
-                        }
-                      }}
-                    >
-                      Confirm 5,000-item support
-                    </Button>
-                  )}
-                </div>
-              )}
               {filterSelection && (
                 <Input
                   type="search"
@@ -847,6 +754,7 @@ export function ClearanceCampaigns({
             busy ||
             importPending ||
             largeSaveBlocked ||
+            activeBlocked ||
             !!needsLimit ||
             !draft.value.productIds.length
           }

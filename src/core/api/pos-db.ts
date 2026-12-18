@@ -3365,18 +3365,23 @@ export const db = {
   },
 
   /** Save a promotion and wait until it is stored somewhere. */
-  commitItemSales: async (rules: Promotion[]) => {
-    const { requireItemSaleClientsReady } = await import("@/lib/public-flags");
-    await requireItemSaleClientsReady();
+  commitItemSales: async (rules: Promotion[], branchId: string) => {
+    const { requireItemSaleClientsReady } = await import("@/lib/clearance-client");
+    await requireItemSaleClientsReady(branchId);
     return commitOps("Saving clearance promotions", [
       { kind: "upsert", table: "promotions", rows: rules.map(promotionToRow) },
     ]);
   },
 
-  commitPromotion: (p: Promotion) =>
-    commitOps("Saving promotion", [
+  commitPromotion: async (p: Promotion, branchId: string) => {
+    if (p.type === "item_sale" && p.active) {
+      const { requireItemSaleClientsReady } = await import("@/lib/clearance-client");
+      await requireItemSaleClientsReady(branchId);
+    }
+    return commitOps("Saving promotion", [
       { kind: "upsert", table: "promotions", rows: [promotionToRow(p)] },
-    ]),
+    ]);
+  },
 
   /* ------------------------- held tickets ------------------------- */
 

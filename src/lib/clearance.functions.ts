@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { deviceReport } from "./clearance-devices";
 import {
   clearanceEdit,
   clearanceScope,
@@ -14,24 +15,55 @@ const auth = z.object({
   accessToken: z.string().max(4000).optional(),
   deviceBindingProof: z.string().max(4000).optional(),
 });
+const statusInput = auth
+  .extend({
+    view: z.enum(["marketing", "settings"]),
+    target: clearanceScope.strict(),
+  })
+  .strict();
+export const checkClearanceDevices = createServerFn({ method: "POST" })
+  .validator((raw: unknown) => statusInput.parse(raw))
+  .handler(async ({ data }) => {
+    const settings = data.view === "settings";
+    const { cross } = await requireCampaignAccess(data, [data.target], settings);
+    const details = settings && cross;
+    const { serviceRest } = await import("@/core/api/pos-relay.server");
+    const res = await serviceRest("rpc/pos_clearance_device_status_v1", {
+      method: "POST",
+      body: JSON.stringify({ p_details: details }),
+    });
+    if (!res.ok) throw new Error("Device verification is unavailable. Retry from Settings.");
+    const report = deviceReport.parse(await res.json());
+    // Never forward terminal names, versions or locations outside fleet management.
+    return details ? report : { ...report, devices: [] };
+  });
+
 const input = auth.extend({ edit: clearanceEdit });
-async function requireCampaignManager(
+async function requireCampaignAccess(
   credentials: z.infer<typeof auth>,
   locations: (ClearanceScope | null)[],
+  settings = false,
 ) {
   const { requireCallerScope } = await import("./privileged-caller.server");
   const { canCrossBranches } = await import("@/core/api/relay-policy.server");
-  const caller = await requireCallerScope(credentials, { permission: "can_manage_promotions" });
+  // Browser sessions use the signed-in account. On installed devices the same
+  // verifier also enforces the registered device and assigned location.
+  const caller = await requireCallerScope(credentials, {
+    permission: settings ? "can_manage_terminals" : "can_manage_promotions",
+  });
   if (!caller.appUserId || caller.kind === "terminal")
-    throw new Error("Sign in as a promotion manager.");
+    throw new Error("Sign in with an authorized staff account.");
   const cross = canCrossBranches(caller) && !caller.storeId && !caller.terminalId;
+  // A registered management device can read the aggregate with terminal
+  // permission. It never gains cross-branch campaign editing or device detail.
+  const managementSummary = settings && caller.managementDevice && !caller.storeId;
   if (
-    locations.some(
-      (loc) => loc && !cross && (loc.scope !== "BRANCH" || loc.scopeId !== caller.storeId),
-    )
+    !cross &&
+    !managementSummary &&
+    locations.some((loc) => loc && (loc.scope !== "BRANCH" || loc.scopeId !== caller.storeId))
   )
     throw new Error("You can manage clearance only in your assigned branch.");
-  return caller.appUserId;
+  return { actor: caller.appUserId, cross };
 }
 const code = z.string().trim().min(1).max(500).optional();
 const probe = z
@@ -42,7 +74,7 @@ const lookupInput = auth.extend({ target: clearanceScope, rows: z.array(probe).m
 export const lookupClearanceItems = createServerFn({ method: "POST" })
   .validator((data: unknown) => lookupInput.parse(data))
   .handler(async ({ data }) => {
-    await requireCampaignManager(data, [data.target]);
+    await requireCampaignAccess(data, [data.target]);
     const { serviceRest } = await import("@/core/api/pos-relay.server");
     const res = await serviceRest("rpc/pos_clearance_import_matches_v1", {
       method: "POST",
@@ -99,7 +131,7 @@ export const lookupClearanceItems = createServerFn({ method: "POST" })
 export const saveClearance = createServerFn({ method: "POST" })
   .validator((data: unknown) => input.parse(data))
   .handler(async ({ data }) => {
-    const actor = await requireCampaignManager(data, [data.edit.target, data.edit.previous]);
+    const { actor } = await requireCampaignAccess(data, [data.edit.target, data.edit.previous]);
     const { serviceRest } = await import("@/core/api/pos-relay.server");
     const result = await serviceRest("rpc/pos_save_clearance_campaign_v3", {
       method: "POST",
