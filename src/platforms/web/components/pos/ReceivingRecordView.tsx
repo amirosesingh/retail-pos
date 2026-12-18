@@ -26,7 +26,7 @@ export function ReceivingRecordView({
   showEntryTime = true,
   onClose,
 }: {
-  record: (ReceivingInvoice & { description?: string }) | null;
+  record: ReceivingInvoice | null;
   showEntryTime?: boolean;
   onClose: () => void;
 }) {

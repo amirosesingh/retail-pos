@@ -7698,6 +7698,19 @@
           "uniqueGroup": null
         },
         {
+          "cloudColumn": "description",
+          "sqlServerColumn": "description",
+          "cloudType": "text",
+          "sqlServerType": "nvarchar(max)",
+          "nullable": true,
+          "defaultRule": null,
+          "primaryKey": false,
+          "foreignKey": false,
+          "foreignKeyTarget": null,
+          "unique": false,
+          "uniqueGroup": null
+        },
+        {
           "cloudColumn": "invoice_entry_date",
           "sqlServerColumn": "invoice_entry_date",
           "cloudType": "timestamp with time zone",

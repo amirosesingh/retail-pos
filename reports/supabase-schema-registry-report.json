@@ -3778,6 +3778,12 @@
           "hasDefault": false
         },
         {
+          "name": "description",
+          "declaration": "text",
+          "nullable": true,
+          "hasDefault": false
+        },
+        {
           "name": "invoice_entry_date",
           "declaration": "timestamp with time zone DEFAULT now()",
           "nullable": true,

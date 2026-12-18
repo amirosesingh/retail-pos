@@ -301,9 +301,11 @@ describe("native causal closing transfer", () => {
       );
     const sections = require("../../../electron/db/installer-source.cjs").installerSections();
     expect(sections.migrations.map((entry: Row) => entry.version)).toEqual(
-      Array.from({ length: 23 }, (_, index) => index + 2),
+      Array.from({ length: 24 }, (_, index) => index + 2),
     );
-    expect(sections.migrations.at(-1).name).toBe("024_shift_closing_start_proofs.sql");
+    expect(sections.migrations.at(-2).name).toBe("024_shift_closing_start_proofs.sql");
+    expect(sections.migrations.at(-1).name).toBe("025_purchase_order_description.sql");
+    expect(sections.validation).toContain("WHERE version = 25");
     expect(sections.validation).toContain("WHERE version = 22");
     expect(sections.validation).toContain("WHERE version = 23");
     expect(source).not.toMatch(

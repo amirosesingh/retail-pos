@@ -1,5 +1,14 @@
 ## 18 December 2026 — Inventory implementation and release
 
+UI work is in Beta PR #606 at ff52e3da. The owner chose paid, partial
+and unpaid wholesale invoices with later collections. A pair rule is a
+default, with the issuer choosing internal or wholesale on that transfer
+before issue. Internal has no revenue or payable. Wholesale between
+clusters requires a linked sale and corresponding payable, without a
+second stock movement. Registered Windows tills need full offline
+issuance and durable reconciliation, including limited number ranges,
+replay with the same identity and conflict handling.
+
 The owner requested the full pending list after the design review. This
 supersedes the earlier preview-only scope for implementation. Preserve the
 Catalog and the local sample preview. Start at Beta c1456e3f. Keep the

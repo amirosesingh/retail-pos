@@ -49,8 +49,7 @@ function retainedRefundValidation(core){
 }
 function packageUpgrade(manifest=JSON.parse(fs.readFileSync(manifestPath,'utf8')),{retainedRefundEvidence=false}={}){
  assert.equal(manifest.version,'1.4.82');assert.equal(manifest.format,1);assert.equal(manifest.registryTables,70);
- const {installerSections}=require('../electron/db/installer-source.cjs');
- const core=installerSections();
+ const core=require('./lib/reviewed-core-24.cjs').reviewedCore24();
  assert.equal(digest(canonical(core.schema)),manifest.coreSources.schema,'Reviewed core source changed');
  assert.deepEqual(core.migrations.map(m=>[m.name,digest(canonical(m.sql))]),manifest.coreSources.migrations,'Reviewed core migrations changed');
  const sources=sourceModules();
