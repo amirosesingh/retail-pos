@@ -644,6 +644,7 @@ CREATE TABLE IF NOT EXISTS public.purchase_orders (
     store_id text,
     store_code text,
     invoice_date date,
+    description text,
     invoice_entry_date timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     row_version integer DEFAULT 1 NOT NULL,
@@ -2158,6 +2159,7 @@ ALTER TABLE public.purchase_orders ADD COLUMN IF NOT EXISTS store_code text;
 
 ALTER TABLE public.purchase_orders ADD COLUMN IF NOT EXISTS invoice_date date;
 
+ALTER TABLE public.purchase_orders ADD COLUMN IF NOT EXISTS description text;
 ALTER TABLE public.purchase_orders ADD COLUMN IF NOT EXISTS invoice_entry_date timestamp with time zone DEFAULT now();
 
 ALTER TABLE public.purchase_orders ADD COLUMN IF NOT EXISTS updated_at timestamp with time zone DEFAULT now() NOT NULL;

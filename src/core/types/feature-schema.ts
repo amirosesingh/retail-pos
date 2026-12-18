@@ -396,7 +396,7 @@ export const FEATURES: FeatureDef[] = [
         source: "src/routes/purchasing.tsx (savePurchaseOrder)",
         columns: [
           "po_number", "supplier_id", "supplier_name", "operator_name", "store_id", "store_code",
-          "invoice_date", "invoice_entry_date", "total_cost", "total_items_count",
+          "invoice_date", "description", "invoice_entry_date", "total_cost", "total_items_count",
         ],
       },
       {

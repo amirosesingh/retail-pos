@@ -18,6 +18,7 @@ describe("Electron receiving reads", () => {
             store_id: "B1",
             status: "draft",
             po_number: "PO-1",
+            description: "Route 08",
             invoice_entry_date: "2026-10-07T12:00:00Z",
           },
         ];
@@ -31,7 +32,7 @@ describe("Electron receiving reads", () => {
     const { loadReceivingDrafts } = await import("../../core/api/pos-db");
     const drafts = await loadReceivingDrafts("B1");
     expect(drafts).toMatchObject([
-      { id: "order-1", status: "draft", lines: [{ id: "line-1", qty: 2 }] },
+      { id: "order-1", description: "Route 08", status: "draft", lines: [{ id: "line-1", qty: 2 }] },
     ]);
     expect(routed).toHaveBeenCalledTimes(2);
   });

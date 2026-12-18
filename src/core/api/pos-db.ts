@@ -2015,6 +2015,7 @@ export type ReceivingLine = {
 export type ReceivingStatus = "draft" | "posted" | "cancelled";
 
 export type ReceivingInvoice = {
+  description?: string;
   id: string;
   /** Our own goods-received number, minted when the draft is created. */
   reference: string | null;
@@ -2067,6 +2068,7 @@ const storedPurchaseOrderNumber = (inv: ReceivingInvoice): string =>
 const rowToReceivingInvoice = (r: Row): ReceivingInvoice => normalizeUuidFields({
   id: r.id,
   reference: r.reference ?? null,
+  description: r.description ?? "",
   invoiceNo: visiblePurchaseOrderNumber(r.po_number, r.status),
   supplier: r.supplier_name ?? "",
   supplierId: r.supplier_id ?? null,
@@ -2093,6 +2095,7 @@ const invoiceRow = (inv: ReceivingInvoice): Row => ({
   // value by draft id lets several unfinished receipts coexist and prevents a
   // draft from reserving a real supplier invoice number before it is posted.
   po_number: storedPurchaseOrderNumber(inv),
+  ...(inv.description !== undefined ? { description: inv.description.trim() || null } : {}),
   supplier_name: inv.supplier,
   supplier_id: inv.supplierId,
   operator_name: inv.operator,

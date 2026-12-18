@@ -1,5 +1,10 @@
 ## 18 December 2026 — Inventory implementation
 
+Allow paid, partially paid and unpaid invoices with later collections.
+Use cluster-pair defaults and confirm the treatment at issue. An internal
+invoice has no revenue or payable. A cross-cluster sale must not move
+the same stock again. Support full offline issuance on registered tills.
+
 The owner requested completion of the pending Inventory and wholesale
 work after preview, including verification and preparation for release.
 Small design revisions can continue independently. Keep live schema

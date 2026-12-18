@@ -4818,6 +4818,7 @@ IF OBJECT_ID(N'dbo.purchase_orders', N'U') IS NULL BEGIN CREATE TABLE dbo.[purch
   [store_id] nvarchar(128) NULL,
   [store_code] nvarchar(max) NULL,
   [invoice_date] date NULL,
+  [description] nvarchar(max) NULL,
   [invoice_entry_date] datetimeoffset(7) NULL CONSTRAINT [DF_purchase_orders_invoice_entry_date] DEFAULT (SYSDATETIMEOFFSET()),
   [updated_at] datetimeoffset(7) NOT NULL CONSTRAINT [DF_purchase_orders_updated_at] DEFAULT (SYSDATETIMEOFFSET()),
   [row_version] int NOT NULL CONSTRAINT [DF_purchase_orders_row_version] DEFAULT (1),
@@ -4905,6 +4906,8 @@ IF EXISTS (SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user
 IF COL_LENGTH(N'dbo.purchase_orders', N'store_code') IS NULL ALTER TABLE dbo.[purchase_orders] ADD [store_code] nvarchar(max) NULL;
 
 IF COL_LENGTH(N'dbo.purchase_orders', N'invoice_date') IS NULL ALTER TABLE dbo.[purchase_orders] ADD [invoice_date] date NULL;
+
+IF COL_LENGTH(N'dbo.purchase_orders', N'description') IS NULL ALTER TABLE dbo.[purchase_orders] ADD [description] nvarchar(max) NULL;
 
 IF COL_LENGTH(N'dbo.purchase_orders', N'invoice_entry_date') IS NULL ALTER TABLE dbo.[purchase_orders] ADD [invoice_entry_date] datetimeoffset(7) NULL;
 

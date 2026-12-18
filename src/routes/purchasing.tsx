@@ -9,8 +9,7 @@ import { DataProgress } from "@/components/shared/DataProgress";
 import { yieldToUi } from "@/lib/commit-progress";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { createFileRoute } from "@tanstack/react-router";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { PurchaseDescriptionPreview } from "@/platforms/web/components/pos/wholesale-context";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FilePlus2,
   FileSpreadsheet,
@@ -42,7 +41,7 @@ import {
   invoiceNumberTaken,
   loadReceivingDrafts,
   loadReceivingInvoices,
-  type ReceivingInvoice as SavedReceivingInvoice,
+  type ReceivingInvoice,
 } from "@/core/api/pos-db";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -186,7 +185,6 @@ type PutAwayLine = {
 
 const today = () => posDayKey();
 const localDateTime = posDateTimeInput;
-type ReceivingInvoice = SavedReceivingInvoice & { description?: string };
 const units = (inv: ReceivingInvoice) => inv.lines.reduce((a, l) => a + l.qty, 0);
 
 function Purchasing() {
@@ -237,7 +235,6 @@ function Purchasing() {
   const [openDraftId, setOpenDraftId] = useState<string | null>(null);
   /** Our own goods-received number, minted once when the draft row is created. */
   const [reference, setReference] = useState<string | null>(null);
-  const descriptionEnabled = useContext(PurchaseDescriptionPreview);
   const [description, setDescription] = useState("");
   const [savingDraft, setSavingDraft] = useState(false);
   const recordTools = useRecordTools("purchases");
@@ -440,7 +437,7 @@ function Purchasing() {
   ): ReceivingInvoice => ({
     id,
     reference: ref,
-    ...(descriptionEnabled ? { description: description.trim() } : {}),
+    description: description.trim(),
     invoiceNo: invoiceNo.trim(),
     supplier: supplier.trim(),
     supplierId: suppliers.find((s) => s.name === supplier.trim())?.id ?? null,
@@ -1168,11 +1165,11 @@ function Purchasing() {
                 </div>
               </div>
 
-              {descriptionEnabled && <div className="space-y-1">
+              <div className="space-y-1">
                 <Label htmlFor="purchase-note">Description or branch reference (optional)</Label>
-                <Input id="purchase-note" value={description} onChange={event => setDescription(event.target.value)}
+                <Input id="purchase-note" maxLength={500} value={description} onChange={event => setDescription(event.target.value)}
                   placeholder="e.g. Branch 03 · December restock" />
-              </div>}
+              </div>
               <ReceivingArrivalFields key={arrivalEntryKey} ref={arrivalFields}
                 scopeKey={currentArrivalScopeKey()} currentScopeKey={currentArrivalScopeKey}
                 timeZone={arrivalTimeZone} readCapability={readArrivalCapability}
@@ -1665,6 +1662,9 @@ function Purchasing() {
           </DialogHeader>
           {editing && (
             <div className="space-y-4">
+              <Field label="Description or branch reference (optional)">
+                <Input maxLength={500} value={editing.description ?? ""} onChange={e => setEditing({ ...editing, description: e.target.value })} />
+              </Field>
               <div className="grid gap-3 md:grid-cols-4">
                 <Field label="Invoice number">
                   <Input
