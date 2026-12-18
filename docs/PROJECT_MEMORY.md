@@ -1,3 +1,35 @@
+## 18 December 2026 — Inventory implementation
+
+The owner requested completion of the pending Inventory and wholesale
+work after preview, including verification and preparation for release.
+Small design revisions can continue independently. Keep live schema
+approvals and approval of the specific Production PR separate.
+
+## 18 December 2026 — Inventory document design
+
+Omit menu counts in category headings. Design wholesale and cross-cluster
+documents after the stock lists, with any schema work last. Keep issued
+documents tied to their original movement to avoid duplicate stock effects.
+The owner chose independent rules for each sending and receiving cluster
+pair. Admins can set a unit price or a percentage off the original selling
+price for one item, selected items or the entire invoice. Keep the original
+catalogue price. The first implementation is an isolated local demo.
+
+## 18 December 2026 — Transfer and request presentation
+
+Keep both stock registers compact, with filtered totals above and Columns
+next to the scope filters. Show products on open. Cost estimates are
+admin-only and subject to existing cost permissions and visibility.
+Keep the event time under its reference, with an optional searchable
+description or branch reference. Group record actions together on narrow
+and wide screens. Leave the Inventory Catalog layout unchanged.
+
+## 18 December 2026 — Inventory comparison
+
+Keep Inventory Catalog unchanged. Group the Inventory hub like Reports and
+carry the catalogue's visual language across its companion pages. Show the
+current interface first, then a separate interactive demo with sample data.
+
 ## 18 December 2026 — Beta request failures and device evidence
 
 The owner requested investigation and a Beta fix for background HTTP 400

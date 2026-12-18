@@ -1,7 +1,11 @@
+import { matchesInventorySearch } from "@/lib/inventory-page-search";
+import { InventoryHeader } from "@/platforms/web/components/pos/InventoryWorkspace";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
-import { sameBranchId } from "@/lib/branch-id";
-import { useStockTableCosts } from "@/lib/use-stock-table-costs";
-import { transferTableTotals } from "@/lib/stock-table-totals";
+import { canonicalBranchId, sameBranchId } from "@/lib/branch-id";
+import { useAuth } from "@/lib/pos-auth";
+import { useVisibility } from "@/lib/ui-visibility";
+import { StockRegister } from "@/platforms/web/components/pos/StockRegister";
+import { stockMovementRow } from "@/lib/stock-register";
 /**
  * Stock movements log.
  *
@@ -16,16 +20,15 @@ import { scopeBetween } from "@/lib/stock-transfers";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { money, usePos } from "@/lib/pos-store";
+import { usePos } from "@/lib/pos-store";
+import { useStockTableCosts } from "@/lib/use-stock-table-costs";
 import { printTransferNote } from "@/lib/pos-print";
 import type { Transfer, TransferKind } from "@/core/types/pos-types";
 import { TRANSFER_STATUS_LABELS } from "@/core/types/pos-types";
@@ -69,11 +72,17 @@ export const Route = createFileRoute("/transfers/")({
 
 function Transfers() {
   const { state, stores, currentStore } = usePos();
-  const showCosts = useStockTableCosts();
-  const productsById = useMemo(() => new Map(state.products.map(product => [product.id, product])), [state.products]);
+  const { can } = useAuth();
+  const { visibleRoute } = useVisibility();
+  const canRequest = can("can_create_transfer") && visibleRoute("/requests");
 
-  const storeOf = (id: string) => stores.find((s) => s.id === id);
-  const productOf = (id: string) => productsById.get(id) ?? null;
+  const canTransfer = can("can_create_transfer") && visibleRoute("/transfers");
+  const canReceive = can("can_receive_transfer") && visibleRoute("/receiving");
+  const showCosts = useStockTableCosts();
+  const storeOf = useMemo(() => {
+    const byId = new Map(stores.map(store => [canonicalBranchId(store.id), store]));
+    return (id: string) => byId.get(canonicalBranchId(id));
+  }, [stores]);
 
   const mine = useMemo(
     () =>
@@ -83,75 +92,41 @@ function Transfers() {
     [state.transfers, currentStore.id],
   );
   const [scopeTab, setScopeTab] = useState<"all" | "INTRA_GROUP" | "INTER_GROUP">("all");
-  const visible = useMemo(
-    () =>
-      mine.filter((t) =>
-        scopeTab === "all"
-          ? true
-          : scopeBetween(
-              stores.find((s) => sameBranchId(s.id, t.fromStoreId)),
-              stores.find((s) => sameBranchId(s.id, t.toStoreId)),
-            ) === scopeTab,
-      ),
-    [mine, scopeTab, stores],
-  );
-
-  const inbound = mine.filter((t) => sameBranchId(t.toStoreId, currentStore.id) && t.status === "dispatched");
-  const toVerify = mine.filter((t) => sameBranchId(t.toStoreId, currentStore.id) && t.status === "received");
-  const toApprove = mine.filter(
-    (t) => sameBranchId(t.fromStoreId, currentStore.id) && t.status === "awaiting_approval",
-  );
-  const toDispatch = mine.filter(
-    (t) => sameBranchId(t.fromStoreId, currentStore.id) && t.status === "approved",
-  );
+  const [query, setQuery] = useState("");
+  const visible = useMemo(() => mine.filter(t => {
+    const from = storeOf(t.fromStoreId);
+    const to = storeOf(t.toStoreId);
+    return (scopeTab === "all" || scopeBetween(from, to) === scopeTab) &&
+      matchesInventorySearch(query, t.ref, t.note, TRANSFER_STATUS_LABELS[t.status], from?.name, from?.code, to?.name, to?.code);
+  }), [mine, scopeTab, query, storeOf]);
+  const refs = useMemo(() => new Map(mine.map(row => [row.id, row.ref])), [mine]);
 
   function print(t: Transfer) {
     const from = storeOf(t.fromStoreId);
     const to = storeOf(t.toStoreId);
-    if (from && to) printTransferNote(t, state.products, from, to);
+    if (from && to) printTransferNote(t, state.products, from, to, showCosts);
   }
 
   return (
     <AppShell>
-      <div className="pos-page-container">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold">Stock movements</h1>
-            <p className="text-sm text-muted-foreground page-description">
-              Requests and transfers touching{" "}
-              <span className="text-primary">{currentStore.name}</span>
-            </p>
-          </div>
+      <div className="pos-page-container stock-workspace">
+        <InventoryHeader path="/transfers" title="Stock movements"
+          description={<>Requests and transfers for <strong>{currentStore.name}</strong></>}>
           <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-            <Button asChild variant="outline">
+            {canRequest && <Button asChild variant="outline">
               <Link to="/requests/new" search={{ items: undefined, draft: undefined }}>
                 <ArrowLeftRight className="size-4" /> Request stock
               </Link>
-            </Button>
-            <Button asChild>
+            </Button>}
+            {canTransfer && <Button asChild>
               <Link to="/transfers/new" search={{ items: undefined, draft: undefined }}>
                 <Send className="size-4" /> New transfer
               </Link>
-            </Button>
+            </Button>}
           </div>
-        </header>
+        </InventoryHeader>
 
-        <div className="summary-grid grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Metric label="Awaiting my approval" value={String(toApprove.length)} />
-          <Metric label="Approved · to send" value={String(toDispatch.length)} />
-          <Metric label="Incoming in transit" value={String(inbound.length)} highlight />
-          <Metric
-            label="Arrived · to check"
-            value={String(toVerify.length)}
-            highlight={toVerify.length > 0}
-          />
-        </div>
-
-        <section className="rounded-lg border border-border bg-card">
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-2 px-5 py-3 sm:flex sm:items-center sm:justify-between">
-            <h2 className="truncate text-sm font-semibold">Movement log</h2>
-            <div className="flex flex-wrap gap-1">
-              {(
+        <StockRegister kind="transfers" query={query} setQuery={setQuery} filters={(
                 [
                   ["all", "All routes"],
                   ["INTRA_GROUP", "Within my group"],
@@ -160,6 +135,7 @@ function Transfers() {
               ).map(([key, label]) => (
                 <button
                   key={key}
+                  aria-pressed={scopeTab === key}
                   onClick={() => setScopeTab(key)}
                   className={`rounded-md border px-3 py-1.5 text-xs ${
                     scopeTab === key
@@ -169,80 +145,46 @@ function Transfers() {
                 >
                   {label}
                 </button>
-              ))}
-            </div>
-          </div>
-          <Separator />
-          <Table tableId="routes/transfers.index#1" managed summaryFormats={{ Amount: money, "Net impact": money, "Requested estimate": money, "Sent estimate": money }}>
+              ))}>
             <TableHeader>
               <TableRow>
                 <TableHead>Reference</TableHead>
-                <TableHead>Product</TableHead>
                 <TableHead className="text-center">Qty</TableHead>
                 <TableHead>Route</TableHead>
                 <TableHead>Status</TableHead>
-                {showCosts && <TableHead className="text-right">Requested estimate</TableHead>}
-                {showCosts && <TableHead className="text-right">Sent estimate</TableHead>}
-                <TableHead className="text-right">Open</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {visible.map((t) => {
-                const totals = transferTableTotals(t.items, productsById, showCosts);
+                const row = stockMovementRow(t, currentStore.id);
                 const isRequest = t.kind === "request";
-                const sourceRequest = t.sourceRequestId
-                  ? state.transfers.find((row) => row.id === t.sourceRequestId)
-                  : null;
-                const needsCount =
+                const sourceRef = t.sourceRequestId ? refs.get(t.sourceRequestId) : undefined;
+                const canOpen = isRequest ? visibleRoute("/requests") : visibleRoute("/transfers");
+                const needsCount = canReceive &&
                   sameBranchId(t.toStoreId, currentStore.id) &&
                   (t.status === "received" || t.status === "dispatched");
                 return (
-                  <TableRow key={t.id} summaryValues={totals}>
-                    <TableCell className="numeric">
-                      {t.ref}
-                      <div className="text-[11px] text-muted-foreground">
-                        {posDisplayDateTime(new Date(t.createdAt))}
-                      </div>
-                      {sourceRequest ? (
-                        <div className="text-[11px] text-primary">
-                          Fulfils request {sourceRequest.ref}
-                        </div>
-                      ) : null}
+                  <TableRow key={t.id} summaryValues={row.summary}>
+                    <TableCell className="stock-reference">
+                      <strong>{t.ref}</strong>
+                      <time dateTime={row.time}>{row.event} · {posDisplayDateTime(row.time)}</time>
+                      {t.note && <span title={t.note}>{t.note}</span>}
+                      {sourceRef && <span>For {sourceRef}</span>}
                     </TableCell>
-                    <TableCell>
-                      <div className="space-y-0.5">
-                        {t.items.map((i) => (
-                          <div key={i.productId} className="text-sm">
-                            {productOf(i.productId)?.name ?? "—"}
-                            <span className="numeric text-muted-foreground"> × {i.qty}</span>
-                            {(i.approvedQty !== undefined ||
-                              i.dispatchedQty !== undefined ||
-                              i.receivedQty !== undefined ||
-                              i.verifiedQty !== undefined) && (
-                              <span className="numeric text-[11px] text-muted-foreground">
-                                {i.approvedQty !== undefined && ` · appr ${i.approvedQty}`}
-                                {i.dispatchedQty !== undefined && ` · sent ${i.dispatchedQty}`}
-                                {i.verifiedQty !== undefined
-                                  ? ` · counted ${i.verifiedQty}`
-                                  : i.receivedQty !== undefined && ` · recv ${i.receivedQty}`}
-                              </span>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </TableCell>
-                    <TableCell className="numeric text-center">
-                      {t.items.reduce((a, i) => a + i.qty, 0)}
-                      <div className="text-[11px] text-muted-foreground">
-                        {t.items.length} line{t.items.length > 1 ? "s" : ""}
-                      </div>
+                    <TableCell className="numeric" data-sort-value={row.units ?? "—"}>
+                      {row.units ?? "—"}
+                      <div className="text-xs text-muted-foreground">{row.stage}</div>
                     </TableCell>
                     <TableCell className="text-muted-foreground">
-                      {storeOf(t.fromStoreId)?.code} → {storeOf(t.toStoreId)?.code}
+                      <div className="stock-route">
+                        <span><b>From</b>{[storeOf(t.fromStoreId)?.code, storeOf(t.fromStoreId)?.name].filter(Boolean).join(" · ") || "—"}</span>
+                        <span><b>To</b>{[storeOf(t.toStoreId)?.code, storeOf(t.toStoreId)?.name].filter(Boolean).join(" · ") || "—"}</span>
+                      </div>
                       {scopeBetween(storeOf(t.fromStoreId), storeOf(t.toStoreId)) ===
                         "INTER_GROUP" && (
                         <div className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                          inter-group
+                          Inter-cluster
                         </div>
                       )}
                     </TableCell>
@@ -255,24 +197,17 @@ function Transfers() {
                           {fulfilmentLabel[t.fulfilment]}
                         </div>
                       )}
-                      {(t.rejectedReason || t.cancelledReason || t.discrepancyReason) && (
-                        <div className="max-w-40 truncate text-[10px] text-muted-foreground">
-                          {t.rejectedReason ?? t.cancelledReason ?? t.discrepancyReason}
-                        </div>
-                      )}
                     </TableCell>
-                    {showCosts && <TableCell className="numeric text-right">{totals["Unpriced lines"] ? "Cost unavailable" : money(totals["Requested estimate"])}</TableCell>}
-                    {showCosts && <TableCell className="numeric text-right">{totals["Unpriced lines"] ? "Cost unavailable" : money(totals["Sent estimate"])}</TableCell>}
                     <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
+                      <div className="stock-actions">
                         {needsCount && !isRequest && (
-                          <Button asChild size="sm" variant="ghost">
+                          <Button asChild size="sm" variant="default">
                             <Link to="/receiving/$id" params={{ id: t.id }}>
                               <ClipboardCheck className="size-4" /> Receive
                             </Link>
                           </Button>
                         )}
-                        <Button asChild size="sm" variant="ghost">
+                        {canOpen && <Button asChild size="sm" variant="outline">
                           {t.status === "draft" ? (
                             <Link
                               to={isRequest ? "/requests/new" : "/transfers/new"}
@@ -289,15 +224,16 @@ function Transfers() {
                               <Eye className="size-4" /> Open
                             </Link>
                           )}
-                        </Button>
-                        <Button
+                        </Button>}
+                        {canOpen && <Button
                           size="sm"
-                          variant="ghost"
+                          variant="outline"
+                          title="Print note"
                           aria-label="Print note"
                           onClick={() => print(t)}
                         >
-                          <Printer className="size-4" />
-                        </Button>
+                          <Printer className="size-4" /> Print
+                        </Button>}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -305,32 +241,14 @@ function Transfers() {
               })}
               {!visible.length && (
                 <TableRow>
-                  <TableCell colSpan={showCosts ? 8 : 6} className="py-10 text-center text-muted-foreground">
-                    No stock movements for this store yet.
+                  <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
+                    {query || scopeTab !== "all" ? "No movements match these filters." : "No stock movements for this store yet."}
                   </TableCell>
                 </TableRow>
               )}
             </TableBody>
-          </Table>
-        </section>
+        </StockRegister>
       </div>
     </AppShell>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  highlight,
-}: {
-  label: string;
-  value: string;
-  highlight?: boolean;
-}) {
-  return (
-    <div className="rounded-md border border-border bg-card px-4 py-3">
-      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className={`numeric text-lg font-semibold ${highlight ? "text-primary" : ""}`}>{value}</p>
-    </div>
   );
 }

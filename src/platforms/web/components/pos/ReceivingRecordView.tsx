@@ -23,18 +23,24 @@ import type { ReceivingInvoice } from "@/core/api/pos-db";
 
 export function ReceivingRecordView({
   record,
+  showEntryTime = true,
   onClose,
 }: {
-  record: ReceivingInvoice | null;
+  record: (ReceivingInvoice & { description?: string }) | null;
+  showEntryTime?: boolean;
   onClose: () => void;
 }) {
   const units = record?.lines.reduce((a, l) => a + l.qty, 0) ?? 0;
 
   return (
     <Dialog open={!!record} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92dvh] w-[min(96vw,90rem)] max-w-none overflow-y-auto">
+      <DialogContent className="stock-dialog max-h-[92dvh] w-[min(96vw,90rem)] max-w-none overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="numeric">{record?.reference ?? "Receiving entry"}</DialogTitle>
+          {showEntryTime && record?.entryDate && <time className="text-xs text-muted-foreground" dateTime={record.entryDate}>
+            Entered · {posDisplayDateTime(new Date(record.entryDate))}
+          </time>}
+          {record?.description && <p className="whitespace-pre-wrap break-words text-sm">{record.description}</p>}
           <DialogDescription>
             {record
               ? `${record.status === "posted" ? "Received" : record.status === "draft" ? "Draft" : "Discarded"} · ${record.lines.length} items · ${units} units · ${money(record.totalCost)}`
@@ -48,7 +54,6 @@ export function ReceivingRecordView({
               <Meta label="Supplier invoice no." value={record.invoiceNo || "—"} />
               <Meta label="Supplier" value={record.supplier || "—"} />
               <Meta label="Invoice date" value={record.invoiceDate ?? "—"} />
-              <Meta label="Entered" value={posDisplayDateTime(new Date(record.entryDate))} />
               <Meta label="Operator" value={record.operator || "—"} />
               <Meta label="Branch" value={record.storeCode ?? "—"} />
             </dl>

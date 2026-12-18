@@ -13,8 +13,8 @@ import { notifyError } from "@/lib/notify";
  * matching item straight away, so a stack of goods can be counted in without
  * touching the mouse.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, ScanBarcode } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Plus, Search, ScanBarcode } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { CameraScanner } from "@/platforms/web/components/pos/CameraScanner";
@@ -101,7 +101,7 @@ export function ProductPicker({
     }
   };
 
-  const columns = useMemo(() => (showBranch ? 4 : 3), [showBranch]);
+  const columns = showBranch ? 5 : 4;
 
   return (
     <div className="space-y-2">
@@ -131,7 +131,7 @@ export function ProductPicker({
       )}
 
       <div className="max-h-72 overflow-y-auto rounded-md border border-border">
-        <Table tableId="platforms/web/components/pos/ProductPicker.native#1" clientDataControls={false} className="w-full text-xs">
+        <Table tableId="platforms/web/components/pos/ProductPicker.native#1" clientDataControls={false} className="stock-picker w-full text-xs">
           <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur">
             <tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
               <th className="px-2 py-1.5 font-medium">Barcode</th>
@@ -144,6 +144,7 @@ export function ProductPicker({
                   Available{destinationStoreCode ? ` · ${destinationStoreCode}` : ""}
                 </th>
               )}
+              <th className="w-16 px-2 text-right" aria-label="Add item" />
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -154,10 +155,13 @@ export function ProductPicker({
                 title="Double-click to add this item"
                 className="cursor-pointer align-middle transition-colors hover:bg-muted/60"
               >
-                <td className="numeric truncate px-2 py-1.5 text-muted-foreground">
+                <td className="numeric px-2 py-1.5 text-muted-foreground">
                   {p.barcode || p.sku || "—"}
                 </td>
-                <td className="px-2 py-1.5">{p.name}</td>
+                <td className="px-2 py-1.5">
+                  <span className="font-medium">{p.name}</span>
+                  {p.sku && p.sku !== p.barcode && <span className="block text-xs text-muted-foreground">SKU {p.sku}</span>}
+                </td>
                 {/* A figure below zero means the item was sold on two tills at
                     once while one of them was offline. It is shown as it is,
                     never hidden or clamped, so the count is corrected. */}
@@ -174,6 +178,13 @@ export function ProductPicker({
                     {destinationStoreId ? stockAt(p, destinationStoreId) : "—"}
                   </td>
                 )}
+                <td className="stock-pick-action px-2 py-1.5 text-right">
+                  <Button type="button" size="sm" variant="outline" aria-label={`Add ${p.name}`}
+                    onDoubleClick={event => event.stopPropagation()}
+                    onClick={event => { if (event.detail <= 1) add(p); }}>
+                    <Plus aria-hidden className="size-4" /> Add
+                  </Button>
+                </td>
               </tr>
             ))}
             {!rows.length && (
@@ -187,7 +198,7 @@ export function ProductPicker({
         </Table>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        Double-click a row to add it. Set the quantity in the list.
+        Tap Add or double-click a row. Set the quantity in the list.
       </p>
     </div>
   );

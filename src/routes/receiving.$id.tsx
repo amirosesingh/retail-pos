@@ -1,3 +1,4 @@
+import "@/platforms/web/components/pos/inventory-operations.css";
 import { TransferLoadError } from "@/platforms/web/components/pos/TransferWorkspace";
 import { sameBranchId } from "@/lib/branch-id";
 /**
@@ -177,7 +178,7 @@ function ReceivingWorkspace() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className="pos-page-container stock-workspace">
         <WorkspaceHeader
           back="/transfers"
           backLabel="Back to stock movements"
@@ -191,6 +192,7 @@ function ReceivingWorkspace() {
                 {branchDisplayName(stores, transfer.fromStoreId)}
               </span>{" "}
               · dispatched {when(transfer.dispatchedAt)}
+              {transfer.note && <span className="mt-1 block whitespace-pre-wrap break-words">{transfer.note}</span>}
             </>
           }
           actions={

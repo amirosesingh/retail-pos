@@ -1,3 +1,4 @@
+import "@/platforms/web/components/pos/inventory-operations.css";
 import { useManagerGate } from "@/lib/manager-gate";
 import { mayApproveTransferRelease } from "@/lib/transfer-approval-policy";
 import { TransferLoadError } from "@/platforms/web/components/pos/TransferWorkspace";
@@ -109,7 +110,7 @@ function RequestDetail() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className="pos-page-container stock-workspace">
         <WorkspaceHeader
           back="/transfers"
           backLabel="Back to stock movements"

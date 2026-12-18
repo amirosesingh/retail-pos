@@ -193,23 +193,6 @@ export function TransferComposer({
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,620px)_minmax(0,1fr)]">
         <div className="space-y-6">
-          <Panel title="Add products" description="Scan a barcode, or search by name / SKU.">
-            <ProductPicker
-              products={state.products}
-              storeId={sourceStoreId || currentStore.id}
-              storeCode={stores.find((s) => s.id === sourceStoreId)?.code}
-              destinationStoreId={kind === "transfer" ? otherStoreId : currentStore.id}
-              destinationStoreCode={kind === "transfer" ? otherStore?.code : currentStore.code}
-              onPick={(p, qty) => addItem(p.id, qty)}
-            />
-
-            <div className="flex flex-wrap items-center gap-2 pt-3">
-              <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
-                <Upload className="size-3.5" /> Import Excel / CSV
-              </Button>
-            </div>
-          </Panel>
-
           <Panel title={kind === "request" ? "Supplying branch" : "Destination branch"}>
             <Select value={otherStoreId} onValueChange={setOtherStoreId}>
               <SelectTrigger>
@@ -238,14 +221,31 @@ export function TransferComposer({
               </p>
             )}
             <div className="mt-4 space-y-1">
-              <Label htmlFor="transfer-note">Note</Label>
+              <Label htmlFor="transfer-note">Description or branch reference (optional)</Label>
               <Textarea
                 id="transfer-note"
                 value={note}
-                rows={3}
+                rows={2}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Anything the other branch should know"
+                placeholder="e.g. Branch 03 · Restock for weekend orders"
               />
+            </div>
+          </Panel>
+
+          <Panel title="Add products" description="Scan a barcode, or search by name / SKU.">
+            <ProductPicker
+              products={state.products}
+              storeId={sourceStoreId || currentStore.id}
+              storeCode={stores.find((s) => s.id === sourceStoreId)?.code}
+              destinationStoreId={kind === "transfer" ? otherStoreId : currentStore.id}
+              destinationStoreCode={kind === "transfer" ? otherStore?.code : currentStore.code}
+              onPick={(p, qty) => addItem(p.id, qty)}
+            />
+
+            <div className="flex flex-wrap items-center gap-2 pt-3">
+              <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+                <Upload className="size-3.5" /> Import Excel / CSV
+              </Button>
             </div>
           </Panel>
         </div>
@@ -371,6 +371,7 @@ export function TransferComposer({
         open={importOpen}
         onOpenChange={setImportOpen}
         mode="transfer"
+        showTransferCosts={showCosts}
         onReceivingRows={(rows) => {
           setItems((current) => {
             const merged = current.map((line) => ({ ...line }));

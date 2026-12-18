@@ -597,11 +597,14 @@ type TableProps = React.HTMLAttributes<HTMLTableElement> & {
   loadingLabel?: string;
   /** Opt-in controls for operational tables; all rows must be supplied. */
   managed?: boolean;
+  /** Uses all matching rows before pagination, including active column filters. */
+  renderManagedSummary?: (count: number, totals: Record<string, number>, visible: ReadonlySet<string>) => React.ReactNode;
   columnControls?: boolean;
   /** Inventory opts into layout choices without changing other tables. */
   layoutControls?: boolean;
   initialLayout?: "auto" | "table" | "compact";
   controlsTarget?: HTMLElement | null;
+  toolbarFilters?: boolean;
   summaryFormats?: Record<string, (value: number) => string>;
   /** Allow the mobile card layout when selected in View. */
   mobileCards?: boolean;
@@ -613,7 +616,7 @@ type TableProps = React.HTMLAttributes<HTMLTableElement> & {
 };
 
 const Table = React.forwardRef<HTMLTableElement, TableProps>(
-  ({ className, children, loading = false, loadingLabel, mobileCards = true, clientDataControls = true, catalogue, onColumnFiltersChange, managed = false, columnControls = false, layoutControls: layoutChoice, initialLayout: requestedLayout, controlsTarget, summaryFormats = {}, tableId, resultCount, ...props }, ref) => {
+  ({ className, children, loading = false, loadingLabel, mobileCards = true, clientDataControls = true, catalogue, onColumnFiltersChange, managed = false, renderManagedSummary, columnControls = false, layoutControls: layoutChoice, initialLayout: requestedLayout, controlsTarget, toolbarFilters, summaryFormats = {}, tableId, resultCount, ...props }, ref) => {
     const reportTable = !!tableId && /^(routes\/(reports\.|audit#|alerts#)|platforms\/web\/components\/pos\/(ItemSalesReport|PaymentsReport)#)/.test(tableId);
     const layoutControls = layoutChoice ?? (reportTable && mobileCards);
     const initialLayout = requestedLayout ?? "table";
@@ -807,6 +810,14 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
         if (layoutControls) { setLayout(initialLayout); setWidths({}); }
       } : undefined}
     />;
+    const toolbarToggle = toolbarFilters && controlsTarget && (
+      <button type="button" className="table-toolbar-filters" aria-expanded={columnToolsOpen}
+        onClick={() => setColumnToolsOpen(open => !open)}>
+        <Filter className="size-3.5" aria-hidden="true" />
+        {columnToolsOpen ? "Hide filters" : "Sort & filter"}
+        {Object.values(filters).some(Boolean) && <span> · Active</span>}
+      </button>
+    );
     const reportTools = reportTable && !managed && labels.length > 1;
     const viewActions = <div className="rp-table-tools inline-flex shrink-0 items-center gap-1">
       {columnMenu}
@@ -817,12 +828,17 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
           <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-primary motion-reduce:animate-none" />
           {loadingLabel || (hasRows ? "Refreshing rows…" : "Loading rows…")}
         </div>}
-        {managed && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-4 py-3">
+        {toolbarToggle && controlsTarget && createPortal(toolbarToggle, controlsTarget)}
+        {managed && controlsTarget && createPortal(columnMenu, controlsTarget)}
+        {managed && renderManagedSummary && renderManagedSummary(managedRows.length, totals,
+          new Set(labels.filter((_, column) => !hiddenColumns.includes(column))))}
+        {managed && renderManagedSummary && !controlsTarget && <div className="flex justify-end px-3 py-2">{columnMenu}</div>}
+        {managed && !renderManagedSummary && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-4 py-3">
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-live="polite">
             <span className="text-muted-foreground">Matching totals · {managedRows.length} rows</span>
             {Object.entries(totals).map(([label, value]) => <span key={label}>{label}: <strong className="numeric">{summaryFormats[label]?.(value) ?? value.toLocaleString()}</strong></span>)}
           </div>
-          {columnMenu}
+          {!controlsTarget && columnMenu}
         </div>}
         {reportTools ? (controlsTarget ? createPortal(viewActions, controlsTarget) :
           <div className="rp-table-head flex items-center justify-end gap-2 px-3 py-2">
@@ -835,7 +851,7 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
           !managed && (columnControls || tableId) && labels.length > 1 && (controlsTarget ? createPortal(columnMenu, controlsTarget) : <div className="flex justify-end px-3 py-2">{columnMenu}</div>)}
         <div className="responsive-table-region relative min-w-0 w-full max-w-full overflow-x-auto overscroll-x-contain" tabIndex={0}
           role="region" aria-label={props["aria-label"] || "Scrollable table"}>
-          <button type="button" className="table-column-tools" aria-expanded={columnToolsOpen}
+          <button type="button" className="table-column-tools" data-toolbar={toolbarToggle ? "" : undefined} aria-expanded={columnToolsOpen}
             onClick={() => setColumnToolsOpen(open => !open)}>
             <Filter className="size-3.5" aria-hidden="true" />
             {columnToolsOpen ? "Hide column tools" : "Column tools"}

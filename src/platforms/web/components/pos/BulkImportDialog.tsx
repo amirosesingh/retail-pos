@@ -66,15 +66,18 @@ export function BulkImportDialog({
   open,
   onOpenChange,
   mode = "inventory",
+  showTransferCosts = false,
   onReceivingRows,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   mode?: "inventory" | "receiving" | "transfer";
+  showTransferCosts?: boolean;
   onReceivingRows?: (
     rows: Array<{ product: Product; quantity: number; cost: number; price: number }>,
   ) => void;
 }) {
+  const displayMoney = mode !== "transfer" || showTransferCosts;
   const { state, currentStore, importProducts } = usePos();
   const { chooseWorksheet, worksheetDialog } = useImportWorksheet(open);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -517,8 +520,8 @@ export function BulkImportDialog({
                       <TableHead>Product name</TableHead>
                       <TableHead>Category</TableHead>
                       <TableHead>Unit</TableHead>
-                      <TableHead className="text-right">Price</TableHead>
-                      <TableHead className="text-right">Cost</TableHead>
+                      {displayMoney && <TableHead className="text-right">Price</TableHead>}
+                      {displayMoney && <TableHead className="text-right">Cost</TableHead>}
                       <TableHead className="text-right">Tax %</TableHead>
                       <TableHead className="text-right">Stock</TableHead>
                       <TableHead>Status</TableHead>
@@ -582,7 +585,7 @@ export function BulkImportDialog({
                             onChange={(event) => patchRow(r.line, { unit: event.target.value })}
                           />
                         </TableCell>
-                        <TableCell>
+                        {displayMoney && <TableCell>
                           <ImportMoneyInput
                             className="numeric h-8 w-24 text-right"
                             inputMode="decimal"
@@ -597,8 +600,8 @@ export function BulkImportDialog({
                               })
                             }
                           />
-                        </TableCell>
-                        <TableCell>
+                        </TableCell>}
+                        {displayMoney && <TableCell>
                           <ImportMoneyInput
                             className="numeric h-8 w-24 text-right"
                             inputMode="decimal"
@@ -612,7 +615,7 @@ export function BulkImportDialog({
                               })
                             }
                           />
-                        </TableCell>
+                        </TableCell>}
                         <TableCell>
                           <ImportMoneyInput
                             className="numeric h-8 w-20 text-right"
