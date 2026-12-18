@@ -1,3 +1,33 @@
+## 18 December 2026 — Beta stock protection on every issue path
+
+Owner approved extending stock controls in a separate Beta change. Reserve
+units per registered Windows till online. Physical on-hand changes only at
+issue. Retail, transfers, bookings, adjustments and other stock writers must
+respect holds. A software version alone cannot confirm a disconnected PC.
+Require a committed local floor and a signed acknowledgement from each
+relevant registration before handing out numbers. Close the issuing till's
+allocation only after verifying its accepted operation set. Preserve earlier
+work on lost replies, restart or enrollment changes. No new schema, real
+device enrollment, installer or Production deployment is authorized by this
+scope approval.
+
+## 18 December 2026 — Wholesale on registered Windows tills
+
+Online #608 merged into Beta at bc5d23b3 after the owner-approved
+wholesale schema change (ledger 20261218142319). Before and after
+fingerprints matched for products, purchases, transfers, payments
+and retail sales. The approved purchase draft reopened on Beta with
+Route 04 intact and no product, receipt or payment effect.
+
+The owner chose stock reserved per registered till while online. Offline
+issuance must consume only that till’s remaining allocation. Never authorize
+a second PC from the first PC’s reservation or from cached on-hand stock.
+For registered Windows tills keep full issuance isolated until a
+trusted terminal-bound number grant, local stock, business receipt,
+existing journal ownership and verified reconnect agree. Preserve
+offline work across restarts. No operator database or installer
+changes are authorized by the isolated tests.
+
 ## 18 December 2026 — Inventory implementation
 
 Wholesale sales, outstanding invoices and later collections use a separate

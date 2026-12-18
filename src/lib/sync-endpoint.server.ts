@@ -3,6 +3,7 @@ import { canCrossBranches } from "@/core/api/relay-policy.server";
 import { runtimeEnvValue, supabaseConfig } from "./external-supabase-config";
 import { DEFAULT_POS_RULES } from "./pos-rules.ts";
 import { applyGroupedSettingsEdit, groupedSettingsEditSchema } from "./grouped-settings-edit.server";
+import { syncWholesale, wholesaleSyncRequest } from "./wholesale-sync.server";
 import { applyGroupedCashUpload, groupedCashUploadSchema } from "./grouped-cash-upload.server";
 import { applyGroupedRefundUpload, groupedRefundUploadSchema } from "./grouped-refund-upload.server";
 import { canRetrieveHistoricalReceipt } from "./receipt-history-permission";
@@ -672,6 +673,7 @@ const bodySchema = z.object({
   sqlServerGroupedRecovery: groupedRecoveryReadSchema.optional(),
   sqlServerCashLegacyCoverage: cashLegacyCoverageSchema.optional(),
   sqlServerSettingsEdit: groupedSettingsEditSchema.optional(),
+  sqlServerWholesale: wholesaleSyncRequest.optional(),
   sqlServerCashCheckout: groupedCashUploadSchema.optional(),
   sqlServerRefund: groupedRefundUploadSchema.optional(),
   sqlServerStockHistory:z.object({version:z.literal(1),branchId:z.string().min(1).max(128),terminalId:z.string().min(1).max(128),
@@ -826,6 +828,8 @@ export async function handleSyncRequest(request: Request): Promise<Response> {
       throw new Error("Grouped snapshot requests are exclusive");
     if (Object.hasOwn(parsed ?? {}, "sqlServerSettingsEdit") && Object.keys(parsed).some(key => !groupedSettingsEditRequestKeys.has(key)))
       throw new Error("Grouped settings edits are exclusive");
+    if (Object.hasOwn(parsed ?? {}, "sqlServerWholesale") && Object.keys(parsed).some(key => !["sqlServerWholesale","terminalToken","deviceBindingProof"].includes(key)))
+      throw new Error("Wholesale uploads must be sent separately");
     if (Object.hasOwn(parsed ?? {}, "sqlServerCashCheckout") && Object.keys(parsed).some(key => !groupedCashUploadRequestKeys.has(key)))
       throw new Error("Cash checkout uploads are exclusive");
     if (Object.hasOwn(parsed ?? {}, "sqlServerRefund") && Object.keys(parsed).some(key => !groupedRefundUploadRequestKeys.has(key)))
@@ -894,7 +898,7 @@ export async function handleSyncRequest(request: Request): Promise<Response> {
         body.sqlServerCounts, body.sqlServerHistoryReconcile, body.sqlServerHeldStatus, body.sqlServerHeldSaleReview,
         body.sqlServerScopedHistory, body.sqlServerGroupedFeed, body.sqlServerGroupedSnapshot,
         body.sqlServerGroupedRecovery, body.sqlServerCashLegacyCoverage, body.sqlServerSettingsEdit,
-        body.sqlServerCashCheckout, body.sqlServerRefund, body.sqlServerTelemetry, body.oldReceipt,
+        body.sqlServerWholesale, body.sqlServerCashCheckout, body.sqlServerRefund, body.sqlServerTelemetry, body.oldReceipt,
       ];
       if (operations.filter(Boolean).length !== 1) throw new Error('Mixed financial metadata request');
     }
@@ -906,6 +910,7 @@ export async function handleSyncRequest(request: Request): Promise<Response> {
 
   if (body.sqlServerSettingsEdit)
     return applyGroupedSettingsEdit(body.sqlServerSettingsEdit, body, groupedFeedPilotTerminals, request.signal);
+  if (body.sqlServerWholesale) return syncWholesale(body.sqlServerWholesale, body, request.signal);
   if (body.sqlServerCashCheckout)
     return applyGroupedCashUpload(body.sqlServerCashCheckout, body, groupedFeedPilotTerminals, request.signal);
   if (body.sqlServerRefund)

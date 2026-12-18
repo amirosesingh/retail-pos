@@ -342,3 +342,22 @@ export async function verifyShiftFinancialBasis(input: {
   if(!await validSignature(key.public_key,signature,opening?openingFinancialBasisMessage(fields):financialBasisMessage(fields)))return denied("EFINANCIAL_BASIS_PROOF_INVALID");
   return {...input.financial,proof};
 }
+
+/** A wholesale issue is signed by its original enrolled administrator. */
+export async function verifyWholesaleAuthor(terminal: VerifiedTerminalDescriptor, authorId: string,
+  envelope: { keyId: string; bytes: string; signature: string }, purpose: "issue" | "reserve") {
+  if (terminal.mode !== "operations" || terminal.platform !== "pc" || !terminal.branchId ||
+      encoder.encode(envelope.bytes).length > 1048576) return denied("EWHOLESALE_BINDING");
+  const binding = { projectOrigin: projectOrigin(), terminalId: terminal.id, authorId, keyId: envelope.keyId };
+  const entry = await registry(binding);
+  const key = entry.key;
+  if (!entry.terminalEnrolled || !key || key.revoked_at !== null) return denied("EWHOLESALE_KEY");
+  const account = await databaseAuthority({ appUserId: authorId }, { strictAvailability: true });
+  if (!account || account.level !== "admin" || !account.authorId || !sameId(account.authorId,authorId) ||
+      (account.branchId && !sameId(account.branchId,terminal.branchId)) ||
+      !matchingKey(key, { ...binding, subject: account.subject })) return denied("EWHOLESALE_AUTHOR");
+  const message = JSON.stringify(["pos.wholesale." + purpose + ".v1",binding.projectOrigin,
+    binding.terminalId,authorId,envelope.keyId,envelope.bytes]);
+  if (!await validSignature(key.public_key,envelope.signature,message)) return denied("EWHOLESALE_SIGNATURE");
+  return account;
+}

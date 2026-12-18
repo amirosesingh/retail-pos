@@ -257,7 +257,7 @@ class CloudClient {
       if (!operation && captured?.managementSyncBranches === true && Object.keys(captured).length === 1) return work();
       const upload = captured?.sqlServerBatch || captured?.sqlServerAggregate || captured?.sqlServerFinancialEvent ||
         captured?.sqlServerFinancialObservation || captured?.sqlServerLegacyRecovery || captured?.sqlServerSettingsEdit ||
-        captured?.sqlServerCashCheckout || captured?.sqlServerStockHistory || captured?.sqlServerStockFrontier ||
+        captured?.sqlServerWholesale || captured?.sqlServerCashCheckout || captured?.sqlServerStockHistory || captured?.sqlServerStockFrontier ||
         captured?.sqlServerProductMerge?.action === "merge";
       return this.requestLane.run(upload ? "upload" : "download", Buffer.byteLength(capturedJson, "utf8"), work);
     } catch (error) { return Promise.reject(error); }
@@ -298,6 +298,7 @@ class CloudClient {
     // UUID cleanup is for ordinary rows, never for already-signed labels.
     // Raw JSON and proof objects remain exactly those captured by Main.
     if(payload?.sqlServerFinancialEvent)outbound.sqlServerFinancialEvent={...outbound.sqlServerFinancialEvent,operationJson:payload.sqlServerFinancialEvent.operationJson,proof:payload.sqlServerFinancialEvent.proof,...(payload.sqlServerFinancialEvent.refundApproval!==undefined?{refundApproval:payload.sqlServerFinancialEvent.refundApproval}:{})};
+    if (payload?.sqlServerWholesale) outbound.sqlServerWholesale = payload.sqlServerWholesale;
     if (payload?.sqlServerCashCheckout) outbound.sqlServerCashCheckout = payload.sqlServerCashCheckout;
     if (payload?.sqlServerRefund) outbound.sqlServerRefund = payload.sqlServerRefund;
     if (payload?.sqlServerProductMerge) outbound.sqlServerProductMerge = payload.sqlServerProductMerge;
@@ -333,7 +334,7 @@ class CloudClient {
       throw Object.assign(new Error("The reviewed closing exceeds the bounded recovery upload. Its saved evidence remains available for review."), { code:"ELEGACY_RECOVERY_OVERSIZED", table:"shifts" });
     try { response = await fetch(`${base}/api/v1/pos/sync${suffix}`, {
       method: "POST",
-      ...(groupedRead || payload?.sqlServerSettingsEdit || payload?.sqlServerCashCheckout || payload?.sqlServerRefund ||
+      ...(groupedRead || payload?.sqlServerSettingsEdit || payload?.sqlServerWholesale || payload?.sqlServerCashCheckout || payload?.sqlServerRefund ||
         payload?.sqlServerStockHistory || payload?.sqlServerStockFrontier || stockDownload || stocktakeCutover || productMerge || financialAggregate?.stockSourceCohorts ? { redirect: "error" } : {}),
       headers: {
         "content-type": "application/json",
@@ -430,7 +431,7 @@ class CloudClient {
     this.assertRequestContext(source, governance, payload);
     // Versioned history rows already contain exact JSON/decimal text. Generic
     // entity-key JSON parsing would round its evidence before validation.
-    const normalized=groupedRead || historyRead || payload?.sqlServerHeldSaleReview || payload?.sqlServerProductMerge
+    const normalized=groupedRead || payload?.sqlServerWholesale || historyRead || payload?.sqlServerHeldSaleReview || payload?.sqlServerProductMerge
       ? data : normalizeSyncPayload(data);
     if (legacyRecoveryBody !== undefined && normalized && typeof normalized === "object")
       legacyRecoveryResponses.set(normalized, legacyRecoveryBody);

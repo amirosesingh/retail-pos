@@ -257,7 +257,7 @@ function terminalWritableChanges(tableName, changes, { branchId = "", terminalId
 
 class PushWorker {
   constructor({ reader, cloud, checkpoints, registry, validateAuthor, validateClosingStart, validateFinancialBasis, financialHistoryEnabled=false, validateFinancialOperation,
-    uploadCashCheckout = null, uploadGroupedRefund = null, stockHistory = null }) {
+    uploadCashCheckout = null, uploadGroupedRefund = null, stockHistory = null, uploadWholesale = null }) {
     this.financialHistoryEnabled=financialHistoryEnabled===true;
     this.validateFinancialOperation=validateFinancialOperation;
     this.validateAuthor = validateAuthor;
@@ -268,6 +268,7 @@ class PushWorker {
     this.checkpoints = checkpoints;
     this.registry = registry;
     this.uploadCashCheckout = uploadCashCheckout;
+    this.uploadWholesale = uploadWholesale;
     this.uploadGroupedRefund = uploadGroupedRefund;
     this.stockHistory = stockHistory;
     this.financialReviewHolds = new Map();
@@ -413,6 +414,16 @@ class PushWorker {
       for (const aggregate of aggregates) {
       const originalIds = (aggregate.originals ?? [aggregate]).map(item => item.aggregateId);
       try {
+      if (aggregate.operationType === "wholesale_issue" || aggregate.changes.some(change => change.entity_type === "wholesale_documents")) {
+        if (originalIds.length !== 1 || await this.uploadWholesale?.(aggregate, branchId, terminalId) !== true) {
+          throw Object.assign(new Error("Wholesale invoice remains queued for a verified receipt."), {
+            code: "EWHOLESALE_PENDING", tables: ["products", "stock_delta_applied", "item_activity_logs", "wholesale_documents"]
+          });
+        }
+        pushed++;
+        onProgress({ direction: "push", table: "wholesale_documents", completed: 1 });
+        continue;
+      }
       if (originalIds.length === 1 && aggregate.changes.some(change => change.entity_type === "sales")) {
         const refund = await this.reader.readRefundRoute?.(branchId, originalIds[0]);
         if (refund) {
@@ -751,6 +762,8 @@ class PushWorker {
           batchSize,
         );
         if (!window.length) break;
+        const wholesale = window.filter(change => change.wholesaleId);
+        if (wholesale.length) await this.reader.assertWholesaleCoverage(branchId, table.sqlServerTable, wholesale);
         const tagged = window.filter(change => change.cashCheckoutId);
         const cashCovered = tagged.length
           ? await this.reader.cashTrackingCoverage?.(branchId, table.sqlServerTable, tagged)
@@ -763,7 +776,7 @@ class PushWorker {
         if (refundTagged.length && !refundTagged.every(change => refundCovered?.has(change))) throw refundRoute.refundHeld();
         let changes = terminalWritableChanges(
           table.cloudTable,
-          window.filter((change) => !change.remote && !cashCovered?.has(change) && !refundCovered?.has(change)),
+          window.filter((change) => !change.remote && !change.wholesaleId && !cashCovered?.has(change) && !refundCovered?.has(change)),
           { branchId, terminalId },
         );
         // The journal owns a handover until its entire booking and sale graph
