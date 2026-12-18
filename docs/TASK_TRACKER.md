@@ -1,3 +1,32 @@
+## 18 December 2026 — Background HTTP 400 investigation
+
+The owner requested a fix for the intermittent HTTP 400 responses seen
+before and after #603, a check of all 14 unverified registrations and a
+Production readiness decision. Start from Beta 5fc2aabf. Identify the
+failing operation with a signed-in Beta Demo Shop session without logging
+payloads or credentials. Reproduce it before changing the request path.
+Test valid, rejected and retried requests and repeat the affected pages
+against live Beta. Preserve authorization, approvals, offline evidence and
+campaign gates. Keep settings, registrations, campaigns and business
+records unchanged. No Production deployment or installers in this task.
+
+Reproduced repeated list failures in the hosted activity bell while
+Inventory was idle. The first list uses UTC with Z. Incremental reads
+reuse the unchanged PostgreSQL created_at value with +00:00. The former
+validator rejected the second format. Three route tests failed before
+the change. All nine now pass, including retry, time precision, branch
+and audience checks. The broader focused Vitest selection passed 336
+tests. TypeScript and targeted ESLint passed. Repeat after deployment
+across a full refresh interval and verify protected page access. Revert
+the route change and its regression tests together if required.
+
+Read-only Beta evidence found 11 claimed PCs with only the registration
+timestamp and no version, two with a later signal but no version, and one
+older prerelease. The activation-only heartbeat can omit the version.
+Normal verified check-ins send the build version. Do not infer that a
+claimed registration is a current installation. Seven other PCs reported
+an older release. No registration was revoked or marked compatible.
+
 ## 18 December 2026 — Beta review of responsive layouts
 
 The owner requested integration of the latest local changes after checks
