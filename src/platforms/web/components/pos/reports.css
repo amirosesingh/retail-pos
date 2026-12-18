@@ -89,7 +89,7 @@
 .day-range {display:flex; gap:.6rem; min-width:0; flex-wrap:wrap}
 .day-range label {display:flex; align-items:center; min-width:0; gap:.55rem; color:var(--muted-foreground); font-size:.8rem; padding:.35rem .75rem; border:1px solid var(--border);border-radius:.75rem}
 .day-range input {font:inherit; color:var(--foreground); min-width:0; min-height:1.8rem; background:none}
-.day-metrics {display:grid; gap:.8rem; grid-template-columns:repeat(5,minmax(9.5rem,1fr)); overflow-x:auto; scroll-snap-type:x proximity; padding-bottom:.2rem}
+.day-metrics {display:grid; gap:.8rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr)); padding-bottom:.2rem}
 .day-metrics > div {background:var(--card); border:1px solid var(--border); border-radius:1rem; padding:1rem; display:grid; gap:.4rem; scroll-snap-align:start}
 .day-metrics > div:first-child {border-color:color-mix(in srgb,var(--primary) 25%,var(--border)); background:color-mix(in srgb,var(--primary) 6%,var(--card)); color:var(--primary)}
 .day-metrics span {color:var(--muted-foreground); font-size:.8rem}
@@ -129,7 +129,7 @@
   .day-range label {display:grid;gap:.1rem; padding:.35rem .5rem}
   .day-range input {max-width:100%;width:100%}
   .report-panel-title {flex-wrap:nowrap;gap:.25rem}
-  .day-metrics {grid-template-columns:repeat(5,minmax(10.5rem,44%))}
+  .day-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
 /* Keep report navigation, date shortcuts and the active scope in view. */
@@ -173,7 +173,7 @@
 .rp-stock-options button {white-space:normal;height:auto}
 .rp-tabs, .rp-tabs.rp-stock-tabs {
   display:flex;align-items:stretch;justify-content:flex-start;width:fit-content;max-width:100%;min-width:0;
-  height:auto;overflow-x:auto;gap:.2rem;padding:.25rem;background:var(--muted);border-radius:.9rem;scrollbar-width:thin
+  height:auto;flex-wrap:wrap;gap:.2rem;padding:.25rem;background:var(--muted);border-radius:.9rem;scrollbar-width:thin
 }
 .rp-tabs > :is(button,a) {
   display:inline-flex;align-items:center;justify-content:center;gap:.45rem;flex:0 0 auto;
@@ -186,8 +186,8 @@
 }
 .rp-tabs > :focus-visible {outline:2px solid var(--ring);outline-offset:-2px}
 .rp-summary-grid, .rp-stock-summary {
-  display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(11rem,1fr);gap:.8rem;
-  overflow-x:auto;min-width:0;scrollbar-width:thin;scroll-snap-type:x proximity
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.8rem;
+  min-width:0;overflow-wrap:anywhere
 }
 .rp-bill-stat, .rp-stock-summary > article, .report-stat.summary-card {
   scroll-snap-align:start;padding:.95rem 1rem;border-radius:.95rem;font-variant-numeric:tabular-nums
@@ -242,7 +242,7 @@
 .rp-payments[data-report-layout][data-mobile-cards=false] thead th {padding-inline:.55rem}
 .rp-payments[data-report-layout][data-mobile-cards=false] tbody td {padding-inline:.7rem}
 
-.rp-stock-quick {display:flex;gap:.4rem;overflow-x:auto;scrollbar-width:thin;padding:.15rem}
+.rp-stock-quick {display:flex;gap:.4rem;flex-wrap:wrap;padding:.15rem}
 .rp-stock-quick button {
   display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:.82rem;font-weight:550;
   min-height:2.4rem;padding:.45rem .8rem;border-radius:1.25rem;border:1px solid var(--border);background:var(--card)

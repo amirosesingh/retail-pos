@@ -1,3 +1,10 @@
+## 18 December 2026 — Window-sized POS layouts
+
+The owner prefers a direct local app preview with no surrounding toolbars.
+Fit rows and popups to the window without left/right scrolling, including
+the approval decision and editable grants. Long records may scroll vertically.
+This supersedes the sideways table behavior in the preceding review.
+
 ## 18 December 2026 — POS tables
 
 The owner wants one readable table at every window size. Keep sideways

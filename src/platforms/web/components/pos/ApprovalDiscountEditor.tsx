@@ -95,26 +95,18 @@ export function ApprovalDiscountEditor({
         })}
       </div>
       <p className="text-xs text-muted-foreground">
-        Grant up to the requested value. Enter 0 to decline a discount.
+        Enter 0 to decline a discount.
       </p>
       {preview ? (
-        <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,auto)] gap-2 rounded-xl bg-primary/5 p-4 text-sm [&_dd]:text-right [&_dd]:font-semibold [&_dt]:text-muted-foreground">
-          {preview.totals && (
-            <>
-              <dt>Original bill</dt>
-              <dd>{formatMoney(preview.totals.gross)}</dd>
-              <dt>Discounts</dt>
-              <dd>{formatMoney(preview.totals.saving)}</dd>
-            </>
-          )}
-          <dt>Highest combined discount</dt>
-          <dd>{preview.highest.toFixed(2)}%</dd>
-          {preview.totals && (
-            <>
-              <dt className="border-t pt-2 text-base">Customer pays</dt>
-              <dd className="border-t pt-2 text-base">{formatMoney(preview.totals.total)}</dd>
-            </>
-          )}
+        <dl className="discount-summary">
+          {preview.totals && <>
+            <div><dt>Original bill</dt><dd>{formatMoney(preview.totals.gross)}</dd></div>
+            <div><dt>Discounts</dt><dd>{formatMoney(preview.totals.saving)}</dd></div>
+          </>}
+          <div><dt>Max. combined</dt><dd>{preview.highest.toFixed(2)}%</dd></div>
+          {preview.totals && <div>
+            <dt>Customer pays</dt><dd className="text-primary">{formatMoney(preview.totals.total)}</dd>
+          </div>}
         </dl>
       ) : (
         <p role="alert" className="text-destructive">

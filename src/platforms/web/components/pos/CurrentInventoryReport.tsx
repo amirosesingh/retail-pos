@@ -1,8 +1,9 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Boxes, ChevronDown, Download, Layers3, Search, SlidersHorizontal, WalletCards } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Boxes, Download, Layers3, Search, SlidersHorizontal, WalletCards } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ColumnPicker } from "@/components/ui/column-picker";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -111,7 +112,6 @@ export function CurrentInventoryReport({ branchId, branchName, valuation = false
   const [applied, setApplied] = useState(draft);
   const [sort, setSort] = useState({ column: "name", descending: false });
   const [group, setGroup] = useState("");
-  const [details, setDetails] = useState<string | null>(null);
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [exporting, setExporting] = useState(false);
   const locationOptions = directory.map(location => ({ value: canonicalBranchId(location.id), label: location.name }));
@@ -184,7 +184,6 @@ export function CurrentInventoryReport({ branchId, branchName, valuation = false
   }));
   const applyFilters = (next: CurrentInventoryFilters) => {
     setApplied(next);
-    setDetails(null);
     pager.setPage(1);
   };
   const selectColumn = (column: Column) => {
@@ -370,9 +369,7 @@ export function CurrentInventoryReport({ branchId, branchName, valuation = false
             {pager.pageItems.map((row, index) => {
               const grouping = groupValue(row, group);
               const groupStart = grouping && (index === 0 || groupKey(pager.pageItems[index - 1]!, group) !== groupKey(row, group));
-              const isOpen = details === row.key;
-              return <InventoryRows key={row.key} row={row} shown={shownColumns} allowed={allowedColumns} groupLabel={groupStart ? grouping : ""}
-                expanded={isOpen} open={() => setDetails(isOpen ? null : row.key)} />;
+              return <InventoryRows key={row.key} row={row} shown={shownColumns} allowed={allowedColumns} groupLabel={groupStart ? grouping : ""} />;
             })}
           </TableBody>
         </Table>
@@ -389,29 +386,34 @@ export function CurrentInventoryReport({ branchId, branchName, valuation = false
   </section>;
 }
 
-function InventoryRows({ row, shown, allowed, groupLabel, expanded, open }: {
-  row: CurrentInventoryRow; shown: Column[]; allowed: Column[]; groupLabel: string; expanded: boolean; open: () => void;
+function InventoryRows({ row, shown, allowed, groupLabel }: {
+  row: CurrentInventoryRow; shown: Column[]; allowed: Column[]; groupLabel: string;
 }) {
   return <>
     {groupLabel && <TableRow><TableCell colSpan={shown.length} className="bg-muted/50 py-2 text-xs font-semibold">{groupLabel}</TableCell></TableRow>}
     <TableRow>{shown.map(column => {
       const value = column.value(row);
       const numeric = column.money || column.key === "quantity";
-      return <TableCell key={column.key} className={numeric ? "numeric text-right" : "break-words"}>
-        {column.key === "name" ? <button type="button" className="flex items-center gap-2 text-left font-medium" aria-expanded={expanded} onClick={open}>
-          <ChevronDown aria-hidden="true" className={`size-4 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} /> <span>{value}</span>
-        </button> : column.key === "evidence" ? <Badge variant="secondary" className="font-normal">{value}</Badge>
+      return <TableCell key={column.key} data-label={column.label} className={numeric ? "numeric text-right" : "break-words"}>
+        {column.key === "name" ? (
+          <Dialog>
+            <DialogTrigger asChild>
+              <button type="button" className="text-left font-medium text-primary hover:underline">{value}</button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader><DialogTitle>{value}</DialogTitle></DialogHeader>
+              <dl className="grid gap-3 py-1 text-xs sm:grid-cols-2">
+                {allowed.some(column => column.key === "id") && <div><dt className="text-muted-foreground">Product ID</dt><dd className="break-all">{row.product.id}</dd></div>}
+                {allowed.some(column => column.key === "barcode") && <div><dt className="text-muted-foreground">Barcodes</dt><dd className="break-all">{productBarcodes(row.product).join(", ") || "—"}</dd></div>}
+                <div><dt className="text-muted-foreground">Reorder level</dt><dd>{quantityLabel(row.product.reorderLevel)}</dd></div>
+                <div><dt className="text-muted-foreground">Stock unit</dt><dd>{row.product.unit || "—"}</dd></div>
+              </dl>
+            </DialogContent>
+          </Dialog>
+        ) : column.key === "evidence" ? <Badge variant="secondary" className="font-normal">{value}</Badge>
           : column.money ? typeof value === "number" ? formatMoney(value) : "Unavailable"
             : typeof value === "number" ? quantityLabel(value) : value || "—"}
       </TableCell>;
     })}</TableRow>
-    {expanded && <TableRow><TableCell colSpan={shown.length} className="bg-muted/35">
-      <dl className="grid gap-3 py-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
-        {allowed.some(column => column.key === "id") && <div><dt className="text-muted-foreground">Product ID</dt><dd className="break-all">{row.product.id}</dd></div>}
-        {allowed.some(column => column.key === "barcode") && <div><dt className="text-muted-foreground">Barcodes</dt><dd className="break-all">{productBarcodes(row.product).join(", ") || "—"}</dd></div>}
-        <div><dt className="text-muted-foreground">Reorder level</dt><dd>{quantityLabel(row.product.reorderLevel)}</dd></div>
-        <div><dt className="text-muted-foreground">Stock unit</dt><dd>{row.product.unit || "—"}</dd></div>
-      </dl>
-    </TableCell></TableRow>}
   </>;
 }

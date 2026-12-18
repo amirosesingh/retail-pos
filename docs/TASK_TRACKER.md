@@ -1,3 +1,32 @@
+## 18 December 2026 — Fit POS review to the window
+
+Owner follow-up to local UI review `eb18a2f5`. Show the latest demo without
+permanent preview rails. Supersede the previous preference for sideways
+table scrolling. Reflow approval queues, decision dialogs and POS tables to
+the available space. Keep vertical scrolling for long content, accessible
+actions, monetary values, search and existing role restrictions. Separate
+decision controls, original bill and supporting information. Show an
+estimated margin only from matching, authorized branch catalogue costs and
+a supported decision total. Keep all missing and denied cases safe.
+Review locally first. No schema, pricing, approval policy, Membership or
+deployment changes.
+
+Local preview verified on synthetic data in Chrome. Checked 79 default page
+views at nine widths from 320 to 1440 px, including the document, table
+regions and nested horizontal scroll containers. Rechecked all three
+approval lists and dialogs, draft retention between tabs, inventory sort
+and search controls, and stock detail access at five widths. The two-item
+decision fit at 320 × 650 without scrolling. Long records and shorter
+landscape windows retain vertical scrolling with a reachable footer.
+Checked invalid and changed grants, fixed clearance, visible columns,
+cart quantity, receipts, shifts, payments and stock on the local fixture.
+The shared dialog check with a long product name passed at four widths.
+TypeScript and changed-file lint passed. Focused Vitest run passed 2,155
+tests with seven skipped. No live database, hosted end-to-end, physical
+device, or installer verification. The preview hides surrounding navigation
+rails and uses the menu. Return to local checkpoint eb18a2f5 to compare.
+Pending owner preview review before any shared integration.
+
 ## 18 December 2026 — Responsive POS tables and approval review
 
 Owner request for the local demo, based on Beta `0df1b0b4`. Replace the

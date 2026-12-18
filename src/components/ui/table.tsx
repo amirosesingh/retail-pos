@@ -627,6 +627,7 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
     React.useImperativeHandle(ref, () => internalRef.current as HTMLTableElement);
     const [sort, setSort] = React.useState<TableSortState>(null);
     const [filters, setFilters] = React.useState<TableFilters>({});
+    const [columnToolsOpen, setColumnToolsOpen] = React.useState(false);
     const [activeFilter, setActiveFilter] = React.useState<number | null>(null);
     const [widths, setWidths] = React.useState<ColumnWidths>({});
     const resizeCleanupRef = React.useRef<(() => void) | null>(null);
@@ -699,6 +700,28 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
     const hiddenColumns = labels.flatMap((_, column) => !fixedColumn(column) && (
       personalHidden.includes(columnPositions[column]!) || (tableId && tableColumnHidden(rules, tableId, columnPositions[column]!, role, user?.staffId ?? null, user?.permissions))
     ) ? [column] : []);
+    // Use the actual pane width, including in dialogs and split views. Reuse
+    // the same inputs and cells so a resize cannot discard edits or filters.
+    const visibleSignature = hiddenColumns.join(",");
+    React.useLayoutEffect(() => {
+      const table = internalRef.current;
+      const pane = table?.parentElement;
+      if (!table || !pane || typeof ResizeObserver === "undefined") return;
+      let lastWidth = 0;
+      const fit = () => {
+        const width = pane.clientWidth;
+        if (!width) return;
+        if (lastWidth === width && pane.hasAttribute("data-reflow")) return;
+        lastWidth = width;
+        pane.removeAttribute("data-reflow");
+        if (table.scrollWidth > width + 1) pane.setAttribute("data-reflow", "");
+      };
+      const observer = new ResizeObserver(fit);
+      observer.observe(pane);
+      observer.observe(table);
+      fit();
+      return () => observer.disconnect();
+    }, [labelSignature, visibleSignature, layout, mobileCards, layoutControls]);
     const saveHiddenColumns = (next: number[]) => {
       if (!tableId || !editable) return;
       update({ tableViews: { ...profile.tableViews, [tableId]: next } });
@@ -812,6 +835,12 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
           !managed && (columnControls || tableId) && labels.length > 1 && (controlsTarget ? createPortal(columnMenu, controlsTarget) : <div className="flex justify-end px-3 py-2">{columnMenu}</div>)}
         <div className="responsive-table-region relative min-w-0 w-full max-w-full overflow-x-auto overscroll-x-contain" tabIndex={0}
           role="region" aria-label={props["aria-label"] || "Scrollable table"}>
+          <button type="button" className="table-column-tools" aria-expanded={columnToolsOpen}
+            onClick={() => setColumnToolsOpen(open => !open)}>
+            <Filter className="size-3.5" aria-hidden="true" />
+            {columnToolsOpen ? "Hide column tools" : "Column tools"}
+            {Object.values(filters).some(Boolean) && <span> · Filters active</span>}
+          </button>
           <table
             ref={internalRef}
             data-mobile-cards={mobileCards && layoutControls && layout === "auto" ? "true" : "false"}

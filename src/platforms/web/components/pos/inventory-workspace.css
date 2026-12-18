@@ -514,3 +514,24 @@
     background: var(--muted);
   }
 }
+
+/* All four totals fit the pane without swiping. */
+.inventory-workspace .inventory-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+@container (max-width: 60rem) {
+  .inventory-workspace .inventory-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .inv-stat > div { column-gap: 0.5rem; }
+  .inv-stat > button { min-width: 0; }
+  .inv-stat > button span { min-width: 0; }
+  .inv-stat > button svg { flex-shrink: 0; }
+}
+@container (max-width: 30rem) {
+  .inv-stat { padding: 0.55rem; }
+  .inv-stat svg { width: 1.3rem; height: 1.3rem; padding: 0.2rem; }
+  .inv-stat > button span { gap: 0.25rem; }
+  .inv-stat > div button { text-align: left; }
+}

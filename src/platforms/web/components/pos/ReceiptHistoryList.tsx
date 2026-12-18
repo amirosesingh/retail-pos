@@ -8,7 +8,7 @@ import { formatDateTime } from "@/lib/time-zone";
 import { isMissedBillReference } from "@/lib/missed-bill-reference";
 
 const batch = 60;
-const columns = "grid min-w-[45rem] grid-cols-[minmax(0,1.45fr)_minmax(0,.95fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_1rem] items-center gap-3 px-3 sm:px-4 @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,.8fr)_1rem]";
+const columns = "grid grid-cols-[minmax(0,1fr)_minmax(0,0.55fr)] items-center gap-x-2 gap-y-1 @3xl:gap-3 px-3 sm:px-4 @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,.8fr)_1rem]";
 
 const ReceiptRow = memo(function ReceiptRow({ sale, cloud, onSelect }: {
   sale: Sale;
@@ -36,13 +36,13 @@ const ReceiptRow = memo(function ReceiptRow({ sale, cloud, onSelect }: {
         <span className="text-xs text-muted-foreground @3xl:text-sm">
           {sale.cashier} · {sale.lines.length} {sale.lines.length === 1 ? "item" : "items"}
         </span>
-        <span className="max-w-full justify-self-start rounded-full bg-muted px-2 py-1 text-xs capitalize">
+        <span className="col-start-2 row-start-2 max-w-full justify-self-end @3xl:col-auto @3xl:row-auto @3xl:justify-self-start rounded-full bg-muted px-2 py-1 text-xs capitalize">
           {sale.method.replaceAll("_", " ")}
         </span>
         <span className="col-start-2 row-start-1 text-right font-semibold tabular-nums @3xl:col-auto @3xl:row-auto">
           {money(sale.total)}
         </span>
-        <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+        <ChevronRight className="hidden size-4 text-muted-foreground @3xl:block" aria-hidden />
       </button>
     </li>
   );
@@ -69,7 +69,7 @@ export function ReceiptHistoryList({ rows, lens, cloudHistory, onSelect, hasOlde
         onScroll={({ currentTarget: list }) => {
           if (more && list.scrollHeight - list.scrollTop - list.clientHeight < 240) reveal();
         }}>
-        <div className={columns + " sticky top-0 z-10 border-b bg-muted py-2 text-xs font-medium text-muted-foreground"}>
+        <div className="flex flex-wrap items-center gap-x-3 border-b bg-muted px-3 py-1 text-xs font-medium text-muted-foreground @3xl:sticky @3xl:top-0 @3xl:z-10 @3xl:grid @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,.8fr)_1rem] @3xl:px-4 @3xl:py-2">
           {["Receipt", "Date and time", "Cashier", "Payment", "Total"].map(label => (
             <span key={label} className={"list-heading" + (label === "Total" ? " col-start-2 row-start-1 justify-end @3xl:col-auto @3xl:row-auto" : "")}>
               {label}{lens(label)}
@@ -82,7 +82,7 @@ export function ReceiptHistoryList({ rows, lens, cloudHistory, onSelect, hasOlde
             {loading ? "Loading receipts…" : empty}
           </div>
         )}
-        <ul className="min-w-[45rem] divide-y divide-border">
+        <ul className="divide-y divide-border">
           {rows.slice(0, limit).map(sale => (
             <ReceiptRow key={sale.id} sale={sale} cloud={cloudHistory.has(sale.id)} onSelect={onSelect} />
           ))}
