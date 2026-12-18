@@ -63,10 +63,11 @@ describe("inter-cluster documents", () => {
   });
   it("locks the origin, customer, rule, products and exact dispatched units", () => {
     expect(shipment.lines).toEqual([{ productId: "a", quantity: 3 }]);
-    for (const patch of [{ originId: "X" }, { customer: "X" }, { mode: "wholesale" },
+    for (const patch of [{ originId: "X" }, { customer: "X" }, { defaultMode: "wholesale" },
       { entries: [{ ...draft.entries[0], quantity: 5 }] }, { entries: [] }])
       expect(() => checkShipment({ ...draft, ...patch } as InvoiceDraft, shipment, rules)).toThrow();
     expect(() => checkShipment(draft, shipment, [])).toThrow();
+    expect(() => checkShipment({ ...draft, mode: "wholesale" }, shipment, rules)).not.toThrow();
   });
   it("retains the dispatch link without requiring new stock or modifying the source", () => {
     const doc = quoteDocument(data, draft, stamp);

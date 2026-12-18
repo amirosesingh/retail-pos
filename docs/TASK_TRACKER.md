@@ -1,6 +1,38 @@
 ## 18 December 2026 — Inventory implementation and release
 
-UI work is in Beta PR #606 at ff52e3da. The owner chose paid, partial
+Wholesale sales, outstanding invoices and later collections use a separate
+report outside retail shifts. Record cash, bank transfer and configured
+card machines only. The owner approved the exact purchase description
+migration (887f74697af271b11180456d07b962945bbd6dbd58bb72680f4fad8ca523c009)
+for Retail POS Beta only after checks. The approved purchase migration
+was applied there as 20261218140236. Purchase count stayed at zero,
+RLS and grants matched, and a disposable PostgreSQL test verified existing
+draft and posted rows. Inventory #606 merged at 7fbf0cdf. Purchase #607
+merged at 2b5d0974. Both merged heads passed their Beta checks.
+
+The owner authorized one Beta Demo Shop purchase draft, and one
+synthetic unit with a partial payment and a later collection after
+the wholesale file is approved. No live wholesale migration is authorized yet.
+
+The current wholesale stage is scoped to authorized online administrators.
+The private register, invoice, collection, cluster rule and operation
+records are cloud-owned. Existing product movements still flow through
+the normal stock writer. There are no independent native table uploads
+for these new financial records. Hold native entry until reserved numbering,
+an atomic local transaction, proof-bound journal replay and two-till
+offline recovery are independently verified. Do not send a local write
+to the online writer as a fallback.
+
+Isolated checks passed for stock reservations, role and location denial,
+price changes, split collections, payables and internal invoices. Browser
+tests at 320, 390, 820 and 1440 px against a disposable database simulated
+a lost issue response, then verified two documents and two payments,
+one direct deduction and no second deduction for the linked dispatch.
+598 tests across 64 suites passed. Hosted acceptance remains separate.
+Rollback by reverting the app change and retaining the private schema,
+invoices and receipts for reconciliation. Never reset stock or numbering.
+
+The owner chose paid, partial
 and unpaid wholesale invoices with later collections. A pair rule is a
 default, with the issuer choosing internal or wholesale on that transfer
 before issue. Internal has no revenue or payable. Wholesale between

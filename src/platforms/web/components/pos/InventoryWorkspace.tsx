@@ -12,6 +12,7 @@ import type { NavItem } from "./nav-config";
 import "./reports.css";
 import "./inventory-operations.css";
 
+const WholesaleConnected = lazy(() => import("./WholesaleConnected"));
 const WholesaleWorkspace = lazy(() => import("./WholesaleWorkspace"));
 
 const tools = {
@@ -48,10 +49,11 @@ export function InventoryCentre({ permitted, section }: { permitted: NavItem[]; 
   const [search, setSearch] = useState("");
   const { isAdmin, can } = useAuth();
   const preview = useContext(WholesalePreview);
-  const wholesale = isAdmin && can("can_view_inventory") && preview;
+  const nativeTill = typeof window !== "undefined" && !!(window as { pos?: unknown }).pos;
+  const wholesale = isAdmin && can("can_view_inventory") && (preview || !nativeTill);
   if (section === "wholesale") return wholesale
     ? <Suspense fallback={<p role="status" className="p-6">Loading wholesale…</p>}>
-        <WholesaleWorkspace data={wholesale} />
+        {preview ? <WholesaleWorkspace data={preview} /> : <WholesaleConnected />}
       </Suspense>
     : <p role="alert" className="p-6">Wholesale is unavailable for this account.</p>;
   const groups = sections.map(section => ({
