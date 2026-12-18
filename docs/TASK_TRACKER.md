@@ -13,6 +13,26 @@ scope approval.
 
 ### PR #609 verification and next steps
 
+The later approval covers the exact Beta schema file and Beta integration
+after checks and offline issuance on two isolated Windows tills. It supersedes
+the original schema hold for Retail POS Beta only. Keep existing PCs and
+Production unchanged. Track the final head, checks, merge and deployment in
+[#609](https://github.com/amirosesingh/retail-pos/pull/609).
+
+- Applied `20261218151500_wholesale_till_reservations.sql` once on Beta.
+  Ledger 20261218154554 matches SHA-256
+  `08b5a18233a323f7730144d1a1a7310f7539f1139c352c31ebe202f691822ee1`.
+  All eight function bodies matched. Contents of 14 business tables matched
+  across the migration. Both guards were enabled, with 22 active PC
+  registrations and no live allocations.
+- At d95221d0 the isolated SQL Server test below passed. Two disposable
+  Windows Electron profiles with independent databases, test identities and
+  a local signed relay each reserved one of two units. Physical stock stayed
+  at two until issue. Both issued offline and reopened the same documents
+  after restart without reusing a unit. Reconnect and retry produced two
+  invoices, two stock movements, B$3.00 collected and B$18.98 due. The other
+  branch stayed at seven units. These were synthetic transactions only.
+
 The first CI run at 27a3b480 exposed an outdated simulated SQL reader.
 Wholesale receipt ownership now has an independent query. Pending retail
 and wholesale ownership both run in the serializable row read. The
@@ -40,12 +60,12 @@ suites and recheck the exact GitHub head after each correction.
   movement. Run node scripts/test-wholesale-offline-sqlserver.cjs --run only
   with disposable test databases. Separate Chromium bridge fixtures passed at
   320, 390, 820 and 1440 px. No physical till was used.
-- Keep the Windows feature disabled. The new SQL files are unapproved drafts.
-  The trusted enrollment and local scripts have no live rollout. Verify
+- Keep offline reservations disabled on operator PCs. The prepared Windows
+  SQL file was used only on disposable test databases. Before rollout verify
   registration changes during holds, peer reconciliation after cloud sales,
-  the packaged Windows bridge, the real relay, stock-history acknowledgement,
-  pending work during long disconnects, and the actual checkout/transfer path
-  before activation. Protect other devices while resolving any unavailable
+  the installed Windows app with the hosted relay, stock-history acknowledgement,
+  pending work during long disconnects and installed checkout and transfer
+  paths. Protect other devices while resolving any unavailable
   peer. No automatic time-based release. If pausing, stop new reservations
   while preserving existing grants, upload proofs and original receipts.
   No Production, installer or Membership action is included.

@@ -1,3 +1,14 @@
+## 18 December 2026 — Beta reservation schema and isolated Windows acceptance
+
+The subsequent approval for [#609](https://github.com/amirosesingh/retail-pos/pull/609)
+covers the exact hosted migration on Retail POS Beta and integration into
+Beta once isolated Windows acceptance and checks pass. Beta recorded
+wholesale_till_reservations at 20261218154554. The approved file SHA-256 is
+`08b5a18233a323f7730144d1a1a7310f7539f1139c352c31ebe202f691822ee1`.
+Do not repeat the migration. Windows testing used disposable databases and
+test registrations only. Keep existing PCs, installer distribution, fleet
+enrollment and Production unchanged. See the task tracker for rollout gates.
+
 ## 18 December 2026 — Beta stock protection on every issue path
 
 Owner approved extending stock controls in a separate Beta change. Reserve
