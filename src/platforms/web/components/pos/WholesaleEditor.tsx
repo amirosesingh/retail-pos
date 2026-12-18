@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { matchesInventorySearch } from "@/lib/inventory-page-search";
@@ -116,8 +117,8 @@ export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
             const unit = p ? unitPrice(p.retail, line) : null;
             return <TableRow key={id}>
               <TableCell><label className="flex items-start gap-2">
-                <input type="checkbox" className="mt-1 size-4 shrink-0 accent-primary" checked={selected.includes(id)}
-                  onChange={e => setSelected(e.target.checked ? [...selected, id] : selected.filter(value => value !== id))} />
+                <Checkbox className="mt-1" checked={selected.includes(id)} aria-label={"Select " + p?.name}
+                  onCheckedChange={checked => setSelected(checked === true ? [...selected, id] : selected.filter(value => value !== id))} />
                 <span>{p?.name ?? "Product unavailable"}{p && <small className="block text-muted-foreground">{p.sku} · Retail {money(p.retail / 100)}</small>}</span>
               </label></TableCell>
               <TableCell>{linked ? line.quantity : <Input className="w-20" inputMode="numeric" aria-label={"Units for " + p?.sku}
