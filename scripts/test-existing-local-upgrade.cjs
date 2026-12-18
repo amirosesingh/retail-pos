@@ -5,6 +5,16 @@ const { digest, nestedModule, renderExistingLocalUpgrade } = require("./lib/exis
 const moduleFor = (id, sql, standaloneGuard = false) => ({ id, sql, sha256: digest(sql), standaloneGuard });
 const fixture = moduleFor("028_fixture", "SET XACT_ABORT ON;\nBEGIN TRANSACTION;\nCREATE TABLE dbo.fixture(id int NOT NULL);\nCOMMIT;\n");
 const render = modules => renderExistingLocalUpgrade({ version: "1.4.82", modules, coreValidation: "IF OBJECT_ID(N'dbo.products',N'U') IS NULL THROW 51028,'Missing core',1;" });
+test('legacy package builds reject changes to the current purchase extension', () => {
+  const { installerSections } = require('../electron/db/installer-source.cjs');
+  const { reviewedCore24 } = require('./lib/reviewed-core-24.cjs');
+  const current = installerSections();
+  assert.equal(reviewedCore24(current).migrations.at(-1).version, 24);
+  assert.throws(() => reviewedCore24({ ...current, schema: current.schema + ' changed' }), /schema changed/);
+  assert.throws(() => reviewedCore24({ ...current, migrations: current.migrations.slice(0,-1) }), /set changed/);
+  current.migrations.at(-1).sql += ' changed';
+  assert.throws(() => reviewedCore24(current), /migration changed/);
+});
 
 test("one outer batch preserves individually owned transactions and quotes module literals", () => {
   const out = render([fixture]);

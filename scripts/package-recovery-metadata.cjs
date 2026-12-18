@@ -4,7 +4,7 @@ const assert = require("node:assert/strict"), fs = require("node:fs"), path = re
 const { sourceModules, manifestPath } = require("./package-existing-local-upgrade.cjs");
 const { canonical, digest, renderExistingLocalUpgrade } = require("./lib/existing-local-upgrade.cjs");
 const { validationSql, literal } = require("./lib/local-upgrade-catalogue.cjs");
-const { installerSections } = require("../electron/db/installer-source.cjs");
+const { reviewedCore24 } = require("./lib/reviewed-core-24.cjs");
 const ROOT = path.resolve(__dirname, ".."), DIRECTORY = "database/sqlserver/recovery";
 const FORMAT = "retail.shift-recovery-metadata.v1";
 const IDS = ["028_retained_shift_evidence", "029_legacy_shift_recovery", "030_reviewed_shift_adoption"];
@@ -15,7 +15,7 @@ function packageRecoveryMetadata(saved = JSON.parse(fs.readFileSync(manifestPath
   assert.equal(saved.format, 1); assert.equal(saved.version, "1.4.82"); assert.equal(saved.registryTables, 70);
   const manual = fs.readFileSync(path.join(ROOT, "database/sqlserver/retail-pos-existing-upgrade-1.4.82.sql"));
   assert.equal(manual.length, 559560, "The published manual upgrade changed"); assert.equal(digest(manual), MANUAL_SHA);
-  const core = installerSections();
+  const core = reviewedCore24();
   assert.equal(digest(canonical(core.schema)), saved.coreSources.schema, "Reviewed core source changed");
   assert.deepEqual(core.migrations.map(m => [m.name, digest(canonical(m.sql))]), saved.coreSources.migrations, "Reviewed core migrations changed");
   const sources = sourceModules().filter(module => IDS.includes(module.id));
