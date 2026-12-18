@@ -18,7 +18,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ChartPlotScope, TradingTooltip, TradingChartCard } from "@/platforms/web/components/pos/TradingChartLayout";
+import { ChartPlotScope, TradingTooltip, TradingChartCard, TradingChartGrid } from "@/platforms/web/components/pos/TradingChartLayout";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
@@ -264,7 +264,7 @@ function AnalyticsBoard() {
               <StatCard tone="discount" label="Free items" metricValue={savings.focValue} moneyValue value={money(savings.focValue)} />
             </ConfirmedMetricCards>
         {graphs && <ChartPlotScope phase={graphTransition.phase} stamp={graphTransition.stamp} previousLabel={graphTransition.data?`${graphTransition.data.range.from} to ${graphTransition.data.range.to}`:undefined}>
-        <section aria-label="Business analytics graphs" className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,30rem),1fr))] gap-4 [&>section]:w-full">
+        <TradingChartGrid label="Business analytics graphs">
           {graphs.topItems.length > 0 && <TradingChartCard title="Top selling items" controls={<div className="flex gap-1">
                 <Button
                   size="sm"
@@ -281,7 +281,7 @@ function AnalyticsBoard() {
                   Units
                 </Button>
               </div>}>
-            <div className="trading-chart-scroll h-full overflow-y-auto overscroll-contain" tabIndex={0} aria-label="Top selling items chart">
+            <div className="trading-chart-scroll h-full overflow-y-auto overscroll-y-contain" tabIndex={0} aria-label="Top selling items chart">
             <ResponsiveContainer
               width="100%"
               height={Math.max(240, graphs.topItems.length * 36)}
@@ -488,7 +488,7 @@ function AnalyticsBoard() {
               </BarChart>
             </ResponsiveContainer>
           </TradingChartCard>}
-        </section>
+        </TradingChartGrid>
         </ChartPlotScope>}
         <div>
           <section className="min-w-0 rounded-2xl border border-border bg-card p-4">

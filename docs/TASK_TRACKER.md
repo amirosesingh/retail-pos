@@ -1,3 +1,20 @@
+## 18 December 2026 — Restore sliding cards in the local POS preview
+
+Owner correction to 6da2e9d6. Restore the prior single-row, sideways
+card behavior in Inventory, the three Home views and the affected report
+card groups. Limit movement to the card strip. Keep the new table layouts,
+column controls, approval dialogs and existing data access. Verify on phone,
+tablet and desktop with local fixtures before review. No hosted changes.
+
+Verified in the local Chrome demo at 320, 390, 820, 1024 and 1440 px.
+Inventory, Dashboard, All Shops, Business Board, Daily Sales, Stock Report
+and Analytics kept cards in one row. Touch or mouse gestures moved every
+overflowing strip without shifting the page or table. Fixed a gesture
+captured by the vertical Top Selling Items chart. All Shops uses the
+local sample receipts for lifetime totals in this demo. Passed 36 focused
+tests, ESLint and diff checks. Physical devices and live data untested.
+Local review pending. Return to 6da2e9d6 to compare the wrapped layout.
+
 ## 18 December 2026 — Fit POS review to the window
 
 Owner follow-up to local UI review `eb18a2f5`. Show the latest demo without

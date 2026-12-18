@@ -1,3 +1,9 @@
+## 18 December 2026 — Card and table layout
+
+Preserve horizontal swiping for sets of cards, including the Inventory
+summary and Home pages. Apply the fit-to-window preference to tables and
+dialogs. This supersedes wrapping the card rows in the local review.
+
 ## 18 December 2026 — Window-sized POS layouts
 
 The owner prefers a direct local app preview with no surrounding toolbars.

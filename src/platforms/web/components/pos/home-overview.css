@@ -214,8 +214,10 @@
 }
 .home-overview .home-summary-row {
   display: flex;
-  flex-wrap: wrap;
   gap: 10px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
   padding: 0;
   scrollbar-width: none;
 }
