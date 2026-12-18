@@ -10,6 +10,17 @@ vi.mock("@/lib/pos-auth", async importOriginal => ({
 }));
 
 describe("compact report records", () => {
+  it("keeps all fields in the row without adding an extra details cell", () => {
+    const html = renderToStaticMarkup(h(ReportTable, { tableId: "routes/reports.daily#1" },
+      h(TableHeader, {}, h(TableRow, {}, ...["Day", "Sales", "Revenue", "Cost", "Margin"].map(label => h(TableHead, {key:label}, label)))),
+      h(TableBody, {}, h(TableRow, {}, ...["Monday", "1", "20", "4", "80%"].map(value => h(TableCell, {key:value}, value)))),
+    ));
+    expect(html).toContain('data-mobile-cards="false"');
+    expect(html).toContain("80%");
+    expect(html.match(/<td\b/g)).toHaveLength(5);
+    expect(html).not.toMatch(/Expand table|Show all details|report-row-toggle/);
+  });
+
   it("keeps receipt column tables fully visible without hidden expandable fields", () => {
     const html = renderToStaticMarkup(h(ReportTable, { mobileCards: false },
       h(TableBody, {}, h(TableRow, {}, ...["Item", "1", "20", "4", "16"].map(value => h(TableCell, {key:value}, value)))),
@@ -19,7 +30,7 @@ describe("compact report records", () => {
     expect(html).not.toContain('report-row-toggle');
     expect(html).toContain('>16<');
   });
-  it("preserves values and accessible labels when adding expandable mobile details", () => {
+  it("preserves values, sorting and labels without a separate expansion step", () => {
     const html = renderToStaticMarkup(h(ReportTable, {},
       h(TableHeader, {}, h(TableRow, {}, h(TableHead, {}, "Receipt"), h(TableHead, {}, "Total"))),
       h(TableBody, {}, h(TableRow, { key: "bill" }, h(TableCell, { className: "", ...{ "data-sort-value": "00123" } }, "00123"), h(TableCell, {}, "25.00"))),
@@ -28,8 +39,9 @@ describe("compact report records", () => {
     expect(html).toContain('data-label="Total"');
     expect(html).toContain('data-sort-value="00123"');
     expect(html).toContain("25.00");
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("Show all details");
+    expect(html).toContain('data-label="Receipt"');
+    expect(html).toContain('data-label="Total"');
+    expect(html).not.toContain("Show all details");
   });
   it("keeps loading and empty states as a single message", () => {
     const html = renderToStaticMarkup(h(ReportTable, {}, h(TableBody, {}, h(TableRow, {}, h(TableCell, { colSpan: 5 }, "No bills")))));

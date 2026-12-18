@@ -1,3 +1,141 @@
+## 18 December 2026 — Background HTTP 400 investigation
+
+The owner requested a fix for the intermittent HTTP 400 responses seen
+before and after #603, a check of all 14 unverified registrations and a
+Production readiness decision. Start from Beta 5fc2aabf. Identify the
+failing operation with a signed-in Beta Demo Shop session without logging
+payloads or credentials. Reproduce it before changing the request path.
+Test valid, rejected and retried requests and repeat the affected pages
+against live Beta. Preserve authorization, approvals, offline evidence and
+campaign gates. Keep settings, registrations, campaigns and business
+records unchanged. No Production deployment or installers in this task.
+
+Reproduced repeated list failures in the hosted activity bell while
+Inventory was idle. The first list uses UTC with Z. Incremental reads
+reuse the unchanged PostgreSQL created_at value with +00:00. The former
+validator rejected the second format. Three route tests failed before
+the change. All nine now pass, including retry, time precision, branch
+and audience checks. The broader focused Vitest selection passed 336
+tests. TypeScript and targeted ESLint passed. Repeat after deployment
+across a full refresh interval and verify protected page access. Revert
+the route change and its regression tests together if required.
+
+Read-only Beta evidence found 11 claimed PCs with only the registration
+timestamp and no version, two with a later signal but no version, and one
+older prerelease. The activation-only heartbeat can omit the version.
+Normal verified check-ins send the build version. Do not infer that a
+claimed registration is a current installation. Seven other PCs reported
+an older release. No registration was revoked or marked compatible.
+
+## 18 December 2026 — Beta review of responsive layouts
+
+The owner requested integration of the latest local changes after checks
+and live Beta verification. This supersedes the preview-only boundary
+for the responsive POS work through 70f8ce82. Preserve existing actions,
+permissions, costs and pricing. Verify the tables, dialogs, inventory
+labels and swipeable cards on phone, tablet and desktop. The separate
+campaign work has its own schema approval. Use 0df1b0b4 as the comparison
+baseline. Revert the layout PR independently if needed. No installer,
+Production, Membership or live data changes are authorized by this batch.
+
+## 18 December 2026 — Compact mobile Inventory rows
+
+Owner follow-up to 19e68b91. Place SKU and barcode in small rounded labels
+below each product name. Align price, unit cost, margin, profit and stock in
+the mobile Inventory row. Keep values, search, selected columns, permissions,
+stock actions and the sliding overview intact. Test long identifiers, sale
+prices, restricted cost access and different window widths in the local demo.
+Preserve the existing desktop layout. No release or database changes.
+
+Local demo verified with synthetic records in Chrome, widths 320, 360,
+390, 500, 640, 768, 1024 and 1440. Checked admin and cost-restricted
+fixtures, long and missing codes, losses, sale prices, individual hidden
+columns, all columns and alternate mobile layouts. Touch emulation passed
+barcode search, selection, product editor opening, other stock sources and
+column tools at 320, 390 and 640. TypeScript, ESLint, git diff checks and
+255 focused tests passed. Live roles, installed devices and database writes
+were outside the local preview. Awaiting owner review. Compare 19e68b91
+for the previous layout with sliding summary cards.
+
+## 18 December 2026 — Restore sliding cards in the local POS preview
+
+Owner correction to 6da2e9d6. Restore the prior single-row, sideways
+card behavior in Inventory, the three Home views and the affected report
+card groups. Limit movement to the card strip. Keep the new table layouts,
+column controls, approval dialogs and existing data access. Verify on phone,
+tablet and desktop with local fixtures before review. No hosted changes.
+
+Verified in the local Chrome demo at 320, 390, 820, 1024 and 1440 px.
+Inventory, Dashboard, All Shops, Business Board, Daily Sales, Stock Report
+and Analytics kept cards in one row. Touch or mouse gestures moved every
+overflowing strip without shifting the page or table. Fixed a gesture
+captured by the vertical Top Selling Items chart. All Shops uses the
+local sample receipts for lifetime totals in this demo. Passed 36 focused
+tests, ESLint and diff checks. Physical devices and live data untested.
+Local review pending. Return to 6da2e9d6 to compare the wrapped layout.
+
+## 18 December 2026 — Fit POS review to the window
+
+Owner follow-up to local UI review `eb18a2f5`. Show the latest demo without
+permanent preview rails. Supersede the previous preference for sideways
+table scrolling. Reflow approval queues, decision dialogs and POS tables to
+the available space. Keep vertical scrolling for long content, accessible
+actions, monetary values, search and existing role restrictions. Separate
+decision controls, original bill and supporting information. Show an
+estimated margin only from matching, authorized branch catalogue costs and
+a supported decision total. Keep all missing and denied cases safe.
+Review locally first. No schema, pricing, approval policy, Membership or
+deployment changes.
+
+Local preview verified on synthetic data in Chrome. Checked 79 default page
+views at nine widths from 320 to 1440 px, including the document, table
+regions and nested horizontal scroll containers. Rechecked all three
+approval lists and dialogs, draft retention between tabs, inventory sort
+and search controls, and stock detail access at five widths. The two-item
+decision fit at 320 × 650 without scrolling. Long records and shorter
+landscape windows retain vertical scrolling with a reachable footer.
+Checked invalid and changed grants, fixed clearance, visible columns,
+cart quantity, receipts, shifts, payments and stock on the local fixture.
+The shared dialog check with a long product name passed at four widths.
+TypeScript and changed-file lint passed. Focused Vitest run passed 2,155
+tests with seven skipped. No live database, hosted end-to-end, physical
+device, or installer verification. The preview hides surrounding navigation
+rails and uses the menu. Return to local checkpoint eb18a2f5 to compare.
+Pending owner preview review before any shared integration.
+
+## 18 December 2026 — Responsive POS tables and approval review
+
+Owner request for the local demo, based on Beta `0df1b0b4`. Replace the
+phone-only Expand table dialog with one inline table across sizes. Keep
+permitted columns, filters, sort, totals, exports and genuine detail actions.
+Check phone, tablet, desktop and intermediate widths for clipping and overlap
+across selling, Inventory, Approvals and the remaining POS screens. Make
+authorized item and bill discount editing clear with a reachable decision
+area. Preserve fixed requests, permission checks and all financial logic.
+Verify sample workflows locally and track remaining device and hosted checks
+separately. No Membership changes, database operations or releases.
+
+Implemented in the local `codex/responsive-pos-tables` worktree. The table
+region scrolls inline. Inventory and reports retain the optional View layouts.
+The register cart reflows within its pane. Receipts, stock counts, staff and
+approval lists keep their columns and direct actions on small screens.
+Review shows the original ticket, limits and editable grants inline.
+
+Local verification used the existing project dependencies on Windows.
+TypeScript with `--noEmit`, ESLint on the changed TypeScript and
+`git diff --check` passed. The targeted Vitest run covered tables, staff,
+permissions, approvals, clearance, receipts, sales, stock, shifts and
+reports with 2,135 passing and seven skipped. Chrome rendered 79 local
+demo routes at 320, 390, 500, 640, 768, 820, 1024, 1280 and 1440 pixels.
+The loopback demo used synthetic services. At five sizes we exercised
+discount validation and decisions, column visibility, mobile cards,
+quantity changes, receipt opening, shift history, counts and payments.
+Also checked search, withdrawal, history, archive tabs and dark mode.
+No live service acceptance or installed app verification was performed.
+Review locally before integration. The original demo remains on port
+14988 and the separate updated demo uses 14989. Roll back by returning
+to the original demo or reverting this isolated UI change.
+
 ## 17 December 2026 — Daily Sales shift dates and Production review
 
 Live Beta verification for #593 and #594 passed on `f63b2dda`. In the
@@ -14,6 +152,80 @@ pagination, source checks and the opening-date filters in Shift history
 and Stock Report. Verify an open shift, a closed shift, an unlinked bill
 and restricted access. Recheck deployed Beta, then the updated #595.
 No shift edits, database changes or release are authorized here.
+
+## 18 December 2026 — Beta review of campaign checks
+
+The owner requested a Beta PR, live checks and integration after checks
+pass. This supersedes the preview-only boundary for the campaign work
+through c9f3947b. Retain web authorization, terminal binding and offline
+compatibility. Keep the separate Coupons page. Verify the deployed
+workflows with live Beta records. The migration requires exact-file
+approval and a verified isolated target. Do not activate offers or edit
+receipts. Compare with 0df1b0b4. A rollback must coordinate the last
+campaign writer and its matching application. Keep business rows intact.
+No Production or installer release is included.
+
+## 18 December 2026 — Browser access and offline campaign compatibility
+
+Follow-up to dbc9c5ba. Use signed-in staff permissions and authorized
+branch access for web campaign management without browser registration.
+Keep the last verified version for the current Windows or mobile registration
+when offline. Supersede the 15-minute compatibility cutoff and allow
+web-only stores after a successful check. Keep missing or invalid evidence,
+old versions, revocations and genuine service failures distinct. Test
+authorization, browser-only saves, mixed devices, disconnections and retry
+in the local demo and disposable database. Remove the Coupon campaigns
+shortcut only from Promotions & discounts. Keep the independent page.
+Local scope only. No live upgrade, activation or deployment.
+
+Verified locally against dbc9c5ba with 468 focused tests, 13 startup tests,
+TypeScript, ESLint and a 79-page demo build. Disposable PostgreSQL covered
+empty and filtered registries, rollback, pricing limits, list capacity,
+offline devices after 45 days, changed claims, obsolete versions and
+revocations. Web service tests used synthetic identities and the real staff
+permission and branch checks. Browser tests used synthetic data at widths
+320, 390, 820 and 1440. Verified branch controls, blocked access, saves,
+pause and reactivation, automatic refresh and failure recovery. Verified the
+separate Coupons page remains available. Demo saves are in memory only.
+
+Awaiting owner review. The revised, unapplied file
+20261218041000_clearance_device_compatibility.sql requires exact-file
+approval before a hosted rollout. Live accounts, device check-ins, installed
+checkout and synchronization still require Beta verification. Compatibility
+uses all applicable registrations and cannot attest to an offline upgrade
+or downgrade until the device checks in again.
+
+## 18 December 2026 — Automatic campaign device checks
+
+Owner request following 70f8ce82. Replace manual device confirmation in
+Marketing with automatic compatibility based on registered terminals.
+Show current status, device issues and refresh in Settings. Marketing
+should only warn about confirmed, relevant incompatibility. Distinguish
+unknown, loading and unavailable checks, protect private device information
+and preserve the ability to pause a campaign. Verify fixed, up-to,
+per-item, selected-item and large saves, including old devices and absent
+reports. Exercise the local demo with compatible and incompatible devices.
+Prepare any required schema changes locally, with disposable tests only.
+No database rollout, offer activation or publication authorized.
+
+Local preview verified in Chrome with synthetic records at widths 320, 390,
+820 and 1440. Covered current, outdated, partially supported, offline,
+missing-version and empty registrations and service errors. Checked automatic
+refresh, recovery without automatic activation, relevant warnings and the
+Settings link. The local check uses registered terminals across all locations
+and the existing 15-minute offline cutoff. Unknown and prerelease builds
+remain unverified. Stable 1.4 releases need patch 90 for pricing, 91 for
+per-item limits and 94 on all devices for lists above 1,000. New campaigns
+start paused. Existing offers are never automatically changed.
+
+Disposable PostgreSQL exercised the new reader and writer, access control,
+snapshot preservation, transaction rollback, retry and pausing a large list.
+TypeScript, ESLint, 296 focused tests and 13 startup tests passed.
+Awaiting owner review. The file 20261218041000_clearance_device_compatibility.sql
+requires separate exact-file approval before any hosted application. Verify
+real check-ins, role boundaries and campaign saves on isolated Beta before
+promotion. A version check alone cannot certify checkout on installed devices.
+Local rollback baseline is 70f8ce82. No live settings or records changed.
 
 ## 17 December 2026 — Bills without item detail
 

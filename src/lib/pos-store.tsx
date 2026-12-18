@@ -3718,7 +3718,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const upsertPromotion = useCallback(async (promotion: Promotion): Promise<CommitTarget> => {
     if (!can("can_manage_promotions")) throw new Error("Promotion management permission is required.");
     const previous = stateRef.current.promotions.find((p) => p.id === promotion.id);
-    const target = await db.commitPromotion(promotion);
+    const target = await db.commitPromotion(promotion, stateRef.current.currentStoreId);
     logger.log("promotion", previous ? "Promotion updated" : "Promotion created", "promotions", {
       promotionId: promotion.id,
       promotionType: promotion.type,
@@ -3749,7 +3749,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
 
   const saveItemSales = useCallback(async (rules: Promotion[]) => {
     if (!can("can_manage_promotions")) throw new Error("Promotion management permission is required.");
-    const target = await db.commitItemSales(rules);
+    const target = await db.commitItemSales(rules, stateRef.current.currentStoreId);
     const ids = new Set(rules.map(rule => rule.id));
     setState(current => ({ ...current, promotions: [...rules, ...current.promotions.filter(rule => !ids.has(rule.id))] }));
     logger.log("promotion", "Selected-item sale saved", "promotions", {
@@ -3776,7 +3776,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       const p = stateRef.current.promotions.find((x) => x.id === id);
       if (p) {
         if (p.focInvalid) throw new Error("Check the gift settings before changing this offer.");
-        await db.commitPromotion({ ...p, active });
+        await db.commitPromotion({ ...p, active }, stateRef.current.currentStoreId);
         logger.log("promotion", active ? "Promotion enabled" : "Promotion disabled", "promotions", {
           promotionId: id,
           name: p.name,

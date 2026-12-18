@@ -9,6 +9,7 @@ import {
   type ImportMatch,
 } from "../clearance-campaign";
 import { readClearanceList, reviewClearanceList, clearanceProbes } from "../clearance-item-import";
+import { campaignSupport, deviceReport } from "../clearance-devices";
 import { itemSaleOffers } from "../item-sales";
 import { assessClearanceSale } from "../../../electron/shared/clearance-sale-policy.mjs";
 
@@ -44,10 +45,8 @@ it("applies one inclusive ceiling to all campaign modes and rejects duplicate ID
   ).toBe(false);
 });
 
-it("imports a 5,000-item Excel sheet in bounded lookups and saves one compatible campaign", async () => {
-  const db = new PGlite();
-  try {
-    await db.exec(`
+async function createClearanceDatabase(db: PGlite) {
+  await db.exec(`
       CREATE ROLE service_role; CREATE ROLE anon; CREATE ROLE authenticated;
       CREATE SCHEMA private;
       CREATE TABLE public_flags(key text primary key, enabled boolean);
@@ -69,7 +68,13 @@ it("imports a 5,000-item Excel sheet in bounded lookups and saves one compatible
       GRANT SELECT ON products, stores, store_groups, public_flags TO service_role;
       GRANT SELECT, INSERT, UPDATE ON settings_scoped TO service_role;
     `);
-    await db.exec(read("supabase/migrations/20261212093400_clearance_verified_receiving.sql"));
+  await db.exec(read("supabase/migrations/20261212093400_clearance_verified_receiving.sql"));
+}
+
+it("imports a 5,000-item Excel sheet in bounded lookups and saves one compatible campaign", async () => {
+  const db = new PGlite();
+  try {
+    await createClearanceDatabase(db);
     const snapshot = async () =>
       (
         await db.query(
@@ -260,3 +265,193 @@ it("imports a 5,000-item Excel sheet in bounded lookups and saves one compatible
     await db.close();
   }
 }, 60000);
+
+it("checks current registrations on save, preserves retries and never blocks pausing an unchanged list", async () => {
+  const db = new PGlite();
+  try {
+    await createClearanceDatabase(db);
+    await db.exec(migration);
+    await db.exec(`
+      CREATE TABLE terminal_tokens(device_name text, location_name text, platform text,
+        app_version text, last_seen_at timestamptz, location_id text, claimed_at timestamptz,
+        status text DEFAULT 'used', revoked_at timestamptz, replaced_by uuid, is_claimed boolean,
+        activated_at timestamptz, claimed_by_device text);
+      GRANT SELECT ON terminal_tokens TO service_role;
+      INSERT INTO public_flags VALUES ('clearance_pricing_modes_clients_ready',true),
+        ('clearance_item_limits_clients_ready',true), ('clearance_5000_clients_ready',true);
+      INSERT INTO terminal_tokens(status,location_id,revoked_at,replaced_by)
+        VALUES ('active','A',null,null), ('used','A',now(),null), ('used','A',null,gen_random_uuid());
+    `);
+    const sql = read("supabase/migrations/20261218041000_clearance_device_compatibility.sql");
+    expect(read("supabase/schema.sql")).toContain(sql.trim());
+    const snapshot = async () =>
+      (
+        await db.query<Record<string, unknown>>(`
+      SELECT (SELECT jsonb_agg(t) FROM terminal_tokens t) AS devices,
+        (SELECT jsonb_agg(f) FROM public_flags f) AS flags,
+        (SELECT jsonb_agg(s) FROM settings_scoped s) AS settings,
+        to_regprocedure('pos_clearance_device_status_v1(boolean)')::text AS reader,
+        pg_get_functiondef('pos_save_clearance_campaign_v3'::regproc) AS writer
+    `)
+      ).rows[0];
+    const before = await snapshot();
+    await db.exec("BEGIN");
+    await db.exec(sql);
+    await expect(db.exec("SELECT 1/0")).rejects.toThrow();
+    await db.exec("ROLLBACK");
+    expect(await snapshot()).toEqual(before);
+    await db.exec(sql);
+    expect(await snapshot()).toMatchObject({
+      ...before,
+      reader: expect.any(String),
+      writer: expect.any(String),
+    });
+    const check = async (details = false) =>
+      deviceReport.parse(
+        (
+          await db.query<{ report: unknown }>(
+            "SELECT pos_clearance_device_status_v1($1) AS report",
+            [details],
+          )
+        ).rows[0].report,
+      );
+    const save = (value: object, n: number, previous: object | null = null) =>
+      db.query("SELECT pos_save_clearance_campaign_v3($1,$2,$3,$4,$5)", [
+        id(n),
+        previous,
+        branch,
+        value,
+        id(9999),
+      ]);
+    for (const role of ["anon", "authenticated"]) {
+      await db.exec("SET ROLE " + role);
+      await expect(check(true)).rejects.toThrow(/permission denied/);
+    }
+    await db.exec("SET ROLE service_role");
+    const web = await check();
+    expect(web).toMatchObject({
+      total: 0,
+      sellers: 0,
+      pricing: "not_required",
+      perItem: "not_required",
+      large: "not_required",
+      devices: [],
+    });
+    expect(campaignSupport(web, "item_limits", 1001)).toMatchObject({
+      canEnable: true,
+      canSavePaused: true,
+      update: null,
+    });
+    expect(deviceReport.safeParse({ ...web, total: 1, sellers: 1 }).success).toBe(false);
+    await save(rule(1), 8000);
+    const active = { ...rule(1), active: true };
+    // A limited service connection must never turn a hidden fleet into web-only access.
+    await db.exec(
+      "BEGIN; RESET ROLE; ALTER TABLE terminal_tokens ENABLE ROW LEVEL SECURITY; SET ROLE service_role",
+    );
+    await expect(check()).rejects.toThrow();
+    await expect(save(active, 8100)).rejects.toThrow(/device compatibility/);
+    await db.exec("ROLLBACK");
+    await save(active, 8100);
+    await save({ ...active, mode: "item_limits", itemLimits: { [id(1)]: 25 } }, 8101);
+    await save({ ...rule(1001), active: true }, 8102);
+    await db.exec(`RESET ROLE;
+      INSERT INTO terminal_tokens(device_name,location_id,platform,app_version,last_seen_at) VALUES
+        ('Till','A','pc','1.4.90',now()),('Office',null,'mobile','1.4.89',now());
+      SET ROLE service_role;`);
+    const partial = await check();
+    expect(partial).toMatchObject({
+      total: 2,
+      sellers: 1,
+      pricing: "ready",
+      perItem: "update",
+      large: "update",
+      devices: [],
+    });
+    expect(campaignSupport(partial, "up_to", 1000)).toMatchObject({
+      canEnable: true,
+      update: null,
+    });
+    expect(campaignSupport(partial, "item_limits", 1000)).toMatchObject({
+      canEnable: false,
+      canSavePaused: true,
+      update: "perItem",
+    });
+    expect(campaignSupport(partial, "fixed", 1001)).toMatchObject({
+      canEnable: false,
+      canSavePaused: false,
+      update: "large",
+    });
+    await save(active, 8001);
+    const perItem = { ...active, mode: "item_limits", itemLimits: { [id(1)]: 30 } };
+    await expect(save(perItem, 8002)).rejects.toThrow(/device compatibility/);
+    await expect(save(rule(1001), 8003)).rejects.toThrow(/1,000/);
+    const version = async (text: string | null) => {
+      await db.exec("RESET ROLE");
+      await db.query("UPDATE terminal_tokens SET app_version=$1 WHERE device_name='Till'", [text]);
+      await db.exec("SET ROLE service_role");
+    };
+    for (const v of [null, "", "1.4.95-beta.2", "1.4.9x", "1.4.999999999999999999999999"]) {
+      await version(v);
+      const unknown = await check();
+      expect(unknown.pricing).toBe("unverified");
+      expect(campaignSupport(unknown, "fixed").update).toBeNull();
+    }
+    await version("1.4.91");
+    await save(perItem, 8002);
+    expect((await check()).large).toBe("update");
+    await db.exec(`RESET ROLE; UPDATE public_flags SET enabled=false;
+      UPDATE terminal_tokens SET app_version='1.4.94' WHERE device_name IS NOT NULL;
+      SET ROLE service_role`);
+    expect((await check(true)).devices.map((d) => d.issue)).toEqual(["ready", "ready"]);
+    const big = { ...rule(1001), active: true };
+    await save(big, 8003);
+    await version("1.4.89");
+    expect((await check()).pricing).toBe("update");
+    await expect(save(active, 8004)).rejects.toThrow(/device compatibility/);
+    await save(big, 8003);
+    await save({ ...big, active: false, revision: id(9002) }, 8003, {
+      ...branch,
+      revision: base.revision,
+    });
+    // An old release stays incompatible offline. A verified release stays
+    // usable across a long disconnection on both PC and mobile.
+    await db.exec(`RESET ROLE; UPDATE terminal_tokens SET last_seen_at=now()-interval '45 days',
+      claimed_at=now()-interval '46 days' WHERE device_name IS NOT NULL; SET ROLE service_role;`);
+    expect(await check()).toMatchObject({ pricing: "update", large: "update" });
+    await expect(save(active, 8004)).rejects.toThrow(/device compatibility/);
+    await version("1.4.95");
+    await db.exec(`RESET ROLE; UPDATE terminal_tokens SET location_id='A' WHERE device_name='Office';
+       SET ROLE service_role`);
+    expect(await check(true)).toMatchObject({
+      sellers: 2,
+      pricing: "ready",
+      perItem: "ready",
+      large: "ready",
+    });
+    await save(perItem, 8004);
+    await save(big, 8005);
+    await db.exec(`RESET ROLE; UPDATE terminal_tokens SET claimed_at=now() WHERE device_name='Office';
+       SET ROLE service_role`);
+    expect(await check()).toMatchObject({ pricing: "unverified", large: "unverified" });
+    await expect(save(active, 8006)).rejects.toThrow(/device compatibility/);
+    await db.exec(`RESET ROLE; UPDATE terminal_tokens SET last_seen_at=now(), app_version='1.4.90'
+       WHERE device_name='Office'; SET ROLE service_role`);
+    expect(await check()).toMatchObject({ pricing: "ready", perItem: "update", large: "update" });
+    await expect(save(perItem, 8006)).rejects.toThrow(/device compatibility/);
+    await db.exec(`RESET ROLE; UPDATE terminal_tokens SET revoked_at=now() WHERE device_name='Office';
+       SET ROLE service_role`);
+    expect(await check()).toMatchObject({ sellers: 1, perItem: "ready", large: "ready" });
+    await db.exec(`RESET ROLE; UPDATE terminal_tokens SET last_seen_at=null WHERE device_name='Till';
+       SET ROLE service_role`);
+    expect(await check()).toMatchObject({ pricing: "unverified" });
+    await expect(save(active, 8006)).rejects.toThrow(/device compatibility/);
+    expect(campaignSupport(undefined)).toMatchObject({
+      canEnable: false,
+      canSavePaused: true,
+      update: null,
+    });
+  } finally {
+    await db.close();
+  }
+}, 45_000);

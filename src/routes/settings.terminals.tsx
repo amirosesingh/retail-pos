@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SettingsFrame } from "@/platforms/web/components/pos/settings/SettingsFrame";
+import { ClearanceDevicePanel } from "@/components/ClearanceDevicePanel";
 import { CurrentTerminalPanel } from "@/platforms/web/components/pos/CurrentTerminalPanel";
 import { TerminalTokens } from "@/platforms/web/components/pos/TerminalTokens";
 
@@ -30,6 +31,7 @@ export const Route = createFileRoute("/settings/terminals")({
       description="Register each Windows counter PC with its own code and location. The staff member's sign-in determines what they can do. Android phones and tablets are managed under Mobile terminals. Revoke a code to disconnect a device."
     >
       <div className="space-y-5">
+        <ClearanceDevicePanel />
         <CurrentTerminalPanel />
         <TerminalTokens only="pc" />
       </div>

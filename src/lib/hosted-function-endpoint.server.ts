@@ -51,6 +51,7 @@ const handlers: Record<string, (data: unknown) => Promise<unknown>> = Object.fre
   "missed-bill.audit": async (data) => (await import("./missed-bill.functions")).readMissedBillAudit({ data: data as never }),
   "missed-bill.listMissedBillCashiers": async (data) => (await import("./missed-bill.functions")).listMissedBillCashiers({ data: data as never }),
   "tender-correction.correctSaleTender": async (data) => (await import("./tender-correction.functions")).correctSaleTender({ data: data as never }),
+  "clearance.checkDevices": async data => (await import("./clearance.functions")).checkClearanceDevices({data:data as never}),
   "clearance.lookupItems": async data => (await import("./clearance.functions")).lookupClearanceItems({data:data as never}),
   "clearance.saveClearance": async data => (await import("./clearance.functions")).saveClearance({data:data as never}),
   "store-groups.loadStoreGroupsForCaller": async (data) => (await import("./store-groups.functions")).loadStoreGroupsForCaller({ data: data as never }),

@@ -47,8 +47,11 @@ describe("minimal inventory and native update controls", () => {
     const inventory = renderToStaticMarkup(h(Table, { columnControls: true, layoutControls: true }, ...content));
     expect(normal).toContain("Columns");
     expect(inventory).toContain("View");
-    expect(inventory).toContain('data-mobile-cards="true"');
-    expect(normal).toContain('data-mobile-cards="true"');
+    const cards = renderToStaticMarkup(h(Table, { layoutControls: true, initialLayout: "auto" }, ...content));
+    expect(cards).toContain('data-mobile-cards="true"');
+    expect(cards).not.toContain("Expand table");
+    expect(inventory).toContain('data-mobile-cards="false"');
+    expect(normal).toContain('data-mobile-cards="false"');
   });
   it("keeps review/edit permissions and existing export payload intact", () => {
     const source = readFileSync("src/routes/inventory.tsx", "utf8");

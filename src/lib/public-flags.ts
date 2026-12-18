@@ -17,10 +17,6 @@ export const LARGE_CLEARANCE_CLIENTS_READY = "clearance_5000_clients_ready";
 export const ITEM_LIMITS_CLIENTS_READY = "clearance_item_limits_clients_ready";
 export const CLEARANCE_CLIENTS_READY = "clearance_pricing_modes_clients_ready";
 export const ITEM_SALE_CLIENTS_READY = "item_sale_clients_ready";
-export async function requireItemSaleClientsReady() {
-  const rows = await routedQuery("public_flags", { columns: "key,enabled", match: { key: ITEM_SALE_CLIENTS_READY }, limit: 1 });
-  if (rows?.[0]?.enabled !== true) throw new Error("Confirm that all selling devices support selected-item sales in Marketing before saving a rule.");
-}
 
 export type PublicFlags = { member: boolean; redeem: boolean; itemSaleClientsReady: boolean; largeClearanceReady: boolean; itemLimitsReady: boolean; clearanceReady: boolean };
 

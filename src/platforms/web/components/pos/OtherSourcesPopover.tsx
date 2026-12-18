@@ -74,7 +74,10 @@ export function OtherSourcesPopover({ product, stores, currentStoreId, className
           onPointerLeave={(event) => event.pointerType === "mouse" && scheduleClose()}
           aria-label={`Other sources for ${product.name}: ${available.length}, total ${quantity(total)} ${product.unit ?? "pcs"}`}
         >
-          <span className="min-w-0 leading-tight">
+          <span className="inventory-sources-short hidden">
+            {available.length} {available.length === 1 ? "source" : "sources"} · {quantity(total)} {product.unit ?? "pcs"}
+          </span>
+          <span className="inventory-sources-detail min-w-0 leading-tight">
             <span className="block whitespace-nowrap text-xs font-medium">
               Other Sources: <span className="numeric">{available.length}</span>
             </span>

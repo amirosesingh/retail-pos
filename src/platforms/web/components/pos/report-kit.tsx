@@ -6,7 +6,6 @@ import { beginDataTask } from "@/lib/data-progress";
 import { notifyError } from "@/lib/notify";
 import {
   Children,
-  cloneElement,
   isValidElement,
   useEffect,
   useState,
@@ -18,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { priorDay } from "@/lib/daily-sales";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/pos-auth";
-import { Table, TableBody, TableRow, TableCell } from "@/components/ui/table";
+import { Table } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { useSalesReportContext } from "@/lib/sales-report-context";
 import { AppShell } from "./AppShell";
@@ -76,46 +75,10 @@ export function ReportFrame({ children }: { children: ReactNode }) {
 
 /** Report tables share readable density without changing operational tables. */
 export function ReportTable({ className, children, ...props }: ComponentProps<typeof Table>) {
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const toggle = (key: string) =>
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  const compact = (nodes: ReactNode, body = false, path = ""): ReactNode =>
-    Children.map(nodes, (node, index) => {
-      if (!isValidElement<{ children?: ReactNode; className?: string; colSpan?: number }>(node))
-        return node;
-      const key = `${path}/${node.key ?? index}`;
-      const inBody = body || node.type === TableBody;
-      if (inBody && node.type === TableRow) {
-        const cells = Children.toArray(node.props.children);
-        if (cells.length < 2) return node;
-        const open = expanded.has(key);
-        return cloneElement(
-          node,
-          { className: cn(node.props.className, "report-record", open && "report-expanded") },
-          ...cells,
-          <TableCell key="report-details" className="report-row-toggle" data-label="">
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => toggle(key)}
-              className="text-sm font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {open ? "Show less" : "Show all details"}
-            </button>
-          </TableCell>,
-        );
-      }
-      return cloneElement(node, undefined, compact(node.props.children, inBody, key));
-    });
   return (
     <Table
       {...props}
-      children={props.mobileCards === false ? children : compact(children)}
+      children={children}
       className={cn(
         "report-table text-sm [&_td]:py-4 [&_td]:align-top [&_td]:leading-6 [&_th]:py-3 [&_th]:text-xs [&_th]:font-medium [&_thead]:bg-primary/5",
         className,

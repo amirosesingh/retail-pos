@@ -1,3 +1,37 @@
+## 18 December 2026 — Beta request failures and device evidence
+
+The owner requested investigation and a Beta fix for background HTTP 400
+responses, a review of unverified registrations and a readiness report.
+Verify the operation and the returned data. Keep missing, outdated and
+unrecognized versions distinct. Offline status alone never invalidates a
+verified compatible report. The decision to release remains separate.
+
+## 18 December 2026 — Mobile Inventory
+
+Use compact, rounded identifier labels under the product name, then a
+small aligned table of the visible financial and stock values. Respect
+each operator's column choices and access. Keep summary cards swipeable.
+
+## 18 December 2026 — Card and table layout
+
+Preserve horizontal swiping for sets of cards, including the Inventory
+summary and Home pages. Apply the fit-to-window preference to tables and
+dialogs. This supersedes wrapping the card rows in the local review.
+
+## 18 December 2026 — Window-sized POS layouts
+
+The owner prefers a direct local app preview with no surrounding toolbars.
+Fit rows and popups to the window without left/right scrolling, including
+the approval decision and editable grants. Long records may scroll vertically.
+This supersedes the sideways table behavior in the preceding review.
+
+## 18 December 2026 — POS tables
+
+The owner wants one readable table at every window size. Keep sideways
+scrolling inside the table and avoid a separate expansion step on phones.
+Keep authorized discount controls discoverable in approval review. Preserve
+access, decision rules, detail actions and visible-column preferences.
+
 ## 17 December 2026 — Daily Sales shift coverage
 
 Daily Sales groups sales by the shop's receipt day. A shift can stay open
@@ -5,6 +39,21 @@ across several midnights. Preserve the actual opening for linked sales
 and the closing on its own date, including a close with no sales that day.
 Keep the opening-date selection in Shift history and Stock Report.
 Reports remain read-only. Production #595 needs specific owner approval.
+
+## 18 December 2026 — Campaign compatibility on web and offline
+
+Web management uses authenticated staff permissions and authorized locations.
+Never require a browser activation token. Last known compatible versions on
+the current registered PC or mobile device remain valid when offline.
+The 15-minute threshold describes connectivity only. Keep the Coupons page
+separate and omit its shortcut in Promotions & discounts.
+
+## 18 December 2026 — Device compatibility
+
+Check registered device compatibility automatically. Manage it in Settings,
+with Marketing reserved for actual issues relevant to the offer. This
+supersedes manual device confirmations inside Marketing. Keep compatibility
+separate from turning on a campaign or granting a cashier discount.
 
 ## 17 December 2026 — Missing item details in reports
 
