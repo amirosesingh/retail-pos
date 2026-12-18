@@ -1,3 +1,14 @@
+## 18 December 2026 — Beta review of responsive layouts
+
+The owner requested integration of the latest local changes after checks
+and live Beta verification. This supersedes the preview-only boundary
+for the responsive POS work through 70f8ce82. Preserve existing actions,
+permissions, costs and pricing. Verify the tables, dialogs, inventory
+labels and swipeable cards on phone, tablet and desktop. The separate
+campaign work has its own schema approval. Use 0df1b0b4 as the comparison
+baseline. Revert the layout PR independently if needed. No installer,
+Production, Membership or live data changes are authorized by this batch.
+
 ## 18 December 2026 — Compact mobile Inventory rows
 
 Owner follow-up to 19e68b91. Place SKU and barcode in small rounded labels
