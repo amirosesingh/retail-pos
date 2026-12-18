@@ -85,6 +85,10 @@ async function nativeApprovalWake(body: unknown, signal: AbortSignal, reply: (bo
   }
 }
 
+// The bell reuses created_at from PostgREST as its next inclusive lower bound.
+// Accept explicit offsets as well as Z and pass the original fractional seconds through.
+const activityTime = z.string().datetime({ offset: true });
+
 const bodySchema = z.object({
   action: z.enum(["list", "clear", "clear_all"]),
   sessionToken: z.string().max(400).optional(),
@@ -108,8 +112,8 @@ const bodySchema = z.object({
     .optional(),
   storeId: z.string().max(64).optional(),
   actor: z.string().max(160).optional(),
-  from: z.string().datetime().optional(),
-  to: z.string().datetime().optional(),
+  from: activityTime.optional(),
+  to: activityTime.optional(),
 });
 
 export const Route = createFileRoute("/api/v1/pos/activity-preferences")({

@@ -1,3 +1,11 @@
+## 18 December 2026 — Beta request failures and device evidence
+
+The owner requested investigation and a Beta fix for background HTTP 400
+responses, a review of unverified registrations and a readiness report.
+Verify the operation and the returned data. Keep missing, outdated and
+unrecognized versions distinct. Offline status alone never invalidates a
+verified compatible report. The decision to release remains separate.
+
 ## 18 December 2026 — Mobile Inventory
 
 Use compact, rounded identifier labels under the product name, then a
