@@ -1,3 +1,29 @@
+## 18 December 2026 — Mobile Inventory
+
+Use compact, rounded identifier labels under the product name, then a
+small aligned table of the visible financial and stock values. Respect
+each operator's column choices and access. Keep summary cards swipeable.
+
+## 18 December 2026 — Card and table layout
+
+Preserve horizontal swiping for sets of cards, including the Inventory
+summary and Home pages. Apply the fit-to-window preference to tables and
+dialogs. This supersedes wrapping the card rows in the local review.
+
+## 18 December 2026 — Window-sized POS layouts
+
+The owner prefers a direct local app preview with no surrounding toolbars.
+Fit rows and popups to the window without left/right scrolling, including
+the approval decision and editable grants. Long records may scroll vertically.
+This supersedes the sideways table behavior in the preceding review.
+
+## 18 December 2026 — POS tables
+
+The owner wants one readable table at every window size. Keep sideways
+scrolling inside the table and avoid a separate expansion step on phones.
+Keep authorized discount controls discoverable in approval review. Preserve
+access, decision rules, detail actions and visible-column preferences.
+
 ## 17 December 2026 — Daily Sales shift coverage
 
 Daily Sales groups sales by the shop's receipt day. A shift can stay open

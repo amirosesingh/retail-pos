@@ -2297,13 +2297,13 @@ function Register() {
         tabIndex={-1}
         aria-label="Current cart"
       >
-        <div className="divide-y divide-border">
+        <div className="register-lines divide-y divide-border">
           {lines.map((l, i) => (
             <div
               key={`${l.credit ? "C" : "S"}-${l.productId}-${i}`}
               className={`px-4 py-3 ${l.credit ? "bg-accent/5" : ""}`}
             >
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-3">
+              <div className="register-line grid items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     <span className="min-w-0 break-words">{l.name}</span>
@@ -2374,23 +2374,25 @@ function Register() {
                   <Button
                     size="icon"
                     variant="outline"
-                    className="size-8"
+                    className="size-9"
+                    aria-label={`Decrease quantity for ${l.name}`}
                     onClick={() => void setQty(i, -1)}
                   >
                     <Minus className="size-3" />
                   </Button>
-                  <span className="numeric w-7 text-center text-sm">{l.qty}</span>
+                  <span className="numeric min-w-7 text-center text-sm">{l.qty}</span>
                   <Button
                     size="icon"
                     variant="outline"
-                    className="size-8"
+                    className="size-9"
+                    aria-label={`Increase quantity for ${l.name}`}
                     onClick={() => void setQty(i, 1)}
                   >
                     <Plus className="size-3" />
                   </Button>
                 </div>}
                 <span
-                  className={`numeric col-span-2 shrink-0 text-right text-sm font-semibold sm:col-span-1 sm:w-24 ${l.credit ? "text-accent" : ""}`}
+                  className={`numeric register-line-total text-right text-sm font-semibold ${l.credit ? "text-accent" : ""}`}
                 >
                   {money((l.price - lineUnitDiscount(l)) * l.qty)}
                 </span>
@@ -2401,7 +2403,7 @@ function Register() {
                     <Percent className="size-4 shrink-0" aria-hidden="true" />
                     {(l.discountType ?? "amount") === "percent" ? `${l.discount}% discount` : "Item discount"}
                   </div>
-                  <dl className="grid grid-cols-3 gap-2 text-xs">
+                  <dl className="register-line-breakdown grid gap-2 text-xs">
                     <div><dt className="text-muted-foreground">Before</dt><dd className="numeric mt-1 break-words text-sm text-muted-foreground line-through">{money(l.price * l.qty)}</dd></div>
                     <div><dt className="text-muted-foreground">Discount</dt><dd className="numeric mt-1 break-words text-sm font-medium text-success">−{money(lineDiscountTotal(l))}</dd></div>
                     <div><dt className="text-muted-foreground">After</dt><dd className="numeric mt-1 break-words text-sm font-semibold">{money((l.price - lineUnitDiscount(l)) * l.qty)}</dd></div>
@@ -2422,8 +2424,8 @@ function Register() {
                 </div>
               )}
               {!l.credit && !l.foc && discountAllowed && (
-                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
-                  <span className="truncate text-[11px] text-muted-foreground">Disc</span>
+                <div className="register-line-actions mt-2 flex flex-wrap items-center justify-end gap-2">
+                  <span className="mr-auto text-xs text-muted-foreground">Discount</span>
                   <ActionButton
                     layout="inline"
                     variant="outline"

@@ -97,9 +97,9 @@
 .report-panel {background:var(--card); border:1px solid var(--border);border-radius:1rem;overflow:hidden}
 .report-panel-title {padding:.65rem 1rem}
 .report-panel-title > svg {width:1.1rem;color:var(--primary)}
-.rp-table-head, .rp-inline-head, .rp-expanded-title {container-type:inline-size}
+.rp-table-head, .rp-inline-head {container-type:inline-size}
 .rp-inline-head {display:flex;align-items:center;justify-content:flex-start;gap:.5rem;min-width:0}
-.rp-inline-head > h2, .rp-expanded-title > h2 {min-width:0;text-align:left}
+.rp-inline-head > h2 {min-width:0;text-align:left}
 .rp-view-slot {margin-inline-start:auto;display:flex;align-items:center;flex:none}
 .rp-show-bills {margin-inline-start:auto}
 .rp-show-bills > span[aria-hidden] {display:none}
@@ -173,7 +173,7 @@
 .rp-stock-options button {white-space:normal;height:auto}
 .rp-tabs, .rp-tabs.rp-stock-tabs {
   display:flex;align-items:stretch;justify-content:flex-start;width:fit-content;max-width:100%;min-width:0;
-  height:auto;overflow-x:auto;gap:.2rem;padding:.25rem;background:var(--muted);border-radius:.9rem;scrollbar-width:thin
+  height:auto;flex-wrap:wrap;gap:.2rem;padding:.25rem;background:var(--muted);border-radius:.9rem;scrollbar-width:thin
 }
 .rp-tabs > :is(button,a) {
   display:inline-flex;align-items:center;justify-content:center;gap:.45rem;flex:0 0 auto;
@@ -242,7 +242,7 @@
 .rp-payments[data-report-layout][data-mobile-cards=false] thead th {padding-inline:.55rem}
 .rp-payments[data-report-layout][data-mobile-cards=false] tbody td {padding-inline:.7rem}
 
-.rp-stock-quick {display:flex;gap:.4rem;overflow-x:auto;scrollbar-width:thin;padding:.15rem}
+.rp-stock-quick {display:flex;gap:.4rem;flex-wrap:wrap;padding:.15rem}
 .rp-stock-quick button {
   display:inline-flex;align-items:center;justify-content:center;flex:none;font-size:.82rem;font-weight:550;
   min-height:2.4rem;padding:.45rem .8rem;border-radius:1.25rem;border:1px solid var(--border);background:var(--card)

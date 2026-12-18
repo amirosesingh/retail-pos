@@ -1,3 +1,112 @@
+## 18 December 2026 — Beta review of responsive layouts
+
+The owner requested integration of the latest local changes after checks
+and live Beta verification. This supersedes the preview-only boundary
+for the responsive POS work through 70f8ce82. Preserve existing actions,
+permissions, costs and pricing. Verify the tables, dialogs, inventory
+labels and swipeable cards on phone, tablet and desktop. The separate
+campaign work has its own schema approval. Use 0df1b0b4 as the comparison
+baseline. Revert the layout PR independently if needed. No installer,
+Production, Membership or live data changes are authorized by this batch.
+
+## 18 December 2026 — Compact mobile Inventory rows
+
+Owner follow-up to 19e68b91. Place SKU and barcode in small rounded labels
+below each product name. Align price, unit cost, margin, profit and stock in
+the mobile Inventory row. Keep values, search, selected columns, permissions,
+stock actions and the sliding overview intact. Test long identifiers, sale
+prices, restricted cost access and different window widths in the local demo.
+Preserve the existing desktop layout. No release or database changes.
+
+Local demo verified with synthetic records in Chrome, widths 320, 360,
+390, 500, 640, 768, 1024 and 1440. Checked admin and cost-restricted
+fixtures, long and missing codes, losses, sale prices, individual hidden
+columns, all columns and alternate mobile layouts. Touch emulation passed
+barcode search, selection, product editor opening, other stock sources and
+column tools at 320, 390 and 640. TypeScript, ESLint, git diff checks and
+255 focused tests passed. Live roles, installed devices and database writes
+were outside the local preview. Awaiting owner review. Compare 19e68b91
+for the previous layout with sliding summary cards.
+
+## 18 December 2026 — Restore sliding cards in the local POS preview
+
+Owner correction to 6da2e9d6. Restore the prior single-row, sideways
+card behavior in Inventory, the three Home views and the affected report
+card groups. Limit movement to the card strip. Keep the new table layouts,
+column controls, approval dialogs and existing data access. Verify on phone,
+tablet and desktop with local fixtures before review. No hosted changes.
+
+Verified in the local Chrome demo at 320, 390, 820, 1024 and 1440 px.
+Inventory, Dashboard, All Shops, Business Board, Daily Sales, Stock Report
+and Analytics kept cards in one row. Touch or mouse gestures moved every
+overflowing strip without shifting the page or table. Fixed a gesture
+captured by the vertical Top Selling Items chart. All Shops uses the
+local sample receipts for lifetime totals in this demo. Passed 36 focused
+tests, ESLint and diff checks. Physical devices and live data untested.
+Local review pending. Return to 6da2e9d6 to compare the wrapped layout.
+
+## 18 December 2026 — Fit POS review to the window
+
+Owner follow-up to local UI review `eb18a2f5`. Show the latest demo without
+permanent preview rails. Supersede the previous preference for sideways
+table scrolling. Reflow approval queues, decision dialogs and POS tables to
+the available space. Keep vertical scrolling for long content, accessible
+actions, monetary values, search and existing role restrictions. Separate
+decision controls, original bill and supporting information. Show an
+estimated margin only from matching, authorized branch catalogue costs and
+a supported decision total. Keep all missing and denied cases safe.
+Review locally first. No schema, pricing, approval policy, Membership or
+deployment changes.
+
+Local preview verified on synthetic data in Chrome. Checked 79 default page
+views at nine widths from 320 to 1440 px, including the document, table
+regions and nested horizontal scroll containers. Rechecked all three
+approval lists and dialogs, draft retention between tabs, inventory sort
+and search controls, and stock detail access at five widths. The two-item
+decision fit at 320 × 650 without scrolling. Long records and shorter
+landscape windows retain vertical scrolling with a reachable footer.
+Checked invalid and changed grants, fixed clearance, visible columns,
+cart quantity, receipts, shifts, payments and stock on the local fixture.
+The shared dialog check with a long product name passed at four widths.
+TypeScript and changed-file lint passed. Focused Vitest run passed 2,155
+tests with seven skipped. No live database, hosted end-to-end, physical
+device, or installer verification. The preview hides surrounding navigation
+rails and uses the menu. Return to local checkpoint eb18a2f5 to compare.
+Pending owner preview review before any shared integration.
+
+## 18 December 2026 — Responsive POS tables and approval review
+
+Owner request for the local demo, based on Beta `0df1b0b4`. Replace the
+phone-only Expand table dialog with one inline table across sizes. Keep
+permitted columns, filters, sort, totals, exports and genuine detail actions.
+Check phone, tablet, desktop and intermediate widths for clipping and overlap
+across selling, Inventory, Approvals and the remaining POS screens. Make
+authorized item and bill discount editing clear with a reachable decision
+area. Preserve fixed requests, permission checks and all financial logic.
+Verify sample workflows locally and track remaining device and hosted checks
+separately. No Membership changes, database operations or releases.
+
+Implemented in the local `codex/responsive-pos-tables` worktree. The table
+region scrolls inline. Inventory and reports retain the optional View layouts.
+The register cart reflows within its pane. Receipts, stock counts, staff and
+approval lists keep their columns and direct actions on small screens.
+Review shows the original ticket, limits and editable grants inline.
+
+Local verification used the existing project dependencies on Windows.
+TypeScript with `--noEmit`, ESLint on the changed TypeScript and
+`git diff --check` passed. The targeted Vitest run covered tables, staff,
+permissions, approvals, clearance, receipts, sales, stock, shifts and
+reports with 2,135 passing and seven skipped. Chrome rendered 79 local
+demo routes at 320, 390, 500, 640, 768, 820, 1024, 1280 and 1440 pixels.
+The loopback demo used synthetic services. At five sizes we exercised
+discount validation and decisions, column visibility, mobile cards,
+quantity changes, receipt opening, shift history, counts and payments.
+Also checked search, withdrawal, history, archive tabs and dark mode.
+No live service acceptance or installed app verification was performed.
+Review locally before integration. The original demo remains on port
+14988 and the separate updated demo uses 14989. Roll back by returning
+to the original demo or reverting this isolated UI change.
+
 ## 17 December 2026 — Daily Sales shift dates and Production review
 
 Live Beta verification for #593 and #594 passed on `f63b2dda`. In the

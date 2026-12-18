@@ -471,20 +471,19 @@ function SponsorshipPage() {
                             {record.lines.reduce((sum, line) => sum + line.quantity, 0)} units ·{" "}
                             {money(record.total_value)}
                           </p>
-                          <details>
-                            <summary className="cursor-pointer">
-                              {record.lines.length} product lines
-                            </summary>
-                            <ul>
-                              {record.lines.map((line) => (
-                                <li key={line.product_id}>
-                                  {line.name} · {line.quantity} × {money(line.unit_value)} ·
-                                  Discount {money(line.discount_amount ?? 0)} · Net{" "}
-                                  {money(line.line_value ?? line.quantity * line.unit_value)}
-                                </li>
-                              ))}
-                            </ul>
-                          </details>
+                          <ul
+                            className="mt-1 max-h-36 w-56 max-w-full space-y-1 overflow-y-auto whitespace-normal text-xs text-muted-foreground [overflow-wrap:anywhere]"
+                            aria-label={`${record.lines.length} product lines`}
+                            tabIndex={0}
+                          >
+                            {record.lines.map((line) => (
+                              <li key={line.product_id}>
+                                {line.name} · {line.quantity} × {money(line.unit_value)} ·
+                                Discount {money(line.discount_amount ?? 0)} · Net{" "}
+                                {money(line.line_value ?? line.quantity * line.unit_value)}
+                              </li>
+                            ))}
+                          </ul>
                         </TableCell>
                         <TableCell className="p-3">
                           {money(

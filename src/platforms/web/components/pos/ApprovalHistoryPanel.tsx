@@ -102,10 +102,7 @@ function HistoryDetails({ row, action, branch }: { row: Row; action: string; bra
               {decision.note}
             </p>
           )}
-          <details>
-            <summary>Audit details</summary>
-            <p className="mt-2 text-xs">Approval log ID · {row.id}</p>
-          </details>
+          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Approval log ID · {row.id}</p>
         </div>
         <footer>
           <DialogClose asChild>

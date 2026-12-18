@@ -150,11 +150,6 @@
 .review-dialog footer > button {
   min-width: 6.75rem;
 }
-.review-dialog summary {
-  color: var(--primary);
-  cursor: pointer;
-  font-size: 0.875rem;
-}
 .review-dialog :is(input, textarea) {
   border-radius: 0.625rem;
 }
@@ -186,31 +181,183 @@
   }
 }
 
+/* Keep request, reviewer, change and timing together within the available pane. */
 @container (max-width: 51rem) {
   .approval-row {
-    padding-inline: 0.875rem 0;
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) 6.45rem;
+    min-width: 0;
+    padding: 0.85rem;
+    gap: 0.35rem 0.8rem;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "request staff change" "request date action";
   }
-  .approval-action {
+  .approval-row.approval-head { display: none; }
+  .approval-row > :first-child { grid-area: request; }
+  .approval-row > :nth-child(2) { grid-area: staff; }
+  .approval-row > :nth-child(3) { grid-area: change; text-align: right; }
+  .approval-row > :nth-child(4) { grid-area: date; }
+  .approval-row .approval-action { grid-area: action; justify-self: end; }
+  .approval-action > button { min-height: 2.75rem; }
+  .approval-row > div:first-child > span:has(> svg) { display: none; }
+  .approval-row .line-clamp-2 { display: block; overflow: visible; }
+  .approval-row .sr-only { position: static; clip-path: none; width: auto; height: auto; margin: 0; }
+}
+@container (max-width: 38rem) {
+  .approval-row {
+    grid-template-columns: minmax(0, 1.5fr) minmax(6.25rem, 1fr);
+    grid-template-areas: "request change" "staff staff" "date action";
+    align-items: start;
+  }
+  .approval-row > :nth-child(2), .approval-row > :nth-child(4) {
     display: flex;
-    align-items: center;
-    align-self: stretch;
-    position: sticky;
-    right: 0;
-    margin-block: -0.875rem;
-    padding-inline: 0.4rem;
-    background: var(--card);
-    border-left: 1px solid var(--border);
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.45rem;
+    font-size: 0.78rem;
   }
-  .approval-head .approval-action {
-    margin-block: -0.2rem;
-    background: inherit;
+  .approval-row > :nth-child(4) { align-self: center; }
+  .approval-row > :nth-child(4) p { margin: 0; }
+  .approval-row > :nth-child(3) { font-size: 0.9rem; }
+  .approval-action > button { padding-inline: 0.6rem; gap: 0.25rem; }
+  .approval-tabs { gap: 0.6rem; }
+  .approval-tabs > button { gap: 0.2rem; }
+}
+.review-dialog .review-sections {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 0.65rem;
+}
+.review-dialog .review-tabs {
+  display: flex;
+  margin-inline: 1.45rem;
+  height: auto;
+  padding: 3px;
+  border-radius: 0.8rem;
+  flex-shrink: 0;
+}
+.review-dialog .review-tabs button {
+  flex: 1;
+  white-space: normal;
+  min-width: 0;
+  min-height: 2.35rem;
+  padding: 0.3rem;
+  font-size: 0.82rem;
+  border-radius: 0.65rem;
+}
+.review-dialog .review-body {
+  margin: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  padding-bottom: 0.8rem;
+}
+.review-sections .review-body > * + * { margin-top: 0.65rem; }
+.review-dialog .review-body > * { min-width: 0; }
+.review-dialog .review-heading p { display: block; overflow-wrap: anywhere; }
+.review-dialog .approval-margin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.approval-margin small { display: block; color: var(--muted-foreground); }
+.discount-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: color-mix(in srgb, var(--primary) 5%, var(--card));
+  border-radius: 0.85rem;
+  gap: 0.15rem 0.65rem;
+  padding: 0.65rem 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.discount-summary dt { font-size: 0.75rem; color: var(--muted-foreground); }
+.discount-summary dd { font-size: 1rem; font-weight: 650; }
+.discount-summary > div:nth-child(n + 3) {
+  border-top: 1px solid var(--border);
+  padding-top: 0.3rem;
+  margin-top: 0.25rem;
+}
+.discount-summary > div:nth-child(even) { text-align: right; }
+@media (max-width: 639px) {
+  .review-dialog .review-tabs { margin-inline: 1rem; }
+  .review-dialog .review-heading { padding-top: 0.8rem; }
+  .review-dialog .review-heading p { font-size: 0.78rem; }
+  .review-dialog .review-status { gap: 0.25rem 0.55rem; }
+  .review-dialog .review-body { padding-block: 0 0.6rem; }
+  .review-dialog .review-body > * + * { margin-top: 0.5rem; }
+  .review-dialog footer { padding-block: 0.55rem; }
+}
+@container (max-width: 32rem) {
+  .review-items { table-layout: fixed; }
+  .review-items :is(th, td) { padding: 0.45rem 0.15rem; overflow-wrap: anywhere; }
+  .review-items th:first-child { width: 32%; }
+  .review-items th:nth-child(2) { width: 10%; }
+}
+.discount-editor {
+  container-type: inline-size;
+}
+.discount-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.25rem 6.5rem 5.5rem;
+  align-items: center;
+  padding: 0.65rem 0.75rem;
+  gap: 0.5rem;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.discount-grid > * { min-width: 0; }
+.discount-grid .discount-item { text-align: left; }
+.discount-grid input { appearance: textfield; }
+.discount-grid input::-webkit-inner-spin-button,
+.discount-grid input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+@container (max-width: 30rem) {
+  .discount-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(5rem, 1.25fr) minmax(0, 1fr);
+    padding-inline: 0.5rem;
+    gap: 0.5rem 0.3rem;
   }
-  .approval-action > button {
-    padding-inline: 0.4rem;
-    gap: 0.25rem;
+  .discount-grid > span.discount-item { display: none; }
+  .discount-grid label.discount-item {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.5rem;
   }
-  .approval-scroll {
-    scroll-padding-inline-end: 6.45rem;
+}
+.review-dialog .review-body { scroll-padding-block: 1rem; }
+.review-dialog footer > button {
+  min-height: 2.75rem;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 32rem) {
+  .review-dialog .review-heading {
+    padding-block: 0.55rem;
+    max-height: 27dvh;
+    overflow: auto;
   }
+  .review-dialog footer { padding-block: 0.5rem; }
+}
+
+@media (max-height: 735px) and (max-width: 639px) {
+  .review-dialog .review-heading { padding-block: 0.5rem 0.35rem; }
+  .review-dialog .review-tabs { margin-block: 0 0.35rem; }
+  .review-dialog .review-body > * + * { margin-top: 0.35rem; }
+  .review-dialog .discount-editor > * { margin-block: 0 0.25rem; }
+  .review-dialog .discount-grid { padding-block: 0.25rem; row-gap: 0.15rem; }
+  .review-dialog .discount-summary { padding-block: 0.35rem; }
+  .review-dialog .discount-summary > div:nth-child(n+3) { padding-top: 0.15rem; margin-top: 0; }
+  .review-dialog .review-body { padding-bottom: 0.3rem; }
+  .review-dialog footer { padding-block: 0.35rem; }
+}
+
+
+@container (max-width: 38rem) {
+  .approval-scroll { max-height: none; overflow: visible; }
 }
