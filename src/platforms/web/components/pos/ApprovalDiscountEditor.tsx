@@ -17,19 +17,12 @@ export function ApprovalDiscountEditor({
   preview: ReturnType<typeof previewDecision>;
   onChange: (index: number, value: string) => void;
 }) {
-  const grid =
-    "grid min-w-[30rem] grid-cols-[minmax(0,1fr)_5rem_6.25rem_6rem] items-center gap-2 px-3 py-2.5 text-right";
   return (
-    <section className="space-y-3 text-sm" aria-label="Discounts on this bill">
-      <div
-        className="overflow-x-auto rounded-xl border tabular-nums"
-        role="region"
-        aria-label="Requested discounts"
-        tabIndex={0}
-      >
-        <div className={grid + " bg-primary/5 text-xs text-muted-foreground"}>
-          <span className="text-left">Bill</span>
-          <span>Asked</span>
+    <section className="discount-editor space-y-3 text-sm" aria-label="Discounts on this bill">
+      <div className="rounded-xl border tabular-nums" role="group" aria-label="Requested discounts">
+        <div className="discount-grid bg-primary/5 text-xs text-muted-foreground">
+          <span className="discount-item">Item or bill</span>
+          <span>Requested</span>
           <span>Grant</span>
           <span>Net</span>
         </div>
@@ -37,12 +30,17 @@ export function ApprovalDiscountEditor({
           const bill = entry.index < 0;
           const grant = preview?.grants[i];
           const label = bill ? "Extra bill discount" : entry.name || "Item discount";
+          const fieldId = `discount-${id}-${entry.index}`;
+          const value = draft[entry.index] ?? String(entry.value);
+          const invalid = !value.trim() || !Number.isFinite(Number(value)) ||
+            Number(value) < 0 || Number(value) > entry.value;
           return (
-            <div className={grid + " border-t"} key={entry.index}>
+            <div className="discount-grid border-t" key={entry.index}>
               <label
-                className="min-w-0 text-left font-semibold"
-                htmlFor={`discount-${id}-${entry.index}`}
+                className="discount-item font-semibold"
+                htmlFor={fieldId}
               >
+                <span className="sr-only">Grant {entry.type === "percent" ? "percentage" : "amount"} for </span>
                 {label}
                 <span className="block text-xs font-normal text-muted-foreground">
                   {bill ? "After item discounts" : entry.qty + " × " + formatMoney(entry.price)}
@@ -61,14 +59,18 @@ export function ApprovalDiscountEditor({
               </div>
               <div className="flex items-center justify-end gap-1 text-primary">
                 <Input
-                  id={`discount-${id}-${entry.index}`}
-                  className="h-10 min-w-0 border-primary text-right"
+                  id={fieldId}
+                  className="h-11 min-w-0 border-primary px-2 text-right text-base"
+                  inputMode="decimal"
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={invalid ? `${fieldId}-error` : undefined}
+                  onFocus={(event) => event.currentTarget.select()}
                   type="number"
                   min="0"
                   max={entry.value}
                   step="0.01"
                   required
-                  value={draft[entry.index] ?? String(entry.value)}
+                  value={value}
                   onChange={(e) => onChange(entry.index, e.target.value)}
                 />
                 {entry.type === "percent" && "%"}
@@ -85,31 +87,26 @@ export function ApprovalDiscountEditor({
                   </span>
                 )}
               </div>
+              {invalid && <p className="col-span-full text-left text-xs text-destructive" id={`${fieldId}-error`}>
+                Enter 0 to {entry.type === "percent" ? entry.value + "%" : formatMoney(entry.value)}.
+              </p>}
             </div>
           );
         })}
       </div>
       <p className="text-xs text-muted-foreground">
-        Grant up to the requested value. Enter 0 to decline a discount.
+        Enter 0 to decline a discount.
       </p>
       {preview ? (
-        <dl className="grid grid-cols-[1fr_auto] gap-y-2 rounded-xl bg-primary/5 p-4 text-sm [&_dd]:text-right [&_dd]:font-semibold [&_dt]:text-muted-foreground">
-          {preview.totals && (
-            <>
-              <dt>Original bill</dt>
-              <dd>{formatMoney(preview.totals.gross)}</dd>
-              <dt>Discounts</dt>
-              <dd>{formatMoney(preview.totals.saving)}</dd>
-            </>
-          )}
-          <dt>Highest combined discount</dt>
-          <dd>{preview.highest.toFixed(2)}%</dd>
-          {preview.totals && (
-            <>
-              <dt className="border-t pt-2 text-base">Customer pays</dt>
-              <dd className="border-t pt-2 text-base">{formatMoney(preview.totals.total)}</dd>
-            </>
-          )}
+        <dl className="discount-summary">
+          {preview.totals && <>
+            <div><dt>Original bill</dt><dd>{formatMoney(preview.totals.gross)}</dd></div>
+            <div><dt>Discounts</dt><dd>{formatMoney(preview.totals.saving)}</dd></div>
+          </>}
+          <div><dt>Max. combined</dt><dd>{preview.highest.toFixed(2)}%</dd></div>
+          {preview.totals && <div>
+            <dt>Customer pays</dt><dd className="text-primary">{formatMoney(preview.totals.total)}</dd>
+          </div>}
         </dl>
       ) : (
         <p role="alert" className="text-destructive">

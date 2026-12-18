@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ApprovalDiscountEditor } from "@/platforms/web/components/pos/ApprovalDiscountEditor";
 import { describe, expect, it } from "vitest";
 import { previewDecision } from "../approval-decision-preview";
 import type { TicketDiscount } from "../authorization";
@@ -97,5 +100,36 @@ describe("Approval decision display", () => {
       },
     );
     expect(result?.totals).toEqual({ gross: 80, saving: 17, total: 63 });
+  });
+});
+
+describe("responsive approval controls", () => {
+  const render = (draft: Record<number, string>) => renderToStaticMarkup(
+    createElement(ApprovalDiscountEditor, {
+      id: "review",
+      entries,
+      draft,
+      preview: previewDecision(entries, draft, ticket),
+      onChange: () => {},
+    }),
+  );
+
+  it("shows grants for each item and the bill with their own decimal input and limit", () => {
+    const html = render({ 0: "10.25", 1: "0" });
+    expect(html.match(/inputMode="decimal"/gi)).toHaveLength(3);
+    for (const entry of entries) {
+      expect(html).toContain(`for="discount-review-${entry.index}"`);
+      expect(html).toContain(`max="${entry.value}"`);
+    }
+    expect(html).toContain('value="10.25"');
+    expect(html).toContain("Customer pays");
+    expect(html).not.toContain('aria-invalid="true"');
+  });
+
+  it("identifies the invalid grant and withholds an unsupported total", () => {
+    const html = render({ 1: "16" });
+    expect(html).toContain('aria-describedby="discount-review-1-error"');
+    expect(html).toContain('id="discount-review-1-error"');
+    expect(html).not.toContain("Customer pays");
   });
 });

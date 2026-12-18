@@ -281,7 +281,7 @@ function AnalyticsBoard() {
                   Units
                 </Button>
               </div>}>
-            <div className="trading-chart-scroll h-full overflow-y-auto overscroll-contain" tabIndex={0} aria-label="Top selling items chart">
+            <div className="trading-chart-scroll h-full overflow-y-auto overscroll-y-contain" tabIndex={0} aria-label="Top selling items chart">
             <ResponsiveContainer
               width="100%"
               height={Math.max(240, graphs.topItems.length * 36)}
