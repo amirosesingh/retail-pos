@@ -10,7 +10,7 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 vi.mock("../privileged-caller.server", () => ({ requireCallerScope: deps.caller }));
 vi.mock("@/core/api/pos-relay.server", () => ({ serviceRest: deps.rest }));
-import { lookupClearanceItems, saveClearance } from "../clearance.functions";
+import { checkClearanceDevices, lookupClearanceItems, saveClearance } from "../clearance.functions";
 const id = "10000000-0000-4000-8000-000000000001";
 const branch = { scope: "BRANCH" as const, scopeId: "A" };
 const input = {
@@ -89,4 +89,96 @@ it("uses the manager's authorized location for catalogue lookup and rejects inco
   });
   deps.rest.mockResolvedValueOnce(Response.json([]));
   await expect(lookupClearanceItems(req)).rejects.toThrow();
+});
+
+it("restricts version details to authorized fleet managers and rejects client overrides", async () => {
+  const report = {
+    checkedAt: new Date().toISOString(),
+    total: 1,
+    sellers: 1,
+    pricing: "ready",
+    perItem: "ready",
+    large: "ready",
+    devices: [
+      {
+        name: "T1",
+        location: "A",
+        platform: "pc",
+        selling: true,
+        version: "1.4.95",
+        lastSeen: null,
+        issue: "ready",
+        token: "secret",
+      },
+    ],
+  };
+  const check = (view: "settings" | "marketing") =>
+    checkClearanceDevices({ data: { view, target: branch } });
+  deps.rest.mockResolvedValue({ ok: true, json: async () => report });
+  deps.caller.mockResolvedValueOnce({ ...clerk, kind: "terminal" });
+  await expect(check("settings")).rejects.toThrow(/Sign in/);
+  deps.caller.mockRejectedValueOnce(new Error("Revoked"));
+  await expect(check("marketing")).rejects.toThrow(/Revoked/);
+  expect(() =>
+    checkClearanceDevices({
+      data: { view: "marketing", target: branch, p_details: true } as never,
+    }),
+  ).toThrow();
+  expect(deps.rest).not.toHaveBeenCalled();
+  expect((await check("settings")).devices).toEqual([]);
+  expect(deps.caller).toHaveBeenLastCalledWith(expect.anything(), {
+    permission: "can_manage_terminals",
+  });
+  const owner = { ...clerk, isSupervisor: true, storeId: null };
+  deps.caller.mockResolvedValue(owner);
+  expect((await check("marketing")).devices).toEqual([]);
+  expect(deps.caller).toHaveBeenLastCalledWith(expect.anything(), {
+    permission: "can_manage_promotions",
+  });
+  expect(JSON.parse(deps.rest.mock.calls.at(-1)![1].body)).toEqual({ p_details: false });
+  const details = await check("settings");
+  expect(details.devices[0].name).toBe("T1");
+  expect(details.devices[0]).not.toHaveProperty("token");
+  expect(JSON.parse(deps.rest.mock.calls.at(-1)![1].body)).toEqual({ p_details: true });
+  deps.caller.mockResolvedValueOnce({ ...owner, terminalId: "till", storeId: "A" });
+  expect((await check("settings")).devices).toEqual([]);
+  const management = { ...owner, terminalId: "office", managementDevice: true };
+  deps.caller.mockResolvedValueOnce(management);
+  expect((await check("settings")).devices).toEqual([]);
+  deps.caller.mockResolvedValueOnce(management);
+  await expect(check("marketing")).rejects.toThrow(/assigned branch/);
+  deps.caller.mockResolvedValueOnce({ ...clerk, storeId: null });
+  await expect(check("settings")).rejects.toThrow(/assigned branch/);
+  deps.rest.mockResolvedValue({ ok: false });
+  await expect(check("settings")).rejects.toThrow(/unavailable/);
+});
+
+vi.mock("../pos-caller-auth", () => ({
+  getPosCallerAuth: async () => ({ sessionToken: "staff" }),
+}));
+vi.mock("../hosted-function-client", () => ({
+  hostedFunction: (_name: string, direct: unknown) => direct,
+}));
+it("rechecks selected-item support on each write and fails closed on an incompatible, missing or failed report", async () => {
+  const { requireItemSaleClientsReady } = await import("../clearance-client");
+  let pricing = "ready";
+  deps.rest.mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      checkedAt: new Date().toISOString(),
+      pricing,
+      total: 1,
+      sellers: 1,
+      perItem: "unverified",
+      large: "unverified",
+      devices: [],
+    }),
+  });
+  await requireItemSaleClientsReady("A");
+  for (pricing of ["update", "unverified"]) {
+    await expect(requireItemSaleClientsReady("A")).rejects.toThrow(/Check selling devices/);
+  }
+  deps.rest.mockResolvedValueOnce({ ok: false });
+  await expect(requireItemSaleClientsReady("A")).rejects.toThrow(/unavailable/);
+  expect(deps.rest).toHaveBeenCalledTimes(4);
 });

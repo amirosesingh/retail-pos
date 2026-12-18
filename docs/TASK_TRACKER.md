@@ -15,6 +15,80 @@ and Stock Report. Verify an open shift, a closed shift, an unlinked bill
 and restricted access. Recheck deployed Beta, then the updated #595.
 No shift edits, database changes or release are authorized here.
 
+## 18 December 2026 — Beta review of campaign checks
+
+The owner requested a Beta PR, live checks and integration after checks
+pass. This supersedes the preview-only boundary for the campaign work
+through c9f3947b. Retain web authorization, terminal binding and offline
+compatibility. Keep the separate Coupons page. Verify the deployed
+workflows with live Beta records. The migration requires exact-file
+approval and a verified isolated target. Do not activate offers or edit
+receipts. Compare with 0df1b0b4. A rollback must coordinate the last
+campaign writer and its matching application. Keep business rows intact.
+No Production or installer release is included.
+
+## 18 December 2026 — Browser access and offline campaign compatibility
+
+Follow-up to dbc9c5ba. Use signed-in staff permissions and authorized
+branch access for web campaign management without browser registration.
+Keep the last verified version for the current Windows or mobile registration
+when offline. Supersede the 15-minute compatibility cutoff and allow
+web-only stores after a successful check. Keep missing or invalid evidence,
+old versions, revocations and genuine service failures distinct. Test
+authorization, browser-only saves, mixed devices, disconnections and retry
+in the local demo and disposable database. Remove the Coupon campaigns
+shortcut only from Promotions & discounts. Keep the independent page.
+Local scope only. No live upgrade, activation or deployment.
+
+Verified locally against dbc9c5ba with 468 focused tests, 13 startup tests,
+TypeScript, ESLint and a 79-page demo build. Disposable PostgreSQL covered
+empty and filtered registries, rollback, pricing limits, list capacity,
+offline devices after 45 days, changed claims, obsolete versions and
+revocations. Web service tests used synthetic identities and the real staff
+permission and branch checks. Browser tests used synthetic data at widths
+320, 390, 820 and 1440. Verified branch controls, blocked access, saves,
+pause and reactivation, automatic refresh and failure recovery. Verified the
+separate Coupons page remains available. Demo saves are in memory only.
+
+Awaiting owner review. The revised, unapplied file
+20261218041000_clearance_device_compatibility.sql requires exact-file
+approval before a hosted rollout. Live accounts, device check-ins, installed
+checkout and synchronization still require Beta verification. Compatibility
+uses all applicable registrations and cannot attest to an offline upgrade
+or downgrade until the device checks in again.
+
+## 18 December 2026 — Automatic campaign device checks
+
+Owner request following 70f8ce82. Replace manual device confirmation in
+Marketing with automatic compatibility based on registered terminals.
+Show current status, device issues and refresh in Settings. Marketing
+should only warn about confirmed, relevant incompatibility. Distinguish
+unknown, loading and unavailable checks, protect private device information
+and preserve the ability to pause a campaign. Verify fixed, up-to,
+per-item, selected-item and large saves, including old devices and absent
+reports. Exercise the local demo with compatible and incompatible devices.
+Prepare any required schema changes locally, with disposable tests only.
+No database rollout, offer activation or publication authorized.
+
+Local preview verified in Chrome with synthetic records at widths 320, 390,
+820 and 1440. Covered current, outdated, partially supported, offline,
+missing-version and empty registrations and service errors. Checked automatic
+refresh, recovery without automatic activation, relevant warnings and the
+Settings link. The local check uses registered terminals across all locations
+and the existing 15-minute offline cutoff. Unknown and prerelease builds
+remain unverified. Stable 1.4 releases need patch 90 for pricing, 91 for
+per-item limits and 94 on all devices for lists above 1,000. New campaigns
+start paused. Existing offers are never automatically changed.
+
+Disposable PostgreSQL exercised the new reader and writer, access control,
+snapshot preservation, transaction rollback, retry and pausing a large list.
+TypeScript, ESLint, 296 focused tests and 13 startup tests passed.
+Awaiting owner review. The file 20261218041000_clearance_device_compatibility.sql
+requires separate exact-file approval before any hosted application. Verify
+real check-ins, role boundaries and campaign saves on isolated Beta before
+promotion. A version check alone cannot certify checkout on installed devices.
+Local rollback baseline is 70f8ce82. No live settings or records changed.
+
 ## 17 December 2026 — Bills without item detail
 
 The owner authorized a separate Beta PR for the difference between Retail

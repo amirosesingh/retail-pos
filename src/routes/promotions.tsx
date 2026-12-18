@@ -4,11 +4,11 @@ import { ClearanceCampaigns } from "@/components/ClearanceCampaigns";
 import { useMembershipTiers } from "@/lib/membership-tiers";
 import { CampaignListRow, campaignState, campaignSchedule } from "@/components/CampaignListRow";
 import { usePromotionRuleFields } from "@/components/PromotionRuleFields";
-import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { keepExistingMarketingOption, marketingSelectionError } from "@/lib/marketing-catalogue";
-import { Crown, Gift, Percent, TicketPercent, Sparkles, Trash2, Trophy } from "lucide-react";
+import { Crown, Gift, Percent, Sparkles, Trash2, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import { notifyError } from "@/lib/notify";
 import { ThemedSelect } from "@/platforms/web/components/pos/ThemedSelect";
@@ -21,10 +21,11 @@ import { Switch } from "@/components/ui/switch";
 import "@/components/marketing-campaign.css";
 import { PromotionGiftEditor } from "@/components/PromotionGiftEditor";
 import type { ClearanceEdit } from "@/lib/clearance-campaign";
-import { useVisibility } from "@/lib/ui-visibility";
 import { money, usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
-import { ITEM_SALE_CLIENTS_READY, setPublicFlag, usePublicFlags } from "@/lib/public-flags";
+import { CampaignDeviceNotice } from "@/components/CampaignDeviceNotice";
+import { campaignSupport, type DeviceFeature } from "@/lib/clearance-devices";
+import { useClearanceDevices } from "@/lib/use-clearance-devices";
 import { isLive } from "@/lib/pos-promotions";
 import type { DiscountType, MemberTier, PromoType, Promotion } from "@/core/types/pos-types";
 
@@ -90,7 +91,6 @@ const shortcuts = [
 ] as const;
 
 function Promotions() {
-  const { visibleRoute } = useVisibility();
   const [clearance, setClearance] = useState<ClearanceEdit | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const tiers = useMembershipTiers();
@@ -99,9 +99,8 @@ function Promotions() {
   ];
   const { state, currentStore, saveItemSales, upsertPromotion, removePromotion, togglePromotion } =
     usePos();
-  const { can, isAdmin, canSwitchStores, terminalStoreId, user } = useAuth();
-  const { flags, ready: flagsReady } = usePublicFlags();
-  const [confirmingDevices, setConfirmingDevices] = useState(false);
+  const { can, canSwitchStores, terminalStoreId, user } = useAuth();
+  const devices = useClearanceDevices("marketing", clearance?.target);
   const [draft, setDraft] = useState<Promotion | null>(null);
   const editorId = clearance?.id ?? draft?.id;
   const fields = usePromotionRuleFields();
@@ -169,6 +168,17 @@ function Promotions() {
   );
   const allRules = [...rules, ...campaigns];
   const now = useCampaignTime(state.promotions, { includeRuleDates: true });
+  let update: DeviceFeature | null = null;
+  for (const rule of allRules) {
+    const c = rule.saleCampaign;
+    if (!c && rule.type !== "item_sale") continue;
+    const issue = campaignSupport(devices.report, c?.mode, c?.productIds.length).update;
+    // Even a paused offer can be past its end date.
+    if (issue && campaignState({ ...rule, active: true }, now) !== "Ended") {
+      update = issue;
+      break;
+    }
+  }
 
   const deleteRule = async (rule: Promotion) => {
     if (savingRef.current || !window.confirm("Delete promotion “" + rule.name + "”?")) return;
@@ -274,18 +284,12 @@ function Promotions() {
                 configured
               </p>}
             </div>
-            {visibleRoute("/coupons") && (
-              <Button asChild variant="outline">
-                <Link to="/coupons">
-                  <TicketPercent className="size-4" />
-                  Coupon campaigns
-                </Link>
-              </Button>
-            )}
           </header>
         )}
+        {!editorId && update && <CampaignDeviceNotice devices={devices} feature={update} />}
         {!draft && (
           <ClearanceCampaigns
+            devices={devices}
             rules={campaigns}
             now={now}
             draft={clearance}
@@ -353,6 +357,7 @@ function Promotions() {
               <CampaignListRow
                 key={p.id}
                 rule={p}
+                canEnable={p.type !== "item_sale" || campaignSupport(devices.report).canEnable}
                 now={now}
                 busy={saving || updating}
                 details={[fields.type && typeLabel[p.type], fields.configuration && summary(p)]
@@ -452,38 +457,7 @@ function Promotions() {
 
               {draft.type === "item_sale" && (
                 <fieldset disabled={saving} className="col-span-2 space-y-3">
-                  {!flags.itemSaleClientsReady && (
-                    <div className="rounded-lg border p-3 text-sm">
-                      <p>
-                        Before the first selected-item sale, update every web, Windows and mobile
-                        selling device, including offline tills. Older versions charge the regular
-                        price and may fail to display Marketing.
-                      </p>
-                      {isAdmin ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="mt-2"
-                          disabled={!flagsReady || confirmingDevices}
-                          onClick={async () => {
-                            setConfirmingDevices(true);
-                            try {
-                              await setPublicFlag(ITEM_SALE_CLIENTS_READY, true);
-                              toast.success("Device compatibility confirmed");
-                            } catch (error) {
-                              notifyError(error, "Confirming device compatibility");
-                            } finally {
-                              setConfirmingDevices(false);
-                            }
-                          }}
-                        >
-                          I confirm all selling devices support selected-item sales
-                        </Button>
-                      ) : (
-                        <p className="mt-2">An administrator can confirm the devices here.</p>
-                      )}
-                    </div>
-                  )}
+                  <CampaignDeviceNotice devices={devices} feature="pricing" action="save" />
                   <label className="block text-sm">
                     Percent off
                     <Input
@@ -714,7 +688,7 @@ function Promotions() {
                 Cancel
               </Button>
               <Button
-                disabled={saving || (draft?.type === "item_sale" && !flags.itemSaleClientsReady)}
+                disabled={saving || (draft?.type === "item_sale" && !campaignSupport(devices.report).canEnable)}
                 onClick={async () => {
                   if (!draft || savingRef.current) return;
                   if (!draft.name.trim()) {
