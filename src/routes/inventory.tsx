@@ -8,6 +8,7 @@ import { useDebounced } from "@/hooks/use-debounced";
 
 import {
   Archive,
+  Barcode,
   MoreHorizontal, Download, FileDown, PanelTopClose, PanelTopOpen, X, CheckCheck, Boxes, ListChecks, Calculator, Copy, FileUp,
   ArrowLeftRight,
   Combine,
@@ -1345,7 +1346,7 @@ function InventoryPage() {
                 const sellingPrice = offer && !upToOffer(offer) ? itemSalePrice(p.price, offer.value!) : p.price;
                 const margin = inventoryUnitMargin(p, state.settings.integrations.totalUnitCost, sellingPrice);
                 const profit = showMoney ? unitProfit(p, sellingPrice, state.settings.integrations.totalUnitCost) : null;
-                return <TableRow key={p.id}>
+                return <TableRow key={p.id} className="inventory-product-row">
                   <TableCell className="inventory-selection">
                     {canSelect&&<Checkbox
                       checked={selectedSet.has(p.id)}
@@ -1368,21 +1369,28 @@ function InventoryPage() {
                       </button>
                     </div>
                   </TableCell>
-                  <TableCell className="numeric text-xs">{p.sku}</TableCell>
-                  <TableCell className="numeric text-xs">{p.barcode}</TableCell>
+                  <TableCell className="inventory-code inventory-sku numeric text-xs"><span>{p.sku || "—"}</span></TableCell>
+                  <TableCell className="inventory-code inventory-barcode numeric text-xs">
+                    <Barcode className="hidden size-4 shrink-0" aria-label="Barcode" role="img" />
+                    <span>{p.barcode || "—"}</span>
+                  </TableCell>
                   <TableCell className="inventory-extra text-muted-foreground">{p.category}</TableCell>
                   <TableCell className="inventory-extra text-muted-foreground">{p.subCategory || "—"}</TableCell>
                   {showMoney && (
-                    <TableCell className="inventory-extra numeric text-right">{Number.isFinite(p.cost) ? money(p.cost) : "—"}{needsCostReview(p.cost) && <span className="ml-1 text-xs text-warning" title="Cost is missing, zero or invalid. Zero may be intentional.">Review</span>}</TableCell>
+                    <TableCell className="inventory-extra inventory-purchase inventory-amount numeric text-right">{Number.isFinite(p.cost) ? money(p.cost) : "—"}{needsCostReview(p.cost) && <span className="ml-1 text-xs text-warning" title="Cost is missing, zero or invalid. Zero may be intentional.">Review</span>}</TableCell>
                   )}
-                  {showMoney && <TableCell className="numeric text-right">
+                  {showMoney && <TableCell className="inventory-amount inventory-unit-cost numeric text-right">
                     {totalUnitCost(p.cost, p.id, state.settings.integrations.totalUnitCost) === null ? "—" : money(totalUnitCost(p.cost, p.id, state.settings.integrations.totalUnitCost)!)}
                     <span className="block text-[10px] text-muted-foreground">{state.settings.integrations.totalUnitCost?.overrides?.[p.id] ? "Custom" : "Default"}</span>
                   </TableCell>}
-                  <TableCell className="numeric text-right">
+                  <TableCell className="inventory-amount inventory-price numeric text-right">
                     {offer && upToOffer(offer) && <strong>{money(sellingPrice)}</strong>}
                     {offer ? <div className="max-w-48 whitespace-normal [overflow-wrap:anywhere]">
-                      <span className="font-medium text-primary">{upToOffer(offer) ? `Up to ${offer.value}% off` : `On sale · ${money(sellingPrice)}`}</span>
+                      <span className="font-medium text-primary">
+                        {upToOffer(offer) ? `Up to ${offer.value}% off` : (
+                          <><span className="inventory-sale-label">On sale<span> · </span></span>{money(sellingPrice)}</>
+                        )}
+                      </span>
                       <span className="block font-sans text-xs text-muted-foreground">
                         {offer.name}{!upToOffer(offer) && ` · ${offer.value}% off ${money(p.price)}`}
                         {offer.saleCampaign?.endsAt && ` · ends ${posCampaignDate(offer.saleCampaign.endsAt)}`}
@@ -1390,15 +1398,15 @@ function InventoryPage() {
                     </div> : money(p.price)}
                   </TableCell>
                   {showMoney && (
-                    <TableCell className="numeric text-right text-foreground">
+                    <TableCell className="inventory-amount numeric text-right text-foreground" data-loss={margin !== null && margin < 0}>
                       {margin === null ? "—" : `${Math.round(margin)}%`}
                     </TableCell>
                   )}
-                  {showMoney && <TableCell className="numeric text-right">
+                  {showMoney && <TableCell className="inventory-amount numeric text-right" data-loss={profit !== null && profit < 0}>
                     {profit === null ? "—" : money(profit)}
                   </TableCell>}
                   {canEcom && (
-                    <TableCell className="inventory-extra text-center">
+                    <TableCell className="inventory-extra inventory-web text-center">
                       <Switch
                         checked={!!p.ecomVisible}
                         onCheckedChange={async (v) => {
@@ -1415,7 +1423,7 @@ function InventoryPage() {
                       />
                     </TableCell>
                   )}
-                  <TableCell>
+                  <TableCell className="inventory-stock">
                     <div className="flex items-center justify-center gap-1">
                       <Badge
                         variant="outline"
@@ -1429,7 +1437,7 @@ function InventoryPage() {
                       </Badge>
                     </div>
                   </TableCell>
-                  <TableCell className="text-center">
+                  <TableCell className="inventory-sources text-center">
                     <OtherSourcesPopover
                       product={p}
                       stores={stockStores.filter(store => catalogueVisible(p, store.id))}

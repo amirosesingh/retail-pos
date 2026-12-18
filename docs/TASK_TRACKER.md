@@ -1,3 +1,22 @@
+## 18 December 2026 — Compact mobile Inventory rows
+
+Owner follow-up to 19e68b91. Place SKU and barcode in small rounded labels
+below each product name. Align price, unit cost, margin, profit and stock in
+the mobile Inventory row. Keep values, search, selected columns, permissions,
+stock actions and the sliding overview intact. Test long identifiers, sale
+prices, restricted cost access and different window widths in the local demo.
+Preserve the existing desktop layout. No release or database changes.
+
+Local demo verified with synthetic records in Chrome, widths 320, 360,
+390, 500, 640, 768, 1024 and 1440. Checked admin and cost-restricted
+fixtures, long and missing codes, losses, sale prices, individual hidden
+columns, all columns and alternate mobile layouts. Touch emulation passed
+barcode search, selection, product editor opening, other stock sources and
+column tools at 320, 390 and 640. TypeScript, ESLint, git diff checks and
+255 focused tests passed. Live roles, installed devices and database writes
+were outside the local preview. Awaiting owner review. Compare 19e68b91
+for the previous layout with sliding summary cards.
+
 ## 18 December 2026 — Restore sliding cards in the local POS preview
 
 Owner correction to 6da2e9d6. Restore the prior single-row, sideways

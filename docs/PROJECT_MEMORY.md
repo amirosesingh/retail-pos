@@ -1,3 +1,9 @@
+## 18 December 2026 — Mobile Inventory
+
+Use compact, rounded identifier labels under the product name, then a
+small aligned table of the visible financial and stock values. Respect
+each operator's column choices and access. Keep summary cards swipeable.
+
 ## 18 December 2026 — Card and table layout
 
 Preserve horizontal swiping for sets of cards, including the Inventory

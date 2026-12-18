@@ -514,3 +514,147 @@
     background: var(--muted);
   }
 }
+
+/* Keep the real cells so View and staff column restrictions also govern
+   the phone layout. Each pair can wrap without widening the table. */
+@container (max-width: 40rem) {
+  .inventory-results :is(.responsive-table-region[data-reflow] > .inventory-products, .inventory-products[data-mobile-cards="true"]) tbody tr.inventory-product-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+    align-items: stretch;
+    padding: 0.85rem 0.75rem;
+
+    & > td {
+      grid-column: auto;
+      grid-row: auto;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      font-family: var(--font-sans);
+      font-variant-numeric: tabular-nums;
+    }
+    & > td[data-label]::before {
+      font-size: 0.72rem;
+      line-height: 1.3;
+      font-weight: 500;
+      color: var(--muted-foreground);
+    }
+    & > td.inventory-selection:empty { display: none; }
+    &:has(.inventory-name) > td.inventory-selection {
+      position: absolute;
+      inset: 1.15rem auto auto 0.8rem;
+      grid-column: auto;
+    }
+    & > td.inventory-name {
+      grid-column: 1 / -1;
+      padding-left: 0;
+      font-size: 0.94rem;
+    }
+    &:has(.inventory-selection > button) > td.inventory-name { padding-left: 1.65rem; }
+    & > td.inventory-name > div { flex-wrap: nowrap; }
+    & > td.inventory-name button { font-weight: 600; line-height: 1.35; }
+
+    & > td.inventory-code {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      justify-self: start;
+      align-self: start;
+      max-width: 100%;
+      padding: 0.25rem 0.48rem;
+      border-radius: 0.9rem;
+      background: var(--muted);
+      font-size: 0.73rem;
+      line-height: 1.2;
+      font-weight: 500;
+    }
+    & > td.inventory-code span { min-width: 0; }
+    & > td.inventory-sku {
+      background: color-mix(in srgb, var(--primary) 8%, var(--card));
+    }
+    & > td.inventory-sku::before {
+      display: block;
+      flex-shrink: 0;
+      color: var(--primary);
+      font-size: 0.66rem;
+      font-weight: 650;
+      margin: 0;
+    }
+    & > td.inventory-barcode::before { display: none; }
+    & > td.inventory-barcode svg { display: block; color: var(--muted-foreground); }
+    /* Start a fresh pair even when only one classification is selected. */
+    & > td:is(.inventory-sku, .inventory-price, .inventory-stock) { grid-column: 1; }
+    &:not(:has(.inventory-sku + .inventory-barcode)) > td.inventory-code,
+    &:not(:has(.inventory-amount ~ .inventory-amount)) > td.inventory-amount { grid-column: 1 / -1; }
+
+    & > td.inventory-amount {
+      order: 1;
+      padding: 0.48rem 0.6rem;
+      border-radius: 0.65rem;
+      background: color-mix(in srgb, var(--muted) 56%, var(--card));
+      font-size: 0.94rem;
+      font-weight: 620;
+      line-height: 1.4;
+    }
+    & > td.inventory-amount[data-loss="true"] { color: var(--destructive); }
+    & > td.inventory-price {
+      order: 0;
+      color: var(--primary);
+      background: color-mix(in srgb, var(--primary) 7%, var(--card));
+    }
+    & > td.inventory-price:has(.inventory-sale-label)::before,
+    & .inventory-sale-label span { display: none; }
+    & .inventory-sale-label {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      line-height: 1.3;
+      margin-bottom: 0.1rem;
+    }
+    & > td.inventory-price > div { max-width: 100%; }
+    & > td.inventory-price > div > span:first-child { font-weight: 620; }
+    & > td.inventory-unit-cost span { justify-self: start; }
+    & > td.inventory-unit-cost span,
+    & > td.inventory-price > div > span:last-child {
+      font-size: 0.7rem;
+      font-weight: 400;
+      line-height: 1.3;
+    }
+    & > td.inventory-purchase, & > td.inventory-web { order: 2; }
+    & > td.inventory-stock, & > td.inventory-sources {
+      order: 3;
+      padding: 0.15rem 0.35rem;
+    }
+    & > td.inventory-stock > div {
+      justify-content: flex-start;
+      min-height: 2rem;
+    }
+    & > td.inventory-sources button {
+      padding: 0;
+      justify-content: flex-start;
+      justify-self: start;
+      min-height: 2rem;
+    }
+    & .inventory-sources-detail { display: none; }
+    & .inventory-sources-short {
+      display: block;
+      font-size: 0.78rem;
+      line-height: 1.35;
+      color: var(--primary);
+      white-space: normal;
+    }
+    & > td.inventory-stock span { white-space: normal; }
+    & > td.inventory-actions {
+      order: 4;
+      grid-column: 1 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 0.25rem;
+      border-top: 1px solid var(--border);
+      padding-top: 0.35rem;
+    }
+  }
+}
