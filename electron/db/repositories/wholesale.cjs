@@ -183,7 +183,7 @@ class WholesaleRepository {
       throw error;
     }
   }
-  async plan(action, { id, items, own = true } = {}) {
+  async plan(action, { id, items, stock, own = true } = {}) {
     return this.transact("reservation", async ({ request, scope, sql }) => {
       const bound = () =>
         request()
@@ -284,6 +284,18 @@ class WholesaleRepository {
       ensure(
         action === "closed" && (!prior.own_plan || prior.phase === "returning" || prior.phase === "closed"),
       );
+      if (!prior.own_plan) {
+        const lines=JSON.parse(prior.lines);
+        ensure(stock && lines.every(line=>Number.isSafeInteger(stock[line.productId])));
+        const actual=(await byId().query(`SELECT p.id,p.stock_by_store FROM dbo.wholesale_plans g
+          CROSS APPLY OPENJSON(g.lines) WITH(productId uniqueidentifier) l
+          JOIN dbo.products p WITH(UPDLOCK,HOLDLOCK) ON p.id=l.productId WHERE grant_id=@id`)).recordset;
+        if(actual.length!==lines.length || !actual.every(row=>
+          JSON.parse(row.stock_by_store)[scope.branchId]===stock[String(row.id).toLowerCase()])) {
+          await byId().query("UPDATE dbo.wholesale_plans SET phase='checking' WHERE grant_id=@id");
+          return;
+        }
+      }
       await byId().query(`UPDATE dbo.wholesale_grants SET closed=1 WHERE grant_id=@id;
         UPDATE dbo.wholesale_plans SET phase='closed' WHERE grant_id=@id;`);
     });

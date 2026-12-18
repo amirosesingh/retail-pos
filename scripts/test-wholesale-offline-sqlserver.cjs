@@ -270,7 +270,8 @@ async function main() {
         const changes = await tracked(name);
         assert.equal(changes[0].wholesaleId, command.operationId);
         const untagged = changes.map((row) => ({ key: row.key }));
-        assert.equal(await reader.financialBusinessPending(name, untagged, "A"), true);
+        assert.equal(await reader.wholesalePending(name, untagged), true);
+        assert.equal((await reader.unacknowledged(name, [JSON.stringify(untagged[0].key)])).size, 1);
         await assert.rejects(reader.rows(name, untagged), { code: "EFINANCIAL_BUSINESS_PENDING" });
         await assert.rejects(reader.assertWholesaleCoverage("A", name, changes), {
           code: "EWHOLESALE_PENDING",
@@ -305,9 +306,23 @@ async function main() {
     }
     for (const {
       check,
-      local: { manager },
+      local: { manager, registry }, read,
     } of tills) {
       await check();
+      assert.equal((await read()).needsDownload,true);
+      await assert.rejects(manager.pool.request().query("UPDATE dbo.products SET stock_by_store=N'{}'"),/Synchronize the closed/);
+      const cloud = new (require("../electron/sync/cloud-client.cjs").CloudClient)({configStore:{},terminalStore:{},connectionManager:manager});
+      const products=registry.tables.find(t=>t.cloudTable==="products");
+      const tx = new (manager.sql().Transaction)(manager.pool);
+      await tx.begin(manager.sql().ISOLATION_LEVEL.SERIALIZABLE);
+      try {
+        await cloud.applyLocalBatch(tx,products,{branchId:"A",tombstones:[],rows:[{row_data:{
+          id:item,stock_by_store:{A:2,B:7},stock_quantity:9,row_version:10,
+        }}]});
+        await tx.commit();
+      } catch (error) {await tx.rollback().catch(()=>{});throw error;}
+      await check();
+      assert.equal((await read()).needsDownload,false);
       assert.equal(
         (await manager.pool.request().query("SELECT * FROM dbo.wholesale_floors")).recordset.length,
         0,

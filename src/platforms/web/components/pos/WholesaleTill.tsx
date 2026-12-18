@@ -30,6 +30,7 @@ type Plan = {
   items: { productId: string; quantity: number }[];
 };
 type Register = {
+  needsDownload:boolean;
   plans: Plan[];
   grants: Grant[];
   documents: { paper: WholesaleDocument; pending: boolean }[];
@@ -236,6 +237,7 @@ function Till({ source, bridge }: { source: string; bridge: Bridge }) {
                   Check online on each branch PC before the first invoice. Other tills must confirm stock
                   protection.
                 </p>
+                {register.needsDownload && <p role="status">Another till has closed a reservation. Sync stock and check again before using those items.</p>}
                 {register.plans.map((p) => (
                   <div key={p.id} className="stock-toolbar">
                     <span>

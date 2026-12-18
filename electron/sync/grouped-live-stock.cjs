@@ -159,11 +159,13 @@ async function writeStock(transaction, branch, rows, epoch) {
     ${stockLifecycleDeclaration}
     -- Make the same catalogue transition in this tagged write. A nested
     -- catalogue trigger UPDATE has no sync context and would echo the stock.
-    WITH CHANGE_TRACKING_CONTEXT (0x434C4F5544)
+    IF OBJECT_ID(N'dbo.wholesale_plans',N'U') IS NOT NULL CREATE TABLE #wholesale_stock_download(verified bit);
+    ;WITH CHANGE_TRACKING_CONTEXT (0x434C4F5544)
     UPDATE product SET stock_by_store=prepared.buckets,stock_quantity=CONVERT(int,prepared.total),
       ${stockLifecycleAssignments("product", "prepared.total")}
     FROM dbo.products AS product JOIN @next AS prepared ON prepared.product_id=product.id WHERE prepared.changed=1;
     DECLARE @changed int=@@ROWCOUNT;
+    DROP TABLE IF EXISTS #wholesale_stock_download;
     ${epoch ? `MERGE ${TABLE} WITH(HOLDLOCK) AS saved USING @rows AS wanted
       ON saved.branch_id=@branch AND saved.product_id=wanted.product_id
       WHEN MATCHED AND (saved.product_version IS NULL OR saved.product_version<wanted.row_version) THEN UPDATE

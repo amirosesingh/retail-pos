@@ -98,6 +98,11 @@ describe("action-specific safe wording", () => {
     expect(message).toContain("rolled back");
   });
 
+  it("explains a declined wholesale stock deduction without disclosing SQL", () => {
+    for (const sqlNumber of [51201,51202])
+      expect(describeError({code:"ESQLSERVER_WRITE",sqlNumber,table:"products"})).toContain("reserved for wholesale");
+  });
+
   it("keeps raw SQL, paths and endpoints out of unexpected UI errors", () => {
     const secret = "SELECT * FROM users at C:\\private\\shop.db https://internal.example";
     expect(describeError(new Error(secret), "Loading reports")).not.toContain(secret);

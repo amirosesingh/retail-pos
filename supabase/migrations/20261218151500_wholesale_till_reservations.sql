@@ -394,7 +394,9 @@ BEGIN
     THEN RAISE EXCEPTION 'Verify every selling device before reserving stock'; END IF;
   IF task='list' THEN
     SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'items',items,'own',terminal=p_terminal AND actor=p_actor,
-      'waiting',NOT (acknowledged ? p_terminal::text),'closed',closed IS NOT NULL) ORDER BY id),'[]') INTO result
+      'waiting',NOT (acknowledged ? p_terminal::text),'closed',closed IS NOT NULL,
+      'stock',CASE WHEN closed IS NOT NULL THEN (SELECT jsonb_object_agg(p.id::text,(p.stock_by_store->>p_branch)::int)
+        FROM public.products p JOIN jsonb_array_elements(items) i ON p.id=(i->>'productId')::uuid) END) ORDER BY id),'[]') INTO result
     FROM pos_wholesale.till_plans WHERE branch=p_branch AND cohort=enrolled AND
       ((closed IS NULL AND (NOT (acknowledged ? p_terminal::text) OR terminal=p_terminal AND actor=p_actor))
       OR (closed IS NOT NULL AND (p_request->'local') ? id::text));

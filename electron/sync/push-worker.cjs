@@ -788,7 +788,8 @@ class PushWorker {
         // transaction is accepted, including untagged movement_id CT rows.
         // This durable check also covers groups outside the current page and
         // groups held for approval without a transport error.
-        if(await this.reader.financialBusinessPending?.(table,changes,branchId,terminalId)) {
+        if(await this.reader.wholesalePending?.(table,changes) ||
+          await this.reader.financialBusinessPending?.(table,changes,branchId,terminalId)) {
           deferredTables.add(table.cloudTable);break;
         }
         // A v3 receipt proves only the exact frozen saved facts. A stale CT

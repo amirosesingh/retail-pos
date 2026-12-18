@@ -533,3 +533,30 @@ it("charges a mixed 30/50 campaign at both caps and rejects either item over its
     await db.exec("SET pos.clearance_writer=''");
   }
 });
+
+it("rolls the web sale and its payment back when the last unit is reserved by a till", async () => {
+  const migration=read("supabase/migrations/20261218151500_wholesale_till_reservations.sql");
+  const start=migration.indexOf("CREATE TABLE pos_wholesale.till_grants");
+  const end=migration.indexOf("-- Private storage boundary.");
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  await db.exec("BEGIN; RESET ROLE");
+  try {
+    await db.exec("CREATE SCHEMA pos_wholesale; ALTER TABLE products ADD COLUMN IF NOT EXISTS deleted_at timestamptz");
+    await db.exec(migration.slice(start,end));
+    await db.query("UPDATE products SET stock_by_store=jsonb_build_object('A',1),stock_quantity=1 WHERE id=$1",[ordinary]);
+    const id=randomUUID();
+    await db.query("INSERT INTO pos_wholesale.till_grants VALUES($1,'A',gen_random_uuid(),'fixture',gen_random_uuid(),gen_random_uuid(),'{}','{}',now(),null)",[id]);
+    await db.query("INSERT INTO pos_wholesale.till_units VALUES($1,$2,'A',1,1)",[id,ordinary]);
+    await db.exec("SET ROLE service_role; SAVEPOINT attempt");
+    const blocked=sale(97,0,ordinary);
+    // stock_apply_deltas deliberately converts unexpected SQL errors to failed.
+    await expect(raw(blocked)).rejects.toThrow(/STOCK_REFUSED: failed/);
+    await db.exec("ROLLBACK TO SAVEPOINT attempt");
+    expect(((await effects(blocked._sale.id)) as number[]).slice(0,3)).toEqual([0,0,0]);
+    expect(await scalar("SELECT (stock_by_store->>'A')::int FROM products WHERE id=$1",[ordinary])).toBe(1);
+    await db.exec("RESET ROLE; UPDATE pos_wholesale.till_units SET remaining=0; SET ROLE service_role");
+    await expect(raw(blocked)).resolves.toMatchObject({id:blocked._sale.id});
+    expect(((await effects(blocked._sale.id)) as number[]).slice(0,3)).toEqual([1,1,1]);
+  } finally { await db.exec("ROLLBACK"); }
+});

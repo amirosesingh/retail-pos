@@ -11,7 +11,20 @@ work on lost replies, restart or enrollment changes. No new schema, real
 device enrollment, installer or Production deployment is authorized by this
 scope approval.
 
-### Verification and next steps
+### PR #609 verification and next steps
+
+The first CI run at 27a3b480 exposed an outdated simulated SQL reader.
+Wholesale receipt ownership now has an independent query. Pending retail
+and wholesale ownership both run in the serializable row read. The
+additional regression covers the branch that previously missed the query.
+
+The isolated Windows retail sale writer rolled back every bill, line,
+payment and stock write on a protected item. The web sale routine and
+warehouse picker also rolled back in PostgreSQL. Peer closure now requires
+a fresh branch quantity comparison. The isolated exercise blocked issue on
+a stale peer, applied a cloud product through the normal download adapter
+and rechecked before clearing the hold. Run the updated stock and permission
+suites and recheck the exact GitHub head after each correction.
 
 - Beta inventory layout #606, purchase descriptions #607 and online
   wholesale #608 merged. Hosted Beta Demo Shop reopened the approved draft

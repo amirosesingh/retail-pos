@@ -115,6 +115,7 @@ class ChangeReader {
     const key=name==="stock_delta_applied"?"movement_id":"id";
     const ids=changes.map(c=>recordId(String((c.key??c)[key]??""))).filter(id=>UUID.test(id));
     if(!ids.length)return false;
+    if (!tx) return this.serializableTransaction(transaction=>this.wholesalePending(value,changes,transaction));
     const result=await this.financialQuery(tx,`DECLARE @held bit=0;
       IF OBJECT_ID(N'dbo.wholesale_documents',N'U') IS NOT NULL
         EXEC sys.sp_executesql N'SELECT @pending=CASE WHEN EXISTS(
@@ -482,10 +483,6 @@ class ChangeReader {
       OR EXISTS(SELECT 1 FROM dbo.sync_change_journal j JOIN dbo.pos_sync_shift_financial_sale_lineage l ON l.sale_id=TRY_CONVERT(uniqueidentifier,JSON_VALUE(CASE WHEN ISJSON(j.entity_id)=1 THEN j.entity_id ELSE N'{}' END,'$.id')) WHERE j.aggregate_id=@aggregate AND j.entity_type=N'sales' AND l.branch_id=@branch) OR EXISTS(SELECT 1 FROM dbo.sync_change_journal j JOIN dbo.pos_sync_shift_financial_observations o ON o.sale_id=TRY_CONVERT(uniqueidentifier,JSON_VALUE(CASE WHEN ISJSON(j.entity_id)=1 THEN j.entity_id ELSE N'{}' END,'$.id')) WHERE j.aggregate_id=@aggregate AND j.entity_type=N'sales' AND o.branch_id=@branch AND o.terminal_id=@terminal) THEN 1 ELSE 0 END required;`,{aggregate:aggregateId,branch:branchId,terminal:terminalId})).recordset?.[0]?.required));
   }
   async financialBusinessPending(value,changes,branchId,terminalId,transaction=null){
-    if (changes.length && ["products","stock_delta_applied","item_activity_logs"].includes(this.table(value).table.sqlServerTable)) {
-      const check=tx=>this.wholesalePending(value,changes,tx);
-      if (await (transaction ? check(transaction) : this.serializableTransaction(check)))return true;
-    }
     if (this.financialOperations?.enabled !== true && this.table(value).table.sqlServerTable === "shifts") {
       const ids = [...new Set(changes.map(change => recordId((change.key ?? change).id)).filter(id => UUID.test(id)))];
       if (!branchId || !ids.length) return false;
@@ -920,6 +917,13 @@ class ChangeReader {
   async unacknowledged(value, entityIds, transaction, options) {
     const { table } = this.table(value);
     if (!entityIds.length) return new Set();
+    if (["products","stock_delta_applied","item_activity_logs"].includes(table.sqlServerTable)) {
+      const keys=entityIds.map(id=>{
+        if(typeof id==="string" && id.startsWith("{"))return JSON.parse(id);
+        return { [table.sqlServerTable==="stock_delta_applied"?"movement_id":"id"]:id };
+      });
+      if (await this.wholesalePending(table,keys,transaction)) return new Set(entityIds);
+    }
     if (SHIFT_GRAPH_TABLES.includes(table.cloudTable))
       return new Set(await this.pendingShiftGraph(table, entityIds, transaction, options) ? entityIds : []);
     const request = transaction ? new (this.connectionManager.sql().Request)(transaction) : this.connectionManager.pool.request();

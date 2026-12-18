@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { prepareFixture } from "../../../scripts/lib/wholesale-fixture.cjs";
 import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
@@ -98,6 +99,35 @@ it("issues, settles and replays wholesale invoices independently of retail in a 
     await expect(db.exec("update products set stock_by_store='{}'")).rejects.toThrow(/reserved/);
     await expect(db.exec("update bookings set lines=jsonb_set(lines,'{0,qty}','3')")).rejects.toThrow(/reserved/);
     expect(await call({ action:"products", query:"001" })).toEqual([]);
+    // Run the canonical warehouse picker in a disposable transaction. The
+    // document, item and activity effects must all roll back with the stock.
+    const schema=readFileSync("supabase/schema.sql","utf8").replaceAll("\r","");
+    const picker=schema.indexOf("CREATE OR REPLACE FUNCTION private.stock_transfer_dispatch(");
+    expect(picker).toBeGreaterThan(0);
+    await db.exec("BEGIN");
+    try {
+      await db.exec(`CREATE SCHEMA private; CREATE SCHEMA auth;
+        CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS 'select null::uuid';
+        CREATE FUNCTION public.is_staff(uuid) RETURNS boolean LANGUAGE sql AS 'select true';
+        ALTER TABLE stores ADD parent_id text,ADD location_type text,ADD is_primary_sub boolean,ADD code text;
+        ALTER TABLE stock_transfers ADD dispatched_by text;
+        ALTER TABLE stock_transfer_items ADD quantity int,ADD quantity_approved int;
+        ALTER TABLE products ADD cost_price numeric;
+        ALTER TABLE item_activity_logs ADD unit_cost numeric,ALTER COLUMN id SET DEFAULT gen_random_uuid();
+        UPDATE stock_transfers SET status='approved' WHERE ref='TR-1';
+        UPDATE stock_transfer_items SET quantity=3,quantity_approved=3,quantity_dispatched=0;
+        `+schema.slice(picker,schema.indexOf("END $$;",picker)+7));
+      await db.exec("SAVEPOINT picked");
+      const ship=()=>db.query("SELECT private.stock_transfer_dispatch($1,'Fixture',NULL)",[shipmentId]);
+      await expect(ship()).rejects.toThrow(/reserved/);
+      await db.exec("ROLLBACK TO SAVEPOINT picked");
+      expect((await state()).rows[0]).toEqual({stock_by_store:{A:3,B:7},logs:1});
+      expect((await db.query("select status,quantity_dispatched from stock_transfers t join stock_transfer_items i on t.id=i.transfer_id where ref='TR-1'")).rows[0])
+        .toEqual({status:"approved",quantity_dispatched:0});
+      await db.exec("UPDATE pos_wholesale.till_units SET remaining=0");
+      await ship();
+      expect((await state()).rows[0]).toEqual({stock_by_store:{A:0,B:7},logs:2});
+    } finally { await db.exec("ROLLBACK"); }
     const offline = { ...bill, source:'A', operationId:randomUUID(),entries:[{ ...line,quantity:1 }] };
     const evidence = { grantId,terminal,registration:grant.registration,installation,number:grant.numbers[0],total:550,
       movements:{[item]:randomUUID()},issuedAt:new Date().toISOString() };

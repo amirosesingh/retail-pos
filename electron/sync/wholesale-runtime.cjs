@@ -106,9 +106,10 @@ function createWholesaleRuntime({ config, manager, authority, keys, cloud, ready
   return {
     async handle(value) {
       if (value?.action === "read") {
-        const plans = (await store.plan("list")).filter((p) => p.own);
+        const all = await store.plan("list");
+        const plans = all.filter((p) => p.own);
         const register = await store.read();
-        return { ...register, plans };
+        return { ...register, plans, needsDownload:all.some(p=>p.phase==="checking") };
       }
       if (value?.action === "issue") return store.issue(value.grantId, value.command);
       required(["reserve", "check", "release"].includes(value?.action));
@@ -148,7 +149,7 @@ function createWholesaleRuntime({ config, manager, authority, keys, cloud, ready
       for (const plan of plans) {
         const { id, items, own } = plan;
         if (plan.closed) {
-          await store.plan("closed", { id });
+          await store.plan("closed", { id, stock:plan.stock });
           continue;
         }
         if (!plan.waiting) continue;

@@ -134,7 +134,12 @@ const wholesaleRuntime = require("./sync/wholesale-runtime.cjs").createWholesale
   config: process.env.POS_WHOLESALE_TILL_ENROLLMENT, manager:databaseManager, authority:shiftAuthority,
   keys:shiftAuthorKeys, cloud:syncCloud, stockHistory:stockHistory.capture, ready:()=>{
     const state=databaseService.snapshot();
-    return process.platform==="win32" && app.hasSingleInstanceLock() && !safeMode && !jobManager.running &&
+    const terminal=terminalStore.read();
+    const registration=require("./verified-activation.cjs").binding(terminal);
+    return registration?.mode==="operations" && registration.platform==="pc" &&
+      recordId(registration.branchId)===recordId(localBranchId()) && /^[a-f0-9]{64}$/.test(terminal.deviceBindingProof??"") &&
+      syncCoordinator.ownsExclusive() && !syncCoordinator.paused && !quitting &&
+      process.platform==="win32" && app.hasSingleInstanceLock() && !safeMode && !jobManager.running &&
       !localDataPreparePromise && state.enabled && state.configured && state.connected && state.tradingReady &&
       adminSession.hasPosAuthority() && adminSession.identity()?.level==="admin" && !isManagementDevice();
   },

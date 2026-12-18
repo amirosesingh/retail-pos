@@ -29,7 +29,7 @@ CREATE TABLE dbo.wholesale_plans(
  terminal_id uniqueidentifier NOT NULL, installation uniqueidentifier NOT NULL,
  actor_id uniqueidentifier NOT NULL, own_plan bit NOT NULL,
  lines nvarchar(max) NOT NULL CHECK(ISJSON(lines)=1),
- phase varchar(12) NOT NULL CHECK(phase IN('intent','protected','granted','returning','closed'))
+ phase varchar(12) NOT NULL CHECK(phase IN('intent','protected','granted','returning','checking','closed'))
 );
 -- A peer never receives the issuing till's invoice numbers or customer records.
 EXEC sys.sp_executesql N'CREATE OR ALTER VIEW dbo.wholesale_floors AS
@@ -45,6 +45,16 @@ EXEC sys.sp_executesql N'CREATE OR ALTER VIEW dbo.wholesale_floors AS
 EXEC sys.sp_executesql N'CREATE OR ALTER TRIGGER dbo.wholesale_reservation_floor ON dbo.products AFTER UPDATE, DELETE AS
 BEGIN
  SET NOCOUNT ON;
+ -- A peer that has seen closure must catch up before spending stale stock.
+ -- Only a canonical download can replace the pending snapshot. All active
+ -- holds remain protected for every writer, including the download itself.
+ IF OBJECT_ID(N''tempdb..#wholesale_stock_download'') IS NULL AND EXISTS(
+   SELECT 1 FROM dbo.wholesale_plans p WITH(HOLDLOCK)
+     CROSS APPLY OPENJSON(p.lines) WITH(productId uniqueidentifier) l
+     JOIN deleted d ON l.productId=d.id LEFT JOIN inserted i ON i.id=d.id
+   WHERE p.phase=''checking'' AND (i.id IS NULL OR i.stock_by_store<>d.stock_by_store
+     OR i.stock_quantity<>d.stock_quantity OR i.is_archived=1 OR i.deleted_at IS NOT NULL)
+ ) THROW 51203, ''Synchronize the closed wholesale allocation before issuing this item.'',1;
  IF EXISTS (
   SELECT 1 FROM deleted d
    LEFT JOIN inserted i ON i.id=d.id
@@ -67,6 +77,11 @@ EXEC sys.sp_executesql N'CREATE OR ALTER VIEW dbo.wholesale_free AS
 EXEC sys.sp_executesql N'CREATE OR ALTER TRIGGER dbo.wholesale_booking_floor ON dbo.bookings AFTER INSERT,UPDATE AS
 BEGIN
  SET NOCOUNT ON;
+ IF EXISTS(SELECT 1 FROM inserted i CROSS APPLY OPENJSON(i.lines) j
+   JOIN dbo.wholesale_plans p WITH(HOLDLOCK) ON p.branch_id=i.store_id
+   CROSS APPLY OPENJSON(p.lines) WITH(productId uniqueidentifier) l
+   WHERE i.status=N''active'' AND p.phase=''checking'' AND l.productId=TRY_CONVERT(uniqueidentifier,JSON_VALUE(j.value,''$.productId'')))
+   THROW 51203, ''Synchronize the closed wholesale allocation before booking this item.'',1;
  IF EXISTS(SELECT 1 FROM inserted i CROSS APPLY OPENJSON(i.lines) j JOIN dbo.wholesale_free f WITH(HOLDLOCK)
    ON TRY_CONVERT(uniqueidentifier,JSON_VALUE(j.value,''$.productId''))=f.product_id AND f.branch_id=i.store_id
    WHERE i.status=N''active'' AND (f.free_units IS NULL OR f.free_units<0))
