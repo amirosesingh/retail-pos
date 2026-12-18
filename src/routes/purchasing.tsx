@@ -1468,7 +1468,7 @@ function Purchasing() {
         {recordTools.summary}
         <section className="stock-panel">
           <div className="stock-toolbar">
-            <h2 className="font-semibold">Receiving records</h2>
+            <h2 className="text-sm font-semibold">Receiving records</h2>
             {recordTools.tools}
             <InventorySearch label="Reference, invoice, supplier or description" value={historyQuery} onChange={setHistoryQuery} />
             <div className="flex flex-wrap items-center gap-3">
