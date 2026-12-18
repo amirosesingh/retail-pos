@@ -13,7 +13,7 @@ vi.mock("react-dom", async importOriginal => ({
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 describe("responsive tables", () => {
-  it("copies desktop headers to mobile-card cell labels", () => {
+  it("keeps a single inline table with labelled cells by default", () => {
     const html = renderToStaticMarkup(
       createElement(
         Table,
@@ -42,7 +42,7 @@ describe("responsive tables", () => {
         ),
       ),
     );
-    expect(html).toContain('data-mobile-cards="true"');
+    expect(html).toContain('data-mobile-cards="false"');
     expect(html).toContain('data-label="Product"');
     expect(html).toContain('data-label="Quantity"');
     expect(html).toContain('data-label=""');
@@ -62,13 +62,16 @@ describe("responsive tables", () => {
     expect(css).toContain("0.4cqi");
   });
 
-  it("limits Expand to the phone breakpoint while retaining normal table controls", () => {
+  it("keeps the scrollable table and column actions together without expansion", () => {
     const html = renderToStaticMarkup(createElement(Table, { "aria-label": "Products", columnControls: true },
       createElement(TableHeader, null, createElement(TableRow, null, createElement(TableHead, null, "Product"), createElement(TableHead, null, "Quantity"))),
       createElement(TableBody, null, createElement(TableRow, null, createElement(TableCell, null, "Shuttle"), createElement(TableCell, null, "12"))),
     ));
-    expect(html).toMatch(/<div class="[^"]*sm:hidden[^"]*"><button[^>]*aria-label="Expand Products"/);
-    expect(html).toContain("Expand table");
+    expect(html).toContain('role="region" aria-label="Products"');
+    expect(html).toContain('tabindex="0"');
+    expect(html).not.toContain("Expand Products");
+    expect(html).not.toContain("Expand table");
+    expect(html.match(/<table\b/g)).toHaveLength(1);
     expect(html).toContain("Columns");
     expect(html).toContain("Sort ascending");
     expect(html).toContain("Filter Quantity");

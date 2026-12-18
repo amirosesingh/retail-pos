@@ -458,7 +458,7 @@ function ApprovalsPage() {
           </Card>
         ) : null}
 
-        <div role="region" aria-label="Approval requests" tabIndex={queue.results.length ? 0 : undefined} className="approval-scroll">
+        <div role="region" aria-label="Approval requests" tabIndex={queue.results.length ? 0 : undefined} className="approval-scroll approval-queue">
         {!!queue.results.length && <div className="approval-row approval-head">
           {["Request","Requested by","Requested","Date"].map(label=><span key={label} className="list-heading">
             {label === "Requested" ? "Change" : label === "Date" && status === "pending" ? "Waiting" : label}{queue.lens(label)}
@@ -551,7 +551,7 @@ function ApprovalsPage() {
                       <ApprovalAmountReview row={row} draft={amount[row.id] ?? ""} mode={amountMode[row.id] ?? "total"} />
                     )}
                     {canDecide && (clearance ? (
-                      <p className="text-sm">Approve this bill as shown, or decline so the cashier can change the discounts.</p>
+                      <p className="text-sm">Clearance discounts are fixed for this request. Approve the bill as shown or reject it so the cashier can change it.</p>
                     ) : !editDiscounts && (
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -569,7 +569,7 @@ function ApprovalsPage() {
                                   ? "secondary"
                                   : "ghost"
                               }
-                              className="h-6 px-2 text-[11px]"
+                              className="min-h-10 px-3 text-sm"
                               onClick={() =>
                                 setAmountMode((current) => ({
                                   ...current,
@@ -585,7 +585,7 @@ function ApprovalsPage() {
                               variant={
                                 amountMode[row.id] === "extra" ? "secondary" : "ghost"
                               }
-                              className="h-6 px-2 text-[11px]"
+                              className="min-h-10 px-3 text-sm"
                               disabled={row.requesterDirectLimit === null}
                               onClick={() =>
                                 setAmountMode((current) => ({
@@ -600,7 +600,9 @@ function ApprovalsPage() {
                         </div>
                         <Input
                           id={`approval-amount-${row.id}`}
-                          className="h-9"
+                          className="h-11 text-base"
+                          inputMode="decimal"
+                          onFocus={(event) => event.currentTarget.select()}
                           type="number"
                           min="0"
                           step="any"
@@ -641,12 +643,21 @@ function ApprovalsPage() {
                         </p>
                       </div>
                     ))}
-                    {!editDiscounts && <TicketReview row={row} stores={pos?.stores ?? []} />}
-                    <details className="space-y-3">
-                      <summary className="font-medium">{editDiscounts ? "Bill & audit details" : "Request details"} · {approvalReference(row)}</summary>
-                      {editDiscounts && <TicketReview row={row} stores={pos?.stores ?? []} />}
-                      {row.approvalRoute && <ApprovalRouteReview row={row} />}
-                    <dl className="grid gap-4 rounded-xl border border-border/60 bg-muted/15 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3 [&_dd]:break-words [&_dd]:[overflow-wrap:anywhere] [&_dt]:mb-1 [&_dt]:text-xs">
+                    {canDecide && <div className="space-y-1.5">
+                      <Label htmlFor={`approval-note-${row.id}`} className="text-sm">Decision note · optional</Label>
+                      <textarea id={`approval-note-${row.id}`} className="block min-h-11 w-full border border-input bg-card px-3 py-2 text-sm"
+                        rows={1} maxLength={400} placeholder="Add context for the cashier"
+                        value={note[row.id] ?? ""} onChange={e=>{
+                          const value = e.target.value.slice(0,400);
+                          setNote(current=>({...current,[row.id]:value}));
+                        }} />
+                    </div>}
+                    {!decisionText && row.decisionNote && <p className="text-sm">{row.decisionNote}</p>}
+                    {mine && row.status === "pending" && <p className="text-xs text-muted-foreground">Waiting for someone else to decide this.</p>}
+                    <TicketReview row={row} stores={pos?.stores ?? []} />
+                    {row.approvalRoute && <ApprovalRouteReview row={row} />}
+                    <h3 className="text-sm font-semibold">Request details · {approvalReference(row)}</h3>
+                    <dl className="grid grid-cols-2 gap-3 rounded-xl border border-border/60 bg-muted/15 p-3 text-xs [&_dd]:break-words [&_dd]:[overflow-wrap:anywhere] [&_dt]:mb-1 [&_dt]:text-xs">
                       <div>
                         <dt className="text-muted-foreground">Request ID</dt>
                         <dd className="break-all font-mono">{row.id}</dd>
@@ -678,18 +689,6 @@ function ApprovalsPage() {
                         ))}
                       </dl>
                     ) : null}
-                    </details>
-                    {canDecide && <div className="space-y-1.5">
-                      <Label htmlFor={`approval-note-${row.id}`} className="text-sm">Decision note · optional</Label>
-                      <textarea id={`approval-note-${row.id}`} className="block min-h-11 w-full border border-input bg-card px-3 py-2 text-sm"
-                        rows={1} maxLength={400} placeholder="Add context for the cashier"
-                        value={note[row.id] ?? ""} onChange={e=>{
-                          const value = e.target.value.slice(0,400);
-                          setNote(current=>({...current,[row.id]:value}));
-                        }} />
-                    </div>}
-                    {!decisionText && row.decisionNote && <p className="text-sm">{row.decisionNote}</p>}
-                    {mine && row.status === "pending" && <p className="text-xs text-muted-foreground">Waiting for someone else to decide this.</p>}
                   </div>
                   <footer>
                     {canDecide ? <>
@@ -796,7 +795,7 @@ function ApprovalAmountReview({
       : null;
   return (
     <div className="space-y-2">
-      <dl className="grid gap-2 rounded-md bg-muted/50 p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-muted/50 p-3 text-sm">
         <div>
           <dt className="text-muted-foreground">Requested total</dt>
           <dd className="font-semibold">{approvalValue(row.requestedAmount, row.valueUnit)}</dd>
@@ -927,9 +926,8 @@ function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: read
   return (
     <div className="rounded-md border border-border/60">
       <div className="border-b border-border/60 px-3 py-2">
-        <p className="text-sm font-semibold">Bill {t.billNo || t.ticketId || "—"}</p>
-        <details><summary className="mt-1 cursor-pointer text-xs text-muted-foreground">Ticket information</summary>
-        <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
+        <p className="text-sm font-semibold">Original bill · {t.billNo || t.ticketId || "—"}</p>
+        <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
           <div>
             <dt className="text-muted-foreground">Ticket ID</dt>
             <dd className="break-all">{t.ticketId || "—"}</dd>
@@ -956,7 +954,7 @@ function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: read
               <dd className="break-all">{row.heldOrderId}</dd>
             </div>
           ) : null}
-        </dl></details>
+        </dl>
       </div>
       <div className="border-b border-border/60 px-3 py-2 text-xs">
         <p className="mb-2 font-medium">Member</p>
@@ -999,8 +997,8 @@ function TicketReview({ row, stores }: { row: AuthorizationRequest; stores: read
           <p className="text-muted-foreground">Walk-in customer — no member was attached.</p>
         )}
       </div>
-      <div className="responsive-table-region overflow-x-auto">
-        <Table tableId="routes/approvals.native#1" clientDataControls={false} mobileCards={false} className="responsive-table w-full min-w-[30rem] text-xs">
+      <div>
+        <Table aria-label="Original bill items" tableId="routes/approvals.native#1" clientDataControls={false} mobileCards={false} className="responsive-table w-full min-w-[30rem] text-xs">
           <thead className="text-muted-foreground">
             <tr>
               <th className="px-3 py-1 text-left font-normal">Item</th>

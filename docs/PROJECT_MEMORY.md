@@ -1,3 +1,10 @@
+## 18 December 2026 — POS tables
+
+The owner wants one readable table at every window size. Keep sideways
+scrolling inside the table and avoid a separate expansion step on phones.
+Keep authorized discount controls discoverable in approval review. Preserve
+access, decision rules, detail actions and visible-column preferences.
+
 ## 17 December 2026 — Daily Sales shift coverage
 
 Daily Sales groups sales by the shop's receipt day. A shift can stay open

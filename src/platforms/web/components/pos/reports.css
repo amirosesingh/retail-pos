@@ -97,9 +97,9 @@
 .report-panel {background:var(--card); border:1px solid var(--border);border-radius:1rem;overflow:hidden}
 .report-panel-title {padding:.65rem 1rem}
 .report-panel-title > svg {width:1.1rem;color:var(--primary)}
-.rp-table-head, .rp-inline-head, .rp-expanded-title {container-type:inline-size}
+.rp-table-head, .rp-inline-head {container-type:inline-size}
 .rp-inline-head {display:flex;align-items:center;justify-content:flex-start;gap:.5rem;min-width:0}
-.rp-inline-head > h2, .rp-expanded-title > h2 {min-width:0;text-align:left}
+.rp-inline-head > h2 {min-width:0;text-align:left}
 .rp-view-slot {margin-inline-start:auto;display:flex;align-items:center;flex:none}
 .rp-show-bills {margin-inline-start:auto}
 .rp-show-bills > span[aria-hidden] {display:none}

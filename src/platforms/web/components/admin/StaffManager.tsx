@@ -539,8 +539,8 @@ export function StaffManager() {
         />
       </div>
       <div className="overflow-x-auto">
-        <Table tableId="platforms/web/components/admin/StaffManager.native#1" clientDataControls={false} className="block w-full text-sm sm:table">
-          <thead className="hidden sm:table-header-group">
+        <Table tableId="platforms/web/components/admin/StaffManager.native#1" clientDataControls={false} className="w-full min-w-[43rem] text-sm">
+          <thead>
             <tr className="border-b border-border text-left text-xs text-muted-foreground">
               <th className="py-2">Staff</th>
               <th>Sign-in</th>
@@ -548,12 +548,12 @@ export function StaffManager() {
               <th className="text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="grid gap-3 sm:table-row-group">
+          <tbody>
             {filtered.map((row) => {
               const terminal = isInternalAddress(row.email);
               return (
-                <tr key={row.user_id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 rounded-lg border border-border/60 p-3 sm:table-row sm:rounded-none sm:border-x-0 sm:border-t-0 sm:p-0">
-                  <td className="col-start-1 min-w-0 sm:table-cell sm:py-3 sm:pr-3">
+                <tr key={row.user_id} className="border-b border-border/60">
+                  <td className="max-w-64 py-3 pr-3 [overflow-wrap:anywhere]">
                     <div className="flex flex-wrap items-center gap-1.5"><p className="break-words font-medium">{row.full_name}</p>{!row.is_active && <Badge variant="outline" className="px-1.5 py-0 text-[10px] leading-4 text-muted-foreground">Disabled</Badge>}</div>
                     <p className="text-xs text-muted-foreground">{row.login_username || row.user_id}</p>
                     <div className="mt-1 flex flex-wrap gap-1">
@@ -561,7 +561,7 @@ export function StaffManager() {
                       <Badge variant="outline" className="px-1.5 py-0 text-[10px] leading-4">{row.store_id ? stores.find((store) => store.id === row.store_id)?.name ?? "Assigned branch" : "All branches"}</Badge>
                     </div>
                   </td>
-                  <td className="col-start-1 min-w-0 sm:table-cell sm:pr-3">
+                  <td className="pr-3">
                     <Badge variant="outline" className="px-1.5 py-0 text-[10px] leading-4">
                       {terminal ? "Terminal PIN sign-in" : "Email & password"}
                     </Badge>
@@ -586,11 +586,11 @@ export function StaffManager() {
                     )}
                   </td>
 
-                  <td className="col-start-1 min-w-0 text-[11px] text-muted-foreground sm:table-cell sm:pr-3"><span className="block text-[10px] sm:hidden">Last login</span>
+                  <td className="pr-3 text-xs text-muted-foreground">
                     {row.last_login_at ? posDisplayDateTime(new Date(row.last_login_at)) : "Not recorded"}
                   </td>
-                  <td className="col-start-2 row-start-1 row-end-4 self-start sm:table-cell">
-                    <div className="flex flex-col items-center gap-1 sm:flex-row sm:justify-end">
+                  <td>
+                    <div className="flex items-center justify-end gap-1">
                       <Button
                         size="icon"
                         variant="ghost"

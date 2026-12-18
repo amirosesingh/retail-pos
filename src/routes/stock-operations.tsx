@@ -404,33 +404,7 @@ function StockOperationsPage() {
                 No stock count records yet. Start one with “New count”.
               </p>
             ) : (
-              <>
-              <div className="space-y-3 md:hidden">
-                {visible.map(r => <article key={r.id} className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="break-all font-mono text-sm font-medium">{r.reference || "—"}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{r.store_code || r.store_id || "—"}</p>
-                    </div>
-                    <Badge status={r.status} variant="outline" className="shrink-0 text-[10px] capitalize">{r.status}</Badge>
-                  </div>
-                  <div className="relative grid grid-cols-[1fr_1fr_6rem] items-start gap-2 text-xs">
-                    <div><dt className="text-muted-foreground">Items</dt><dd className="numeric font-medium">{r.line_count ?? 0}</dd></div>
-                    <div><dt className="text-muted-foreground">Impact</dt><dd className="numeric font-medium">{money(Number(r.total_impact ?? 0))}</dd></div>
-                  <details className="col-span-3 text-xs">
-                    <summary className="absolute right-0 top-0 cursor-pointer rounded py-2 text-right font-medium text-primary">More details</summary>
-                    <dl className="col-span-3 grid grid-cols-2 gap-3 py-2 [&_dd]:break-words [&_dt]:text-muted-foreground">
-                      <div><dt>Created</dt><dd>{r.created_at ? posDisplayDateTime(new Date(r.created_at)) : "—"}</dd></div>
-                      <div><dt>Created by</dt><dd>{r.staff_name || "—"}</dd></div>
-                      <div><dt>Posted</dt><dd>{r.posted_at ? posDisplayDateTime(new Date(r.posted_at)) : "—"}</dd></div>
-                      <div><dt>Posted by</dt><dd>{r.posted_by || "—"}</dd></div>
-                    </dl>
-                  </details>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">{recordActions(r)}</div>
-                </article>)}
-              </div>
-              <div className="hidden overflow-x-auto rounded-xl border border-border md:block">
+              <div className="min-w-0 rounded-xl border border-border">
                 <Table tableId="routes/stock-operations#1" managed summaryFormats={{ Amount: money, "Net impact": money, "Estimated cost": money }}>
                   <TableHeader>
                     <TableRow>
@@ -463,14 +437,11 @@ function StockOperationsPage() {
                             {r.status}
                           </Badge>
                         </TableCell>
-                        <TableCell
-                          title={
-                            r.posted_at
-                              ? `Posted ${posDisplayDateTime(new Date(r.posted_at))}`
-                              : undefined
-                          }
-                        >
+                        <TableCell className="whitespace-nowrap">
                           {r.created_at ? posDisplayDateTime(new Date(r.created_at)) : "—"}
+                          {r.posted_at && <span className="block text-xs text-muted-foreground">
+                            Posted {posDisplayDateTime(new Date(r.posted_at))}
+                          </span>}
                         </TableCell>
                         <TableCell>{r.store_code || r.store_id || "—"}</TableCell>
                         <TableCell className="numeric text-right">{r.line_count ?? 0}</TableCell>
@@ -489,7 +460,6 @@ function StockOperationsPage() {
                   </TableBody>
                 </Table>
               </div>
-              </>
             )}
           </TabsContent>
 

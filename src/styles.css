@@ -23,15 +23,13 @@
   --analytics-category-lightness: 0.76;
 }
 
-/* Reports keep full-width readable cards on phones, and tables on desktops. */
+/* Cards remain a selectable alternative for narrow report views. */
 .report-stat { border-top: 3px solid var(--category-1); }
 .report-stat:nth-child(4n + 2) { border-top-color: var(--category-2); }
 .report-stat:nth-child(4n + 3) { border-top-color: var(--category-3); }
 .report-stat:nth-child(4n + 4) { border-top-color: var(--category-4); }
-.report-row-toggle { display: none; }
 
 @container (max-width: 900px) {
-  .responsive-table.report-table[data-mobile-cards="true"] .report-record:not(.report-expanded) td:nth-child(n + 4):not(.report-row-toggle):not([data-label="Total"]):not([data-label="Amount"]):not([data-label="Revenue"]) { display: none; }
   .responsive-table.report-table[data-mobile-cards="true"] tbody tr {
     border-radius: 1rem;
     border-top: 3px solid var(--primary);
@@ -129,9 +127,32 @@
   }
 }
 
-/* Compact cards key off the table's real content width, including sidebars and split panes. */
+/* Limit sideways scrolling to the table, including in dialogs and split panes. */
 .responsive-table-region {
   container-type: inline-size;
+  scroll-padding-inline: 0.75rem;
+  scrollbar-width: thin;
+}
+.responsive-table-region:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.responsive-table[data-mobile-cards="false"] {
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 900px) {
+  :where(.responsive-table[data-mobile-cards="false"]:not(.table-fixed)) {
+    width: max-content;
+    min-width: 100%;
+  }
+  :where(.responsive-table[data-mobile-cards="false"]) :where(th, td):not([colspan]) {
+    max-width: clamp(12rem, 78cqi, 26rem);
+    overflow-wrap: anywhere;
+    vertical-align: middle;
+  }
+  :where(.responsive-table[data-mobile-cards="false"]) :is(.numeric, .tabular-nums) {
+    overflow-wrap: normal;
+  }
 }
 
 @container (max-width: 900px) {
@@ -1381,6 +1402,26 @@ html, main, .pos-popup-surface, .overflow-auto, .overflow-y-auto, .overflow-x-au
   min-height: 3rem;
   padding-inline-start: 2.5rem;
 }
+/* A resizable till pane can be much narrower than the viewport. */
+.register-lines { container-type: inline-size; }
+.register-line {
+  grid-template-columns: minmax(0, 1fr) auto minmax(6rem, auto);
+  overflow-wrap: anywhere;
+}
+.register-line-breakdown {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+  overflow-wrap: anywhere;
+}
+@container (max-width: 31rem) {
+  .register-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .register-line-total { grid-column: 1 / -1; }
+  .register-line-actions > span:first-child { display: none; }
+  .register-line-actions > button { flex: 1 1 8rem; min-width: 0; height: auto; }
+}
+@container (max-width: 21rem) {
+  .register-line > :first-child { grid-column: 1 / -1; }
+  .register-line-total { grid-column: 2; max-width: 42cqi; }
+}
 .register-lookup-results { max-height: 14rem; }
 .register-lookup-suggestions { display: none; }
 @container (min-width: 60rem) {
@@ -1472,14 +1513,11 @@ html[data-native-caption] .pos-dialog-content {
 @media (min-width: 640px) and (max-width: 1279px) {
   .summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-.inventory-details-toggle { display: none; }
 @container (max-width: 900px) {
   .responsive-table.inventory-products[data-mobile-cards="true"] tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr); }
   .responsive-table.inventory-products[data-mobile-cards="true"] tbody td { grid-column: 1 / -1; }
   .responsive-table.inventory-products[data-mobile-cards="true"] tbody .inventory-selection { grid-column: 1; grid-row: 1; justify-content: flex-start; }
   .responsive-table.inventory-products[data-mobile-cards="true"] tbody .inventory-actions { grid-column: 2; grid-row: 1; flex-wrap: wrap; gap: 0.25rem; border-bottom: 1px solid var(--border); }
-  .responsive-table.inventory-products[data-mobile-cards="true"] tr:not([data-expanded="true"]) .inventory-detail { display: none; }
-  .responsive-table.inventory-products[data-mobile-cards="true"] .inventory-details-toggle { display: inline-flex; }
 }
 
 @media (max-width: 1279px) {

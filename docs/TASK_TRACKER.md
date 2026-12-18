@@ -1,3 +1,36 @@
+## 18 December 2026 — Responsive POS tables and approval review
+
+Owner request for the local demo, based on Beta `0df1b0b4`. Replace the
+phone-only Expand table dialog with one inline table across sizes. Keep
+permitted columns, filters, sort, totals, exports and genuine detail actions.
+Check phone, tablet, desktop and intermediate widths for clipping and overlap
+across selling, Inventory, Approvals and the remaining POS screens. Make
+authorized item and bill discount editing clear with a reachable decision
+area. Preserve fixed requests, permission checks and all financial logic.
+Verify sample workflows locally and track remaining device and hosted checks
+separately. No Membership changes, database operations or releases.
+
+Implemented in the local `codex/responsive-pos-tables` worktree. The table
+region scrolls inline. Inventory and reports retain the optional View layouts.
+The register cart reflows within its pane. Receipts, stock counts, staff and
+approval lists keep their columns and direct actions on small screens.
+Review shows the original ticket, limits and editable grants inline.
+
+Local verification used the existing project dependencies on Windows.
+TypeScript with `--noEmit`, ESLint on the changed TypeScript and
+`git diff --check` passed. The targeted Vitest run covered tables, staff,
+permissions, approvals, clearance, receipts, sales, stock, shifts and
+reports with 2,135 passing and seven skipped. Chrome rendered 79 local
+demo routes at 320, 390, 500, 640, 768, 820, 1024, 1280 and 1440 pixels.
+The loopback demo used synthetic services. At five sizes we exercised
+discount validation and decisions, column visibility, mobile cards,
+quantity changes, receipt opening, shift history, counts and payments.
+Also checked search, withdrawal, history, archive tabs and dark mode.
+No live service acceptance or installed app verification was performed.
+Review locally before integration. The original demo remains on port
+14988 and the separate updated demo uses 14989. Roll back by returning
+to the original demo or reverting this isolated UI change.
+
 ## 17 December 2026 — Daily Sales shift dates and Production review
 
 Live Beta verification for #593 and #594 passed on `f63b2dda`. In the

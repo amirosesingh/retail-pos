@@ -1,11 +1,9 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, ArrowUpDown, Filter, Loader2, Tickets, Shapes, CalendarClock, WalletCards, X, Maximize2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Filter, Loader2, Tickets, Shapes, CalendarClock, WalletCards, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ColumnPicker } from "./column-picker";
 import { useAuthOptional } from "@/lib/pos-auth";
 import { usePosOptional } from "@/lib/pos-store";
@@ -605,7 +603,7 @@ type TableProps = React.HTMLAttributes<HTMLTableElement> & {
   initialLayout?: "auto" | "table" | "compact";
   controlsTarget?: HTMLElement | null;
   summaryFormats?: Record<string, (value: number) => string>;
-  /** Collapse each row into a labelled card below tablet width. */
+  /** Allow the mobile card layout when selected in View. */
   mobileCards?: boolean;
   /** Disable page-local sort/filter controls when the caller supplies a server-paged slice. */
   clientDataControls?: boolean;
@@ -618,10 +616,8 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
   ({ className, children, loading = false, loadingLabel, mobileCards = true, clientDataControls = true, catalogue, onColumnFiltersChange, managed = false, columnControls = false, layoutControls: layoutChoice, initialLayout: requestedLayout, controlsTarget, summaryFormats = {}, tableId, resultCount, ...props }, ref) => {
     const reportTable = !!tableId && /^(routes\/(reports\.|audit#|alerts#)|platforms\/web\/components\/pos\/(ItemSalesReport|PaymentsReport)#)/.test(tableId);
     const layoutControls = layoutChoice ?? (reportTable && mobileCards);
-    const initialLayout = requestedLayout ?? (reportTable ? "table" : "auto");
+    const initialLayout = requestedLayout ?? "table";
     const [layout, setLayout] = React.useState<"auto" | "table" | "compact">(initialLayout);
-    const [expanded, setExpanded] = React.useState(false);
-    const expandButtonRef = React.useRef<HTMLButtonElement>(null);
     const { profile, editable, update } = usePersonalAppearance();
     const auth = useAuthOptional();
     const user = auth?.user;
@@ -790,13 +786,9 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
     />;
     const reportTools = reportTable && !managed && labels.length > 1;
     const viewActions = <div className="rp-table-tools inline-flex shrink-0 items-center gap-1">
-      {!expanded && <Button ref={expandButtonRef} type="button" variant="ghost" size="sm" className="sm:hidden"
-        onClick={() => setExpanded(true)} aria-label={`Expand ${props["aria-label"] || "table"}`}>
-        <Maximize2 className="size-4" aria-hidden="true" />
-      </Button>}
       {columnMenu}
     </div>;
-    const tableContent = (
+    return (
       <TableControlsContext.Provider value={controls}>
         {loading && !hasRows && <div role="status" className="flex items-center gap-2 border-b border-border/60 bg-muted/20 px-4 py-2 text-xs text-muted-foreground">
           <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-primary motion-reduce:animate-none" />
@@ -809,7 +801,7 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
           </div>
           {columnMenu}
         </div>}
-        {reportTools ? !expanded && (controlsTarget ? createPortal(viewActions, controlsTarget) :
+        {reportTools ? (controlsTarget ? createPortal(viewActions, controlsTarget) :
           <div className="rp-table-head flex items-center justify-end gap-2 px-3 py-2">
             {props["aria-label"] && resultCount !== undefined && <div className="rp-table-label">
               <h2>{props["aria-label"]}</h2>
@@ -817,15 +809,15 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
             </div>}
             {viewActions}
           </div>) :
-          !managed && (columnControls || tableId) && labels.length > 1 && (controlsTarget && !expanded ? createPortal(columnMenu, controlsTarget) : <div className="flex justify-end px-3 py-2">{columnMenu}</div>)}
-        <div className="responsive-table-region relative min-w-0 w-full max-w-full overflow-x-auto overscroll-x-contain" tabIndex={expanded ? 0 : undefined} role={expanded ? "region" : undefined} aria-label={expanded ? "Scrollable table" : undefined}>
+          !managed && (columnControls || tableId) && labels.length > 1 && (controlsTarget ? createPortal(columnMenu, controlsTarget) : <div className="flex justify-end px-3 py-2">{columnMenu}</div>)}
+        <div className="responsive-table-region relative min-w-0 w-full max-w-full overflow-x-auto overscroll-x-contain" tabIndex={0}
+          role="region" aria-label={props["aria-label"] || "Scrollable table"}>
           <table
             ref={internalRef}
-            data-mobile-cards={!expanded && mobileCards && (!layoutControls || layout === "auto") ? "true" : "false"}
+            data-mobile-cards={mobileCards && layoutControls && layout === "auto" ? "true" : "false"}
             data-report-layout={reportTable ? layout : undefined}
             className={cn("responsive-table w-full caption-bottom text-sm", layoutControls && layout === "compact" && "[&_td]:py-1.5 [&_th]:h-9", className)}
             {...props}
-            style={expanded ? { ...props.style, minWidth: Math.max(560, (labels.length - hiddenColumns.length) * 140) } : props.style}
             aria-busy={loading || props["aria-busy"]}
           >
             {displayedContent}
@@ -833,27 +825,6 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
         </div>
         {managed && <TablePagination {...pagination} onPage={pagination.setPage} onPageSize={pagination.setPageSize} label="rows" />}
       </TableControlsContext.Provider>
-    );
-    return (
-      <Dialog open={expanded} onOpenChange={setExpanded}>
-        {labels.length > 1 && (!reportTable || managed) && <div className="flex justify-end px-3 py-1.5 sm:hidden">
-          <Button ref={expandButtonRef} type="button" variant="ghost" size="sm" onClick={() => setExpanded(true)} aria-label={`Expand ${props["aria-label"] || "table"}`}>
-            <Maximize2 className="size-4" aria-hidden="true" /> Expand table
-          </Button>
-        </div>}
-        {expanded ? (
-          <DialogContent className="flex h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col overflow-hidden p-3 sm:max-w-none sm:p-5" onCloseAutoFocus={event => { event.preventDefault(); expandButtonRef.current?.focus(); }}>
-            <DialogHeader className="shrink-0 pr-8">
-              <div className="rp-expanded-title flex items-center justify-between gap-2">
-                <DialogTitle>{props["aria-label"] || "Expanded table"}</DialogTitle>
-                {reportTools && viewActions}
-              </div>
-              <DialogDescription>Scroll sideways to see more columns. Your filters, page and permitted columns stay the same.</DialogDescription>
-            </DialogHeader>
-            <div className="min-h-0 min-w-0 flex-1 overflow-auto">{tableContent}</div>
-          </DialogContent>
-        ) : tableContent}
-      </Dialog>
     );
   },
 );

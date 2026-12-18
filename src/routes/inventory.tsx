@@ -249,7 +249,6 @@ function InventoryPage() {
     return selectedIds.filter(id => eligible.has(id));
   }, [selectedIds, catalogProducts]);
   useEffect(() => { setSelected([]); }, [state.currentStoreId]);
-  const [expandedProducts, setExpandedProducts] = useState<string[]>([]);
   const [importOpen, setImportOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [savedMerge, setSavedMerge] = useState<{ actorId: string; request: StockHistoryProductMergeRequest } | null>(null);
@@ -1346,7 +1345,7 @@ function InventoryPage() {
                 const sellingPrice = offer && !upToOffer(offer) ? itemSalePrice(p.price, offer.value!) : p.price;
                 const margin = inventoryUnitMargin(p, state.settings.integrations.totalUnitCost, sellingPrice);
                 const profit = showMoney ? unitProfit(p, sellingPrice, state.settings.integrations.totalUnitCost) : null;
-                return <TableRow key={p.id} data-expanded={expandedProducts.includes(p.id)}>
+                return <TableRow key={p.id}>
                   <TableCell className="inventory-selection">
                     {canSelect&&<Checkbox
                       checked={selectedSet.has(p.id)}
@@ -1382,12 +1381,13 @@ function InventoryPage() {
                   </TableCell>}
                   <TableCell className="numeric text-right">
                     {offer && upToOffer(offer) && <strong>{money(sellingPrice)}</strong>}
-                    {offer ? <details>
-                      <summary className="cursor-pointer text-primary">{upToOffer(offer) ? `Up to ${offer.value}% off` : `On sale · ${money(sellingPrice)}`}</summary>
-                      <span>{offer.name} · {upToOffer(offer) ? "Up to " : ""}{offer.value}% off {money(p.price)}
+                    {offer ? <div className="max-w-48 whitespace-normal [overflow-wrap:anywhere]">
+                      <span className="font-medium text-primary">{upToOffer(offer) ? `Up to ${offer.value}% off` : `On sale · ${money(sellingPrice)}`}</span>
+                      <span className="block font-sans text-xs text-muted-foreground">
+                        {offer.name}{!upToOffer(offer) && ` · ${offer.value}% off ${money(p.price)}`}
                         {offer.saleCampaign?.endsAt && ` · ends ${posCampaignDate(offer.saleCampaign.endsAt)}`}
                         {offer.endDate && ` · through ${offer.endDate}`}</span>
-                    </details> : money(p.price)}
+                    </div> : money(p.price)}
                   </TableCell>
                   {showMoney && (
                     <TableCell className="numeric text-right text-foreground">
@@ -1437,16 +1437,6 @@ function InventoryPage() {
                     />
                   </TableCell>
                   <TableCell className="inventory-actions text-right">
-                    {exportColumns.some(key => ["Category", "Sub-category", "Purchase Cost", "On web"].includes(key)) && <Button
-                      className="inventory-details-toggle"
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`${expandedProducts.includes(p.id) ? "Less" : "More"} details for ${p.name}`}
-                      aria-expanded={expandedProducts.includes(p.id)}
-                      onClick={() => setExpandedProducts(ids => ids.includes(p.id) ? ids.filter(id => id !== p.id) : [...ids, p.id])}
-                    >
-                      {expandedProducts.includes(p.id) ? "Less details" : "More details"}
-                    </Button>}
                     {isAdmin && showMoney && <Button
                       size="icon"
                       variant="ghost"
