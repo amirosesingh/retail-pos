@@ -1,3 +1,10 @@
+## 19 December 2026 — Web and installed status menus
+
+On the website, show only the live central connection in the database menu.
+An unavailable or unverified check must not say Connected. The app shell
+determines this behavior, independent of viewport width. Windows and native
+mobile keep the full status view. This changes presentation only.
+
 ## 19 December 2026 — Separate the shared POS design from Windows recovery
 
 The owner wants completed design work reviewed and integrated on Beta before
