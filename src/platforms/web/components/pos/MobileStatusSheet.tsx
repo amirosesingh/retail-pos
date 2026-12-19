@@ -19,7 +19,7 @@ export function MobileStatusSheet({ className }: { className?: string }) {
   const { checks, alertCount } = useSystemIntegration();
   const systems = overallState(checks);
   const connection = databaseMenuState(status, menu.browserPending);
-  const failed = connection.tone === "error" || connection.tone === "offline";
+  const failed = connection.tone === "error" || status.tone === "offline";
   const healthy = connection.tone === "ok";
   const tone = failed ? "text-destructive" : healthy ? "text-success" : "text-warning";
   const security = (alertCount ?? 0) > 0;
