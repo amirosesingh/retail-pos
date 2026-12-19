@@ -170,15 +170,41 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
   const [dailyRevision,setDailyRevision]=useState(0);
   const syncReadSequence = useRef(0);
   const databaseReadSequence = useRef(0);
+  const diagnosticsSequence = useRef(0);
+  const diagnosticsContext = useRef<string | null>(null);
   const failureReadSequence = useRef(0);
   const reviewReadSequence = useRef(0);
   const invalidateStatusReads = useCallback(() => {
     syncReadSequence.current++; databaseReadSequence.current++; failureReadSequence.current++; reviewReadSequence.current++;
+    diagnosticsSequence.current++;
+    diagnosticsContext.current = null;
   }, []);
-  const applyDatabase = useCallback((next: DatabaseState) => {
+  const applyDatabase = useCallback(async (next: DatabaseState, refreshChecks = false) => {
     databaseReadSequence.current++;
-    if (isNativeDatabaseSnapshot(next)) { setState(next); setDatabaseReadFailed(false); }
-    else setDatabaseReadFailed(true);
+    const valid = isNativeDatabaseSnapshot(next);
+    if (valid) setState(next);
+    setDatabaseReadFailed(!valid);
+    // Background sync and repeated status broadcasts do not invalidate a SQL inspection.
+    const profile = next?.profile;
+    const context = valid && next.connected && next.enabled !== false
+      ? JSON.stringify([profile?.id, profile?.host, profile?.instanceName, profile?.port, profile?.database])
+      : null;
+    if (context !== diagnosticsContext.current) {
+      diagnosticsContext.current = context;
+      diagnosticsSequence.current++;
+      setHealth({});
+      setSchema({});
+    } else if (!refreshChecks) return;
+    if (!context) return;
+    const request = ++diagnosticsSequence.current;
+    const database = shell().database;
+    const [healthResult, schemaResult] = await Promise.allSettled([
+      Promise.resolve().then(() => database?.health()),
+      Promise.resolve().then(() => database?.schemaStatus()),
+    ]);
+    if (request !== diagnosticsSequence.current) return;
+    setHealth(healthResult.status === "fulfilled" && healthResult.value ? healthResult.value as Result : { ok: false });
+    setSchema(schemaResult.status === "fulfilled" && schemaResult.value ? schemaResult.value as Result : { ok: false });
   }, []);
   const applySync = useCallback((next: SyncState) => {
     syncReadSequence.current++;
@@ -223,21 +249,16 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
     const api = shell();
     const syncRequest = ++syncReadSequence.current;
     const databaseRequest = ++databaseReadSequence.current;
-    const requests = await Promise.allSettled([
-      api.database?.getState(), api.database?.health(), api.database?.schemaStatus(),
-      api.jobs?.getActive(), api.sync?.getStatus(), refreshFailures(),
+    const inspect = async () => {
+      const next = await Promise.resolve().then(() => api.database?.getState()).catch(() => undefined);
+      if (databaseRequest === databaseReadSequence.current) await applyDatabase(next ?? {}, true);
+    };
+    const [jobResult, syncResult] = await Promise.allSettled([
+      api.jobs?.getActive(), api.sync?.getStatus(), refreshFailures(), inspect(),
     ]);
-    if (databaseRequest === databaseReadSequence.current) {
-      if (requests[0].status === "fulfilled" && isNativeDatabaseSnapshot(requests[0].value)) applyDatabase(requests[0].value as DatabaseState);
-      else setDatabaseReadFailed(true);
-    }
+    if (jobResult.status === "fulfilled") setJob((jobResult.value as DatabaseJob | null | undefined) ?? null);
     if (syncRequest === syncReadSequence.current) {
-      setHealth(requests[1].status === "fulfilled" && requests[1].value ? requests[1].value as Result : { ok: false });
-      setSchema(requests[2].status === "fulfilled" && requests[2].value ? requests[2].value as Result : { ok: false });
-    }
-    if (requests[3].status === "fulfilled") setJob((requests[3].value as DatabaseJob | null | undefined) ?? null);
-    if (syncRequest === syncReadSequence.current) {
-      if (requests[4].status === "fulfilled" && requests[4].value) applySync(requests[4].value as SyncState);
+      if (syncResult.status === "fulfilled" && syncResult.value) applySync(syncResult.value);
       else setSyncReadFailed(true);
     }
   }, [applySync, applyDatabase, refreshFailures]);
@@ -251,7 +272,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
       if (wasRunning && next.running === false) void refreshFailures();
       wasRunning = next.running === true;
     };
-    const unsubscribe = [api.database?.subscribe?.(applyDatabase), api.jobs?.subscribe?.(setJob), api.sync?.subscribe?.(updateSync)].filter(Boolean) as Array<() => void>;
+    const unsubscribe = [api.database?.subscribe?.(next => { void applyDatabase(next); }), api.jobs?.subscribe?.(setJob), api.sync?.subscribe?.(updateSync)].filter(Boolean) as Array<() => void>;
     return () => { invalidateStatusReads(); unsubscribe.forEach((stop) => stop()); };
   }, [refresh, applySync, applyDatabase, invalidateStatusReads, refreshFailures]);
 

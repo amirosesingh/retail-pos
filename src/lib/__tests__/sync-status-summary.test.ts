@@ -297,6 +297,7 @@ describe("existing health-check transport integration", () => {
 /** Execute the actual TSX component's hooks and async handlers. The JSX tree is
  * an inspectable value; a separate Chrome fixture verifies real React rendering. */
 function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true }, options: {
+  schema?: unknown; readSchema?: () => Promise<unknown>;
   branchId?: string; sync?: unknown; failures?: unknown; reviewOperator?: string; evidence?: (entry: unknown) => Promise<unknown>;
 } = {}) {
   const ts = createRequire(import.meta.url)("typescript") as typeof import("typescript");
@@ -320,7 +321,7 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
   let releaseHealth!: (value: unknown) => void;
   const health = new Promise(resolve => { releaseHealth = resolve; });
   const api = {
-    database: { getState: async () => databaseRead, health: () => health, schemaStatus: async () => ({ ok: true }),
+    database: { getState: async () => databaseRead, health: () => health, schemaStatus: options.readSchema ?? (async () => options.schema ?? { ok: true }),
       subscribe: (callback: (next: unknown) => void) => { databaseCallback = callback; return () => undefined; } },
     jobs: { getActive: async () => null, subscribe: () => () => undefined },
     sync: { getStatus: async () => options.sync ?? native(), getFailures: async () => options.failures ?? {},
@@ -343,7 +344,13 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
   const render = () => { cursor = 0; return exports.LocalDatabaseOperations!({ branchId: options.branchId, reviewOperator: options.reviewOperator }); };
   const first = render();
   effects.splice(0).forEach(effect => effect());
-  const settle = async () => { releaseHealth({ ok: true }); for (let index = 0; index < 10; index++) await Promise.resolve(); };
+  const settle = async () => { releaseHealth({ ok: true }); for (let index = 0; index < 20; index++) await Promise.resolve(); };
+  const diagnostics = () => {
+    const card = (render()?.props.children as Element[])?.[0];
+    expect(card?.type).toBe("DatabaseHealthCard");
+    const props = card.props as { health?: unknown; schema?: unknown };
+    return [props.health, props.schema];
+  };
   const status = (tree: unknown): string | null => {
     if (Array.isArray(tree)) return tree.map(status).find(value => value !== null) ?? null;
     if (!tree || typeof tree !== "object") return null;
@@ -356,12 +363,46 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
     const node = tree as Element;
     return node.props?.children === value ? node : findText(node.props?.children, value);
   };
-  return { first, render, settle, status, findText, runNow: api.sync.runNow,
+  return { first, render, settle, status, findText, diagnostics, runNow: api.sync.runNow,
     emitDatabase: (next: unknown) => databaseCallback!(next), emitSync: (next: unknown) => syncCallback!(next) };
 }
 
 describe("actual local panel database freshness", () => {
   const ready = { enabled: true, connected: true, tradingReady: true, state: "enabled_ready" };
+
+  it("keeps both database diagnostics while sync starts and finishes during inspection", async () => {
+    const panel = panelHarness(ready, undefined, { schema: { ok: true, ready: false } });
+    panel.emitSync({ ...native(), running: true });
+    panel.emitSync({ ...native(), running: false });
+    await panel.settle();
+    expect(panel.diagnostics()).toEqual([{ ok: true }, { ok: true, ready: false }]);
+    expect(panel.runNow).not.toHaveBeenCalled();
+  });
+
+  it("does not display the previous connection's diagnostics after disconnecting", async () => {
+    const panel = panelHarness(ready);
+    await panel.settle();
+    panel.emitDatabase({ enabled: true, connected: false, state: "unavailable" });
+    expect(panel.diagnostics()).toEqual([{}, {}]);
+  });
+
+  it("keeps a slow old profile from overwriting the new profile and ignores repeated progress", async () => {
+    let releaseOld!: (value: unknown) => void;
+    const old = new Promise(resolve => { releaseOld = resolve; });
+    const readSchema = vi.fn().mockReturnValueOnce(old).mockResolvedValue({ ok: true, ready: true });
+    const panel = panelHarness({ ...ready, profile: { database: "A" } }, undefined, { readSchema });
+    await panel.settle();
+    expect(readSchema).toHaveBeenCalledTimes(1);
+    const next = { ...ready, profile: { database: "B" } };
+    panel.emitDatabase(next);
+    panel.emitDatabase(next);
+    panel.emitSync({ ...native(), running: true });
+    await panel.settle();
+    releaseOld({ ok: false });
+    await panel.settle();
+    expect(readSchema).toHaveBeenCalledTimes(2);
+    expect(panel.diagnostics()).toEqual([{ ok: true }, { ok: true, ready: true }]);
+  });
 
   it("distinguishes count equality from verified contents", async () => {
     const panel = panelHarness(ready, undefined, { sync: { ...native(), tables: [
