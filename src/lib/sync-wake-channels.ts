@@ -4,8 +4,29 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 type Channel = RealtimeChannel;
 type Client = { channel(topic:string, options:{config:{private:true}}):Channel; removeChannel(channel:Channel):Promise<unknown> };
 
+type WakeAccess = { branch: boolean; terminal: boolean };
+type WakeProfile = { role: string; store_id: string | null; is_active: boolean; email: string | null };
+
+// A selected shop is not an assignment. Match private.pos_sync_topic_allowed
+// conservatively. The database still authorizes every private subscription.
+export function syncWakeAccess(profile: WakeProfile | null, branch: string, terminal: string | null,
+  registeredBranch: string | null): WakeAccess | false {
+  if (profile?.is_active !== true || !branch) return false;
+  const email = profile.email?.toLowerCase() ?? "";
+  if (email.startsWith("terminal.") && email.endsWith("@pos.local")) {
+    if (!terminal || email !== ("terminal." + terminal + "@pos.local").toLowerCase()) return false;
+    return { branch: registeredBranch === branch, terminal: true };
+  }
+  const admin = profile.role === "admin";
+  return {
+    branch: admin || profile.store_id === branch,
+    terminal: !!terminal && (admin || (!!registeredBranch && registeredBranch === profile.store_id)),
+  };
+}
+
 /** Private signals carry table names only; records always use the scoped delta API. */
-export function createSyncWakeChannels(client:Client, onChange:(table:string)=>void, onReconnect:()=>void, prepareJoin:()=>Promise<boolean> = async () => true) {
+export function createSyncWakeChannels(client:Client, onChange:(table:string)=>void, onReconnect:()=>void,
+  prepareJoin:(branch:string, terminal:string|null)=>Promise<boolean | WakeAccess> = async () => true) {
   const replacer=createSerialChannelReplacer<Channel[]>({remove:channels=>Promise.all(channels.map(channel=>client.removeChannel(channel)))});
   let generation = 0;
   let catchupTimer: ReturnType<typeof setTimeout> | undefined;
@@ -21,7 +42,8 @@ export function createSyncWakeChannels(client:Client, onChange:(table:string)=>v
       clearCatchup();
       if (!authenticated || !branchId) return replacer.stop();
       return replacer.replace(async () => {
-        if (!await prepareJoin() || requestedGeneration !== generation) return [];
+        const access = await prepareJoin(branchId, terminalId);
+        if (!access || requestedGeneration !== generation) return [];
         // A group of nearby joins needs one catch-up, not one per topic.
         // A late join still needs its own read: it may have missed changes
         // after an earlier topic joined. Cap deferral during a flapping socket.
@@ -36,8 +58,8 @@ export function createSyncWakeChannels(client:Client, onChange:(table:string)=>v
         };
         return [
         "pos-sync:default:global",
-        `pos-sync:default:branch:${branchId}`,
-        ...(terminalId ? [`pos-sync:default:terminal:${terminalId}`] : []),
+        ...(access === true || access.branch ? [`pos-sync:default:branch:${branchId}`] : []),
+        ...(terminalId && (access === true || access.terminal) ? [`pos-sync:default:terminal:${terminalId}`] : []),
       ].map(topic => {
         const channel = client.channel(topic, {config: {private: true}});
         let previousStatus: string | undefined;

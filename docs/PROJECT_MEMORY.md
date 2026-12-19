@@ -1,3 +1,12 @@
+## 19 December 2026 — Private sync notification scope
+
+Opening a branch in the browser does not grant its private notification
+channel. Read the active profile for the verified token when joining. Keep
+the authorized global topic, branch-scoped row listeners and normal polling
+for supervisors without an assigned shop. Never grant a supervisor the
+admin subscription rule or use a cached web activation as a machine claim.
+The database remains authoritative. Private hints carry no business rows.
+
 ## 19 December 2026 — Product writes and catalogue visibility
 
 The product SELECT policy uses existing authorized catalogue IDs. A

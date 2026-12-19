@@ -22,6 +22,17 @@ const clean = (v: string | null | undefined) => (v ?? "").trim() || null;
 const BOUND_ID_KEY = "terminal_branch_id";
 const BOUND_NAME_KEY = "terminal_branch_name";
 
+const branchListeners = new Set<() => void>();
+export function subscribeActiveBranch(listener: () => void) {
+  branchListeners.add(listener);
+  return () => { branchListeners.delete(listener); };
+}
+function notifyBranchChange() {
+  for (const listener of branchListeners) {
+    try { listener(); } catch { /* A failed listener cannot interrupt branch selection. */ }
+  }
+}
+
 const readStored = (key: string): string | null => {
   if (typeof window === "undefined") return null;
   try {
@@ -55,6 +66,7 @@ export function clearTerminalBranchBinding(): void {
   writeStored(BOUND_ID_KEY, null);
   writeStored(BOUND_NAME_KEY, null);
   knownBranchIds = [];
+  notifyBranchChange();
 }
 
 /**
@@ -72,6 +84,7 @@ export function bindTerminalBranch(id?: string | null, name?: string | null): st
   const nextName = clean(config?.locationName) ?? clean(name) ?? boundBranchName();
   writeStored(BOUND_ID_KEY, nextId);
   writeStored(BOUND_NAME_KEY, nextName);
+  notifyBranchChange();
   return nextId;
 }
 
@@ -83,7 +96,9 @@ let knownBranchIds: string[] = [];
 
 /** Publish the loaded branch directory so the resolver can use it. */
 export function setKnownBranches(ids: Array<string | null | undefined>) {
+  const previous = soleBranchId();
   knownBranchIds = ids.map((id) => (id ?? "").trim()).filter(Boolean);
+  if (previous !== soleBranchId()) notifyBranchChange();
 }
 
 /** The only branch this business has, or null when there are none or many. */

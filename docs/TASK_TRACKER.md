@@ -1,3 +1,15 @@
+## 19 December 2026 — Fix repeated branch notification denials
+
+- [x] Read-only investigation found repeated Realtime denials for an active
+  supervisor without a home branch. The old browser attempted a private
+  subscription for the selected shop. No permission changes are needed.
+- [x] Test private topics for assigned staff, unassigned supervisors,
+  admins, machines, sign-out and delayed scope changes. Keep scoped row
+  notifications, approval delivery and polling independent.
+- [ ] Verify hosted Beta after deployment. No grants, role assignments,
+  schema, stored transactions or installers change. Reverting this PR on
+  9a759ee0a restores the previous subscription selection only.
+
 ## 19 December 2026 — Product saves through the POS server
 
 The owner reported 42501 while adding a product. Read-only Production

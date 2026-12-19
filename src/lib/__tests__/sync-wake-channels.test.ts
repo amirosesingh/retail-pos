@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { createSyncWakeChannels } from "../sync-wake-channels";
+import { createSyncWakeChannels, syncWakeAccess } from "../sync-wake-channels";
 afterEach(() => vi.useRealTimers());
 
 function setup() {
@@ -22,6 +22,49 @@ function setup() {
 }
 
 describe("private sync wake channels", () => {
+  const supervisor = { role: "manager", email: null, store_id: null, is_active: true };
+  it("retains global notifications without requesting an unassigned supervisor's selected branch", async () => {
+    const t = setup();
+    const wake = createSyncWakeChannels(t.client, t.change, t.reconnect,
+      async (branch, terminal) => syncWakeAccess(supervisor, branch, terminal, null));
+    await wake.replace("selected-shop", null, true);
+    expect(t.channels.map(c => c.topic)).toEqual(["pos-sync:default:global"]);
+    t.channels[0].change({ payload: { table: "products" } });
+    expect(t.change).toHaveBeenCalledWith("products");
+  });
+
+  it("distinguishes the actual staff assignment from an admin or a different selected shop", () => {
+    const assigned = { ...supervisor, store_id: "shop-a" };
+    expect(syncWakeAccess(assigned,"shop-a",null,null)).toEqual({ branch:true, terminal:false });
+    expect(syncWakeAccess(assigned,"shop-b","till-b","shop-b")).toEqual({ branch:false, terminal:false });
+    expect(syncWakeAccess(assigned,"shop-a","till-a","shop-a")).toEqual({ branch:true, terminal:true });
+    expect(syncWakeAccess({ ...supervisor, role:"admin" },"shop-b",null,null)).toEqual({ branch:true, terminal:false });
+    expect(syncWakeAccess({ ...assigned, is_active:false },"shop-a",null,null)).toBe(false);
+    expect(syncWakeAccess(null,"shop-a",null,null)).toBe(false);
+  });
+
+  it("uses the registered machine location even if its user profile has a different shop", () => {
+    const machine = { ...supervisor, role:"staff", email:"terminal.till-a@pos.local", store_id:"shop-b" };
+    expect(syncWakeAccess(machine,"shop-a","till-a","shop-a")).toEqual({ branch:true, terminal:true });
+    expect(syncWakeAccess(machine,"shop-b","till-a","shop-a")).toEqual({ branch:false, terminal:true });
+    expect(syncWakeAccess(machine,"shop-b","till-b","shop-b")).toBe(false);
+  });
+
+  it("drops a delayed branch proof after a different scope is selected", async () => {
+    const t = setup();
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const wake = createSyncWakeChannels(t.client, t.change, t.reconnect, async (branch, terminal) => {
+      if (branch === "old") await wait;
+      return syncWakeAccess({ ...supervisor, store_id:"old" },branch,terminal,null);
+    });
+    const prior = wake.replace("old", null, true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const next = wake.replace("other", null, true);
+    release();
+    await Promise.all([prior,next]);
+    expect(t.channels.map(c => c.topic)).toEqual(["pos-sync:default:global"]);
+  });
   it("does not join private topics when the verified identity disappears during preparation", async () => {
     const test = setup();
     const prepare = vi.fn(async () => false);
