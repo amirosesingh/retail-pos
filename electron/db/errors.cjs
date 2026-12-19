@@ -1,11 +1,12 @@
 const SAFE_CODES = new Set([
-  "EDRIVER_MISSING", "ECONNECTION", "EAUTH", "ETLS", "ETIMEOUT",
+  "EDRIVER_MISSING", "EDATABASE_MODULE", "ECONNECTION", "EAUTH", "ETLS", "ETIMEOUT",
   "EDATABASE", "ESCHEMA", "EPERMISSION", "EDPAPI", "EBADARG",
 ]);
 
 function classify(error) {
   const raw = `${error?.code ?? ""} ${error?.message ?? String(error ?? "")}`.toLowerCase();
-  if (/driver.*not found|data source name.*not found|cannot find module|node-gyp-build/.test(raw)) return "EDRIVER_MISSING";
+  if (/module_not_found|cannot find (?:module|package)|node-gyp-build|no native build was found/.test(raw)) return "EDATABASE_MODULE";
+  if (/driver.*not found|data source name.*not found|\bim002\b/.test(raw)) return "EDRIVER_MISSING";
   if (/login failed|authentication|18456/.test(raw)) return "EAUTH";
   if (/certificate|ssl|tls|encrypt/.test(raw)) return "ETLS";
   if (/timeout|timed out|etimeout/.test(raw)) return "ETIMEOUT";
@@ -17,6 +18,7 @@ function classify(error) {
 function safeError(error, fallback = "The SQL Server request failed.") {
   const code = SAFE_CODES.has(error?.code) ? error.code : classify(error);
   const messages = {
+    EDATABASE_MODULE: "The Windows POS could not load a required database component.",
     EDRIVER_MISSING: "Microsoft ODBC Driver 18 for SQL Server is not installed or could not be loaded.",
     EAUTH: "SQL Server rejected the supplied credentials.",
     ETLS: "SQL Server could not establish the requested encrypted connection.",
@@ -29,6 +31,7 @@ function safeError(error, fallback = "The SQL Server request failed.") {
     ECONNECTION: fallback,
   };
   const hints = {
+    EDATABASE_MODULE: "Ask your administrator to check the POS installation. Keep this PC’s database and pending work in place.",
     EDRIVER_MISSING: "Install Microsoft ODBC Driver 18, then restart the application.",
     EAUTH: "Check the authentication mode, username and password.",
     ETLS: "Check Encrypt and Trust server certificate against the server certificate setup.",

@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeft, ArrowRight, Check, Database, Download, KeyRound, Monitor,
+  Network, ScanSearch, Server, ShieldCheck,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -103,7 +107,9 @@ const initial: Profile = {
   trustServerCertificate: true,
   connectionTimeoutMs: 15000,
   requestTimeoutMs: 30000,
-  retentionDays: 90,
+  // The existing bootstrap protocol uses 7300 for an unbounded initial read.
+  // A saved scope still identifies its own recovery jobs and checkpoints.
+  retentionDays: 7300,
 };
 const steps = ["Mode", "Server", "Authentication", "Test", "Database", "Validate", "Save"];
 export const OPEN_LOCAL_DATABASE_SETTINGS_EVENT = "pos:open-local-database-settings";
@@ -279,48 +285,74 @@ export function LocalDatabaseWizard({
         setOpen(next);
         if (!next) onRecoveryClose?.();
       }}>
-        <DialogContent className="flex max-h-[92dvh] flex-col overflow-hidden sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>Connect directly to Microsoft SQL Server</DialogTitle>
-            <DialogDescription>
-              Nothing is enabled or saved until the final Save and connect step succeeds.
-            </DialogDescription>
+        <DialogContent className="flex max-h-[92dvh] flex-col overflow-hidden gap-0 p-0! sm:max-w-[46rem]">
+          <DialogHeader className="shrink-0 flex-row items-center gap-3 space-y-0 border-0 px-4 py-4 pr-12 sm:px-6 sm:py-5 sm:pr-14 [@media(max-height:500px)]:py-2">
+            <span className="hidden size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary sm:flex">
+              <Database className="size-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <DialogTitle>Connect directly to Microsoft SQL Server</DialogTitle>
+              <DialogDescription className="text-xs leading-relaxed sm:text-sm [@media(max-height:500px)]:sr-only">
+                Nothing is enabled or saved until the final Save and connect step succeeds.
+              </DialogDescription>
+            </div>
           </DialogHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
-            <ol
-              className="grid grid-cols-2 gap-1 text-center text-[11px] sm:grid-cols-4 xl:grid-cols-7"
-              aria-label="Database setup steps"
-            >
-              {steps.map((name, index) => (
-                <li
-                  key={name}
-                  className={
-                    index === step ? "font-semibold text-primary" : "text-muted-foreground"
-                  }
-                  aria-current={index === step ? "step" : undefined}
-                >
-                  {index + 1}. {name}
-                </li>
-              ))}
-            </ol>
-            <div className="min-h-0 flex-1 overflow-y-auto rounded-md border p-4">
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="shrink-0 border-y bg-muted/35 px-4 py-3 sm:px-5 sm:py-4 [@media(max-height:500px)]:py-2">
+              <div className="mb-2 flex items-center justify-between text-xs sm:hidden">
+                <span className="font-semibold text-primary">{steps[step]}</span>
+                <span className="tabular-nums text-muted-foreground">Step {step + 1} of {steps.length}</span>
+              </div>
+              <ol className="grid grid-cols-7 items-start gap-1 sm:gap-0" aria-label="Database setup steps">
+                {steps.map((name, index) => (
+                  <li key={name} aria-current={index === step ? "step" : undefined}
+                    className="relative flex min-w-0 flex-col items-center gap-1.5 text-center text-xs">
+                    {index > 0 && <span aria-hidden="true" className={"absolute right-1/2 top-3.5 hidden h-px w-full sm:block " +
+                      (index <= step ? "bg-primary/60" : "bg-border")} />}
+                    <span aria-hidden="true" className={"relative z-10 flex h-1 w-full items-center justify-center rounded-full tabular-nums sm:size-7 sm:border " +
+                      (index === step ? "border-primary bg-primary font-semibold text-primary-foreground sm:ring-4 sm:ring-primary/10"
+                        : index < step ? "border-primary/25 bg-primary/60 text-primary sm:bg-popover"
+                        : "border-border bg-border text-muted-foreground sm:bg-popover")}>
+                      {index < step ? <Check className="hidden size-4 sm:block" /> : <span className="hidden sm:inline">{index + 1}</span>}
+                    </span>
+                    <span className={"sr-only sm:not-sr-only " + (index === step ? "font-semibold text-primary" : "text-muted-foreground")}>{name}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 sm:py-6 [scrollbar-width:thin] [&_button]:whitespace-normal [&_button:not([role=switch])]:h-auto [&_input]:min-w-0">
               {step === 0 && (
-                <div className="space-y-2">
-                  <p className="font-medium">Direct SQL Server mode</p>
-                  <p className="text-sm text-muted-foreground">
-                    This wizard accepts a hostname, IP address, or named instance. A detected or
-                    explicit TCP port is preferred for a direct connection; a named instance can
-                    also resolve its port when TCP port is set to 0. It never uses SQLite.
-                  </p>
+                <div className="space-y-4">
+                  <h3 className="font-semibold">Direct SQL Server mode</h3>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="flex items-start gap-3 rounded-xl border p-4">
+                      <Server aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" />
+                      <div className="space-y-1">
+                        <p className="font-medium">Server address</p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          Use a hostname, IP address or named instance. This connection never uses SQLite.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3 rounded-xl border p-4">
+                      <Network aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" />
+                      <div className="space-y-1">
+                        <p className="font-medium">TCP port</p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          Use the detected or known port. Set it to 0 to let Windows resolve a named instance.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
               {step === 1 && (
                 <div className="space-y-4">
-                  <div className="rounded-md border p-3 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="font-medium text-sm">Detect installed server instances</p>
-                        <p className="text-sm text-muted-foreground">
+                  <div className="space-y-3 rounded-xl border bg-muted/25 p-3 sm:p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-[1_1_16rem] space-y-1">
+                        <p className="text-sm font-semibold">Detect installed server instances</p>
+                        <p className="text-xs leading-relaxed text-muted-foreground">
                           Reads this computer’s SQL Server names, services, and TCP registry
                           settings.
                         </p>
@@ -331,7 +363,9 @@ export function LocalDatabaseWizard({
                         variant="outline"
                         disabled={scanning}
                         onClick={() => void scanServers()}
+                        className="w-full sm:w-auto"
                       >
+                        <ScanSearch aria-hidden="true" />
                         {scanning ? "Scanning…" : "Scan / Detect"}
                       </Button>
                     </div>
@@ -343,7 +377,7 @@ export function LocalDatabaseWizard({
                     <Field label="Detected SQL Server instance">
                       <select
                         aria-label="Detected SQL Server instance"
-                        className="h-10 w-full rounded-md border bg-background px-3"
+                        className="h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         value={selectedServer}
                         onChange={(event) => chooseServer(event.target.value)}
                       >
@@ -360,12 +394,12 @@ export function LocalDatabaseWizard({
                       </select>
                     </Field>
                     {!scanning && servers.length === 0 && !discoveryError ? (
-                      <p className="text-sm text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         No scan results yet. Manual hostname or IP entry is always available.
                       </p>
                     ) : null}
                     {selectedServer && (
-                      <div className="grid gap-2 rounded bg-muted p-3 text-xs sm:grid-cols-2">
+                      <div className="grid gap-2 rounded-lg bg-background p-3 text-xs sm:grid-cols-2">
                         <span>
                           Server:{" "}
                           {
@@ -389,7 +423,7 @@ export function LocalDatabaseWizard({
                       </div>
                     )}
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-3 sm:grid-cols-2 sm:gap-x-4 sm:[&>label:first-child]:col-span-2">
                     <Field label="Server hostname or IP">
                       <Input
                         aria-invalid={Boolean(serverValidation)}
@@ -487,7 +521,7 @@ export function LocalDatabaseWizard({
                       {serverValidation}
                     </p>
                   ) : (
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-xs leading-relaxed text-muted-foreground">
                       Use the detected/known TCP port for a direct connection. Use port 0 only when
                       Windows must resolve a named instance such as SERVER\\SQLEXPRESS.
                     </p>
@@ -495,21 +529,27 @@ export function LocalDatabaseWizard({
                 </div>
               )}
               {step === 2 && (
-                <div className="space-y-3">
-                  <div className="flex gap-2">
+                <div className="space-y-4">
+                  <div className="grid gap-2 sm:grid-cols-2">
                     <Button
+                      className="justify-start gap-3 px-4 py-4 text-left"
+                      aria-pressed={profile.authMode === "windows"}
                       variant={profile.authMode === "windows" ? "default" : "outline"}
                       onClick={() =>
                         setProfile({ ...profile, authMode: "windows", username: "", password: "" })
                       }
                     >
-                      Windows Integrated
+                      <Monitor aria-hidden="true" /> Windows Integrated
+                      {profile.authMode === "windows" && <Check className="ml-auto" aria-hidden="true" />}
                     </Button>
                     <Button
+                      className="justify-start gap-3 px-4 py-4 text-left"
+                      aria-pressed={profile.authMode === "sql"}
                       variant={profile.authMode === "sql" ? "default" : "outline"}
                       onClick={() => setProfile({ ...profile, authMode: "sql" })}
                     >
-                      SQL Server Authentication
+                      <KeyRound aria-hidden="true" /> SQL Server Authentication
+                      {profile.authMode === "sql" && <Check className="ml-auto" aria-hidden="true" />}
                     </Button>
                   </div>
                   {profile.authMode === "sql" && (
@@ -587,7 +627,7 @@ export function LocalDatabaseWizard({
                         above.
                       </p>
                       <div
-                        className="max-h-52 space-y-1 overflow-y-auto rounded-md border p-1"
+                        className="max-h-52 space-y-1 overflow-y-auto rounded-xl border p-1.5 [scrollbar-width:thin]"
                         role="listbox"
                         aria-label="Accessible SQL Server databases"
                       >
@@ -600,19 +640,22 @@ export function LocalDatabaseWizard({
                               role="option"
                               aria-selected={selected}
                               className={
-                                "flex w-full items-center justify-between gap-3 rounded px-3 py-2 text-left text-sm transition-colors " +
-                                (selected ? "bg-primary text-primary-foreground" : "hover:bg-muted")
+                                "flex w-full min-w-0 flex-col gap-1 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-3 " +
+                                (selected ? "border-primary/30 bg-primary/10 text-primary" : "border-transparent hover:bg-muted")
                               }
                               onClick={() =>
                                 setProfile((current) => ({ ...current, database: db.name }))
                               }
                             >
-                              <span className="truncate font-medium">{db.name}</span>
+                              <span className="flex min-w-0 items-center gap-2 font-medium [overflow-wrap:anywhere]">
+                                {selected ? <Check className="size-4 shrink-0" aria-hidden="true" /> : <Database className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                                {db.name}
+                              </span>
                               <span
                                 className={
-                                  "shrink-0 text-xs " +
+                                  "pl-6 text-xs sm:shrink-0 sm:pl-0 " +
                                   (selected
-                                    ? "text-primary-foreground/80"
+                                    ? "text-primary"
                                     : "text-muted-foreground")
                                 }
                               >
@@ -633,28 +676,23 @@ export function LocalDatabaseWizard({
               )}
               {step === 5 && (
                 <div className="space-y-3">
-                  <p className="text-sm text-muted-foreground">
-                    Validation is required before saving. If the database is missing or needs an
-                    update, apply the latest bundled POS database script here. It adds missing
-                    schema, skips recorded migrations and validates the result. Back up an existing
-                    database first; incompatible data causes the update to stop for review.
-                  </p>
-                  <Action
-                    title={`Validate ${profile.database || "selected database"}`}
-                    text="Compares tables, columns, types, defaults, indexes, constraints, change tracking, permissions, and a rolled-back write with this application version."
-                    busy={busy}
-                    onClick={() => run(() => api()!.validateDatabase(profile))}
-                    result={result}
-                  />
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="space-y-2 rounded-xl border p-4">
+                    <h3 className="font-semibold">Create or update the local database</h3>
+                    <p className="text-sm leading-relaxed text-muted-foreground">
+                      Choose Apply to create a missing database or apply the latest bundled POS database script to the selected database.
+                      The POS skips recorded upgrades and validates the result.
+                    </p>
+                    <p className="text-xs font-medium">Back up an existing database first. For a manual update, run the downloaded SQL in the selected POS database.</p>
+                    <div className="grid gap-2 pt-1 sm:grid-cols-2">
                       <Button
                         variant="outline"
                         disabled={busy}
                         onClick={() => void exportMigrations()}
                       >
-                        Download latest database update SQL
+                        <Download aria-hidden="true" /> Download latest database update SQL
                       </Button>
                       <Button
+                        variant="outline"
                         disabled={busy}
                         onClick={() =>
                           run(async () => {
@@ -666,39 +704,26 @@ export function LocalDatabaseWizard({
                           })
                         }
                       >
-                        Apply directly and validate again
+                        <ShieldCheck aria-hidden="true" /> Apply directly and validate again
                       </Button>
                     </div>
-                  {migrationExport ? <ResultSummary result={migrationExport} /> : null}
+                    {migrationExport && !migrationExport.canceled ? <ResultSummary result={migrationExport} /> : null}
+                  </div>
+                  <Action
+                    title={`Validate ${profile.database || "selected database"}`}
+                    text="Checks the schema, change tracking, permissions and a test write that rolls back. Validation must pass before saving."
+                    busy={busy}
+                    onClick={() => run(() => api()!.validateDatabase(profile))}
+                    result={result}
+                  />
                 </div>
               )}
               {step === 6 && (
                 <div className="space-y-4">
-                  <Field label="Local history retention">
-                    <select
-                      className="h-10 w-full rounded-md border bg-background px-3"
-                      value={profile.retentionDays}
-                      onChange={(e) =>
-                        setProfile({
-                          ...profile,
-                          retentionDays: boundedInputNumber(
-                            e.target.value,
-                            profile.retentionDays,
-                            1,
-                            7300,
-                            true,
-                          ),
-                        })
-                      }
-                    >
-                      <option value={30}>30 days</option>
-                      <option value={90}>90 days</option>
-                      <option value={180}>6 months</option>
-                      <option value={365}>12 months</option>
-                      <option value={730}>24 months</option>
-                      <option value={7300}>All history</option>
-                    </select>
-                  </Field>
+                  <p className="flex items-center gap-2 text-sm font-medium">
+                    <ShieldCheck aria-hidden="true" className="size-5 shrink-0 text-emerald-600" />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{profile.database} passed validation</span>
+                  </p>
                   <Action
                     title="Save and connect"
                     text="Saves the already validated connection, seals the password with Windows DPAPI, and opens the persistent POS connection. It does not migrate or validate again."
@@ -727,37 +752,38 @@ export function LocalDatabaseWizard({
                 </div>
               )}
             </div>
-            <div className="flex shrink-0 justify-between gap-2 border-t bg-background pt-3">
+            <div className="flex shrink-0 justify-between items-center gap-1 border-t bg-muted/20 px-3 py-3 sm:px-6 sm:py-4 [@media(max-height:500px)]:py-2">
               <Button
                 variant="outline"
+                className="px-2 sm:px-4"
                 disabled={step === 0 || busy}
                 onClick={() => {
                   setResult(null);
                   setStep((value) => value - 1);
                 }}
               >
-                Back
+                <ArrowLeft aria-hidden="true" /> Back
               </Button>
-              <div className="flex gap-2">
+              <div className="flex gap-1 sm:gap-2">
                 <Button variant="ghost" onClick={() => setOpen(false)}>
                   Cancel
                 </Button>
-                <Button
+                {step < 6 && <Button
+                  className="px-3 sm:min-w-24"
                   disabled={
-                    step === 6 ||
                     busy ||
                     (step === 1 && Boolean(serverValidation)) ||
                     (step === 3 && !ok) ||
                     (step === 4 && !profile.database) ||
-                    (step === 5 && result?.ready !== true)
+                    (step === 5 && result?.ready !== true) || (step === 5 && !ok)
                   }
                   onClick={() => {
                     setResult(null);
                     setStep((value) => Math.min(6, value + 1));
                   }}
                 >
-                  Next
-                </Button>
+                  {step === 5 ? "Continue to save" : "Next"} <ArrowRight aria-hidden="true" />
+                </Button>}
               </div>
             </div>
           </div>
@@ -769,8 +795,8 @@ export function LocalDatabaseWizard({
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="space-y-1 text-sm">
-      <span className="font-medium">{label}</span>
+    <label className="block min-w-0 space-y-1.5 text-sm">
+      <span className="block font-medium">{label}</span>
       {children}
     </label>
   );
@@ -785,7 +811,7 @@ function Toggle({
   change(value: boolean): void;
 }) {
   return (
-    <div className="flex items-center justify-between rounded-md border px-3">
+    <div className="flex min-h-11 items-center justify-between gap-3 rounded-lg border px-3 py-2">
       <Label>{label}</Label>
       <Switch checked={value} onCheckedChange={change} />
     </div>
@@ -805,12 +831,9 @@ function Action({
   result: Record<string, unknown> | null;
 }) {
   return (
-    <div className="space-y-3">
-      <div>
-        <p className="font-medium">{title}</p>
-        <p className="text-sm text-muted-foreground">{text}</p>
-      </div>
-      <Button disabled={busy} onClick={onClick}>
+    <div className="min-w-0 space-y-3 rounded-xl border bg-muted/20 p-4">
+      <p className="text-sm leading-relaxed">{text}</p>
+      <Button className="max-w-full max-sm:w-full" disabled={busy} onClick={onClick}>
         {busy ? "Working…" : title}
       </Button>
       {result && <ResultSummary result={result} />}

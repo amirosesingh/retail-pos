@@ -306,7 +306,14 @@ class DatabaseService {
       this.connectedSchemaKey = null;
       this.validated = false;
       this.transition("enabled_validating");
-      let validation = await this.validator(this.manager, profile);
+      const revision=this.validationRevision;
+      const warm = !this.manager.pool && !this.recoveryPending() && this.validator===validateDatabase &&
+        typeof this.manager.validateStartup==="function";
+      const current = () => this.enabled() && !this.recoveryPending() && this.validationRevision===revision &&
+        profileValidationKey(this.secureConfig.credentials())===profileValidationKey(profile);
+      let validation = warm ? await this.manager.validateStartup(profile,this.validator,current) : await this.validator(this.manager, profile);
+      if (warm && (validation.status==="changed" || !current())) return this.snapshot();
+      const verifiedPool = warm && validation.ok && validation.ready ? this.manager.pool : null;
       if (validation.ok && !validation.ready && validation.status === "migration_required" &&
           validation.migrationHistoryPresent && this.migrate) {
         this.transition("enabled_validating", { status: "applying_migration" });
@@ -331,7 +338,9 @@ class DatabaseService {
         return this.transition("enabled_error", validation);
       }
       this.transition("enabled_connecting");
-      await this.manager.open(profile);
+      if (verifiedPool) {
+        if (verifiedPool!==this.manager.pool || !current()) return this.snapshot();
+      } else await this.manager.open(profile);
       await this.verifyRecoveryPool(profile);
       if (!await this.prepareOptionalRecovery(profile)) return this.snapshot();
       this.validated = true;

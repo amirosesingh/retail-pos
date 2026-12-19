@@ -41,9 +41,13 @@ function fixture() {
   const tables = [{ table: "shifts", rows: [parent] }, ...["shift_cash_counts", "shift_reconciliations", "shift_close_events", "shift_notifications", "shift_variance_alerts"].map(table => ({ table, rows: [] }))];
   const raw = JSON.stringify({ ok: true, shiftGraphVersion: 1, branchId: BRANCH, shiftId: SHIFT, graphToken: "b".repeat(64), closedAtRaw: parent.closed_at, tables })
     .replaceAll('"100.1234567890123456789"', "100.1234567890123456789");
-  const branded = () => rememberGraph(JSON.parse(raw), raw, "1");
+  const branded = (shiftId = SHIFT) => {
+    const graph = raw.replaceAll(SHIFT, shiftId);
+    return rememberGraph(JSON.parse(graph), graph, "1");
+  };
   const cloud = { shiftGraph: vi.fn(async () => { expect(open).toBe(0); return branded(); }), pushLegacyRecovery: vi.fn(async (_event: object) => { expect(open).toBe(0); return Object.freeze({}); }) };
   const authority = {
+    assertPrepared: vi.fn(),
     capture: vi.fn(() => { if (!admin) throw Object.assign(Error("Denied"), { code: "PERMISSION_DENIED" }); const saved = epoch; return { assertCurrent: () => { if (!admin || saved !== epoch) throw Object.assign(Error("Session changed"), { code: "PERMISSION_DENIED" }); } }; }),
     prepare: vi.fn(async (capture: { assertCurrent: () => void }) => { capture.assertCurrent(); return Object.freeze({}); }),
   };
@@ -295,6 +299,58 @@ describe("read-only shift review before optional recovery metadata is installed"
     f.cloud.shiftGraph.mockImplementationOnce(async () => { f.setEpoch(); return f.graph(); });
     await expect(f.service.preview(SHIFT)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(f.evidenceStore.capture).not.toHaveBeenCalled(); expect(f.outbox.localGraph).not.toHaveBeenCalled();
+  });
+});
+
+describe("multiple closing decisions in one local transaction", () => {
+  const pc = { shiftId: SHIFT, decisionId: RECOVERY, captureKey: "a".repeat(64), choice: "pc" };
+  const cloud = { shiftId: uuid(6), decisionId: uuid(7), captureKey: "b".repeat(64), choice: "cloud" };
+  const batch = { decisions: [pc, cloud], reason: "Checked register slips" };
+  function mixed() {
+    const f = fixture(); f.enableAdopter();
+    const evidence = f.evidenceStore.load.getMockImplementation()!;
+    f.evidenceStore.load.mockImplementationOnce(async () => ({...await evidence(),classification:"legacy-local-closing-needs-review"}))
+      .mockImplementationOnce(async () => {
+        const row = await evidence();
+        return {...row,shiftId:cloud.shiftId,cloudGraphText:row.cloudGraphText.replaceAll(SHIFT,cloud.shiftId),classification:"competing-closings-needs-review"};
+      });
+    f.cloud.shiftGraph.mockImplementationOnce(async () => { expect(f.open()).toBe(0); return f.branded(); })
+      .mockImplementationOnce(async () => { expect(f.open()).toBe(0); return f.branded(cloud.shiftId); });
+    return f;
+  }
+  it("commits both choices together without declaring cloud acceptance or advancing recovery", async () => {
+    const f = mixed();
+    expect(await f.service.saveReviews(batch)).toEqual({results:[
+      {shiftId:SHIFT,decisionId:RECOVERY,state:"PENDING"},
+      {shiftId:cloud.shiftId,decisionId:cloud.decisionId,state:"ADOPTED"},
+    ],checkpointAdvanced:false,downloadRecoveryComplete:false});
+    expect(f.outbox.create).toHaveBeenCalledWith(f.transactions[1],expect.objectContaining({recoveryId:RECOVERY,reason:batch.reason}));
+    expect(f.adopter.apply).toHaveBeenCalledWith(f.transactions[1],expect.objectContaining({decisionId:cloud.decisionId}));
+    expect(f.transactions).toHaveLength(2); expect(f.open()).toBe(0);
+    expect(f.service.reviewedDecisions.has(cloud.shiftId)).toBe(true);
+    expect(f.cloud.pushLegacyRecovery).not.toHaveBeenCalled();
+  });
+  it("rolls back the PC queue insert if a later adoption fails and retains no review authority", async () => {
+    const f = mixed(), rollback = vi.spyOn(f.cm.sql().Transaction.prototype, "rollback");
+    f.adopter.apply.mockRejectedValueOnce(Object.assign(Error("changed"),{code:"EREVIEWED_SOURCE_CHANGED"}));
+    await expect(f.service.saveReviews(batch)).rejects.toMatchObject({code:"EREVIEWED_SOURCE_CHANGED",reviewIndex:1});
+    expect(f.outbox.create).toHaveBeenCalledOnce(); expect(rollback).toHaveBeenCalledOnce();
+    expect(rollback.mock.instances[0]).toBe(f.transactions[1]);
+    expect(f.service.reviewedDecisions.size).toBe(0); expect(f.open()).toBe(0);
+  });
+  it.each(["changed graph","wrong shift","unauthorized choice","authority","scope","convergence","read-only"])("holds the batch on %s", async kind => {
+    const f = mixed();
+    const input = structuredClone(batch);
+    if (kind === "changed graph") f.cloud.shiftGraph.mockReset().mockResolvedValue(f.branded());
+    if (kind === "wrong shift") input.decisions[1].shiftId = uuid(8);
+    if (kind === "unauthorized choice") input.decisions[1].choice = "pc";
+    if (kind === "authority") f.authority.prepare.mockImplementationOnce(async () => {f.setEpoch(); return {};});
+    if (kind === "scope") f.authority.prepare.mockImplementationOnce(async () => {f.setGuid(uuid(8)); return {};});
+    if (kind === "convergence") f.setConvergence("1");
+    if (kind === "read-only") f.setReadOnlySchema();
+    await expect(f.service.saveReviews(input)).rejects.toThrow();
+    expect(f.adopter.apply).not.toHaveBeenCalled(); expect(f.outbox.create).not.toHaveBeenCalled();
+    expect(f.service.reviewedDecisions.size).toBe(0); expect(f.open()).toBe(0);
   });
 });
 

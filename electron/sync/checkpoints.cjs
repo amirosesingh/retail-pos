@@ -28,5 +28,12 @@ class CheckpointRepository {
       WHEN MATCHED THEN UPDATE SET committed_cursor=COALESCE(@cursor,target.committed_cursor),change_tracking_version=COALESCE(@version,target.change_tracking_version),updated_at=SYSDATETIMEOFFSET()
       WHEN NOT MATCHED THEN INSERT(organization_id,branch_id,entity_type,direction,committed_cursor,change_tracking_version) VALUES(@organization,@branch,@entity,@direction,@cursor,@version);`);
   }
+  async commitFeedPage(branchId, previous, cursor, transaction) {
+    if (!transaction) throw new Error("Feed progress requires its page transaction.");
+    const prior = await this.get(branchId, "__feed__", "pull", transaction);
+    if (String(prior?.committed_cursor ?? "") !== String(previous ?? ""))
+      throw Object.assign(new Error("Download position changed. Retrying from the saved position."), {code:"ESYNC_CURSOR"});
+    await this.save(branchId, "__feed__", "pull", {committed_cursor:cursor}, transaction);
+  }
 }
 module.exports={CheckpointRepository};

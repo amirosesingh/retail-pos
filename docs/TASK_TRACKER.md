@@ -1,3 +1,63 @@
+## 19 December 2026 — Windows synchronization and recovery (#623)
+
+The owner requested isolated tests and deferred the backup service. Keep
+this work separate from the web fixes in #619, #620, #621 and #622. No
+hosted migration, terminal reassignment, data maintenance or installer.
+
+- [x] Report journal dates, pending changes and actual active transfers.
+  Consolidate errors. Show multiple guarded decisions for saved closings
+  and read-only evidence checks without acknowledging business records.
+- [x] Reuse SQL readiness results for the current connection. Keep schema
+  tools on step six, save on the final step and retire age-based cleanup.
+  The disposable wizard verified 78 tables and 24 upgrades, repeat install
+  and preservation of sample receipts and audit data from 2000.
+- [x] Exercise lost replies, restart, rollback, expired Change Tracking,
+  resume at row 100, divergent retained rows and idle cycles on two separate
+  Windows LocalDB instances and a disposable Postgres service adapter. For
+  the unit fixture, one new row uploaded once. Six idle polls returned no
+  business rows. A separate 25,000-product fixture verified three quiet
+  passes across 60 eligible tables with no individual changed-ID calls or
+  cursor updates. These timings and results are specific to this fixture.
+- [x] Test cash, card, split payments, stock recovery, refunds, corrections
+  and Management reads in separate disposable Windows and Postgres contracts.
+  Recheck the combined Beta branch, protected field tests and permissions.
+  1,300 tests passed across 109 focused files. The four opt-in cases also
+  passed on Windows LocalDB in a separate 20-test run. The runs overlap.
+  Recovery screens passed 13 review and 38 startup groups. SQL Server passed
+  61 legacy recovery groups. The sandbox package uses Electron 44.9.1.
+- [x] Run mixed review decisions through the installed IPC handlers and
+  permission wrapper against a disposable SQL Server. A changed second
+  closing halted both choices before write. A fresh comparison, rollback
+  and retry preserved the unselected shift and produced one queue entry
+  and one local adoption. A supervisor, a signed-out user and the wrong
+  window frame were denied. The sender and remote service were simulated.
+- [x] Two packaged worker instances with independent synthetic terminal
+  identities, SQL Server LocalDB and a loopback PostgreSQL 17 service
+  completed offline sales, closings and refunds. The first lost its reply
+  after commit and retried. The second kept its queue during revocation.
+  Switching between the prior and new workers with an open shift and a
+  pending sale preserved one bill, item, positive payment and close per
+  till. Four stock movements restored both products to their original
+  quantities. This test used disposable service and authentication fixtures.
+- [x] In two isolated packaged windows using a loopback authentication
+  fixture, register a synthetic terminal, validate and connect SQL, sign
+  in and read the pending day through the preload bridge. Admin saw only
+  the expected day. Ordinary staff and a foreign branch were denied.
+  The two pending journal entries survived in each disposable database.
+  The concurrent correction test above exercised a separate SQL fixture.
+- [x] Detect an incomplete local build made from a shared dependency
+  folder. It lacked a transitive SQL driver dependency despite passing
+  the existing package smoke test. Use the actual packaged connection
+  manager for both disposable SQL pools. A clean build using the lockfile
+  passed the test. Distinguish a missing application module from ODBC.
+  No installed PC, database setting or system driver was changed.
+- [ ] Verify the remaining release gates before any installer publication.
+  Keep closed-versus-closed PC replacements blocked pending an authorized
+  central correction workflow. No direct overwrite or branch widening.
+- Rollback before rollout is a scoped revert on ff8aff50f. After deployment
+  preserve every queue, decision, receipt and cursor. Do not restore an
+  older age-cleanup job or erase a checkpoint as part of a rollback.
+
 ## 19 December 2026 — Trace the refresh warning on Beta
 
 - [x] Reproduce the catch-all alert before saving and on reload. Keep the
@@ -9,7 +69,9 @@
   layout notifications when switching the prior table between compact and
   full layouts. Deferring resize-driven writes eliminated all seven and
   retained the input and correct widths. 192 focused tests passed.
-- [ ] Verify deployed Inventory after merge. A scoped revert on 2a5609a5a
+- [x] On ff8aff50f two Admin reloads at 958 by 854 stayed connected and
+  displayed no error. Search found the one archived zero-stock test row.
+  A read-only check confirmed one record. A scoped revert on 2a5609a5a
   restores the prior resize and browser notification handling.
 
 ## 19 December 2026 — Fix repeated branch notification denials
@@ -20,6 +82,7 @@
 - [x] Test private topics for assigned staff, unassigned supervisors,
   admins, machines, sign-out and delayed scope changes. Keep scoped row
   notifications, approval delivery and polling independent.
+- [x] #622 merged into Beta at 41c134fd6. All nine post-merge checks passed.
 - [x] Admin on hosted Beta refreshed Inventory with no branch denials in
   the observed logs. Unassigned supervisor behavior was tested in isolation.
   No grants, role assignments,

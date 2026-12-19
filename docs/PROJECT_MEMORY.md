@@ -1,3 +1,20 @@
+## 19 December 2026 — Local Windows synchronization and review
+
+Windows recovery follows the approved two-way sync plan on the existing
+native workers. The owner deferred backup work. Use branch-scoped journal
+dates for pending work and actual active tables for transfers. Keep unknown
+counts distinct from zero. Stop age-based deletion of retained SQL data,
+including queued cleanup jobs from older builds. This does not recover
+previously removed history or disable SQL Server Change Tracking cleanup.
+
+Keep delivery evidence separate from Change Tracking progress. A quiet
+poll can check all eligible mirrors in one SQL round trip. Never reuse
+that result across runs or advance a cursor from it. When tracking expires,
+preserve outstanding uploads and existing rows. Recheck the current scope,
+history bounds and actual signatures before advancing recovery. Keep the
+protected shift, financial and history workflows. An operator's choice of
+a PC closing is not permission to replace a competing closed central shift.
+
 ## 19 December 2026 — Catch-all notice on refresh
 
 The observed reference was UI-LAYOUT, a browser ResizeObserver notification

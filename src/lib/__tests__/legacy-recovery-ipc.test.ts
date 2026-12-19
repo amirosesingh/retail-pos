@@ -11,6 +11,7 @@ function fixture() {
   const ipcMain = { handle: (name: string, callback: (event: object, value?: unknown) => Promise<unknown>) => handlers.set(name, callback) };
   const barrier = new WriteBarrier(); privilege.install(ipcMain, { writeBarrier: barrier });
   const service = { list: vi.fn(async () => ({ available: true, items: [] })), preview: vi.fn(async () => ({ shiftId: shift, canApprove: false })),
+    saveReviews: vi.fn(async () => ({ results: [] })),
     approve: vi.fn(async () => ({ state: "PENDING" })), acceptCloud: vi.fn(async () => ({ state: "ADOPTED", checkpointAdvanced: false, downloadRecoveryComplete: false })) };
   const wake = vi.fn();
   const sender = {}, mainFrame = {}, event = { sender, senderFrame: mainFrame };
@@ -26,6 +27,8 @@ describe("installed legacy recovery IPC and existing privilege wrapper", () => {
     expect(await f.call(CHANNELS.list, {})).toMatchObject({ ok: false });
     expect(await f.call(CHANNELS.approve, {})).toMatchObject({ ok: false });
     expect(await f.call(CHANNELS.acceptCloud, {})).toMatchObject({ ok: false });
+    expect(await f.call(CHANNELS.saveReviews, {})).toMatchObject({ ok: false });
+    expect(f.service.saveReviews).not.toHaveBeenCalled();
     expect(f.service.list).not.toHaveBeenCalled(); expect(f.service.approve).not.toHaveBeenCalled();
   });
   it("denies a manual emergency administrator session and no session", async () => {
@@ -60,7 +63,28 @@ describe("installed legacy recovery IPC and existing privilege wrapper", () => {
     expect(await f.call(CHANNELS.preview, shift)).toMatchObject({ ok: false, code: "EAPP_CLOSING" });
     expect(await f.call(CHANNELS.approve, {})).toMatchObject({ ok: false, code: "EAPP_CLOSING" });
     expect(await f.call(CHANNELS.acceptCloud, {})).toMatchObject({ ok: false, code: "EAPP_CLOSING" });
+    expect(await f.call(CHANNELS.saveReviews, {})).toMatchObject({ ok: false, code: "EAPP_CLOSING" });
     expect(f.service.preview).not.toHaveBeenCalled(); expect(f.service.approve).not.toHaveBeenCalled();
+  });
+  it("accepts only bounded distinct administrator decisions and wakes sync once after commit", async () => {
+    session.grant("admin", "fixture", {}, "pos"); const f = fixture();
+    const pc = { shiftId: shift, captureKey: "a".repeat(64), choice: "pc", decisionId: shift.slice(0,-1)+"2" };
+    const cloud = { shiftId: shift.slice(0,-1)+"3", captureKey: "b".repeat(64), choice: "cloud", decisionId: shift.slice(0,-1)+"4" };
+    const input = { decisions: [pc, cloud], reason: "Verified both closing slips" };
+    for (const bad of [[], [pc, pc], [pc, {...cloud,decisionId:pc.decisionId}], [pc,{...cloud, captureKey:pc.captureKey}],
+      [pc, {...cloud, shiftId:shift}], [null], [{...pc, choice:"newer"}], [{...pc, authorId:shift}], Array(11).fill(pc)]) {
+      expect(await f.call(CHANNELS.saveReviews,{...input,decisions:bad})).toMatchObject({ok:false,code:"EBADARG"});
+    }
+    for (const bad of [{...input,reason:"  "},{...input,branchId:shift}])
+      expect(await f.call(CHANNELS.saveReviews,bad)).toMatchObject({ok:false,code:"EBADARG"});
+    expect(await f.call(CHANNELS.saveReviews,input,{sender:{},senderFrame:{}})).toMatchObject({ok:false,code:"PERMISSION_DENIED"});
+    expect(f.service.saveReviews).not.toHaveBeenCalled();
+    f.service.saveReviews.mockRejectedValueOnce(Object.assign(Error("source"), {code:"EREVIEWED_SOURCE_CHANGED", reviewIndex:1}));
+    expect(await f.call(CHANNELS.saveReviews,input)).toMatchObject({ok:false,reviewIndex:1});
+    expect(f.wake).not.toHaveBeenCalled();
+    expect(await f.call(CHANNELS.saveReviews,input)).toMatchObject({ok:true});
+    expect(f.service.saveReviews).toHaveBeenLastCalledWith(input);
+    expect(f.wake).toHaveBeenCalledOnce();
   });
   it("only wakes normal lifecycle after a guarded Administrator cloud-choice commits", async () => {
     session.grant("admin", "fixture", {}, "pos"); const f = fixture();

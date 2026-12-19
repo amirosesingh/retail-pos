@@ -153,11 +153,18 @@ class SyncCoordinator {
   }
 
   async refresh(branchId) {
+    const reader=this.pushWorker?.reader;
+    const pool=reader?.connectionManager?.pool;
+    const sequence=this.refreshSequence=(this.refreshSequence??0)+1;
     try {
-      const reader=this.pushWorker?.reader;
-      if (reader?.connectionManager?.pool) Object.assign(this.status,await reader.pendingSummary(branchId));
+      if (pool) {
+        const summary=await reader.pendingSummary(branchId);
+        if (sequence===this.refreshSequence && reader.connectionManager.pool===pool)
+          Object.assign(this.status,summary,{pendingUnavailable:false});
+      }
     } catch {
-      // A status counter must never break sales or hide the last useful state.
+      if(sequence===this.refreshSequence && reader?.connectionManager?.pool===pool)
+        this.status.pendingUnavailable=true;
     }
     return this.snapshot();
   }
@@ -226,9 +233,15 @@ class SyncCoordinator {
       if (this.status.storeSettingsEditUpload?.branchId !== options.branchId) delete this.status.storeSettingsEditUpload;
       if (this.status.groupedSettingsPilot?.branchId !== options.branchId) delete this.status.groupedSettingsPilot;
     }
-    Object.assign(this.status, { pushed:0, merged:0, currentTable:null, startedAt:new Date().toISOString() });
+    Object.assign(this.status, { activeWork:null, pushed:0, merged:0, currentTable:null, startedAt:new Date().toISOString() });
     this.publishFailureStatus(options.branchId);
-    const workerOptions = { ...options, onProgress: progress => {
+    const onWork=(direction,tables,count)=>{
+      if(!direction&&!this.status.activeWork)return;
+      this.status.activeWork=direction ? {branchId:options.branchId,direction,count,
+        tables:tables.filter(name=>/^[a-z][a-z0-9_]{0,100}$/.test(name))} : null;
+      this.publish(this.snapshot());
+    };
+    const workerOptions = { ...options, onWork, onProgress: progress => {
       const field = progress.direction === "push" ? "pushed" : "merged";
       this.status[field] += Number(progress.completed) || 0;
       this.status.currentTable = progress.table;
@@ -246,7 +259,9 @@ class SyncCoordinator {
     try {
       this.status.phase="pushing"; this.publish(this.snapshot());
       let pushError = null; let pushed = {};
-      try { if (!options.pullOnly) { pushed=await this.pushWorker.run(workerOptions); this.status.lastPushAt=new Date().toISOString();
+      try { if (!options.pullOnly) { pushed=await this.pushWorker.run(workerOptions);
+        this.status.uploadPending=Boolean(pushed?.deferredTables?.length||pushed?.allUploaded===false);
+        if(!this.status.uploadPending)this.status.lastPushAt=new Date().toISOString();
         if(pushed?.historyUploadHeld)(this.historyHolds??=new Map()).set(String(options.branchId??''),pushed.historyUploadHeld);
         else (this.historyHolds??=new Map()).delete(String(options.branchId??''));
         const financialHold = pushed?.cashUploadHeld ?? pushed?.refundUploadHeld;
@@ -290,7 +305,9 @@ class SyncCoordinator {
             this.#recordInstalledGroupedSettings("DEFERRED", "ELOCAL_UPLOAD_PENDING", enrollment.branchId);
           else await this.#runInstalledGroupedSettings(enrollment, options.pullOnly);
         }
-        this.status.lastPullAt=new Date().toISOString(); this.status.conflicts=Number(pulled.conflicts??this.status.conflicts); this.status.membershipDeferred=Boolean(pulled.membershipDeferred); this.status.membershipMirrored=Number(pulled.membershipMirrored??0);
+        this.status.downloadPending=Boolean(pulled.deferredLocalChanges||pulled.deferredHeldDeletion);
+        if(!this.status.downloadPending)this.status.lastPullAt=new Date().toISOString();
+        this.status.conflicts=Number(pulled.conflicts??this.status.conflicts); this.status.membershipDeferred=Boolean(pulled.membershipDeferred); this.status.membershipMirrored=Number(pulled.membershipMirrored??0);
         this.clearSuccessfulFailures(options,"pull",pulled);this.publishFailureStatus(options.branchId);
       }
       this.status.pushed=Number(pushed.pushed??this.status.pushed); this.status.merged=Number(pulled.merged??this.status.merged);
@@ -319,6 +336,7 @@ class SyncCoordinator {
       result=retainDiagnostic({ ok:false,code,error:message,table:failedTable||null,...sqlErrorDiagnostic(error) },error);
     } finally {
       this.running=false;
+      this.status.activeWork=null;
       this.status.currentTable=null;
       await this.refresh(options.branchId);
       this.publish(this.snapshot());

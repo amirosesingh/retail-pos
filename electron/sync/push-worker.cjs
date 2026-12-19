@@ -10,6 +10,7 @@ const FINANCIAL_REVIEW_REASONS = {
 const isFinancialReviewError = (error, code) =>
   error?.code === code || (error?.code === "P0001" && error.message === code);
 const { recordId } = require("./uuid-fields.cjs");
+const { UnitUploadProof } = require("./unit-upload-proof.cjs");
 const { retryDelay } = require("./retry.cjs");
 const { stableUuid } = require("../db/repositories/aggregates.cjs");
 const { ACTIVITY_TABLES } = require("./event-policy.cjs");
@@ -391,7 +392,7 @@ class PushWorker {
       }
     }
   }
-  async pushAggregates(branchId, batchSize, isolate = false, onProgress = () => {}, includeActivity = true, stockHistoryBudget = null) {
+  async pushAggregates(branchId, batchSize, isolate = false, onProgress = () => {}, includeActivity = true, stockHistoryBudget = null, onWork, unitProof) {
     branchId = recordId(branchId);
     this.pushErrors = []; this.blockedTables = new Set();
     this.stockHistoryHolds = new Set();
@@ -413,6 +414,7 @@ class PushWorker {
       if (!aggregates.length) break;
       for (const aggregate of aggregates) {
       const originalIds = (aggregate.originals ?? [aggregate]).map(item => item.aggregateId);
+      onWork?.("push",[...new Set(aggregate.changes.map(change=>change.entity_type))],aggregate.changes.length);
       try {
       if (aggregate.operationType === "wholesale_issue" || aggregate.changes.some(change => change.entity_type === "wholesale_documents")) {
         if (originalIds.length !== 1 || await this.uploadWholesale?.(aggregate, branchId, terminalId) !== true) {
@@ -524,6 +526,8 @@ class PushWorker {
       const openings=new Map(openingRows.map(row=>[recordId(row.id),row]));
       let coveredLegacy=0,waitingForIntent=false;
       const finalChanges = collapseChanges(aggregate.changes);
+      if (unitProof && finalChanges.length === 1 && finalChanges[0].entity_type === "uom_units")
+        await unitProof.begin();
       for (const [tableName, changes] of groupBy(finalChanges, (change) => change.entity_type)) {
         const table = this.registry.tables.find((item) => item.sqlServerTable === tableName);
         if (!table) throw new Error(`The aggregate references unregistered table ${tableName}.`);
@@ -652,6 +656,8 @@ class PushWorker {
         if(stockSource)await this.stockHistory.acknowledgeBusiness(stockSource,acknowledged);
         if (frozenBooking) await this.reader.acknowledgeBookingUpload(aggregate, frozenBooking, branchId);
         else for (const id of originalIds) await this.reader.acknowledgeAggregate(id);
+        if (unitProof && operations.length === 1 && operations[0].table === "uom_units")
+          unitProof.accept(operations[0]);
         pushed += aggregate.changes.length;
         onProgress({ direction: "push", table: operations.map(op => op.table).join(", "), completed: aggregate.changes.length });
       } catch (error) {
@@ -694,14 +700,14 @@ class PushWorker {
         originalIds.forEach(id => deferred.add(id));
         for (const change of aggregate.changes) this.blockedTables.add(change.entity_type);
         this.pushErrors.push(error);
-      }
+      } finally { onWork?.(null); }
       }
       if (deferred.size >= 2000) break;
     }
     if (metadataReview?.error) this.pushErrors.push(metadataReview.error);
     return pushed;
   }
-  async run({ branchId, batchSize = 500, onProgress = () => {}, includeActivity = true, final = false, retryReviewHolds = false }) {
+  async run({ branchId, batchSize = 500, onProgress = () => {}, onWork, includeActivity = true, final = false, retryReviewHolds = false }) {
     branchId = recordId(branchId);
     if (!branchId) throw new Error("A branch is required for synchronization.");
     if (retryReviewHolds) {
@@ -711,7 +717,8 @@ class PushWorker {
     batchSize = Math.max(100, Math.min(2000, Number(batchSize) || 500));
     const terminalId = this.cloud.terminalId?.() ?? "";
     const stockHistoryBudget=final?null:{remaining:1};
-    let pushed = await this.pushAggregates(branchId, batchSize, true, onProgress, includeActivity, stockHistoryBudget);
+    const unitProof = new UnitUploadProof(this.reader, this.cloud);
+    let pushed = await this.pushAggregates(branchId, batchSize, true, onProgress, includeActivity, stockHistoryBudget, onWork, unitProof);
     let cashUploadHeld = this.cashUploadHeld;
     let refundUploadHeld = this.refundUploadHeld;
     const stockHistoryHolds = new Set(this.stockHistoryHolds);
@@ -722,6 +729,12 @@ class PushWorker {
     const savedCheckpoints = this.checkpoints.list
       ? new Map((await this.checkpoints.list(branchId, "push")).map(row => [row.entity_type, row]))
       : null;
+    if (!final && !retryReviewHolds && !pushed && !this.pushErrors.length && !this.blockedTables.size &&
+        !cashUploadHeld && !refundUploadHeld && !stockHistoryHolds.size && savedCheckpoints && this.reader.mirrorsIdle) {
+      const eligible = this.registry.tables.filter(table => table.direction !== "pull" &&
+        (includeActivity || !ACTIVITY_TABLES.has(table.cloudTable)) && table.columns.some(column => column.primaryKey));
+      if (await this.reader.mirrorsIdle(eligible, savedCheckpoints)) return { pushed: 0, deferredTables: [] };
+    }
     const governance = new Set([
       "pos_settings",
       "pos_store_settings",
@@ -801,6 +814,10 @@ class PushWorker {
         if(financialCovered.size)financialCoverageAdvanced=true;
         const financialKey=table.columns.find(column=>column.primaryKey)?.sqlServerColumn;
         changes=changes.filter(change=>!financialCovered.has(recordId(String(change.key?.[financialKey]??""))));
+        if (table.cloudTable === "uom_units" && unitProof.hasCandidates(changes)) {
+          const current = await this.reader.rows(table, changes.filter(c => c.operation !== "D"), { branchId });
+          changes = unitProof.remaining(changes, current);
+        }
         if (!changes.length) {
           const version = Math.max(...window.map((row) => Number(row.version)));
           await this.checkpoints.save(branchId, table.sqlServerTable, "push", {
@@ -874,6 +891,7 @@ class PushWorker {
         await this.assertLegacyCashWrites(branchId, withParents ? operations : [{ table: table.cloudTable, rows, changes }]);
         let acknowledged;
         try {
+          onWork?.("push",[table.cloudTable],changes.length);
           acknowledged = await this.retry(() =>
             withParents
               ? this.cloud.pushAggregate({ batchId: uploadId, branchId, operations })
@@ -893,10 +911,12 @@ class PushWorker {
         checkpoint = { ...(checkpoint ?? {}), change_tracking_version: version };
         pushed += changes.length;
         onProgress({ direction: "push", table: table.cloudTable, completed: changes.length });
+        onWork?.(null);
         rows = [];
         live = [];
       }
       } catch(error) {
+        onWork?.(null);
         if(error?.code==='EFINANCIAL_BUSINESS_PENDING') {
           deferredTables.add(table.cloudTable);continue;
         }
@@ -927,7 +947,7 @@ class PushWorker {
     // prerequisite. Drain that protected intent now, without another bootstrap
     // or a blind checkpoint advance. Ordinary legacy passes stay unchanged.
     if (financialCoverageAdvanced) {
-      pushed += await this.pushAggregates(branchId,batchSize,true,onProgress,includeActivity,stockHistoryBudget);
+      pushed += await this.pushAggregates(branchId,batchSize,true,onProgress,includeActivity,stockHistoryBudget,onWork);
       for (const id of this.stockHistoryHolds) stockHistoryHolds.add(id);
     }
     if (this.pushErrors.length) throw Object.assign(this.pushErrors[0], {pushed, failures:this.pushErrors.length});

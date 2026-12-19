@@ -51,6 +51,47 @@ class ChangeReader {
     const result = await this.connectionManager.pool.request().query("SELECT CHANGE_TRACKING_CURRENT_VERSION() AS current_version;");
     return Number(result.recordset?.[0]?.current_version ?? 0);
   }
+  // A hint for an ordinary idle poll only. Never cache this result, issue a
+  // receipt or move a cursor from it. Fall through to changedIds on any doubt.
+  async mirrorsIdle(tables, checkpoints) {
+    if (!tables.length || tables.length > 200) return false;
+    const pool = this.connectionManager.pool;
+    if (!pool?.request) return false;
+    const request = pool.request();
+    const checks = [];
+    for (const [i, entry] of tables.entries()) {
+      const name = entry.sqlServerTable;
+      if (this.tables.get(name) !== entry || !/^[a-z][a-z0-9_]*$/.test(name)) return false;
+      const since = ctVersion(checkpoints.get(name)?.change_tracking_version);
+      if (since === null || since === "0") return false;
+      request.input("v"+i, since);
+      checks.push(`
+        IF @dirty = 0
+        BEGIN
+          SET @v = CONVERT(bigint,@v${i});
+          SET @minimum = CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID(N'dbo.${name}'));
+          IF @minimum IS NULL OR @current IS NULL OR @v < @minimum OR @v > @current SET @dirty=1;
+          ELSE IF EXISTS(SELECT 1 FROM CHANGETABLE(CHANGES dbo.[${name}], @v) ct) SET @dirty=1;
+          ELSE
+          BEGIN
+            -- Cleanup can move the retained floor during the read. In that
+            -- case use the normal gap check instead of reporting an idle pass.
+            SET @minimum = CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID(N'dbo.${name}'));
+            IF @minimum IS NULL OR @v < @minimum SET @dirty=1;
+          END;
+        END;`);
+    }
+    try {
+      const result = await request.query(`
+        DECLARE @v bigint, @minimum bigint, @current bigint=CHANGE_TRACKING_CURRENT_VERSION(), @dirty int=0;
+        ${checks.join("\n")}
+        SELECT @dirty AS dirty;`);
+      return pool === this.connectionManager.pool && result.recordset?.[0]?.dirty === 0;
+    } catch {
+      // Ordinary reads retain the original SQL error code and affected table.
+      return false;
+    }
+  }
   async changedIds(value, sinceVersion, limit = 500) {
     const { table, primary } = this.table(value);
     const name = table.sqlServerTable;

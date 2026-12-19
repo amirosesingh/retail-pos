@@ -83,9 +83,9 @@ async function createCloud(branch, terminal, { financialRolloutStub = true } = {
     return db;
   } catch (error) { await db.close(); throw error; }
 }
-async function createLocal(branch, { extraTables = [], stockReportSlot } = {}) {
+async function createLocal(branch, { extraTables = [], stockReportSlot, packagedSql } = {}) {
   assert.equal(process.platform, 'win32', 'The opt-in fixture needs Windows LocalDB.');
-  const sql = require('mssql/msnodesqlv8');
+  const sql = packagedSql ?? require('mssql/msnodesqlv8');
   assert(stockReportSlot === undefined || ['A', 'B'].includes(stockReportSlot));
   const suffix = randomUUID().replaceAll('-', ''), instance = 'CodexProtocol_' + suffix;
   const database = stockReportSlot ? 'POS_Stock401_Beta_Till_' + stockReportSlot : 'ProtocolFixture_' + suffix;
