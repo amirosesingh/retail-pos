@@ -1,3 +1,15 @@
+## 19 December 2026 — Separate Capacitor 9 Beta preparation
+
+The owner selected a separate Beta migration for #597 and #601. Pair
+Capacitor App and CLI 9 with matching platforms, plugins and Node 24.
+Preserve the installed app IDs, storage keys, native permissions, update
+trust, notification and scanner paths, Windows support and offline data.
+Test installation, packaging, web, Android generation, native compilation
+and platform contracts. Keep this migration in draft until compatibility
+and rollout gates are resolved. Leave iPhone builds and installer
+publication paused. Do not add this migration to a Production release as
+a side effect of preparing it. Production remains on hold.
+
 ## 19 December 2026 — Test dependency upgrades against the combined Inventory release
 
 Review Dependabot #597–#601 against current Beta. Exercise install, web,

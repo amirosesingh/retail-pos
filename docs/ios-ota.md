@@ -4,15 +4,15 @@
 
 This is the sideloaded iOS beta app, not an App Store release. It shares the React POS and online-only business data flow with Android. Android retains signed APK updates; Windows retains Electron installers; web contains no iOS OTA code. No SQL schema or auth/branch permission changes are made.
 
-Dependencies are pinned: Capacitor iOS 8.5.2, updater 8.53.0 (Capacitor 8), noble Ed25519 3.2.0, CLI 7.87.0. CLI 8.89.0 was inspected but adds a node-forge high-severity advisory; 7.87.0 provides the verified `bundle zip --path --bundle --name --json` interface with zero npm audit findings. Recheck dependencies before later releases. Keep the updater's MPL licence and third-party notices.
+Use the repository lockfile for the matched Capacitor 9 toolchain, Capgo updater and packaging CLI. The updater reads the native plugin version because an existing Capacitor 8 shell uses separate progress and failure listeners while version 9 emits a single event stream. Native changes require a new IPA. Verify both event paths, run the packaging tests and audit the lockfile before release. Keep the updater's MPL licence and third-party notices.
 
-A Mac/Xcode and CocoaPods are required to compile. The existing ML Kit scanner lacks Swift Package Manager support, so this project uses CocoaPods. `npm run ios:sync` on Windows generates/copies configuration but cannot install pods or invoke Xcode. The macOS workflow compiles a device .app and wraps it into an **unsigned IPA**. Sideloadly signs/installs it; it does not compile Swift. Free Apple Personal Team profiles expire after seven days; OTA does not renew provisioning. Confirm the Apple account's distribution permissions for the intended devices. No executable/native code is downloaded by OTA; a new native plugin, entitlement, permission, Swift change or incompatible native API requires a new IPA.
+A Mac/Xcode and CocoaPods are required to compile. This project retains CocoaPods for its native plugin set. `npm run ios:sync` on Windows generates/copies configuration but cannot install pods or invoke Xcode. The macOS workflow compiles a device .app and wraps it into an **unsigned IPA**. Sideloadly signs/installs it; it does not compile Swift. Free Apple Personal Team profiles expire after seven days; OTA does not renew provisioning. Confirm the Apple account's distribution permissions for the intended devices. No executable/native code is downloaded by OTA; a new native plugin, entitlement, permission, Swift change or incompatible native API requires a new IPA.
 
 ## Build and test without publishing
 
 The minimum deployment target is iOS 26, supporting the recent iOS 26 and 27 releases; see the [plugin's iOS requirements](https://capawesome.io/docs/sdks/capacitor/mlkit/barcode-scanning/). An iOS build rejects POS_MOBILE_URL so a remote website cannot replace the bundled, verified interface. Android configuration remains unchanged.
 
-Use the repository Node 22 and npm 11.4.2 toolchain, then `npm ci`.
+Use the repository Node 24.21.0 and npm 11.4.2 toolchain, then `npm ci`.
 
 - `npm run ios:build`: package the offline React interface in capacitor-shell using iOS-only adapters.
 - `npm run ios:sync`: build plus official `cap sync ios`.
