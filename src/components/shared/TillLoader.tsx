@@ -1,5 +1,5 @@
 /** Web shows task progress only. Native terminals also show verified connectivity. */
-import { isTerminalApp } from "@/platform-config/platform";
+import { isAndroid, isTerminalApp } from "@/platform-config/platform";
 import { StartupRing } from "./StartupRing";
 import type { StartupPresentation } from "@/lib/desktop-startup-progress";
 import { useEffect, useState } from "react";
@@ -90,7 +90,7 @@ export function TillLoader({
   const heading = startup?.message ?? message;
 
   return (
-    <div className={cn("flex w-full items-center justify-center px-3 py-5 sm:px-6", !compact && "till-entry min-h-dvh")}>
+    <div data-android={terminal && isAndroid() || undefined} className={cn("flex w-full items-center justify-center px-3 py-5 sm:px-6", !compact && "till-entry min-h-dvh")}>
       <div className="w-full min-w-0 max-w-md space-y-5 rounded-3xl border border-border/75 bg-card p-5 text-card-foreground shadow-lg shadow-foreground/5 sm:p-7">
         <div className="flex items-center gap-3">
           <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground"><ReceiptText className="size-6" aria-hidden /></span>

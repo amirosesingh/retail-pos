@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useBranding } from "@/lib/branding";
-import { isTerminalApp } from "@/platform-config/platform";
+import { isAndroid, isTerminalApp } from "@/platform-config/platform";
 import { CashierPinLogin } from "@/platforms/web/components/auth/CashierPinLogin";
 import { isExternalEmail, usernameFromAddress } from "@/lib/internal-domains";
 import { failureFromAuthError, isConfigurationFailure, loginFailureMessage, type LoginFailure } from "@/lib/login-failure";
@@ -40,7 +40,7 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
   const [routed, setRouted] = useState(false);
 
   return (
-    <div className="till-entry flex min-h-dvh items-center justify-center px-3 py-5 sm:px-6">
+    <div data-android={terminal && isAndroid() || undefined} className="till-entry flex min-h-dvh items-center justify-center px-3 py-5 sm:px-6">
       <div className="w-full min-w-0 max-w-md space-y-5 rounded-3xl border border-border/75 bg-card p-4 text-card-foreground shadow-lg shadow-foreground/5 sm:p-7">
         <div className="flex items-center gap-3">
           <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground">
@@ -128,7 +128,7 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
 
               }}
             >
-              {hasNativePasswordManager && (
+              {terminal && hasNativePasswordManager && !isAndroid() && (
                 <Button type="button" variant="outline" className="w-full" disabled={busy}
                   onClick={() => {
                     void requestSavedLogin().then((saved) => {

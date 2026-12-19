@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 const platform = vi.hoisted(() => ({ terminal: false, local: false, health: null as null | { cloud: boolean; local: boolean } }));
-vi.mock("@/platform-config/platform", () => ({ isTerminalApp: () => platform.terminal }));
+vi.mock("@/platform-config/platform", () => ({ isTerminalApp: () => platform.terminal, isAndroid: () => false }));
 vi.mock("@/core/activation/connection-health",()=>({connectivity:()=>"online",lastHealth:()=>platform.health,subscribeConnectivity:()=>()=>{},subscribeHealth:()=>()=>{}}));
 vi.mock("@/lib/live-mode",()=>({isOnlineOnly:()=>!platform.local}));
 vi.mock("@/components/shared/EmergencyAccessLink",()=>({EmergencyAccessLink:()=>"Emergency access"}));

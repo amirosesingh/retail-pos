@@ -9,6 +9,24 @@
   background-image: radial-gradient(ellipse at 50% 0%, color-mix(in oklab, var(--primary) 9%, transparent), transparent 65%);
 }
 
+/* Android's contained WebView already excludes system bars. Respect any
+   remaining cutout insets, including landscape, without adding them twice. */
+.till-entry[data-android] {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: max(.75rem, var(--safe-top)) max(.75rem, var(--safe-right))
+    max(.75rem, var(--safe-bottom)) max(.75rem, var(--safe-left));
+}
+@media (max-height: 540px) {
+  .till-entry[data-android] {
+    padding-block: max(.375rem, var(--safe-top)) max(.375rem, var(--safe-bottom));
+  }
+  .till-entry[data-android] > div {
+    padding-block: .75rem;
+  }
+  .till-entry[data-android] > div > :not(:last-child) { margin-block-end: .5rem; }
+  .till-entry[data-android] input { scroll-margin-block: 1rem; }
+}
 @keyframes till-rotate {
   to { transform: rotate(360deg); }
 }

@@ -7,6 +7,8 @@
 - [x] Center compact, icon-only indicators below a divider on native
   startup. Reflect each connection separately and omit disabled SQL.
   Keep text equivalents for assistive technology and a reduced-motion mode.
+- [x] Omit Android's extra saved-password picker above the username.
+  Preserve normal system autofill and the existing iOS password flow.
 
 - [x] Compare Beta 9180c5d19 with the v1.4.102 Windows reader. Replace
   the startup active and archived stock counts with a bounded, branch-filtered

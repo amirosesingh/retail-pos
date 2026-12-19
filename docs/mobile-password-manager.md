@@ -4,7 +4,7 @@ The POS saves **staff username/email and account password only after a successfu
 
 ## Android beta
 
-The generated Android app registers `PosPasswordAutofillPlugin` and includes AndroidX Credential Manager 1.6.0. After a successful password login, Android's credential provider receives a `CreatePasswordRequest` with **no delegated web origin**. The **Use saved password** control requests an app credential using `GetPasswordOption`; the user chooses an entry in the system UI before it reaches the form. The usual WebView AutoFill hints are also present. This requires a **new APK**; an older installed APK cannot gain the native bridge from a web-only update. Check that a password provider is enabled in Android settings. Website/app credential sharing is separate and would require Digital Asset Links and the release certificate fingerprint.
+The generated Android app registers `PosPasswordAutofillPlugin` and includes AndroidX Credential Manager 1.6.0. After a successful password login, Android's credential provider receives a `CreatePasswordRequest` with **no delegated web origin**. Android uses standard WebView autofill hints on the username and password fields. It omits the extra saved-password button. This requires a **new APK**; an older installed APK cannot gain the native bridge from a web-only update. Check that a password provider is enabled in Android settings. Website/app credential sharing is separate and would require Digital Asset Links and the release certificate fingerprint.
 
 ## Sideloaded iPhone beta
 
@@ -24,4 +24,4 @@ The stable iOS app uses the separate `webcredentials:pos.luckycharmsdnbhd.com` e
 
 ## Device check
 
-On an iPhone and Android phone with their system password manager enabled, open the **Supervisor / Admin** password tab, enter an active account, and sign in. Confirm the system offers to save or update the credential. Sign out, reopen the tab, tap **Use saved password**, select the saved account, and sign in. A wrong password must still be rejected by the normal server login. Confirm PIN sign-in does not prompt to save a website password. Repeat after installing an update to check that the saved credential remains in the OS password manager.
+On an iPhone and Android phone with their system password manager enabled, open the **Supervisor / Admin** password tab, enter an active account, and sign in. Confirm the system offers to save or update the credential. Sign out, reopen the tab, use system autofill on Android or **Use saved password** on iPhone, select the saved account, and sign in. A wrong password must still be rejected by the normal server login. Confirm PIN sign-in does not prompt to save a website password. Repeat after installing an update to check that the saved credential remains in the OS password manager.
