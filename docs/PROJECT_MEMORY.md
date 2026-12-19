@@ -1,3 +1,12 @@
+## 19 December 2026 — Production web, Windows and Android
+
+The owner selected web, Windows and Android for the next Production
+release. Keep the existing administrator correction in Shifts for
+conflicting final closings. Leave iOS builds, updates and files alone.
+Membership work, stock opening and automated backups remain deferred.
+Use the verified web-first gate and one matching Windows and Android
+pair. Preserve the current three-platform option for other releases.
+
 ## 19 December 2026 — Local Windows synchronization and review
 
 Windows recovery follows the approved two-way sync plan on the existing

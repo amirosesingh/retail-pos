@@ -27,17 +27,34 @@ beforeEach(() => {
   for (const dir of [windows, android]) json(dir, "manifest.json", manifest);
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
-it("requires all three independent stable builds before the serialized publishing job", () => {
+it("requires both matching builds and permits only an explicitly excluded iOS build to be skipped", () => {
   const workflow = yaml.load(readFileSync(".github/workflows/platform-release.yml", "utf8"));
   expect(workflow.jobs.windows.needs).toBeUndefined(); expect(workflow.jobs.android.needs).toBeUndefined();
   expect(workflow.jobs.ios.needs).toBeUndefined();
   expect(workflow.jobs.ios.with.release_channel).toBe("stable");
   expect(workflow.jobs.publish.needs).toEqual(["windows", "android", "ios"]);
   expect(workflow.on.workflow_dispatch.inputs.web_and_sql_verified).toMatchObject({ type: "boolean", default: false });
+  expect(workflow.on.workflow_dispatch.inputs.windows_android_only).toMatchObject({ type: "boolean", default: false });
   const releaseHold = "vars.RETAIL_PRODUCTION_WEB_FIRST != 'true'";
-  expect(workflow.jobs.publish.if).toBe(
-    `${releaseHold} || (github.event_name == 'workflow_dispatch' && inputs.web_and_sql_verified == true)`,
+  const tag = "startsWith(github.ref, 'refs/tags/v')";
+  const pair = "github.event_name == 'workflow_dispatch' && inputs.windows_android_only == true";
+  const verified = "inputs.web_and_sql_verified == true";
+  const iosReady = "needs.ios.result == 'success'";
+  expect(workflow.jobs.ios.if).toBe(`${tag} && !(${pair})`);
+  expect(workflow.jobs.publish.if.replace(/\s+/g, " ").trim()).toBe(
+    `!cancelled() && ${tag} && needs.windows.result == 'success' && needs.android.result == 'success' && ` +
+    `((${pair} && ${verified} && needs.ios.result == 'skipped') || ` +
+    `(${iosReady} && !(${pair}) && (${releaseHold} || (github.event_name == 'workflow_dispatch' && ${verified}))))`,
   );
+  const steps = workflow.jobs.publish.steps as { if?: string; run?: string; with?: { name?: string; files?: string } }[];
+  expect(steps.find(s => s.with?.name?.startsWith("Retail-iOS-unsigned-"))?.if).toBe(iosReady);
+  expect(steps.find(s => s.run?.includes("publish-ios-stable.cjs"))?.if).toBe(iosReady);
+  const files = steps.find(s => s.with?.files)?.with?.files?.split("\n") ?? [];
+  expect(files).toContain("upload/*.exe");
+  expect(files).toContain("release-assets/*.apk");
+  expect(files.filter(line => line.includes(".ipa"))).toEqual([
+    "${{ needs.ios.result == 'success' && 'ios-release-assets/*.ipa' || '' }}",
+  ]);
   expect(workflow.jobs.publish.concurrency.group).toBe("pos-release-publish");
   const versionWorkflow = yaml.load(readFileSync(".github/workflows/version-release.yml", "utf8"));
   const versionSteps = versionWorkflow.jobs.bump.steps as { name?: string; if?: string }[];

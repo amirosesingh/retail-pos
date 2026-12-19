@@ -3,6 +3,10 @@ name: Windows, Android and iPhone release
 on:
   workflow_dispatch:
     inputs:
+      windows_android_only:
+        description: 'Release Windows and Android only. Leave all iPhone builds and downloads unchanged.'
+        type: boolean
+        default: false
       web_and_sql_verified:
         description: 'Confirm the matching Production web release and SQL Server readiness'
         type: boolean
@@ -33,15 +37,22 @@ jobs:
     secrets: inherit
 
   ios:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !(github.event_name == 'workflow_dispatch' && inputs.windows_android_only == true)
     uses: ./.github/workflows/ios-beta-build.yml
     with:
       release_channel: stable
 
   publish:
+    # The only allowed skip is the explicitly excluded iPhone build.
+    # A skipped, failed or cancelled required build must never move the feeds.
     if: >-
-      vars.RETAIL_PRODUCTION_WEB_FIRST != 'true' ||
-      (github.event_name == 'workflow_dispatch' && inputs.web_and_sql_verified == true)
+      !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
+      needs.windows.result == 'success' && needs.android.result == 'success' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.windows_android_only == true &&
+        inputs.web_and_sql_verified == true && needs.ios.result == 'skipped') ||
+       (needs.ios.result == 'success' && !(github.event_name == 'workflow_dispatch' && inputs.windows_android_only == true) &&
+        (vars.RETAIL_PRODUCTION_WEB_FIRST != 'true' ||
+         (github.event_name == 'workflow_dispatch' && inputs.web_and_sql_verified == true))))
     needs: [windows, android, ios]
     runs-on: ubuntu-latest
     concurrency:
@@ -119,10 +130,12 @@ jobs:
               --endpoint-url "$R2_ENDPOINT" --cache-control "no-cache"
           done
       - uses: actions/download-artifact@v8
+        if: needs.ios.result == 'success'
         with:
           name: Retail-iOS-unsigned-${{ github.sha }}
           path: ios-release-assets
       - name: Publish matching stable iPhone IPA
+        if: needs.ios.result == 'success'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -131,7 +144,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.meta.outputs.version }}
           R2_VERIFY_ORIGIN: "true"
         run: node scripts/publish-ios-stable.cjs
-      - name: Attach all platform packages to the GitHub release
+      - name: Attach selected platform packages to the GitHub release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -144,4 +157,4 @@ jobs:
             upload/releases.json
             release-assets/*.apk
             release-assets/latest.json
-            ios-release-assets/*.ipa
+            ${{ needs.ios.result == 'success' && 'ios-release-assets/*.ipa' || '' }}
