@@ -17,7 +17,7 @@ import { money, stockAt } from "@/lib/pos-store";
 import { localTerminalId } from "@/lib/shift-hours";
 import { nextSku, readSkuSettings } from "@/lib/sku";
 import type { Product } from "@/core/types/pos-types";
-import { searchSellingProducts, type ProductSearchField } from "@/lib/register/product-search";
+import type { ProductSearchField } from "@/lib/register/product-search";
 
 type Field = ProductSearchField;
 
@@ -42,7 +42,7 @@ export function ProductSearchDialog({
   onCreateProduct,
   canLinkBarcode,
   canCreateProduct,
-  includeAutoZeroStock = false,
+  search,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -63,7 +63,7 @@ export function ProductSearchDialog({
   }) => Promise<void> | void;
   canLinkBarcode: boolean;
   canCreateProduct: boolean;
-  includeAutoZeroStock?: boolean;
+  search: (query: string, field: ProductSearchField) => Product[];
 }) {
   const [field, setField] = useState<Field>("all");
   const [selected, setSelected] = useState<string | null>(null);
@@ -88,8 +88,8 @@ export function ProductSearchDialog({
   const [resultLimit, setResultLimit] = useState(100);
   useEffect(() => { setResultLimit(100); setSelected(null); }, [q, field, storeId, open]);
   const allResults = useMemo(
-    () => searchSellingProducts(products, q, field, includeAutoZeroStock),
-    [products, q, field, includeAutoZeroStock],
+    () => open ? search(q, field) : [],
+    [open, q, field, search],
   );
   const results = allResults.slice(0, resultLimit);
 

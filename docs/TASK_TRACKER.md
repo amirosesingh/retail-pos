@@ -1,3 +1,17 @@
+## 20 December 2026 — Inventory navigation and faster shop reports
+
+- [x] Keep page controls visible and wait for verified totals. Start route
+  downloads on intent and warm the permitted Home and Inventory links.
+  The local demo separately retains the previous view during a page switch.
+- [x] Reuse register lookup work only inside the current branch and selling
+  policy. Skip the hidden dialog search. Keep ambiguous scans explicit.
+- [x] Keep cloud branch filters bounded, date-scoped and paginated.
+  Compare 728 synthetic shops to separate financial calculations.
+  Keep native and legacy reads scoped as before.
+- [ ] Verify the final Beta head, the live login timing and first visits to
+  Inventory, search and all three Home views. Synthetic results do not
+  establish hosted capacity for 728 concurrent terminals.
+
 ## 19 December 2026 — Windows approval history recovery
 
 - [x] Recheck the current terminal, branch and token before accepting sync

@@ -3,7 +3,9 @@ import { subscribeSalesChange } from "./sync-engine";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { PAGE_DATA_CACHE, pageDataScope } from "./page-data-cache";
-import { loadSalesPage, rowToSale } from "@/core/api/pos-db";
+import { loadCloudReportSalesPage, loadSalesPage, rowToSale } from "@/core/api/pos-db";
+import { isTerminalApp } from "@/platform-config/platform";
+import { reportSalesGroups } from "./report-sales-groups";
 import { isManagementDevice } from "./management-device";
 import { readManagementReport } from "./management-report-client";
 import { effectiveDatabaseMode } from "@/core/local-db/db-mode";
@@ -51,7 +53,7 @@ export function useReportSales(
   const reportZone = effectiveTimeZone();
   const managementReplica = source === "auto" && isManagementDevice();
   const offlineRead = source === "auto" && (managementReplica || effectiveDatabaseMode() === "local");
-  const storeKey = storeIds.filter(Boolean).map(canonicalBranchId).sort().join("|");
+  const storeKey = [...new Set(storeIds.filter(Boolean).map(canonicalBranchId))].sort().join("|");
   const { start, end } = useMemo(() => reportSalesBounds(from, to, reportZone), [from, to, reportZone]);
   const seedRows = useMemo(() => {
     if (!enabled || source === "cloud" || managementReplica) return [];
@@ -138,26 +140,36 @@ export function useReportSales(
                 cursor = page.cursor;
               }
             }
-            for (const storeId of ids) {
+            const groups = reportSalesGroups(ids, !offlineRead && !isTerminalApp());
+            for (const group of groups) {
+              const storeId = group[0]!;
+              const grouped = group.length > 1;
+              const branches = new Map(group.map(id => [id, [] as Sale[]]));
               let cursor: { ts: string; id: string } | null = null;
               for (;;) {
                 if (signal.aborted) throw new Error("Report read cancelled");
-                const page = await loadSalesPage(storeId, cursor, 500, {
+                const page: Awaited<ReturnType<typeof loadSalesPage>> = grouped ? await loadCloudReportSalesPage(group, cursor, {
+                  from: new Date(start).toISOString(), to: new Date(end).toISOString(),
+                }) : await loadSalesPage(storeId, cursor, 500, {
                   from: new Date(start).toISOString(), to: new Date(end).toISOString(), source,
                 });
                 if (signal.aborted) throw new Error("Report read cancelled");
                 for (const sale of page.rows) {
                   const at = Date.parse(sale.createdAt);
-                  if (at >= start && at <= end && inPosDayRange(sale.createdAt, from, to, reportZone) &&
-                    (!storeId || canonicalBranchId(storeId) === canonicalBranchId(sale.storeId))) found.push(sale);
+                  if (at >= start && at <= end && inPosDayRange(sale.createdAt, from, to, reportZone)) {
+                    if (!storeId) found.push(sale);
+                    else branches.get(canonicalBranchId(sale.storeId))?.push(sale);
+                  }
                 }
                 const oldest = page.rows.at(-1);
                 if (!page.hasMore || (oldest && Date.parse(oldest.createdAt) < start)) break;
-                if (!page.cursor || !oldest || (cursor?.ts === page.cursor.ts && cursor.id === page.cursor.id)) {
+                if (!page.cursor || !oldest || (cursor && cursor.ts === page.cursor.ts && cursor.id === page.cursor.id)) {
                   throw new Error("Sales history is incomplete. Please retry the report.");
                 }
                 cursor = page.cursor;
               }
+              // Preserve the original branch ordering for equal timestamps.
+              for (const branchRows of branches.values()) for (const sale of branchRows) found.push(sale);
             }
             return found;
           },

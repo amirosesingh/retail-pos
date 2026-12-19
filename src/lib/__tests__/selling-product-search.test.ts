@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Product } from "@/core/types/pos-types";
-import { searchSellingProducts, sellingCodeMatches } from "@/lib/register/product-search";
+import { createSellingLookup, searchSellingProducts, sellingCodeMatches } from "@/lib/register/product-search";
 
 const product = (id: string, extras: Partial<Product> = {}): Product => ({
   id, name: "Shuttle", sku: `SKU-${id}`, barcode: `BAR-${id}`, category: "Sport",
@@ -8,6 +8,22 @@ const product = (id: string, extras: Partial<Product> = {}): Product => ({
 });
 const barcode = "552533608-5B2500053000174";
 describe("selling product lookup", () => {
+  it("keeps duplicate scans explicit and resets the lookup when branch, alias or archive policy changes", () => {
+    const a = product("alpha", { barcode, barcodes: [barcode], name: "Blue" });
+    const b = product("beta", { sku: barcode, name: "Blue bag" });
+    const old = product("archive", { barcode, archived: true });
+    const lookup = createSellingLookup([b, old, a]);
+    expect(lookup.search("blue")).toEqual([a, b]);
+    expect(lookup.search("sport", "category")).toEqual([b, a]);
+    expect(lookup.search("sport", "name")).toEqual([]);
+    expect(lookup.search("blue")).toEqual([a, b]);
+    expect(lookup.scan(barcode)).toEqual([b, a]);
+    lookup.scan(barcode).pop();
+    expect(lookup.scan(barcode)).toEqual([b, a]);
+    expect(createSellingLookup([old], true).scan(barcode)).toEqual([old]);
+    expect(createSellingLookup([old]).scan(barcode)).toEqual([]);
+    expect(createSellingLookup([{ ...a, barcode: "000001", barcodes: [] }]).scan(barcode)).toEqual([]);
+  });
   it("searches beyond both former result limits and ranks an exact code first", () => {
     const catalogue = Array.from({length: 150}, (_, i) => product(String(i), {name: `Shuttle ${barcode} ${i}`}));
     const target = product("target", {barcode}); catalogue.push(target);

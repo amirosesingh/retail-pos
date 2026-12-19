@@ -1,11 +1,27 @@
 import type { Product, Sale, Store } from "@/core/types/pos-types";
-import { indexProducts, lineCost, saleNetRevenue } from "@/core/pricing/profit";
+import { indexProducts, lineCost, profitOf, saleNetRevenue } from "@/core/pricing/profit";
 import type { StoreDayRow } from "./analytics-board";
 import { canonicalBranchId } from "./branch-id";
 import { posDayKey, posHour, shiftCalendarDay } from "./time-zone";
 
 export type ComparisonShop = Pick<Store, "id" | "name">;
 export type ComparisonPoint = { label: string; [key: string]: string | number };
+
+/** Keep each shop's receipt order and the original rounding in profitOf. */
+export function comparisonFinancials(stores: readonly ComparisonShop[], sales: readonly Sale[], products: readonly Product[]) {
+  const groups = new Map<string, Sale[]>();
+  for (const sale of sales) {
+    const key = canonicalBranchId(sale.storeId);
+    const group = groups.get(key);
+    if (group) group.push(sale);
+    else groups.set(key, [sale]);
+  }
+  const lookup = indexProducts(sales.length ? products : []);
+  return stores.map(({ id, name }) => {
+    const totals = profitOf(groups.get(canonicalBranchId(id)) ?? [], lookup);
+    return { id, name, revenue: totals.revenue, cost: totals.cogs, profit: totals.profit, marginPct: totals.marginPct };
+  });
+}
 
 /** Use the full authorized directory, never a filtered/ranked chart slice. */
 export function comparisonShopSeries(directory: readonly ComparisonShop[]) {

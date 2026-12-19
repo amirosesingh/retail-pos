@@ -103,6 +103,7 @@ function SidebarRow({ entry, collapsed, active, inbound, onNavigate }: SidebarRo
   const link = (
     <Link
       to={entry.to}
+      preload={entry.to === "/inventory-hub" || entry.to === "/dashboard" ? "render" : "intent"}
       hash={entry.hash}
       search={entry.search ?? {}}
       onClick={onNavigate}

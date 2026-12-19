@@ -1,3 +1,12 @@
+## 20 December 2026 — Faster first navigation and branch reports
+
+Keep page controls available while reading the first confirmed totals. Use
+scope-bound confirmed results during refresh and preserve permission checks,
+errors, cancellation and completeness. Only group exact branch UUIDs for
+web sales history. Keep the existing native route, report period, time zone
+and deterministic receipt order. Search indexes belong to one authorized
+product list and eligibility policy. Preserve exact scans and multiple owners.
+
 ## 19 December 2026 — Expired Windows change history and pending uploads
 
 The registered location and current terminal credentials must still match
