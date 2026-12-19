@@ -1,5 +1,11 @@
 ## 19 December 2026 — Catch-all notice on refresh
 
+The observed reference was UI-LAYOUT, a browser ResizeObserver notification
+when the responsive table resized during observation. Perform the first fit
+immediately and schedule subsequent writes once per frame. Do not convert
+native deferred-layout notices into failed POS actions. Actual exceptions,
+rejected promises and untrusted events still use normal error handling.
+
 On Beta a browser event or rejected promise can reach the catch-all just
 after the active shift banner. Keep the browser reference separate from
 product save results. Do not put exception text or session details in UI

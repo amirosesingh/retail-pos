@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, ArrowUpDown, Filter, Loader2, Tickets, Shapes, CalendarClock, WalletCards, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { observeLayout } from "@/lib/observe-layout";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { ColumnPicker } from "./column-picker";
 import { useAuthOptional } from "@/lib/pos-auth";
@@ -719,11 +720,8 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
         pane.removeAttribute("data-reflow");
         if (table.scrollWidth > width + 1) pane.setAttribute("data-reflow", "");
       };
-      const observer = new ResizeObserver(fit);
-      observer.observe(pane);
-      observer.observe(table);
       fit();
-      return () => observer.disconnect();
+      return observeLayout([pane, table], fit);
     }, [labelSignature, visibleSignature, layout, mobileCards, layoutControls]);
     const saveHiddenColumns = (next: number[]) => {
       if (!tableId || !editable) return;
