@@ -1,3 +1,16 @@
+## 19 December 2026 — Test dependency upgrades against the combined Inventory release
+
+Review Dependabot #597–#601 against current Beta. Exercise install, web,
+Android generation, desktop renderer and affected packaging paths before
+integrating compatible updates. Preserve the original PR commits, keep
+unverified upgrades separate and never override peer dependency checks.
+Validate both receiving scopes, counts, quantity review and customer
+accounts with the updated dependencies. Keep #611 and its five Production
+database files on hold. Do not enroll reservations or publish installers.
+Use isolated testing first. Any hosted workflow must use approved synthetic
+Beta records through the application. Keep release approval and test
+evidence distinct.
+
 ## 19 December 2026 — Inventory promotion boundary
 
 Prepare the combined Inventory and wholesale Production PR for review.
