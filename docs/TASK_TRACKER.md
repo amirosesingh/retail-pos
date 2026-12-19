@@ -1,3 +1,18 @@
+## 19 December 2026 — Browser connection display
+
+After #619, the owner requested a single Central database status in the
+web header and phone browser menu. Remove queue badges, pending counts
+and synchronization detail from the web status surfaces. Keep live errors
+and the existing installed Windows and Capacitor views. Preserve the
+background transfer workers, settings access and all saved records.
+
+- [x] Local checks against Beta `b770878ce` passed with 89 Vitest tests,
+  TypeScript, lint, synthetic Chrome checks at 320/390/768/1360, offline
+  and reconnect, and a simulated native bridge at 390/768/1360. These
+  are UI checks, not installed-device or hosted acceptance.
+- [ ] Check the deployed follow-up. Revert this interface PR alone if
+  necessary. No business storage or queue change is included.
+
 ## 19 December 2026 — Responsive POS and online status
 
 The owner requested a separate Beta PR for all completed shared interface
@@ -8,9 +23,12 @@ database settings and operator choices. No schema changes or publication.
 
 - [x] Verify responsive defaults and saved Appearance choices, Inventory
   value alignment, swipe, search, exports and cashier restrictions.
-- [ ] Check Settings categories, navigation, mobile and desktop status,
+- [x] Check Settings categories, navigation, mobile and desktop status,
   security checks, database connection check and refreshing online views.
-- [ ] Verify exact-head checks and deployed Beta with the real online reader.
+- [x] PR #619 merged as `b770878ce`. Applicable PR, merged-commit and
+  Cloudflare checks passed. The local demo opened 97 routes. Status menus
+  passed simulated offline and recovery cases at 390, 768 and 1360.
+- [ ] Compare the signed-in Beta interface with live, authorized values.
 - [ ] Keep the Windows synchronization work together in a follow-up. This
   includes local SQL setup and permanent history, date progress, verification,
   recovery and decision workflows. Verify isolated tills and backups first.

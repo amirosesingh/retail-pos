@@ -18,7 +18,7 @@ export function MobileStatusSheet({ className }: { className?: string }) {
   const close = () => setOpen(false);
   const { checks, alertCount } = useSystemIntegration();
   const systems = overallState(checks);
-  const connection = databaseMenuState(status, menu.browserPending);
+  const connection = databaseMenuState(status, menu.browserPending, menu.databaseCheck);
   const failed = connection.tone === "error" || status.tone === "offline";
   const healthy = connection.tone === "ok";
   const tone = failed ? "text-destructive" : healthy ? "text-success" : "text-warning";
@@ -32,8 +32,8 @@ export function MobileStatusSheet({ className }: { className?: string }) {
         <Button
           variant="ghost"
           size="icon"
-          aria-label={`Connection and alerts: ${status.label}${security ? " · Security alerts" : ""}`}
-          title={status.detail}
+          aria-label={`Connection and alerts: ${connection.web ? connection.cloud : status.label}${security ? " · Security alerts" : ""}`}
+          title={connection.web ? "Central database" : status.detail}
           className={cn("size-9 shrink-0 border-0 bg-transparent shadow-none hover:bg-transparent", className)}
         >
           <StatusIcon className={cn("size-4", indicator)} />
@@ -47,7 +47,7 @@ export function MobileStatusSheet({ className }: { className?: string }) {
               aria-pressed={!database} onClick={() => setDatabase(false)}>System</button>
             <button type="button" className={cn("flex flex-1 items-center justify-center gap-2 rounded-lg px-1 py-2 text-xs font-medium", database && "bg-card shadow-xs")}
               aria-pressed={database} onClick={() => setDatabase(true)}>
-              <Cloud className={cn("size-3.5", tone)} /> Database &amp; sync
+              <Cloud className={cn("size-3.5", tone)} /> {connection.web ? "Database" : "Database & sync"}
             </button>
           </div>
           <div className="overflow-hidden rounded-xl border bg-card">

@@ -15,6 +15,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
+import { isTerminalApp } from "@/platform-config/platform";
 import {
   Activity,
   Settings2,
@@ -165,9 +166,11 @@ export function SystemIntegrationProvider({ children }: { children: ReactNode })
       }
       patch({ services: results, busy: false });
     }, () => patch({ busy: false, services: [unavailable("services", "Service connection")] }));
-    const sync = createRefreshQueue(async () => {
+    // Browser status reports the central connection alone. The normal
+    // outbox worker and its delivery/error handling run independently.
+    const sync = isTerminalApp() ? createRefreshQueue(async () => {
       if (visible()) patch({ sync: await checkSync() });
-    }, () => patch({ sync: unavailable("sync", "POS sync queue") }));
+    }, () => patch({ sync: unavailable("sync", "POS sync queue") })) : null;
     const alertResult = (count: number | null) => patch({
       count, alerts: count === null ? unavailable("security", "Security check") : undefined,
     });
@@ -177,7 +180,7 @@ export function SystemIntegrationProvider({ children }: { children: ReactNode })
     const checkAll = () => {
       if (!visible()) return;
       void services.retry();
-      void sync.retry();
+      void sync?.retry();
       void alerts.retry();
     };
     refreshRef.current = checkAll;
@@ -189,14 +192,14 @@ export function SystemIntegrationProvider({ children }: { children: ReactNode })
         resumeTimer = undefined;
         if (!visible()) return;
         void services.refresh();
-        void sync.refresh();
+        void sync?.refresh();
         void alerts.refresh();
       }, 150);
     };
     // A journal update does not need another database, websocket or domain probe.
     const queueChanged = () => {
       if (!visible() || syncTimer !== undefined) return;
-      syncTimer = setTimeout(() => { syncTimer = undefined; void sync.refresh(); }, 250);
+      syncTimer = setTimeout(() => { syncTimer = undefined; void sync?.refresh(); }, 250);
     };
     const findingChanged = () => { if (readAlerts && visible()) void alerts.refresh(); };
     let previous = connectivity();
@@ -211,7 +214,7 @@ export function SystemIntegrationProvider({ children }: { children: ReactNode })
     });
     const offSync = window.pos?.sync?.subscribe?.(queueChanged);
     const offDatabase = window.pos?.database?.subscribe?.(queueChanged);
-    window.addEventListener("pos:browser-outbox-changed", queueChanged);
+    if (sync) window.addEventListener("pos:browser-outbox-changed", queueChanged);
     window.addEventListener(SECURITY_FINDINGS_CHANGED, findingChanged);
     window.addEventListener("online", resume);
     window.addEventListener("offline", resume);
@@ -221,7 +224,7 @@ export function SystemIntegrationProvider({ children }: { children: ReactNode })
     return () => {
       live = false;
       refreshRef.current = () => {};
-      services.stop(); sync.stop(); alerts.stop();
+      services.stop(); sync?.stop(); alerts.stop();
       clearTimeout(resumeTimer); clearTimeout(syncTimer);
       offNetwork(); offData(); offSync?.(); offDatabase?.();
       window.removeEventListener("pos:browser-outbox-changed", queueChanged);

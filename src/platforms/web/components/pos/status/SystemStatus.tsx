@@ -15,6 +15,7 @@ import { subject } from "@/lib/sync-subject";
 import { sameBranchId } from "@/lib/branch-id";
 import { useSystemStatus, type StatusTone, type SystemStatus } from "@/lib/system-status";
 import { heartbeat } from "@/core/activation/connection-health";
+import type { ServiceCheck } from "@/lib/system-health";
 
 import { databaseMenuState, type MenuTone } from "./use-system-integration";
 const TONE_TEXT: Record<MenuTone, string> = {
@@ -65,6 +66,7 @@ type MenuProps = {
   canConfigure: boolean;
   branchId: string;
   browserPending: number | null;
+  databaseCheck?: ServiceCheck;
   refresh: () => void;
 };
 
@@ -77,12 +79,17 @@ function statusRow(label: string, value: string, tone?: MenuTone) {
   );
 }
 
-export function DatabaseDetails({ status, canConfigure, branchId, browserPending, refresh, close }: MenuProps & {
+export function DatabaseDetails({ status, canConfigure, branchId, browserPending, databaseCheck, refresh, close }: MenuProps & {
   status: SystemStatus;
   close: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const { local, pending, cloud, cloudTone, state, tone, issue } = databaseMenuState(status, browserPending);
+  const { web, local, pending, cloud, cloudTone, state, tone, issue } = databaseMenuState(status, browserPending, databaseCheck);
+  if (web) return (
+    <div className="p-1.5" aria-live="polite">
+      <StatusValue label="Central database" value={cloud} color={TONE_TEXT[cloudTone]} at={databaseCheck?.at} />
+    </div>
+  );
   const work = status.activeWork;
   const subjects = canConfigure && work && sameBranchId(branchId, work.branchId) ? work.tables.map(subject).join(", ") : "";
   const sql = !status.local.connected ? "Unavailable" : !status.local.ready ? "Preparing" : status.local.inUse ? "Ready" : "Standby";
@@ -130,11 +137,11 @@ export function DatabaseDetails({ status, canConfigure, branchId, browserPending
 export function SystemStatusBadge({ className, ...props }: MenuProps & { className?: string }) {
   const status = useSystemStatus();
   const [open, setOpen] = useState(false);
-  const { tone, pending } = databaseMenuState(status, props.browserPending);
+  const { web, cloud, tone, pending } = databaseMenuState(status, props.browserPending, props.databaseCheck);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" aria-label={`Connection: ${status.label}`} title="Database & sync"
+        <button type="button" aria-label={`Connection: ${web ? cloud : status.label}`} title={web ? "Central database" : "Database & sync"}
           className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs", TONE_CHIP[tone], className)}>
           <CloudStateIcon tone={tone} className="size-3.5" />
           {pending != null && pending > 0 && <span className="text-xs font-semibold">{pending}</span>}
