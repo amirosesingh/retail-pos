@@ -59,7 +59,12 @@ jobs:
         run: bash gradlew :app:compileDebugJavaWithJavac --no-daemon
 
       - name: Launch isolated Android phone and tablet test
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[native test v')
+        # The Android-only opt-in uses the package version and does not start an IPA build.
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          (contains(github.event.pull_request.title, '[native test v') ||
+           contains(github.event.pull_request.title, '[android test]'))
         run: |
           version=$(node -p "require('./package.json').version")
           sed -i -E "s/versionName \"[^\"]+\"/versionName \"$version\"/" android/app/build.gradle
