@@ -22,7 +22,8 @@ async function main() {
     const { pool, manager } = fixture;
     const registry = loadRegistry();
     const branch = randomUUID();
-    const cloud = new CloudClient({ connectionManager: manager });
+    const cloud = new CloudClient({ connectionManager: manager, configStore:{get:()=>"https://fixture.invalid"},
+      terminalStore:{read:()=>({tokenId:"owned-till",locationId:branch})} });
     const reader = { unacknowledged: async () => [] };
     const checkpoints = new CheckpointRepository(manager);
     const events = [];

@@ -32,7 +32,14 @@
 - [x] Check real React layouts and routes with synthetic bridge responses
   (15 recovery and 38 startup groups), and verify credential rotation,
   registration denial and rollback inside the two-till test.
-- [ ] Complete current-head regression checks and verify Beta integration.
+- [x] Re-run the opt-in SQL checks serially after parallel query timeouts.
+  All 35 passed, including administrator matching-record re-verification,
+  real shift replay, selected adoption, management cursors and evidence.
+  The read-only conflict table omits exact matches. The explicit service
+  path remains available. The isolated dependency and three-product
+  fixtures cover child-first pages, local and relay denial, in-flight
+  registration changes and retaining a pending edit on replay.
+- [ ] Check the final head of Beta PR #629 and verify Beta integration.
   Confirm the actual queue on the reporting PC after a separately approved
   Windows release. No live repair, schema change or installer requested here.
 

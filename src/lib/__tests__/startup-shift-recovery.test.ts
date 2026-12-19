@@ -241,7 +241,7 @@ describe("held startup review with actual native POS identity admission", () => 
     expect(html).toContain(openedAt); expect(html).toContain(closedAt);
     expect(html).toMatch(/Record version[\s\S]*?<td[^>]*>1<\/td>\s*<td[^>]*>4<\/td>/);
     expect(html).not.toContain("Save reviewed recovery"); expect(html).not.toContain("Use reviewed cloud closing locally");
-    expect(f.preview).toHaveBeenCalledExactlyOnceWith(shiftId);
+    expect(f.preview).toHaveBeenCalledExactlyOnceWith(shiftId,{differencesOnly:true});
     expect(f.approve).not.toHaveBeenCalled(); expect(f.acceptCloud).not.toHaveBeenCalled(); expect(f.navigate).not.toHaveBeenCalled();
   });
   it("rejects a malformed read-only response that includes a write capability", async () => {

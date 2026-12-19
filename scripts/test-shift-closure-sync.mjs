@@ -611,7 +611,7 @@ try {
     });
     const { CloudClient } = require("../electron/sync/cloud-client.cjs");
     const cloud = new CloudClient({ configStore: { get: () => "https://fixture.invalid" },
-      terminalStore: { read: () => ({ tokenId: "t-a" }) } });
+      terminalStore: { read: () => ({ tokenId: "t-a", locationId: "a" }) } });
     const pending = new Set(["opening"]), failures = [], packets = [], local = cleanOpen({ row_version: 99 });
     const worker = new workerModule.exports.PushWorker({ registry: { tables: [{ cloudTable: "shifts", sqlServerTable: "shifts",
       dependencyOrder: 0, columns: [{ cloudColumn: "id", sqlServerColumn: "id", primaryKey: true },
