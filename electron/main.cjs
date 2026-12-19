@@ -130,7 +130,22 @@ const changeReader = new ChangeReader(databaseManager, syncRegistry, {reviewedSh
 const conflictRepository = new ConflictRepository(databaseManager);
 const uploadCashCheckout = wire => cashCheckoutRuntime.upload(wire);
 const uploadGroupedRefund = wire => groupedRefundRuntime.upload(wire);
-const legacyPushWorker = new PushWorker({ reader:changeReader,cloud:syncCloud,checkpoints:syncCheckpoints,registry:syncRegistry,validateAuthor:proof=>shiftAuthority.validatePending(proof),validateClosingStart:proof=>shiftAuthority.validatePendingClosingStart(proof),uploadCashCheckout,uploadGroupedRefund,stockHistory:stockHistory.uploader });
+const wholesaleRuntime = require("./sync/wholesale-runtime.cjs").createWholesaleRuntime({
+  config: process.env.POS_WHOLESALE_TILL_ENROLLMENT, manager:databaseManager, authority:shiftAuthority,
+  keys:shiftAuthorKeys, cloud:syncCloud, stockHistory:stockHistory.capture, ready:()=>{
+    const state=databaseService.snapshot();
+    const terminal=terminalStore.read();
+    const registration=require("./verified-activation.cjs").binding(terminal);
+    return registration?.mode==="operations" && registration.platform==="pc" &&
+      recordId(registration.branchId)===recordId(localBranchId()) && /^[a-f0-9]{64}$/.test(terminal.deviceBindingProof??"") &&
+      syncCoordinator.ownsExclusive() && !syncCoordinator.paused && !quitting &&
+      process.platform==="win32" && app.hasSingleInstanceLock() && !safeMode && !jobManager.running &&
+      !localDataPreparePromise && state.enabled && state.configured && state.connected && state.tradingReady &&
+      adminSession.hasPosAuthority() && adminSession.identity()?.level==="admin" && !isManagementDevice();
+  },
+});
+const uploadWholesale=(...input)=>wholesaleRuntime.upload(...input);
+const legacyPushWorker = new PushWorker({ reader:changeReader,cloud:syncCloud,checkpoints:syncCheckpoints,registry:syncRegistry,validateAuthor:proof=>shiftAuthority.validatePending(proof),validateClosingStart:proof=>shiftAuthority.validatePendingClosingStart(proof),uploadCashCheckout,uploadWholesale,uploadGroupedRefund,stockHistory:stockHistory.uploader });
 let legacyShiftRecovery;
 const legacyRecoveryRuntime = require("./sync/legacy-shift-recovery-runtime.cjs").createLegacyShiftRecoveryRuntime({
   reader:changeReader,recovery:()=>legacyShiftRecovery,enabled:supportsLegacyShiftRecovery,activeBranch:localBranchId,
@@ -247,7 +262,7 @@ const groupedRefundRuntime = require("./sync/grouped-refund-runtime.cjs").create
 const shiftFinancialRuntime = new (require('./db/shift-financial-runtime.cjs').ShiftFinancialRuntime)({
   manager:databaseManager,cloud:syncCloud,terminal:()=>terminalStore.read(),authority:shiftAuthority,
   vault:require('./security/financial-capability-vault.cjs').createFinancialCapabilityVault({safeStorage,directory:()=>app.getPath('userData')}),
-  operationsRepository,registry:syncRegistry,checkpoints:syncCheckpoints,uploadCashCheckout,uploadGroupedRefund,stockHistory:stockHistory.uploader,
+  operationsRepository,registry:syncRegistry,checkpoints:syncCheckpoints,uploadCashCheckout,uploadWholesale,uploadGroupedRefund,stockHistory:stockHistory.uploader,
   legacy:{aggregate:aggregateRepository,receipts:receiptRepository,journal:shiftSyncJournal,push:legacyPushWorker},
 });
 const authorizationRulesRepository = new AuthorizationRulesRepository(databaseManager);
@@ -2693,6 +2708,31 @@ function registerIpc() {
     const result = await storeSettingsEdits.review({ branchId,
       operationId: guard.uuid(input.operationId, { name: "operation id" }), decisionSha256: input.decisionSha256 });
     if (result.ok) scheduleAutomaticSync(250);
+    return result;
+  }));
+  ipcMain.handle("business:wholesale", (event, input) => guard.guarded(async () => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("Invalid window.");
+    if (!adminSession.hasPosAuthority() || adminSession.identity()?.level !== "admin" || isManagementDevice() ||
+        !localBranchId() || !["read","issue","reserve","check","release"].includes(input?.action) || JSON.stringify(input).length>262144)
+      throw Object.assign(new Error("A registered branch administrator is required."),{code:"EPRIVILEGE"});
+    adminSession.touch();
+    const current = shiftAuthority.capture("WHOLESALE");
+    if (["reserve","check","release"].includes(input.action)) {
+      const proof = await syncCoordinator.runFinal({branchId:current.branchId,batchSize:500});
+      current.assertCurrent();
+      if (proof?.ok!==true || proof.pending!==0 || proof.failed!==0 || proof.paused || proof.busy || proof.skipped)
+        throw new Error("Complete the current upload before updating reservations.");
+    }
+    const result = await syncCoordinator.withExclusive(async () => {
+      current.assertCurrent();
+      const value = await wholesaleRuntime.handle(input);
+      current.assertCurrent();
+      return value;
+    });
+    if (input.action==="issue") {
+      publishBusinessChange({kind:"wholesale",branchId:localBranchId(),tables:["products","item_activity_logs"]});
+      scheduleAutomaticSync(250);
+    }
     return result;
   }));
   ipcMain.handle("business:commit-aggregate", (_e, value) => guard.guarded(async() => {

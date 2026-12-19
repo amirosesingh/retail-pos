@@ -1,0 +1,232 @@
+/* Only Inventory's directory and operations use these layouts. */
+.inventory-centre .report-link { min-height: 5.5rem; }
+.inventory-centre .report-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.inventory-centre .report-link:only-child { grid-column: 1 / -1; }
+.stock-workspace {
+  container: operations / inline-size;
+  --stock-tint: color-mix(in srgb, var(--primary) 8%, var(--card));
+}
+.stock-workspace > *, .stock-workspace :is(section, .grid > *, [role=tabpanel]),
+.stock-dialog .grid > * { min-width: 0; }
+.stock-workspace > header, .stock-toolbar, .stock-tabs, .inventory-buttons, .inventory-buttons > .flex {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem;
+  align-items: center;
+  max-width: 100%;
+}
+.stock-workspace > header { justify-content: space-between; gap: 1rem; }
+.inventory-title { display: flex; align-items: center; gap: .9rem; flex: 1 1 22rem; min-width: 0; }
+.inventory-title > div { min-width: 0; }
+.inventory-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 3.15rem;
+  height: 3.15rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 16%, transparent);
+  border-radius: 1rem;
+  background: var(--stock-tint);
+  color: var(--primary);
+}
+.inventory-back { display: inline-flex; gap: .25rem; align-items: center; color: var(--primary); font-size: .8rem; font-weight: 550; }
+.inventory-back:hover { text-decoration: underline; }
+.stock-workspace > header h1 { font-size: clamp(1.3rem, 2.8cqi, 1.65rem); font-weight: 650; line-height: 1.25; letter-spacing: -.025em; }
+.inventory-title p { font-size: .875rem; margin-top: .25rem; line-height: 1.45; color: var(--muted-foreground); }
+.inventory-title strong { color: var(--foreground); font-weight: 550; }
+.stock-workspace :is(.stock-panel, section.border, .grid > div.bg-card.border, [role=tabpanel] > .border:has(table)),
+.stock-metrics > div, .stock-source {
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: 0 2px 5px rgb(0 0 0 / .035);
+}
+.stock-panel, .stock-workspace section:has(.responsive-table-region) { overflow: clip; }
+.stock-metrics {
+  display: flex;
+  gap: .75rem;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  padding-bottom: .2rem;
+}
+.stock-metrics > div { flex: 1 0 10.75rem; scroll-snap-align: start; padding: .9rem 1rem; }
+.stock-metrics dt { display: flex; align-items: center; gap: .55rem; font-size: .8rem; font-weight: 500; color: var(--muted-foreground); }
+.stock-metrics svg { color: var(--primary); }
+.stock-metrics dd.numeric { margin: .35rem 0 0; font-size: 1.45rem; font-weight: 650; line-height: 1.25; letter-spacing: -.025em; }
+.stock-source { display: grid; grid-template-columns: minmax(12rem, 1fr) 2fr; align-items: center; gap: 1rem; padding: 1rem; }
+.stock-source p { border: 0; background: var(--stock-tint); }
+.stock-toolbar { justify-content: space-between; padding: .9rem 1rem; }
+.stock-panel > .stock-toolbar { border-bottom: 1px solid var(--border); }
+.stock-toolbar > *, .inventory-buttons > * { min-width: 0; max-width: 100%; }
+.stock-workspace .inventory-finder { background: var(--background); min-height: 2.5rem; border-radius: .75rem; }
+.stock-tabs { gap: .35rem; }
+.stock-register-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.stock-register .stock-toolbar { gap: .75rem 1.25rem; }
+.stock-register .inventory-finder { flex: 1 1 13rem; max-width: 23rem; }
+.stock-register .stock-tabs button { white-space: nowrap; }
+.stock-register time { font-variant-numeric: tabular-nums; }
+.stock-workspace .stock-reference { vertical-align: middle; }
+.stock-workspace .stock-reference strong { font-size: .875rem; font-weight: 620; }
+.stock-workspace .stock-reference :is(time,span) {
+  display: block; margin-top: .25rem; font-size: .75rem; font-weight: 400;
+  color: var(--muted-foreground); line-height: 1.4;
+}
+.stock-workspace .stock-reference span {
+  overflow-wrap: anywhere; white-space: normal; max-width: 24rem;
+}
+.stock-workspace .stock-route { display: grid; gap: .25rem; white-space: normal; font-size: .8rem; color: var(--foreground); }
+.stock-workspace .stock-route b { display: inline-block; min-width: 2.75rem; color: var(--muted-foreground); font-weight: 500; }
+.stock-workspace .stock-actions { display: flex; align-items: center; justify-content: flex-end; gap: .4rem; flex-wrap: wrap; }
+.stock-workspace .stock-actions :is(button,a) { border-radius: .65rem; min-height: 2.1rem; }
+.stock-workspace .responsive-table-region[data-reflow] td:has(> .stock-route) { grid-column: 1 / -1; }
+.stock-workspace .responsive-table-region[data-reflow] td:has(.stock-actions) {
+  border-top: 1px solid var(--border); padding-top: .65rem; grid-column: 1 / -1;
+}
+.stock-workspace .responsive-table-region[data-reflow] .stock-actions { justify-content: flex-start; }
+.stock-workspace .responsive-table-region[data-reflow] .stock-actions :is(a,button) { min-height: 2.4rem; }
+.stock-register .responsive-table-region:not([data-reflow]) time { white-space: nowrap; }
+.stock-register .responsive-table-region:not([data-reflow]) td { vertical-align: middle; }
+.stock-register .responsive-table-region[data-reflow] tbody td:last-child > .flex { justify-content: flex-start; }
+@container operations (width < 54rem) {
+  .stock-register .inventory-finder { flex-basis: 100%; max-width: none; }
+  .stock-register-controls { flex: 1 1 100%; justify-content: space-between; }
+}
+@container operations (width < 32rem) {
+  .stock-register .stock-tabs { gap: .3rem; }
+  .stock-register .stock-tabs button { padding-inline: .6rem; }
+  .stock-register .stock-register-controls { gap: .5rem; }
+}
+.stock-workspace :is(.stock-toolbar, .inventory-buttons, .stock-tabs) :is(button, a),
+.stock-workspace [role=tablist], .stock-workspace [role=tab],
+.stock-dialog :is(select, textarea), .stock-source select { border-radius: .7rem; }
+.stock-workspace [role=tablist] { height: auto; flex-wrap: wrap; gap: .25rem; }
+.stock-workspace [role=tab] { height: auto; min-height: 2.25rem; }
+.stock-workspace > .grid:has(> div.bg-card.border) { gap: .75rem; }
+.stock-workspace > .grid > div.bg-card.border { overflow-wrap: anywhere; }
+.stock-workspace .stock-detail-heading { align-items: center; }
+.stock-workspace .stock-fact { border-top: 3px solid var(--stock-tint); }
+.stock-workspace .stock-fact > :last-child { font-weight: 600; }
+.stock-dialog:not(.review-dialog) { border-radius: 1.15rem; max-height: 92dvh; overflow-y: auto; }
+.stock-dialog :is(input, textarea, select) { min-width: 0; max-width: 100%; }
+:is(.stock-workspace, .stock-dialog) .responsive-table-region { container: stock-list / inline-size; }
+:is(.stock-workspace, .stock-dialog) .responsive-table thead {
+  background: color-mix(in srgb, var(--muted) 65%, var(--card));
+  color: var(--muted-foreground);
+}
+:is(.stock-workspace, .stock-dialog) .responsive-table th { font-size: .77rem; font-weight: 550; }
+:is(.stock-workspace, .stock-dialog) .responsive-table tbody tr { border-color: var(--border); }
+:is(.stock-workspace, .stock-dialog) .responsive-table tbody tr:hover { background: color-mix(in srgb, var(--primary) 4%, var(--card)); }
+.stock-workspace .responsive-table-region:not([data-reflow]) tbody td { padding-block: .85rem; }
+.stock-workspace .responsive-table tbody td:first-child { font-weight: 550; }
+:is(.stock-workspace, .stock-dialog) .responsive-table-region[data-reflow] tbody tr {
+  align-items: start;
+  gap: .75rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+:is(.stock-workspace, .stock-dialog) .responsive-table-region[data-reflow] td[data-label]::before {
+  letter-spacing: .02em;
+  font-weight: 500;
+  text-transform: none;
+  margin-bottom: .15rem;
+}
+:is(.stock-workspace, .stock-dialog) .responsive-table-region[data-reflow] td :is(a, button:not([role])) {
+  max-width: 100%;
+  text-wrap: wrap;
+  height: auto;
+  min-height: 2rem;
+}
+@container stock-list (width < 39rem) {
+  :is(.stock-workspace, .stock-dialog) .responsive-table-region[data-reflow] .responsive-table > tbody > tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :is(.stock-workspace, .stock-dialog) .responsive-table-region[data-reflow] .responsive-table > tbody > tr > td:is(:first-child, [data-label="Actions"], [data-label="Products / value"], :last-child:has(button,a)) { grid-column: 1 / -1; }
+  :is(.stock-workspace, .stock-dialog) .responsive-table-region[data-reflow] .responsive-table td input { margin-left: 0; }
+  .stock-workspace .responsive-table-region[data-reflow] .responsive-table td[data-label="Product"],
+  .stock-dialog .responsive-table-region[data-reflow] .responsive-table td:has(select) { grid-column: 1 / -1; }
+  .stock-workspace .responsive-table-region[data-reflow] table.stock-picker > tbody > tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: .45rem;
+    padding: .7rem;
+  }
+  .stock-workspace .responsive-table-region[data-reflow] .stock-picker td[data-label="Item"] {
+    grid-area: 1 / 1 / 2 / 3;
+    font-size: .875rem;
+  }
+  .stock-workspace .responsive-table-region[data-reflow] table.responsive-table.stock-picker tbody tr td:is([data-label="Item"], [data-label="Barcode"])::before {
+    display: none;
+  }
+  .stock-workspace .responsive-table-region[data-reflow] .stock-picker tbody tr td[data-label="Barcode"]:first-child {
+    grid-area: 2 / 1 / 3 / 3;
+    justify-self: start;
+    background: var(--stock-tint);
+    padding: .15rem .5rem;
+    border-radius: .8rem;
+  }
+  .stock-workspace .responsive-table-region[data-reflow] .stock-picker tbody tr td.stock-pick-action:last-child {
+    grid-area: 1 / 3 / 3 / 4;
+    align-self: center;
+  }
+}
+@container operations (width < 43rem) {
+  .inventory-heading .inventory-icon { width: 2.65rem; height: 2.65rem; border-radius: .8rem; }
+  .inventory-title { align-items: flex-start; gap: .7rem; }
+  .inventory-title p { font-size: .8rem; }
+  .stock-toolbar, .stock-source { padding: .75rem; }
+  .stock-source { grid-template-columns: minmax(0, 1fr); }
+  .inventory-buttons, .stock-workspace .inventory-finder { width: 100%; }
+  .stock-metrics > div { flex-basis: 9.9rem; padding: .8rem; }
+  .stock-metrics dt { font-size: .75rem; }
+  .stock-workspace > .grid:has(> div.bg-card.border) { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .stock-workspace section :is(.p-5, .px-5) { padding-inline: .8rem; }
+  .stock-workspace .stock-tabs button, .stock-toolbar button:not([role]) { white-space: normal; height: auto; min-height: 2.25rem; }
+}
+@container operations (width < 22rem) {
+  .inventory-heading .inventory-icon { display: none; }
+  .inventory-buttons .grid { grid-template-columns: 1fr; }
+}
+
+/* Keep the record and its actions together when the list reflows. */
+.stock-workspace .responsive-table-region[data-reflow] .responsive-table tbody tr td:has(> .stock-actions) {
+  grid-column: 1 / -1;
+  padding-top: .65rem;
+  border-top: 1px solid var(--border);
+}
+.stock-workspace .responsive-table-region[data-reflow] table.responsive-table tbody tr td[data-label]:has(> .stock-actions)::before {
+  display: none;
+}
+.stock-workspace .responsive-table-region[data-reflow] table.responsive-table tbody tr td .stock-actions :is(button,a) {
+  min-height: 2.5rem;
+}
+.stock-workspace .stock-register .responsive-table-region[data-reflow] table.responsive-table tbody tr:has(td[data-label="Qty"]) {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+.stock-register .responsive-table-region[data-reflow] table.responsive-table tbody tr:has(td[data-label="Qty"]) > td.stock-reference {
+  grid-column: 1;
+}
+.stock-register .responsive-table-region[data-reflow] table.responsive-table tbody tr > td[data-label="Qty"] {
+  justify-self: end;
+}
+.stock-register .responsive-table-region[data-reflow] td[data-label="Status"] { grid-column: 1 / -1; }
+.stock-register .responsive-table-region[data-reflow] .stock-actions { justify-content: flex-end; }
+.stock-column-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.stock-column-tools .table-toolbar-filters { display: none; }
+.stock-workspace .responsive-table-region[data-reflow] > .table-column-tools[data-toolbar] { display: none; }
+.stock-workspace :is(.stock-panel, .stock-record-list):has(.responsive-table-region[data-reflow] thead :is(button:not([aria-label^="Resize "]),input,select)) .stock-column-tools .table-toolbar-filters {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+  min-height: 2.25rem; padding: .4rem .65rem; font-size: .8rem; font-weight: 500;
+  border: 1px solid var(--border); border-radius: .75rem; background: var(--card);
+}
+.stock-column-tools .table-toolbar-filters[aria-expanded=true] { color: var(--primary); }
+@container operations (width < 43rem) {
+  .stock-workspace .inventory-buttons > :is(button,a):only-child { flex: 1; }
+  .stock-workspace .inventory-buttons > .grid > :only-child { grid-column: 1 / -1; }
+  .stock-register-controls .stock-tabs { flex: 1 1 auto; }
+  .stock-register-controls .stock-tabs button { flex: 1; }
+  .stock-register-controls > div:last-child { margin-inline-start: auto; }
+  .stock-column-tools { flex: 1 1 auto; }
+  .stock-column-tools > button { flex: 1 1 auto; }
+  .stock-workspace .responsive-table-region[data-reflow] .stock-actions > :is(button,a):not([aria-label]) { flex: 1 1 auto; }
+}

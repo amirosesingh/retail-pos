@@ -4,6 +4,7 @@
  */
 import { Link } from "@tanstack/react-router";
 import { ReportsCentre } from "./ReportsCentre";
+import { InventoryCentre } from "./InventoryWorkspace";
 import "./review-workspace.css";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
@@ -11,7 +12,7 @@ import { navGroups, navItemKey, type NavItem } from "@/platforms/web/components/
 import { useAuth } from "@/lib/pos-auth";
 import { useVisibility } from "@/lib/ui-visibility";
 
-export function SectionHub({ groupId }: { groupId: string }) {
+export function SectionHub({ groupId, section }: { groupId: string; section?: "wholesale" }) {
   const { can, isAdmin } = useAuth();
   const { visibleRoute } = useVisibility();
   const marketing = groupId === "marketing";
@@ -28,6 +29,7 @@ export function SectionHub({ groupId }: { groupId: string }) {
   // The hub itself is never one of its own cards.
   const items = group.items.filter((i) => i.to !== group.hubTo).filter(canSee);
   if (groupId === "reports") return <AppShell><ReportsCentre permitted={items} /></AppShell>;
+  if (groupId === "inventory") return <AppShell><InventoryCentre permitted={items} section={section} /></AppShell>;
 
   return (
     <AppShell>

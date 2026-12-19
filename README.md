@@ -21,7 +21,7 @@ of a later build. Check the Git root, branch and commit before editing a worktre
 The sideloaded iPhone beta build and self-hosted OTA instructions are in
 [docs/ios-ota.md](docs/ios-ota.md). Building an IPA does not publish an update.
 
-Use Node.js 22 and npm 11.4.2.
+Use Node.js 24.21.0 and npm 11.4.2.
 
 ```sh
 npm install

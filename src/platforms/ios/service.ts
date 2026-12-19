@@ -1,4 +1,9 @@
-import type { BundleInfo, CapacitorUpdaterPlugin } from "@capgo/capacitor-updater";
+import type {
+  BundleInfo,
+  CapacitorUpdaterPlugin,
+  DownloadEvent,
+  UpdateFailedEvent,
+} from "@capgo/capacitor-updater";
 import {
   fetchManifest,
   inRollout,
@@ -42,7 +47,14 @@ export type Dependencies = {
   builtinVersion?: string;
   updater: Pick<
     CapacitorUpdaterPlugin,
-    "notifyAppReady" | "current" | "getFailedUpdate" | "download" | "set" | "reset" | "addListener"
+    | "notifyAppReady"
+    | "current"
+    | "getFailedUpdate"
+    | "download"
+    | "set"
+    | "reset"
+    | "addListener"
+    | "getPluginVersion"
   >;
   trust: () => Promise<Trust>;
   load: () => Promise<Saved | null>;
@@ -115,12 +127,29 @@ export class IosOtaService {
     if (newer(installed, this.saved.highest)) this.saved.highest = installed;
     await this.d.save(this.saved);
     this.patch({ installed });
-    await this.d.updater.addListener("download", (e) => {
+    const onDownload = (e: DownloadEvent) => {
       if (this.state.phase === "downloading" && e.bundle.version === this.state.latest?.version)
         this.patch({ progress: Math.max(0, Math.min(100, e.percent)) });
-    });
-    await this.d.updater.addListener("updateFailed", (e) => {
+    };
+    const onFailure = (e: UpdateFailedEvent) => {
       void this.recordFailure(e.bundle.version).catch((error) => this.fail(error));
+    };
+    // An OTA bundle can be running on an older native shell. Only the
+    // native plugin knows which listener protocol is actually available.
+    const updater = this.d.updater;
+    const { version } = await updater.getPluginVersion();
+    if (version.startsWith("8.")) {
+      const legacy = updater as unknown as {
+        addListener(name: "download", callback: typeof onDownload): Promise<unknown>;
+        addListener(name: "updateFailed", callback: typeof onFailure): Promise<unknown>;
+      };
+      await legacy.addListener("download", onDownload);
+      await legacy.addListener("updateFailed", onFailure);
+      return;
+    }
+    await updater.addListener("updaterEvent", (event) => {
+      if (event.type === "download") onDownload(event.data);
+      if (event.type === "updateFailed") onFailure(event.data);
     });
   }
   private async recordFailure(version: string) {

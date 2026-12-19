@@ -1,5 +1,5 @@
 -- Retail POS local database update — 1.4.99
--- Latest local migration: 024_shift_closing_start_proofs.sql
+-- Latest local migration: 025_purchase_order_description.sql
 -- Source: retail-pos-local-database.sql bundled with this application.
 -- Select your configured POS database. This file never switches databases.
 -- Back up the existing database before upgrading. No business rows are deleted.
@@ -4830,6 +4830,7 @@ IF OBJECT_ID(N''dbo.purchase_orders'', N''U'') IS NULL BEGIN CREATE TABLE dbo.[p
   [store_id] nvarchar(128) NULL,
   [store_code] nvarchar(max) NULL,
   [invoice_date] date NULL,
+  [description] nvarchar(max) NULL,
   [invoice_entry_date] datetimeoffset(7) NULL CONSTRAINT [DF_purchase_orders_invoice_entry_date] DEFAULT (SYSDATETIMEOFFSET()),
   [updated_at] datetimeoffset(7) NOT NULL CONSTRAINT [DF_purchase_orders_updated_at] DEFAULT (SYSDATETIMEOFFSET()),
   [row_version] int NOT NULL CONSTRAINT [DF_purchase_orders_row_version] DEFAULT (1),
@@ -4917,6 +4918,8 @@ IF EXISTS (SELECT 1 FROM sys.columns c JOIN sys.types t ON t.user_type_id=c.user
 IF COL_LENGTH(N''dbo.purchase_orders'', N''store_code'') IS NULL ALTER TABLE dbo.[purchase_orders] ADD [store_code] nvarchar(max) NULL;
 
 IF COL_LENGTH(N''dbo.purchase_orders'', N''invoice_date'') IS NULL ALTER TABLE dbo.[purchase_orders] ADD [invoice_date] date NULL;
+
+IF COL_LENGTH(N''dbo.purchase_orders'', N''description'') IS NULL ALTER TABLE dbo.[purchase_orders] ADD [description] nvarchar(max) NULL;
 
 IF COL_LENGTH(N''dbo.purchase_orders'', N''invoice_entry_date'') IS NULL ALTER TABLE dbo.[purchase_orders] ADD [invoice_entry_date] datetimeoffset(7) NULL;
 
@@ -12630,6 +12633,16 @@ IF NOT EXISTS(SELECT 1 FROM dbo.pos_schema_migrations WHERE version=24)
  INSERT dbo.pos_schema_migrations(version,name) VALUES(24,N''''shift_closing_start_proofs'''');'';
 COMMIT TRANSACTION;
 END;';
+-- 025_purchase_order_description.sql
+EXEC sys.sp_executesql N'IF NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version=25)
+BEGIN
+BEGIN TRANSACTION;
+EXEC sys.sp_executesql N''IF COL_LENGTH(N''''dbo.purchase_orders'''', N''''description'''') IS NULL
+  ALTER TABLE dbo.[purchase_orders] ADD [description] nvarchar(max) NULL;
+IF NOT EXISTS(SELECT 1 FROM dbo.pos_schema_migrations WHERE version=25)
+  INSERT dbo.pos_schema_migrations(version,name) VALUES(25,N''''purchase_order_description'''');'';
+COMMIT TRANSACTION;
+END;';
 BEGIN TRANSACTION;
 EXEC sys.sp_executesql N'-- An additive companion to core 24. It does not change the reviewed core ledger or existing tables.
 IF OBJECT_ID(N''dbo.pos_sync_booking_payloads_v1'', N''U'') IS NULL
@@ -13323,6 +13336,7 @@ INSERT INTO @RequiredColumns (table_name, column_name) VALUES
   (N''purchase_orders'', N''store_id''),
   (N''purchase_orders'', N''store_code''),
   (N''purchase_orders'', N''invoice_date''),
+  (N''purchase_orders'', N''description''),
   (N''purchase_orders'', N''invoice_entry_date''),
   (N''purchase_orders'', N''updated_at''),
   (N''purchase_orders'', N''row_version''),
@@ -13768,9 +13782,9 @@ INSERT INTO @RequiredColumns (table_name, column_name) VALUES
   (N''authorization_actions'', N''escalation_roles''),
   (N''authorization_actions'', N''require_reason''),
   (N''authorization_actions'', N''threshold''),
-  (N''authorization_actions'', N''is_enabled''),
-  (N''authorization_actions'', N''row_version'');
+  (N''authorization_actions'', N''is_enabled'');
 INSERT INTO @RequiredColumns (table_name, column_name) VALUES
+  (N''authorization_actions'', N''row_version''),
   (N''authorization_actions'', N''updated_by''),
   (N''authorization_actions'', N''created_at''),
   (N''authorization_actions'', N''updated_at''),
@@ -13997,7 +14011,7 @@ IF @MissingColumnCount > 0
 IF OBJECT_ID(N''dbo.pos_schema_migrations'', N''U'') IS NULL
   THROW 51002, ''Retail POS local database migration history table is missing.'', 1;
 
-EXEC(N''IF NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 1) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 2) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 3) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 4) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 5) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 6) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 7) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 8) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 9) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 10) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 11) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 12) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 13) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 14) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 15) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 16) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 17) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 18) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 19) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 20) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 21) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 22) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 23) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 24)
+EXEC(N''IF NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 1) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 2) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 3) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 4) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 5) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 6) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 7) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 8) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 9) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 10) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 11) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 12) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 13) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 14) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 15) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 16) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 17) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 18) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 19) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 20) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 21) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 22) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 23) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 24) OR NOT EXISTS (SELECT 1 FROM dbo.pos_schema_migrations WHERE version = 25)
   THROW 51002, ''''Retail POS local database migration history is incomplete.'''', 1;'');
 
 EXEC(N''SELECT version, name, applied_at

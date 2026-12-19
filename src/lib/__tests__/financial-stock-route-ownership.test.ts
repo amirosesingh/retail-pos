@@ -112,7 +112,7 @@ describe("financial journal ownership of untagged stock CT", () => {
 describe("native pending-financial key and capture contract", () => {
   function readerFixture({ financialEnabled = true, sourceTerminal = terminal } = {}) {
     const events: string[] = [], queries: { text: string; inputs: Row; transaction: unknown }[] = [];
-    const state = { pending: true, owned: true, openingDuringCapture: false, hasOpeningTable: true, canSeeSchema: true, receipt: null as Row | null };
+    const state = { wholesale:false, pending: true, owned: true, openingDuringCapture: false, hasOpeningTable: true, canSeeSchema: true, receipt: null as Row | null };
     const physical = { movement_id: movement, store_id: branch };
     const saleParent = { id: saleId, store_id: branch };
     const shift = { id: uuid(17), store_id: branch };
@@ -123,6 +123,7 @@ describe("native pending-financial key and capture contract", () => {
       input(name: string, value: unknown) { this.inputs[name] = value; return this; }
       async query(text: string) {
         queries.push({ text, inputs: { ...this.inputs }, transaction: this.transaction });
+        if (text.includes("DECLARE @held bit=0")) return {recordset:[{held:state.wholesale}]};
         if (text.includes("DECLARE @pending bit=0")) {
           events.push("legacy-opening-check");
           const pending = state.pending && !state.canSeeSchema ? null : state.hasOpeningTable && state.pending ? 1 : 0;
@@ -177,10 +178,22 @@ describe("native pending-financial key and capture contract", () => {
     await expect(f.reader.rows(stock, f.changes, { branchId: branch })).rejects.toMatchObject({ code: "EFINANCIAL_BUSINESS_PENDING" });
     expect(f.events).toEqual(["begin", "rows", "pending", "rollback"]);
     expect(f.queries[0].transaction).toBe(f.queries[1].transaction);
+    expect(f.queries[0].transaction).toBe(f.queries[2].transaction);
+    expect(f.queries[1].text).toContain("dbo.wholesale_documents");
+    expect(f.queries[2].text).toContain("dbo.sync_change_journal");
     expect(f.queries[0].text).toContain("source.[movement_id]");
     await expect(f.reader.rows(stock, f.changes, { branchId: branch, exactFinancial: true })).resolves.toEqual([{ movement_id: movement, store_id: branch }]);
     f.state.pending = false;
     await expect(f.reader.rows(stock, f.changes, { branchId: branch })).resolves.toEqual([{ movement_id: movement, store_id: branch }]);
+  });
+  it("keeps wholesale ownership independent of financial transport and of the exact financial writer", async () => {
+    const f=readerFixture();
+    f.state.pending=false;
+    f.state.wholesale=true;
+    await expect(f.reader.rows(stock,f.changes,{branchId:branch,exactFinancial:true}))
+      .rejects.toMatchObject({code:"EFINANCIAL_BUSINESS_PENDING"});
+    expect(f.queries[0].transaction).toBe(f.queries[1].transaction);
+    expect(f.events).toEqual(["begin","rows","rollback"]);
   });
   it("does not introduce a SQL query on legacy, disabled financial paths", async () => {
     const reader = new ChangeReader({}, { tables: [stock] });

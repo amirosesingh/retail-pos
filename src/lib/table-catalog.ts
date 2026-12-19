@@ -571,7 +571,7 @@ export const TABLE_CATALOG = [
       "Reference",
       "From",
       "To",
-      "Lines",
+      "Items",
       "Requested units",
       "Sent units",
       "Requested estimate",
@@ -656,7 +656,7 @@ export const TABLE_CATALOG = [
       "Status",
       "Requested estimate",
       "Sent estimate",
-      "Open"
+      "Actions"
     ]
   },
   {

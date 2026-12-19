@@ -2300,6 +2300,7 @@ export type Database = {
           created_at: string;
           id: string;
           invoice_date: string | null;
+          description: string | null;
           invoice_entry_date: string | null;
           operator_name: string | null;
           pending_edit_at: string | null;
@@ -2321,6 +2322,7 @@ export type Database = {
           created_at?: string;
           id?: string;
           invoice_date?: string | null;
+          description?: string | null;
           invoice_entry_date?: string | null;
           operator_name?: string | null;
           pending_edit_at?: string | null;
@@ -2342,6 +2344,7 @@ export type Database = {
           created_at?: string;
           id?: string;
           invoice_date?: string | null;
+          description?: string | null;
           invoice_entry_date?: string | null;
           operator_name?: string | null;
           pending_edit_at?: string | null;

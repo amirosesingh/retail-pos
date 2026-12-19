@@ -18,6 +18,7 @@ import { sessionEpoch } from "./session-epoch";
 import { localDb } from "@/core/local-db/local-db";
 import { resolveLocalWriteRoute } from "@/core/local-db/write-route";
 import { recordId, sameRecordId } from "./sale-identity";
+import { hideDispatch } from "./stock-register";
 import { sameBranchId } from "./branch-id";
 import { dispatchFailure, mayReconcileDispatch, readDispatchProof, type DispatchExpected, type DispatchProof } from "./transfer-dispatch-result";
 import { STOCK_REQUEST_HEAD_COLUMNS, STOCK_REQUEST_ITEM_COLUMNS, STOCK_REQUEST_PAGE_SIZE, checkedStockRequestApprovalState, completeStockRequestRows, projectStockRequestRows, stockRequestItemPage, type StockRequestApprovalState } from "./stock-request-contract";
@@ -123,7 +124,7 @@ const rowToTransfer = (r: Row, items: Row[]): StoredTransfer => ({
 });
 
 /** Load all requested lines without an unbounded query or a silent 2,000-row cut-off. */
-async function loadTransferLines(ids: string[]): Promise<Row[]> {
+async function loadTransferLines(ids: string[], blind = false): Promise<Row[]> {
   if (!ids.length) return [];
   const pageSize = 1000;
   const rows: Row[] = [];
@@ -136,12 +137,14 @@ async function loadTransferLines(ids: string[]): Promise<Row[]> {
       const lines: Row[] = [];
       for (let offset = 0; ; offset += pageSize) {
         const page = (await routedQuery("stock_transfer_items", {
+          ...(blind ? { columns: "id,transfer_id,product_id" } : {}),
           in: { column: "transfer_id", values: batch },
           orderBy: { column: "id", ascending: true },
           offset,
           limit: pageSize,
         })) as Row[];
-        lines.push(...page);
+        // Some native snapshots return complete rows despite the requested projection.
+        lines.push(...(blind ? page.map(({ id, transfer_id, product_id }) => ({ id, transfer_id, product_id })) : page));
         if (page.length < pageSize) break;
       }
       return lines;
@@ -152,7 +155,7 @@ async function loadTransferLines(ids: string[]): Promise<Row[]> {
 }
 
 /** Every note this branch raised or is due to receive. */
-export async function loadTransfers(): Promise<StoredTransfer[]> {
+export async function loadTransfers(branch?: string): Promise<StoredTransfer[]> {
   const rows: Row[] = [];
   const pageSize = 500;
   for (let offset = 0; ; offset += pageSize) {
@@ -164,7 +167,13 @@ export async function loadTransfers(): Promise<StoredTransfer[]> {
   }
   if (!rows.length) return [];
 
-  const lines = await loadTransferLines(rows.map((r) => r.id));
+  const visible: string[] = [], blind: string[] = [];
+  for (const row of rows) {
+    const target = branch && hideDispatch(rowToTransfer(row, []), branch) ? blind : visible;
+    target.push(row.id);
+  }
+  // Keep the existing three-query concurrency ceiling across both groups.
+  const lines = (await loadTransferLines(visible)).concat(await loadTransferLines(blind, true));
   const byTransfer = new Map<string, Row[]>();
   for (const line of lines) {
     const list = byTransfer.get(String(line.transfer_id)) ?? [];
@@ -175,11 +184,11 @@ export async function loadTransfers(): Promise<StoredTransfer[]> {
 }
 
 /** One note by id, for a deep link into a page the till has not cached. */
-export async function loadTransfer(id: string, options: { throwOnError?: boolean } = {}): Promise<StoredTransfer | null> {
+export async function loadTransfer(id: string, options: { throwOnError?: boolean; branch?: string } = {}): Promise<StoredTransfer | null> {
   try {
     const row = (await routedQuery("stock_transfers", { match: { id }, limit: 1 }) as Row[])[0] ?? null;
     if (!row) return null;
-    const lines = await loadTransferLines([id]);
+    const lines = await loadTransferLines([id], !!options.branch && hideDispatch(rowToTransfer(row, []), options.branch));
     return rowToTransfer(row, lines);
   } catch (error) {
     if (options.throwOnError) throw error;
@@ -353,7 +362,7 @@ export type LineQty = { productId: string; qty: number };
 const toLines = (lines: LineQty[] | undefined) =>
   lines?.length ? lines.map((l) => ({ product_id: l.productId, qty: Math.max(0, l.qty) })) : null;
 
-export type RpcResult = { success: boolean; error?: string; code?: string; dispatch?: DispatchProof };
+export type RpcResult = { count?: import("./transfer-count").CountReceipt; success: boolean; error?: string; code?: string; dispatch?: DispatchProof };
 
 function transferRpcFailure(error: unknown, context: string): RpcResult {
   const code = String((error as { code?: string })?.code ?? "");
@@ -481,22 +490,24 @@ export async function receiveTransferInDb(
 /**
  * Physical verification — the only step that puts stock on the destination
  * shelf. The database locks the note, refuses anything already posted, credits
- * the counted quantity and writes the movement, all in one transaction, so a
+ * the counted quantity up to the dispatched amount and writes the movement, all in one transaction, so a
  * double-click or a retry can never add the delivery twice.
  */
 export async function verifyTransferInDb(
   id: string,
-  who: string,
+  _who: string,
   lines: LineQty[],
   reason?: string,
 ): Promise<RpcResult> {
   try {
-    return await runTransferRpc("stock_transfer_verify", {
-      p_transfer_id: id,
-      p_verified_by: who,
-      p_lines: toLines(lines),
-      p_reason: reason?.trim() || null,
-    });
+    const epoch = sessionEpoch();
+    const { readCount } = await import("./transfer-count");
+    if (isTerminalApp()) await prepareCentralTransfer(id, "verify");
+    if (epoch !== sessionEpoch()) throw new Error("Reopen the transfer after changing accounts.");
+    const receipt = await readCount({action:"submit",id:recordId(id),note:reason?.trim() ?? "",
+      lines:lines.map(line => ({productId:recordId(line.productId),qty:line.qty}))});
+    if (!receipt) throw new Error("The saved count could not be verified.");
+    return {success:true, count:receipt};
   } catch (e) {
     return transferRpcFailure(e, "Verifying the delivery");
   }

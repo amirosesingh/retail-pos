@@ -1,9 +1,11 @@
+import { matchesInventorySearch } from "@/lib/inventory-page-search";
+import { InventoryHeader, InventorySearch, StockMetrics } from "@/platforms/web/components/pos/InventoryWorkspace";
 import { notifyError } from "@/lib/notify";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { subscribeDataChange } from "@/lib/sync-engine";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Pencil, Plus, Trash2, Truck } from "lucide-react";
+import { Pencil, Plus, Trash2, Truck, CircleCheck, CirclePause } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
@@ -60,6 +62,7 @@ export const Route = createFileRoute("/suppliers")({
 function Suppliers() {
   const { can, isAdmin } = useAuth();
   const allowed = isAdmin || can("can_receive_purchase_order");
+  const [columnTools, setColumnTools] = useState<HTMLDivElement | null>(null);
   const [list, setList] = useState<Supplier[]>(cachedSuppliers());
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<Supplier | null>(null);
@@ -74,11 +77,7 @@ function Suppliers() {
 
   const rows = useMemo(
     () =>
-      list.filter((s) =>
-        `${s.name} ${s.contactName} ${s.phone} ${s.email}`
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-      ),
+      list.filter(s => matchesInventorySearch(query, s.name, s.contactName, s.phone, s.email, s.taxNumber)),
     [list, query],
   );
 
@@ -110,28 +109,26 @@ function Suppliers() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold">Suppliers</h1>
-            <p className="text-sm text-muted-foreground page-description">
-              One central directory — purchasing and goods receiving pick from this list.
-            </p>
-          </div>
+      <div className="pos-page-container stock-workspace">
+        <InventoryHeader path="/suppliers" title="Suppliers"
+          description="Contacts and terms for purchasing and receiving.">
           <Button onClick={() => setDraft(newSupplier())}>
             <Plus className="size-4" /> Add supplier
           </Button>
-        </header>
+        </InventoryHeader>
 
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search suppliers"
-          className="max-w-sm"
-        />
-
-        <div className="overflow-auto rounded-lg border border-border">
-          <Table tableId="routes/suppliers#1">
+        <StockMetrics values={[
+          ["All suppliers", list.length, Truck],
+          ["Active", list.filter(s => s.active).length, CircleCheck],
+          ["Inactive", list.filter(s => !s.active).length, CirclePause],
+        ]} />
+        <div className="stock-panel">
+          <div className="stock-toolbar">
+            <InventorySearch label="Search suppliers" value={query} onChange={setQuery} />
+            <span className="text-sm text-muted-foreground" role="status">{rows.length} of {list.length} suppliers</span>
+            <div className="stock-column-tools" ref={setColumnTools} />
+          </div>
+          <Table tableId="routes/suppliers#1" toolbarFilters controlsTarget={columnTools}>
             <TableHeader>
               <TableRow>
                 <TableHead>Supplier</TableHead>
@@ -175,38 +172,41 @@ function Suppliers() {
                     />
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Edit ${s.name}`}
-                      onClick={() => setDraft(s)}
-                    >
-                      <Pencil className="size-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Delete ${s.name}`}
-                      onClick={async () => {
-                        try {
-                          await deleteSupplier(s.id);
-                          setList((l) => l.filter((x) => x.id !== s.id));
-                          toast.success("Supplier removed");
-                        } catch {
-                          setList(await loadSuppliers());
-                          toast.error("Supplier could not be removed");
-                        }
-                      }}
-                    >
-                      <Trash2 className="size-4 text-destructive" />
-                    </Button>
+                    <div className="stock-actions">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Edit ${s.name}`}
+                        onClick={() => setDraft(s)}
+                      >
+                        <Pencil className="size-4" /> Edit
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="text-destructive"
+                        aria-label={`Delete ${s.name}`}
+                        onClick={async () => {
+                          try {
+                            await deleteSupplier(s.id);
+                            setList((l) => l.filter((x) => x.id !== s.id));
+                            toast.success("Supplier removed");
+                          } catch {
+                            setList(await loadSuppliers());
+                            toast.error("Supplier could not be removed");
+                          }
+                        }}
+                      >
+                        <Trash2 className="size-4 text-destructive" /> Delete
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
               {!rows.length && (
                 <TableRow>
                   <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                    No suppliers yet — add your first one.
+                    {query ? "No suppliers match your search." : "No suppliers yet. Add your first one."}
                   </TableCell>
                 </TableRow>
               )}
@@ -217,7 +217,7 @@ function Suppliers() {
       </div>
 
       <Dialog open={!!draft} onOpenChange={(o) => !o && setDraft(null)}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="stock-dialog sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{draft?.name ? "Edit supplier" : "New supplier"}</DialogTitle>
           </DialogHeader>

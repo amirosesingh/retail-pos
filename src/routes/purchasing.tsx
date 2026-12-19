@@ -1,3 +1,7 @@
+import { useRecordTools } from "@/platforms/web/components/pos/use-record-tools";
+import { useStockField } from "@/lib/use-stock-field";
+import { matchesInventorySearch } from "@/lib/inventory-page-search";
+import { InventoryHeader, InventorySearch } from "@/platforms/web/components/pos/InventoryWorkspace";
 import { effectiveTimeZone, posDateTimeInput, posDateTimeToIso, posDayKey } from "@/lib/time-zone";
 import { formatTime as systemTime } from "@/lib/time-zone";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
@@ -231,7 +235,10 @@ function Purchasing() {
   const [openDraftId, setOpenDraftId] = useState<string | null>(null);
   /** Our own goods-received number, minted once when the draft row is created. */
   const [reference, setReference] = useState<string | null>(null);
+  const [description, setDescription] = useState("");
   const [savingDraft, setSavingDraft] = useState(false);
+  const recordTools = useRecordTools("purchases");
+  const showEntryTime = useStockField("routes/purchasing#2", 5);
   const [statusFilter, setStatusFilter] = useState<"all" | "draft" | "posted" | "cancelled">("all");
   const [viewing, setViewing] = useState<ReceivingInvoice | null>(null);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
@@ -416,9 +423,11 @@ function Purchasing() {
   }, [currentStore.id, masterView]);
 
   /** The entry as it stands right now, in the shape the database stores. */
+  const [historyQuery, setHistoryQuery] = useState("");
   const visibleHistory = useMemo(
-    () => (statusFilter === "all" ? history : history.filter((h) => h.status === statusFilter)),
-    [history, statusFilter],
+    () => history.filter(h => (statusFilter === "all" || h.status === statusFilter) &&
+      matchesInventorySearch(historyQuery, h.reference ?? "", h.invoiceNo, h.supplier, h.description)),
+    [history, statusFilter, historyQuery],
   );
 
   const buildInvoice = (
@@ -428,6 +437,7 @@ function Purchasing() {
   ): ReceivingInvoice => ({
     id,
     reference: ref,
+    description: description.trim(),
     invoiceNo: invoiceNo.trim(),
     supplier: supplier.trim(),
     supplierId: suppliers.find((s) => s.name === supplier.trim())?.id ?? null,
@@ -504,7 +514,7 @@ function Purchasing() {
     const t = setTimeout(() => void persistDraft(), 800);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lines, invoiceNo, supplier, invoiceDate, entryDate, openDraftId, draftLineRemovals]);
+  }, [lines, invoiceNo, supplier, invoiceDate, entryDate, openDraftId, draftLineRemovals, description]);
 
   /** Save draft button: the same save, on demand, with a word of feedback. */
   async function saveDraftNow() {
@@ -528,6 +538,7 @@ function Purchasing() {
     setEntryOpen(true);
     setOpenDraftId(inv.id);
     setReference(inv.reference);
+    setDescription(inv.description ?? "");
     setDraftLineRemovals([]);
     setInvoiceNo(inv.invoiceNo);
     setSupplier(inv.supplier);
@@ -557,6 +568,7 @@ function Purchasing() {
     finalizeAttempt.current = null;
     setOpenDraftId(null);
     setReference(null);
+    setDescription("");
     setDraftLineRemovals([]);
     setDraftSavedAt(null);
     setInvoiceNo("");
@@ -1065,14 +1077,9 @@ function Purchasing() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
-        <header className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold">Receiving order &amp; stock entry</h1>
-            <p className="text-sm text-muted-foreground page-description">
-              Receiving into {currentStore.name} · operator {user?.name}
-            </p>
-          </div>
+      <div className="pos-page-container stock-workspace">
+        <InventoryHeader path="/purchasing" title="Purchasing"
+          description={<>Receiving orders and stock entry for <strong>{currentStore.name}</strong> · {user?.name}</>}>
           <Button
             onClick={() => {
               void (async () => {
@@ -1087,10 +1094,10 @@ function Purchasing() {
           >
             <PackagePlus className="size-4" /> Add new stock
           </Button>
-        </header>
+        </InventoryHeader>
 
         <Dialog open={entryOpen} onOpenChange={open => {if (!saving) setEntryOpen(open);}}>
-          <DialogContent className="max-h-[92vh] w-[min(96vw,90rem)] max-w-none overflow-y-auto">
+          <DialogContent className="stock-dialog max-h-[92vh] w-[min(96vw,90rem)] max-w-none overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{openDraftId ? "Resume receiving order" : "Add new stock"}</DialogTitle>
               <DialogDescription>
@@ -1158,6 +1165,11 @@ function Purchasing() {
                 </div>
               </div>
 
+              <div className="space-y-1">
+                <Label htmlFor="purchase-note">Description or branch reference (optional)</Label>
+                <Input id="purchase-note" maxLength={500} value={description} onChange={event => setDescription(event.target.value)}
+                  placeholder="e.g. Branch 03 · December restock" />
+              </div>
               <ReceivingArrivalFields key={arrivalEntryKey} ref={arrivalFields}
                 scopeKey={currentArrivalScopeKey()} currentScopeKey={currentArrivalScopeKey}
                 timeZone={arrivalTimeZone} readCapability={readArrivalCapability}
@@ -1167,7 +1179,7 @@ function Purchasing() {
 
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Scan or search barcode</Label>
-                <div className="flex gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row">
                   <div className="relative min-w-0 flex-1 max-w-md">
                   <Input
                     ref={scanRef}
@@ -1316,7 +1328,7 @@ function Purchasing() {
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="grid w-full min-w-0 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
                   <Button
                     variant="outline"
                     className="h-11"
@@ -1334,7 +1346,7 @@ function Purchasing() {
                       <Trash2 className="size-4" /> Discard draft
                     </Button>
                   )}
-                  <Button type="button" className="h-11" disabled={saving} aria-busy={saving} onClick={() => void finalize()}>
+                  <Button type="button" className="h-auto min-h-11 whitespace-normal" disabled={saving} aria-busy={saving} onClick={() => void finalize()}>
                     <PackagePlus className="size-4" />{" "}
                     {saving ? "Finalizing invoice…" : "Finalize & receive stock"}
                   </Button>
@@ -1362,14 +1374,17 @@ function Purchasing() {
                   key={d.id}
                   className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-2"
                 >
-                  <div className="min-w-[200px] flex-1">
+                  <div className="min-w-0 basis-full sm:flex-1">
                     <p className="truncate text-sm font-medium">
                       {d.invoiceNo || "(no invoice number yet)"} · {d.supplier || "no supplier"}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {d.lines.length} items · {units(d)} units · {money(d.totalCost)} · saved{" "}
-                      {posDisplayDateTime(new Date(d.entryDate))}
+                    <p className="text-xs text-muted-foreground">
+                      {d.lines.length} items · {units(d)} units · {money(d.totalCost)}
                     </p>
+                    {showEntryTime && d.entryDate && <time className="block text-xs text-muted-foreground" dateTime={d.entryDate}>
+                      Entered · {posDisplayDateTime(new Date(d.entryDate))}
+                    </time>}
+                    {d.description && <p className="text-xs">{d.description}</p>}
                   </div>
                   <Button
                     size="sm"
@@ -1447,10 +1462,13 @@ function Purchasing() {
           </section>
         )}
 
-        <section className="rounded-lg border border-border bg-card">
-          <div className="flex items-center justify-between px-5 py-3">
+        {recordTools.summary}
+        <section className="stock-panel">
+          <div className="stock-toolbar">
             <h2 className="text-sm font-semibold">Receiving records</h2>
-            <div className="flex items-center gap-3">
+            {recordTools.tools}
+            <InventorySearch label="Reference, invoice, supplier or description" value={historyQuery} onChange={setHistoryQuery} />
+            <div className="flex flex-wrap items-center gap-3">
               <div className="w-40">
                 <ThemedSelect
                   value={statusFilter}
@@ -1491,8 +1509,7 @@ function Purchasing() {
               )}
             </div>
           </div>
-          <Separator />
-          <Table tableId="routes/purchasing#2" managed mobileCards={false} className="min-w-[60rem]" summaryFormats={{ Amount: money, "Net impact": money, "Estimated cost": money }}>
+          <Table tableId="routes/purchasing#2" {...recordTools.table} mobileCards={false} className="min-w-[60rem]">
             <TableHeader>
               <TableRow>
                 <TableHead>Reference</TableHead>
@@ -1500,7 +1517,6 @@ function Purchasing() {
                 <TableHead>Invoice no.</TableHead>
                 <TableHead>Supplier</TableHead>
                 <TableHead>Invoice date</TableHead>
-                <TableHead>Entry date</TableHead>
                 <TableHead className="text-right">Unique items</TableHead>
                 <TableHead className="text-right">Total units</TableHead>
                 <TableHead className="text-right">Total cost</TableHead>
@@ -1512,7 +1528,11 @@ function Purchasing() {
             <TableBody>
               {visibleHistory.map((h) => (
                 <TableRow key={h.id} summaryValues={{ Items: h.lines.length, Units: units(h), Amount: h.totalCost }}>
-                  <TableCell className="numeric font-medium">{h.reference ?? "—"}</TableCell>
+                  <TableCell className="stock-reference">
+                    <strong>{h.reference ?? "—"}</strong>
+                    {showEntryTime && <time dateTime={h.entryDate}>Entered · {posDisplayDateTime(h.entryDate)}</time>}
+                    {h.description && <span>{h.description}</span>}
+                  </TableCell>
                   <TableCell>
                     <Badge status={h.status}
                       variant={
@@ -1535,9 +1555,6 @@ function Purchasing() {
                   <TableCell className="numeric text-muted-foreground">
                     {h.invoiceDate ?? "—"}
                   </TableCell>
-                  <TableCell className="numeric text-muted-foreground">
-                    {posDisplayDateTime(new Date(h.entryDate))}
-                  </TableCell>
                   <TableCell className="numeric text-right">{h.lines.length}</TableCell>
                   <TableCell className="numeric text-right">{units(h)}</TableCell>
                   <TableCell className="numeric text-right">{money(h.totalCost)}</TableCell>
@@ -1546,8 +1563,8 @@ function Purchasing() {
                     {h.storeCode ?? "—"}
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button variant="ghost" size="sm" onClick={() => setViewing(h)}>
+                    <div className="stock-actions">
+                      <Button variant="outline" size="sm" onClick={() => setViewing(h)}>
                         View
                       </Button>
                       {h.status === "draft" ? (
@@ -1614,8 +1631,8 @@ function Purchasing() {
               ))}
               {!visibleHistory.length && (
                 <TableRow>
-                  <TableCell colSpan={12} className="py-10 text-center text-muted-foreground">
-                    No receiving records yet.
+                  <TableCell colSpan={11} className="py-10 text-center text-muted-foreground">
+                    {historyQuery || statusFilter !== "all" ? "No receiving records match these filters." : "No receiving records yet."}
                   </TableCell>
                 </TableRow>
               )}
@@ -1624,7 +1641,7 @@ function Purchasing() {
         </section>
       </div>
 
-      <ReceivingRecordView record={viewing} onClose={() => setViewing(null)} />
+      <ReceivingRecordView record={viewing} showEntryTime={showEntryTime} onClose={() => setViewing(null)} />
 
       <Dialog
         open={!!editing}
@@ -1635,7 +1652,7 @@ function Purchasing() {
           }
         }}
       >
-        <DialogContent className="max-h-[92dvh] w-[min(96vw,90rem)] max-w-none overflow-y-auto">
+        <DialogContent className="stock-dialog max-h-[92dvh] w-[min(96vw,90rem)] max-w-none overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Correct receiving invoice</DialogTitle>
             <DialogDescription>
@@ -1645,6 +1662,9 @@ function Purchasing() {
           </DialogHeader>
           {editing && (
             <div className="space-y-4">
+              <Field label="Description or branch reference (optional)">
+                <Input maxLength={500} value={editing.description ?? ""} onChange={e => setEditing({ ...editing, description: e.target.value })} />
+              </Field>
               <div className="grid gap-3 md:grid-cols-4">
                 <Field label="Invoice number">
                   <Input
@@ -1790,7 +1810,7 @@ function Purchasing() {
       </Dialog>
 
       <Dialog open={!!draft} onOpenChange={(open) => { if (!open && !newItemSave.isPending()) setDraft(null); }}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">
+        <DialogContent className="stock-dialog max-h-[85vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
               <span className="flex items-center gap-2">
@@ -1901,7 +1921,7 @@ function Purchasing() {
       </Dialog>
 
       <Dialog open={!!discardId} onOpenChange={(o) => !o && setDiscardId(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="stock-dialog max-w-md">
           <DialogHeader>
             <DialogTitle>Discard this draft?</DialogTitle>
             <DialogDescription>
@@ -1919,7 +1939,7 @@ function Purchasing() {
         </DialogContent>
       </Dialog>
       <Dialog open={saving || savingEdit}>
-        <DialogContent showCloseButton={false} onEscapeKeyDown={event => event.preventDefault()} onPointerDownOutside={event => event.preventDefault()} className="max-w-md">
+        <DialogContent showCloseButton={false} onEscapeKeyDown={event => event.preventDefault()} onPointerDownOutside={event => event.preventDefault()} className="stock-dialog max-w-md">
           <DialogHeader><DialogTitle>{savingEdit ? "Saving invoice corrections" : "Finalizing receiving invoice"}</DialogTitle>
             <DialogDescription>{savingEdit ? "Saving the corrected lines and stock movements. Keep this page open until the result is confirmed." : finalizeStage}</DialogDescription>
           </DialogHeader>

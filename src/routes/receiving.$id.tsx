@@ -1,15 +1,19 @@
+import { CountReview } from "@/platforms/web/components/pos/TransferCountReview";
+import { hideDispatch, physicalQuantity } from "@/lib/stock-register";
+import "@/platforms/web/components/pos/inventory-operations.css";
 import { TransferLoadError } from "@/platforms/web/components/pos/TransferWorkspace";
 import { sameBranchId } from "@/lib/branch-id";
 /**
  * Receiving workspace — the physical count that puts stock on the shelf.
  *
  * Nothing here is pre-filled from the sender's figures: the counter types
- * what is actually in the box. Any line that differs from what was
- * dispatched forces a written reason before the count can be posted.
+ * what is actually in the box. The server records differences for review.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { reconcileReceivingCounts } from "@/lib/receiving-counts";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { recordId } from "@/lib/sale-identity";
+import { readCount, type CountReceipt, type DeliveryLabel } from "@/lib/transfer-count";
+import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
@@ -63,8 +67,10 @@ export const Route = createFileRoute("/receiving/$id")({
 function ReceivingWorkspace() {
   const { id } = Route.useParams();
   const { state, stores, currentStore, receiveTransfer, verifyTransfer } = usePos();
-  const { can } = useAuth();
-  const navigate = useNavigate();
+  const { can, user, terminalStoreId } = useAuth();
+  const context = JSON.stringify([id, user?.staffId, terminalStoreId, currentStore.id]);
+  const [confirmation, setConfirmation] = useState<{ context:string; proof:CountReceipt }>();
+  const submitted = confirmation?.context === context ? confirmation.proof : undefined;
   const { transfer, live, loading, error: loadError, retry } = useTransferRecord(id);
   const [counts, setCounts] = useState<Record<string, string>>({});
   const countDelivery = useRef<string | null>(null);
@@ -72,18 +78,44 @@ function ReceivingWorkspace() {
   const [scan, setScan] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [labels, setLabels] = useState<{ context:string; rows:DeliveryLabel[] }>();
+  const [attempt, retryLabels] = useState(0);
+  const [labelFailure, setLabelFailure] = useState("");
+  const known = useMemo(() => new Map(state.products.map(p => [p.id,p])), [state.products]);
+  const missingLabels = !!transfer && (transfer.status === "received" || transfer.status === "dispatched") &&
+    sameBranchId(transfer.toStoreId,currentStore.id) && can("can_receive_transfer") &&
+    transfer.items.some(item => !known.get(item.productId)?.name);
+  const deliveryLabels = useMemo(() => new Map((labels?.context === context ? labels.rows : []).map(label => [label.id,label])), [labels,context]);
+  useEffect(() => {
+    if (!missingLabels || submitted) return;
+    let active = true;
+    setLabelFailure("");
+    readCount({action:"labels",id:recordId(id)}).then(rows => {
+      if (active) setLabels({context,rows});
+    }).catch(() => { if (active) setLabelFailure(context); });
+    return () => { active=false; };
+  },[id,context,missingLabels,submitted,attempt]);
+
   /** Scanner wedge: an exact code on the note bumps that line's count by one. */
   function countByScan(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== "Enter") return;
     e.preventDefault();
     const code = scan.trim();
     if (!code) return;
-    const hit = exactCodeMatch(state.products, code);
-    const listed = hit && transfer?.items.some((i) => i.productId === hit.id) ? hit : null;
+    const hits = transfer?.items.filter(item => {
+      const product = known.get(item.productId);
+      if (product && exactCodeMatch([product], code)) return true;
+      const label = deliveryLabels.get(recordId(item.productId));
+      return [label?.barcode, label?.sku].some(value => value?.toLowerCase() === code.toLowerCase());
+    }) ?? [];
+    if (hits.length > 1) return toast.error("Several items share this code. Enter their counts separately.");
+    const listed = hits[0] && {id:hits[0].productId};
     if (!listed) {
       toast.error("That code is not on this delivery note");
       return;
     }
+    const previous = physicalQuantity(counts[listed.id] || "0");
+    if (previous === null || previous >= 2147483647) return toast.error("Check the count on this line.");
     setCounts((prev) => ({
       ...prev,
       [listed.id]: String(Math.max(0, Math.floor(Number(prev[listed.id] ?? 0) || 0)) + 1),
@@ -94,30 +126,30 @@ function ReceivingWorkspace() {
   // Start a new delivery blank, but preserve unfinished counts on live refresh.
   useEffect(() => {
     if (!transfer) return;
-    const sameDelivery = countDelivery.current === transfer.id;
-    countDelivery.current = transfer.id;
+    const sameDelivery = countDelivery.current === context;
+    countDelivery.current = context;
+    if (!sameDelivery) { setScan(""); setReason(""); setConfirmation(undefined); }
     setCounts(previous => reconcileReceivingCounts(previous, sameDelivery, transfer.items.map(item => item.productId)));
-  }, [transfer]);
+  }, [transfer, context]);
 
   const lines = useMemo(() => {
     if (!transfer) return [];
     return transfer.items.map((i) => {
       const expected = i.dispatchedQty ?? i.approvedQty ?? i.qty;
       const raw = counts[i.productId] ?? "";
-      const entered = raw.trim() === "" ? null : Math.max(0, Math.floor(Number(raw) || 0));
+      const entered = transfer.postedAt || transfer.verifiedAt ? i.verifiedQty ?? null : physicalQuantity(raw);
+      const product = known.get(i.productId);
+      const label = deliveryLabels.get(recordId(i.productId));
       return {
         productId: i.productId,
-        name: state.products.find((p) => p.id === i.productId)?.name ?? "Unknown item",
-        code:
-          state.products.find((p) => p.id === i.productId)?.barcode ??
-          state.products.find((p) => p.id === i.productId)?.sku ??
-          "",
+        name: product?.name || label?.name || "",
+        code: product?.barcode || label?.barcode || product?.sku || label?.sku || "",
         expected,
         entered,
         diff: entered === null ? null : entered - expected,
       };
     });
-  }, [transfer, counts, state.products]);
+  }, [transfer, counts, known, deliveryLabels]);
 
   if (loading)
     return (
@@ -135,13 +167,14 @@ function ReceivingWorkspace() {
       </AppShell>
     );
 
+  const blind = hideDispatch(transfer, currentStore.id);
   const mine = sameBranchId(transfer.toStoreId, currentStore.id);
   const allowed = live && mine && can("can_receive_transfer");
   const arrived = transfer.status === "received";
   const inTransit = transfer.status === "dispatched";
   const done = !arrived && !inTransit;
 
-  const untouched = lines.some((l) => l.entered === null);
+  const untouched = !lines.length || lines.some((l) => l.entered === null || !l.name);
   const shortOrOver = lines.some((l) => l.diff !== null && l.diff !== 0);
   const expectedTotal = lines.reduce((a, l) => a + l.expected, 0);
   const countedTotal = lines.reduce((a, l) => a + (l.entered ?? 0), 0);
@@ -152,10 +185,7 @@ function ReceivingWorkspace() {
       toast.error("Enter a counted quantity on every line — a blank line is not a count");
       return;
     }
-    if (shortOrOver && !reason.trim()) {
-      toast.error("The count does not match the note — say why before posting");
-      return;
-    }
+
     setBusy(true);
     const res = await verifyTransfer(
       transfer.id,
@@ -163,27 +193,25 @@ function ReceivingWorkspace() {
       reason.trim() || undefined,
     );
     setBusy(false);
-    if (res && !res.success) {
-      toast.error(res.error ?? "Could not post this count");
+    if (!res.success || !res.count) {
+      toast.error(res.error ?? "Count unconfirmed. Check the transfer before retrying.");
       return;
     }
-    toast.success(
-      shortOrOver
-        ? `${transfer.ref} closed short — the difference is on the record`
-        : `${transfer.ref} received in full`,
-    );
-    void navigate({ to: "/transfers/$id", params: { id: transfer.id } });
+    setConfirmation({proof:res.count, context});
+    toast.success(res.count.short || res.count.extra
+      ? "Count saved. Differences sent for review."
+      : "Count saved. All quantities matched.");
   }
 
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className="pos-page-container stock-workspace">
         <WorkspaceHeader
           back="/transfers"
           backLabel="Back to stock movements"
           title={`Receive ${transfer.ref}`}
           status={transfer.status}
-          fulfilment={transfer.fulfilment}
+          fulfilment={blind ? undefined : transfer.fulfilment}
           subtitle={
             <>
               Sent from{" "}
@@ -191,6 +219,7 @@ function ReceivingWorkspace() {
                 {branchDisplayName(stores, transfer.fromStoreId)}
               </span>{" "}
               · dispatched {when(transfer.dispatchedAt)}
+              {transfer.note && <span className="mt-1 block whitespace-pre-wrap break-words">{transfer.note}</span>}
             </>
           }
           actions={
@@ -208,18 +237,20 @@ function ReceivingWorkspace() {
           }
         />
 
+        {submitted && allowed ? <CountReview id={transfer.id} saved={submitted} /> : <>
+        {done && transfer.verifiedAt && <CountReview id={transfer.id} />}
         <div className="grid gap-4 md:grid-cols-4">
           <Fact label="Status" value={TRANSFER_STATUS_LABELS[transfer.status]} />
-          <Fact label="On the note" value={<span className="numeric">{expectedTotal}</span>} />
-          <Fact label="Counted" value={<span className="numeric">{countedTotal}</span>} />
-          <Fact
-            label="Difference"
+          {!blind && <Fact label="On the note" value={<span className="numeric">{expectedTotal}</span>} />}
+          <Fact label={done ? "Added to stock" : "Counted"} value={<span className="numeric">{countedTotal}</span>} />
+          {!blind && <Fact
+            label="Added minus sent"
             value={
               <span className={`numeric ${shortOrOver ? "text-destructive" : ""}`}>
                 {untouched ? "—" : countedTotal - expectedTotal}
               </span>
             }
-          />
+          />}
         </div>
 
         {!mine && (
@@ -237,8 +268,9 @@ function ReceivingWorkspace() {
         )}
 
         <Panel
-          title="Physical count"
-          description="Type what is actually in the box, or scan each item to count it up. Sent quantities are shown so a difference is obvious, but nothing is pre-filled."
+          title={done ? "Stock posting" : "Physical count"}
+          description={done ? "Only posted quantities are included in stock. Any excess is recorded separately on the count."
+            : "Type what is actually in the box, or scan each item to count it up. Enter zero for missing items. After submission you can compare the quantities. Extras stay off the shelf pending review."}
         >
           {arrived && allowed && (
             <div className="mb-4 max-w-sm">
@@ -256,43 +288,46 @@ function ReceivingWorkspace() {
               />
             </div>
           )}
+          {missingLabels && lines.some(l => !l.name) && (labelFailure === context || labels?.context === context) &&
+            <p role="alert">Some delivery items could not be identified. <Button variant="outline"
+              onClick={() => {setLabels(undefined); retryLabels(n => n+1);}}>Retry labels</Button></p>}
           <Table tableId="routes/receiving.$id#1">
             <TableHeader>
               <TableRow>
                 <TableHead>Product</TableHead>
-                <TableHead className="text-right">Sent</TableHead>
-                <TableHead className="text-right">Counted</TableHead>
-                <TableHead className="text-right">Difference</TableHead>
+                {!blind && <TableHead className="text-right">Sent</TableHead>}
+                <TableHead className="text-right">{done ? "Added to stock" : "Counted"}</TableHead>
+                {!blind && <TableHead className="text-right">Added minus sent</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {lines.map((l) => (
                 <TableRow key={l.productId}>
                   <TableCell>
-                    <div className="text-sm">{l.name}</div>
+                    <div className="text-sm">{l.name || "Waiting for item details"}</div>
                     <div className="numeric text-[11px] text-muted-foreground">{l.code}</div>
                   </TableCell>
-                  <TableCell className="numeric text-right">{l.expected}</TableCell>
+                  {!blind && <TableCell className="numeric text-right">{l.expected}</TableCell>}
                   <TableCell className="text-right">
                     <Input
                       className="numeric ml-auto h-9 w-24 text-right"
                       inputMode="numeric"
-                      value={counts[l.productId] ?? ""}
-                      disabled={!allowed || !arrived || busy}
+                      value={done ? l.entered ?? "" : counts[l.productId] ?? ""}
+                      disabled={!allowed || !arrived || !l.name || busy}
                       placeholder="—"
-                      aria-label={`Counted quantity for ${l.name}`}
+                      aria-label={`${done ? "Posted" : "Counted"} quantity for ${l.name}`}
                       onChange={(e) =>
                         setCounts((prev) => ({ ...prev, [l.productId]: e.target.value }))
                       }
                     />
                   </TableCell>
-                  <TableCell
+                  {!blind && <TableCell
                     className={`numeric text-right ${
                       l.diff !== null && l.diff !== 0 ? "text-destructive" : "text-muted-foreground"
                     }`}
                   >
                     {l.diff === null ? "—" : l.diff > 0 ? `+${l.diff}` : l.diff}
-                  </TableCell>
+                  </TableCell>}
                 </TableRow>
               ))}
             </TableBody>
@@ -302,11 +337,12 @@ function ReceivingWorkspace() {
             <div className="mt-5 space-y-3">
               <div className="space-y-1">
                 <Label htmlFor="discrepancy">
-                  Discrepancy reason {shortOrOver && <span className="text-destructive">*</span>}
+                  Count note (optional)
                 </Label>
                 <Textarea
                   id="discrepancy"
                   rows={3}
+                  maxLength={500}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="Two boxes damaged in transit"
@@ -329,8 +365,9 @@ function ReceivingWorkspace() {
         </Panel>
 
         <Panel title="History" description="Every change to this delivery, newest first.">
-          <StatusHistoryList entity="stock_transfer" entityId={transfer.id} />
+          {blind ? <p>History available after counting.</p> : <StatusHistoryList entity="stock_transfer" entityId={transfer.id} />}
         </Panel>
+        </>}
       </div>
     </AppShell>
   );

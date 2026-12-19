@@ -2,6 +2,8 @@ import { z } from "zod";
 
 // Explicit operations only: no caller-controlled module imports or arbitrary RPCs.
 const handlers: Record<string, (data: unknown) => Promise<unknown>> = Object.freeze({
+  "transfer.count": async (data) => (await import("./transfer-count.functions")).transferCount({data:data as never}),
+  "wholesale.operation": async (data) => (await import("./wholesale.functions")).wholesaleOperation({ data: data as never }),
   "trading-hours.loadHourlyTrading": async (data) => (await import("./trading-hours.functions")).loadHourlyTrading({ data: data as never }),
   "sponsorship.loadSponsorshipDailyValues": async (data) => (await import("./sponsorship.functions")).loadSponsorshipDailyValues({data:data as never}),
   "sponsorship.getSponsorshipAccess": async (data) => (await import("./sponsorship.functions")).getSponsorshipAccess({data:data as never}),

@@ -1,3 +1,4 @@
+import "@/platforms/web/components/pos/inventory-operations.css";
 import { sameBranchId } from "@/lib/branch-id";
 /**
  * Raise a direct transfer — stock this branch is sending to another one with
@@ -45,6 +46,7 @@ function NewTransferPage() {
   const navigate = useNavigate();
   const { items: prefill, draft: draftId } = Route.useSearch();
   const { user } = useAuth();
+  const createdBy = user?.name?.trim() || user?.staffId?.trim() || activeShift?.cashier || "Manager";
   const { authorize, rules: authorizationRules } = useManagerGate();
   const transferMode =
     authorizationRules.stock_transfer?.mode ??
@@ -60,7 +62,7 @@ function NewTransferPage() {
 
   return (
     <AppShell>
-      <div className="pos-page-container">
+      <div className="pos-page-container stock-workspace">
         <WorkspaceHeader
           back="/transfers"
           backLabel="Back to stock movements"
@@ -85,7 +87,7 @@ function NewTransferPage() {
               toStoreId: otherStoreId,
               items,
               note,
-              createdBy: activeShift?.cashier ?? user?.name ?? "Manager",
+              createdBy,
               draftId: draft?.id,
               saveAsDraft: true,
             });
@@ -142,7 +144,7 @@ function NewTransferPage() {
               toStoreId: otherStoreId,
               items,
               note,
-              createdBy: activeShift?.cashier ?? "Manager",
+              createdBy,
               needsApproval: false,
               draftId: draft?.id,
             });

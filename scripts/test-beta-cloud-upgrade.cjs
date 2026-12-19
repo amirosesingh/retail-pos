@@ -46,13 +46,19 @@ test("existing upgrade covers every reviewed storage input in the beta fresh ins
     assert(covered.has(file),"Current storage input omitted: "+file);
     let source=fs.readFileSync(path.join(root,file),"utf8").replace(/\r\n/g,"\n");
     if(file===coreFile){
-      // The release bump updates these exact three display fields. Keep the
-      // historical package and its hash pinned to the original storage SQL.
+      // The signed-off fresh package embeds core 24. Check its exact original
+      // manifest and extracted core, then pin the complete current installer
+      // separately, normalizing only the three release display fields.
+      const previous=require("./lib/reviewed-core-24.cjs").reviewedCore24();
+      assert.equal(previous.migrations.at(-1).version,24);
+      assert.equal(hash,"a646ad713d44801de2d94d9c9721db294846d7670ab825c7a76b2e4a4cec22f8");
       source=source
         .replace(`\n  Application version: ${currentVersion}\n`,`\n  Application version: ${reviewedVersion}\n`)
         .replace(`\n  N'${currentVersion}' AS application_version,\n`,`\n  N'${reviewedVersion}' AS application_version,\n`)
         .replace(`\nPRINT N'Retail POS ${currentVersion}: POS_Local installation and validation completed successfully.';\n`,
           `\nPRINT N'Retail POS ${reviewedVersion}: POS_Local installation and validation completed successfully.';\n`);
+      assert.equal(digest(source),"29A084AC81FABC4F1C4DC3D43F508093F2C261A8E3FFDAC7FF9CEE507F44B5CB");
+      continue;
     }
     // The historical fresh package captured the sale outbox with Windows CRLF.
     // The normalized SQL must still match its full reviewed hash.

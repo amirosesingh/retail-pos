@@ -13,6 +13,26 @@ vi.mock("react-dom", async importOriginal => ({
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 describe("responsive tables", () => {
+  it("puts the stock filters and columns in the toolbar and sends the full matching totals to the cards", () => {
+    const target = {} as HTMLElement;
+    const summary = vi.fn(() => "Stock cards");
+    portals.render.mockClear();
+    const html = renderToStaticMarkup(createElement(Table, {
+      controlsTarget: target, toolbarFilters: true, managed: true, renderManagedSummary: summary,
+    },
+      createElement(TableHeader, null, createElement(TableRow, null,
+        createElement(TableHead, null, "Reference"), createElement(TableHead, null, "Qty"))),
+      createElement(TableBody, null, Array.from({ length: 30 }, (_, i) =>
+        createElement(TableRow, { key: i, summaryValues: { units: 2 } },
+          createElement(TableCell, null, "TR-" + i), createElement(TableCell, null, "2")))),
+    ));
+    expect(summary).toHaveBeenCalledWith(30, { units: 60 }, new Set(["Reference", "Qty"]));
+    expect(portals.render).toHaveBeenCalledTimes(2);
+    expect(html).toContain("Stock cards");
+    expect(html).toContain("Sort &amp; filter");
+    expect(html).not.toContain("Matching totals");
+  });
+
   it("keeps a single inline table with labelled cells by default", () => {
     const html = renderToStaticMarkup(
       createElement(

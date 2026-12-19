@@ -128,6 +128,9 @@ export function describeError(error: unknown, action = "That action"): string {
   if (code === "ESQLSERVER_WRITE") {
     const table = (error as Failure | null)?.table;
     const sqlNumber = (error as Failure | null)?.sqlNumber;
+    if (Number(sqlNumber) === 51203) return "Sync stock and check branch reservations before using this item. No changes were saved.";
+    if (Number(sqlNumber) === 51201 || Number(sqlNumber) === 51202)
+      return "Some units are reserved for wholesale. Reduce the quantity or ask an administrator to release unused stock. No changes were saved.";
     const target = table ? ` while writing ${table}` : "";
     const reference = sqlNumber ? ` (SQL Server ${sqlNumber})` : "";
     return `${action} could not be saved to local SQL Server${target}${reference}. The transaction was rolled back; check Database & Cloud Connection and retry.`;

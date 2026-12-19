@@ -2,6 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { SectionHub } from "@/platforms/web/components/pos/SectionHub";
 
 export const Route = createFileRoute("/inventory-hub")({
+  validateSearch: (search: Record<string, unknown>): { section?: "wholesale" } =>
+    search.section === "wholesale" ? { section: "wholesale" } : {},
   head: () => ({
     meta: [
       { title: "Inventory & Supply — Retail" },
@@ -19,5 +21,10 @@ export const Route = createFileRoute("/inventory-hub")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: () => <SectionHub groupId="inventory" />,
+  component: InventoryHub,
 });
+
+function InventoryHub() {
+  const { section } = Route.useSearch();
+  return <SectionHub groupId="inventory" section={section} />;
+}

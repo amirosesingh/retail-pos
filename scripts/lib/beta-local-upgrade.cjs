@@ -6,7 +6,7 @@ const path = require("node:path");
 const { sourceModules: reviewedModules, SELECTORS } = require("../package-existing-local-upgrade.cjs");
 const { canonical, digest, renderExistingLocalUpgrade } = require("./existing-local-upgrade.cjs");
 const { validationSql, literal } = require("./local-upgrade-catalogue.cjs");
-const { installerSections } = require("../../electron/db/installer-source.cjs");
+const { reviewedCore24 } = require("./reviewed-core-24.cjs");
 const root = path.resolve(__dirname, "../..");
 const manifestPath = path.join(root, "database/beta/prepared/current-local-upgrade-baseline.json");
 const outputPath = path.join(root, "database/beta/retail-pos-local-beta-upgrade.sql");
@@ -53,7 +53,7 @@ function sourceModules() {
 }
 
 function coreSources() {
-  const parts = installerSections();
+  const parts = reviewedCore24();
   return { schema: digest(canonical(parts.schema)), migrations: parts.migrations.map(m => [m.name, digest(canonical(m.sql))]) };
 }
 

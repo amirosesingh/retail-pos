@@ -33,7 +33,7 @@ export function ReportsCentre({ permitted }: { permitted: NavItem[] }) {
         </div>}
       </header>
       {grouped.map(section => <section key={section.name} data-tone={section.tone} aria-label={section.name}>
-        <h2 className="mb-3 flex items-center gap-2 font-semibold">{section.name} <span className="report-count">{section.items.length}</span></h2>
+        <h2 className="mb-3 font-semibold">{section.name}</h2>
         <div className="report-links">{section.items.map(item =>
           <Link key={item.to} to={item.to} className="report-link section-hub-link">
             <span className="report-glyph"><item.icon className="size-5" aria-hidden /></span>

@@ -69,7 +69,7 @@ export function useTransferRecord(id: string) {
     let live = true;
     setLoading(true);
     setError(null);
-    void loadTransfer(id, { throwOnError: true }).then((t) => {
+    void loadTransfer(id, { throwOnError: true, branch: state.currentStoreId }).then((t) => {
       if (!live) return;
       setFetched({ id, transfer: t });
     }).catch((cause: unknown) => {
@@ -81,7 +81,7 @@ export function useTransferRecord(id: string) {
     return () => {
       live = false;
     };
-  }, [id, inState, attempt]);
+  }, [id, inState, attempt, state.currentStoreId]);
   useEffect(() => {
     if (!error || inState) return;
     return subscribeBackgroundRefresh(() => setAttempt(value => value + 1));
@@ -123,12 +123,12 @@ export function WorkspaceHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-start justify-between gap-4">
+    <header className="stock-detail-heading flex flex-wrap items-start justify-between gap-4">
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-3">
           <Link to={back as "/transfers"} aria-label={backLabel} title={backLabel}
-            className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <ChevronLeft className="size-4" aria-hidden="true" />
+            className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border bg-card text-primary transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <ChevronLeft className="size-5" aria-hidden="true" />
           </Link>
           <h1 className="numeric text-2xl font-semibold">{title}</h1>
           {status && (
@@ -149,8 +149,8 @@ export function WorkspaceHeader({
 
 export function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="rounded-md border border-border bg-card px-4 py-3">
-      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
+    <div className="stock-fact rounded-xl border border-border bg-card px-4 py-3">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <div className="mt-0.5 text-sm font-medium">{value || "—"}</div>
     </div>
   );
@@ -169,8 +169,8 @@ export function Panel({
 }) {
   return (
     <section className={`rounded-lg border border-border bg-card ${className ?? ""}`}>
-      <div className="px-5 py-3">
-        <h2 className="text-sm font-semibold">{title}</h2>
+      <div className="px-5 py-3.5">
+        <h2 className="font-semibold tracking-tight">{title}</h2>
         {description && <p className="text-xs text-muted-foreground">{description}</p>}
       </div>
       <Separator />
@@ -181,11 +181,9 @@ export function Panel({
 
 /** Every quantity a line has picked up, side by side. */
 export function LineLedger({ transfer }: { transfer: Transfer }) {
-  const { state } = usePos();
+  const { state, currentStore } = usePos();
   const showCosts = useStockTableCosts();
   const productsById = useMemo(() => new Map(state.products.map(product => [product.id, product])), [state.products]);
-  const nameOf = (id: string) => state.products.find((p) => p.id === id)?.name ?? "Unknown item";
-  const productOf = (id: string) => state.products.find((p) => p.id === id) ?? null;
   const totals = useMemo(
     () =>
       transfer.items.reduce(
@@ -201,27 +199,39 @@ export function LineLedger({ transfer }: { transfer: Transfer }) {
   );
 
   return (
-    <Table tableId="platforms/web/components/pos/TransferWorkspace#1" managed summaryFormats={{ Amount: money, "Net impact": money, "Requested estimate": money, "Sent estimate": money }}>
+    <Table tableId="platforms/web/components/pos/TransferWorkspace#1" managed
+      renderManagedSummary={(count, matching) => (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-3 text-sm text-muted-foreground">
+          <span>Matching items · {count}</span>
+          {showCosts && count > 0 && (matching["Unpriced lines"]
+            ? <span>Cost estimate unavailable for this selection</span>
+            : <>
+              <span>Requested estimate · <strong>{money(matching["Requested estimate"])}</strong></span>
+              {transfer.kind === "transfer" && transfer.dispatchedAt &&
+                <span>Sent estimate · <strong>{money(matching["Sent estimate"])}</strong></span>}
+            </>)}
+        </div>
+      )}>
       <TableHeader>
         <TableRow>
           <TableHead>Product</TableHead>
           <TableHead className="text-right">Requested</TableHead>
           <TableHead className="text-right">Approved</TableHead>
           <TableHead className="text-right">Sent</TableHead>
-          <TableHead className="text-right">Counted</TableHead>
+          <TableHead className="text-right">Added to stock</TableHead>
           <TableHead className="text-right">Shortfall</TableHead>
           <TableHead className="text-right">On hand here</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {transfer.items.map((i) => {
-          const p = productOf(i.productId);
+          const p = productsById.get(i.productId);
           const settled = i.verifiedQty ?? i.dispatchedQty;
           const shortfall = settled === undefined ? undefined : Math.max(0, i.qty - settled);
           return (
             <TableRow key={i.productId} summaryValues={transferTableTotals([i], productsById, showCosts)}>
               <TableCell>
-                <div className="text-sm">{nameOf(i.productId)}</div>
+                <div className="text-sm">{p?.name ?? "Unknown item"}</div>
                 <div className="numeric text-[11px] text-muted-foreground">
                   {p?.barcode || p?.sku || "no code"}
                 </div>
@@ -236,7 +246,7 @@ export function LineLedger({ transfer }: { transfer: Transfer }) {
                 {shortfall === undefined ? "—" : shortfall}
               </TableCell>
               <TableCell className="numeric text-right text-muted-foreground">
-                {p ? stockAt(p, transfer.toStoreId) : 0}
+                {p ? stockAt(p, currentStore.id) : "—"}
               </TableCell>
             </TableRow>
           );
@@ -253,7 +263,7 @@ export function LineLedger({ transfer }: { transfer: Transfer }) {
           </TableCell>
           <TableCell className="numeric text-right font-semibold">{totals.sent || "—"}</TableCell>
           <TableCell className="numeric text-right font-semibold">
-            {totals.counted || "—"}
+            {transfer.items.some(i => i.verifiedQty != null) ? totals.counted : "—"}
           </TableCell>
           <TableCell />
           <TableCell />

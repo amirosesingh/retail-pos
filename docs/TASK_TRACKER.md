@@ -1,3 +1,330 @@
+## 19 December 2026 — Historical count wording in #611
+
+Both live Beta quantity reviews were resolved. The receipt-time text on
+the transfer still said pending after closure, including to the creator
+without review access. Describe the original event as historical on the
+note and in transfer history. Keep the live review with authorized staff,
+preserve the operator note, recorded audit facts, posted units and existing
+permissions. Recheck both scopes and the denied sender on Beta. No database
+or Production change. Baseline is #617 (27cd74dd).
+
+## 19 December 2026 — Assigned branch on first web sign-in
+
+During the authorized #611 test, the disposable warehouse sender was
+assigned to Synthetic beta store A, but the initial web workspace showed
+Beta Demo Shop and a shift lock until reload. Fix this on Beta before
+finishing the transfer checks. Require the assigned branch on the first
+load, after a saved selection and on retry. Never show a different branch
+when the assignment is unavailable. Preserve existing admin switching,
+registered device scope, permission checks and audit history. No schema,
+staff policy, Production or installer changes. Baseline is #616 (6e85adbe).
+
+## 19 December 2026 — Live Beta acceptance for #611
+
+Beta 99989f7a includes the approved #614 and #615 integrations. Maintain
+the Android 8 minimum and keep installers, reservation enrollment, the
+five Production database changes and the promotion itself on hold.
+Use marked synthetic transactions through the app only. The owner
+authorized a temporary Beta-only card machine followed by deactivation
+and disposable staff for an independent transfer test followed by removal.
+Preserve receipts, stock movements, approval evidence and audit records.
+
+WH-2 and DO-2 recorded one $9 credit invoice. Cash, bank and simulated
+card receipts left zero due. The machine was deactivated. Retail sales,
+shifts, cash counts and WH-1 matched the baseline. The live warehouse
+transfer showed destination units under “On hand here”, repeated mirrored
+history and reported a generic creator. Correct these paths on Beta,
+test both transfer scopes and record the final checks in #611. No new
+migration is planned.
+
+## 19 December 2026 — Separate Capacitor 9 Beta preparation
+
+The owner selected a separate Beta migration for #597 and #601. Pair
+Capacitor App and CLI 9 with matching platforms, plugins and Node 24.
+Preserve the installed app IDs, storage keys, native permissions, update
+trust, notification and scanner paths, Windows support and offline data.
+Test installation, packaging, web, Android generation, native compilation
+and platform contracts. Keep this migration in draft until compatibility
+and rollout gates are resolved. Leave iPhone builds and installer
+publication paused. Do not add this migration to a Production release as
+a side effect of preparing it. Production remains on hold.
+
+## 19 December 2026 — Test dependency upgrades against the combined Inventory release
+
+Review Dependabot #597–#601 against current Beta. Exercise install, web,
+Android generation, desktop renderer and affected packaging paths before
+integrating compatible updates. Preserve the original PR commits, keep
+unverified upgrades separate and never override peer dependency checks.
+Validate both receiving scopes, counts, quantity review and customer
+accounts with the updated dependencies. Keep #611 and its five Production
+database files on hold. Do not enroll reservations or publish installers.
+Use isolated testing first. Any hosted workflow must use approved synthetic
+Beta records through the application. Keep release approval and test
+evidence distinct.
+
+## 19 December 2026 — Inventory and wholesale Production preparation
+
+Prepare the Beta to main draft for #606 through #609 only. Resolve the
+generated SQL Server headers on a separate Beta branch. Preserve the
+v1.4.99 release metadata from main 42784113 and the migration 025 contents
+from Beta 49c9de80. Compare both SQL scripts, verify the upgrade packages
+and run CI before integrating the reconciliation into Beta.
+
+Beta deployment 49c9de80 passed all nine merge checks. The hosted relay
+denied an unregistered request. All 14 original table fingerprints matched.
+The Production read found none of the three hosted migrations. Record
+the exact files, release checks and remaining acceptance in the promotion
+PR. No Production application, migration, operator PC, enrollment or
+installer change is authorized. Keep reservations off.
+
+## 19 December 2026 — Blind receiving for all stock transfers
+
+Owner extended the same rule to intra-cluster and inter-cluster transfers.
+Post the lesser of sent and counted per line. Keep shortages and excess
+units open until authorized quantity-only review. Never change invoice
+prices or release excess stock by recording a review.
+The receiving branch must enter every physical count before seeing the
+sent quantities. Notify the authorized sender and responsible administrators
+on submission. Preserve branch scope, existing arrival, discrepancy, stock
+and catalogue rules. Check receiver views, zero counts, partial counts,
+notification delivery, retry and sender visibility separately.
+
+Beta PR #613 follows the customer accounts merge #612. The approved Beta
+files were applied once, ledger versions 20261219042340 (accounts) and
+20261219042438 (receiving). Both hashes matched. Before and after each
+change, invoices and their rendered data, collections, transfer headers
+and lines, products, sales and shifts had identical checksums. New tables
+were empty. Transaction tests were confined to disposable fixtures.
+Local testing covered both transfer scopes, withheld excess, offsetting
+differences, retries, rollback, notification failure and native handoff.
+Isolated UI checks at 320, 390, 820 and 1440 px covered the comparison,
+open list, review evidence, credit, deposits and later collections.
+The updated receiving UI restricts normal reads. Legacy APIs and
+pre-upgrade replicas may retain quantities. Verify device rollout, actual
+notification delivery and hosted workflows before Production. Keep #611
+on hold until acceptance and fresh approval for the combined scope.
+
+## 18 December 2026 — Beta stock protection on every issue path
+
+Owner approved extending stock controls in a separate Beta change. Reserve
+units per registered Windows till online. Physical on-hand changes only at
+issue. Retail, transfers, bookings, adjustments and other stock writers must
+respect holds. A software version alone cannot confirm a disconnected PC.
+Require a committed local floor and a signed acknowledgement from each
+relevant registration before handing out numbers. Close the issuing till's
+allocation only after verifying its accepted operation set. Preserve earlier
+work on lost replies, restart or enrollment changes. No new schema, real
+device enrollment, installer or Production deployment is authorized by this
+scope approval.
+
+### PR #609 verification and next steps
+
+The later approval covers the exact Beta schema file and Beta integration
+after checks and offline issuance on two isolated Windows tills. It supersedes
+the original schema hold for Retail POS Beta only. Keep existing PCs and
+Production unchanged. Track the final head, checks, merge and deployment in
+[#609](https://github.com/amirosesingh/retail-pos/pull/609).
+
+- Applied `20261218151500_wholesale_till_reservations.sql` once on Beta.
+  Ledger 20261218154554 matches SHA-256
+  `08b5a18233a323f7730144d1a1a7310f7539f1139c352c31ebe202f691822ee1`.
+  All eight function bodies matched. Contents of 14 business tables matched
+  across the migration. Both guards were enabled, with 22 active PC
+  registrations and no live allocations.
+- At d95221d0 the isolated SQL Server test below passed. Two disposable
+  Windows Electron profiles with independent databases, test identities and
+  a local signed relay each reserved one of two units. Physical stock stayed
+  at two until issue. Both issued offline and reopened the same documents
+  after restart without reusing a unit. Reconnect and retry produced two
+  invoices, two stock movements, B$3.00 collected and B$18.98 due. The other
+  branch stayed at seven units. These were synthetic transactions only.
+
+The first CI run at 27a3b480 exposed an outdated simulated SQL reader.
+Wholesale receipt ownership now has an independent query. Pending retail
+and wholesale ownership both run in the serializable row read. The
+additional regression covers the branch that previously missed the query.
+
+The isolated Windows retail sale writer rolled back every bill, line,
+payment and stock write on a protected item. The web sale routine and
+warehouse picker also rolled back in PostgreSQL. Peer closure now requires
+a fresh branch quantity comparison. The isolated exercise blocked issue on
+a stale peer, applied a cloud product through the normal download adapter
+and rechecked before clearing the hold. Run the updated stock and permission
+suites and recheck the exact GitHub head after each correction.
+
+- Beta inventory layout #606, purchase descriptions #607 and online
+  wholesale #608 merged. Hosted Beta Demo Shop reopened the approved draft
+  GRN-BETADEMO-WEB01-20261218-0001. Invoice WH-1 and delivery DO-1 showed
+  one unit at 5.00, paid 2.00 and then 3.00 in cash. Stock fell from 15 to
+  14 once. The independent read found one movement and zero due. No change
+  to retail receipts or retail payment records. Do not repeat these writes.
+- The Windows follow-up starts at bc5d23b3. Isolated runs covered two
+  disposable LocalDB stores with the real Main repository, enrolled test keys,
+  push worker, an in-memory PostgreSQL relay fixture, an interrupted commit,
+  missing responses, restart, denied operator, replays, return of allocations,
+  blocked bookings and ordinary stock deductions, and one local stock-history
+  movement. Run node scripts/test-wholesale-offline-sqlserver.cjs --run only
+  with disposable test databases. Separate Chromium bridge fixtures passed at
+  320, 390, 820 and 1440 px. No physical till was used.
+- Keep offline reservations disabled on operator PCs. The prepared Windows
+  SQL file was used only on disposable test databases. Before rollout verify
+  registration changes during holds, peer reconciliation after cloud sales,
+  the installed Windows app with the hosted relay, stock-history acknowledgement,
+  pending work during long disconnects and installed checkout and transfer
+  paths. Protect other devices while resolving any unavailable
+  peer. No automatic time-based release. If pausing, stop new reservations
+  while preserving existing grants, upload proofs and original receipts.
+  No Production, installer or Membership action is included.
+
+## 18 December 2026 — Wholesale on registered Windows tills
+
+Online #608 merged into Beta at bc5d23b3 after the owner-approved
+wholesale schema change (ledger 20261218142319). Before and after
+fingerprints matched for products, purchases, transfers, payments
+and retail sales. The approved purchase draft reopened on Beta with
+Route 04 intact and no product, receipt or payment effect.
+
+The owner chose stock reserved per registered till while online. Offline
+issuance must consume only that till’s remaining allocation. Never authorize
+a second PC from the first PC’s reservation or from cached on-hand stock.
+For registered Windows tills keep full issuance isolated until a
+trusted terminal-bound number grant, local stock, business receipt,
+existing journal ownership and verified reconnect agree. Preserve
+offline work across restarts. No operator database or installer
+changes are authorized by the isolated tests.
+
+## 19 December 2026 — Wholesale customer accounts
+
+Choose payment terms explicitly on each invoice. Never default to a customer
+preference. Track credit and payment on delivery by customer at the issuing location.
+Keep partial payments, later collections, invoice history and receipt replay.
+Do not infer account ownership from existing customer names. Keep offline
+work and inter-cluster documents independent. Verify source and admin scope,
+zero payment, deposits, collection, replay and statement totals in isolation.
+Use a separate Beta PR from 0467e3e7. Hosted migrations, shared test writes
+and Production actions each retain their separate approval requirements.
+
+## 18 December 2026 — Inventory implementation and release
+
+Wholesale sales, outstanding invoices and later collections use a separate
+report outside retail shifts. Record cash, bank transfer and configured
+card machines only. The owner approved the exact purchase description
+migration (887f74697af271b11180456d07b962945bbd6dbd58bb72680f4fad8ca523c009)
+for Retail POS Beta only after checks. The approved purchase migration
+was applied there as 20261218140236. Purchase count stayed at zero,
+RLS and grants matched, and a disposable PostgreSQL test verified existing
+draft and posted rows. Inventory #606 merged at 7fbf0cdf. Purchase #607
+merged at 2b5d0974. Both merged heads passed their Beta checks.
+
+The owner authorized one Beta Demo Shop purchase draft, and one
+synthetic unit with a partial payment and a later collection after
+the wholesale file is approved. No live wholesale migration is authorized yet.
+
+The current wholesale stage is scoped to authorized online administrators.
+The private register, invoice, collection, cluster rule and operation
+records are cloud-owned. Existing product movements still flow through
+the normal stock writer. There are no independent native table uploads
+for these new financial records. Hold native entry until reserved numbering,
+an atomic local transaction, proof-bound journal replay and two-till
+offline recovery are independently verified. Do not send a local write
+to the online writer as a fallback.
+
+Isolated checks passed for stock reservations, role and location denial,
+price changes, split collections, payables and internal invoices. Browser
+tests at 320, 390, 820 and 1440 px against a disposable database simulated
+a lost issue response, then verified two documents and two payments,
+one direct deduction and no second deduction for the linked dispatch.
+598 tests across 64 suites passed. Hosted acceptance remains separate.
+Rollback by reverting the app change and retaining the private schema,
+invoices and receipts for reconciliation. Never reset stock or numbering.
+
+The owner chose paid, partial
+and unpaid wholesale invoices with later collections. A pair rule is a
+default, with the issuer choosing internal or wholesale on that transfer
+before issue. Internal has no revenue or payable. Wholesale between
+clusters requires a linked sale and corresponding payable, without a
+second stock movement. Registered Windows tills need full offline
+issuance and durable reconciliation, including limited number ranges,
+replay with the same identity and conflict handling.
+
+The owner requested the full pending list after the design review. This
+supersedes the earlier preview-only scope for implementation. Preserve the
+Catalog and the local sample preview. Start at Beta c1456e3f. Keep the
+responsive Inventory change separately reviewable from database and
+financial changes. Finish purchase descriptions, authorized wholesale
+rules, dispatch-linked documents, numbering, payments and ledger effects.
+Verify stock exactly once, approved financial rules, branch and warehouse
+isolation, replay after lost replies, native restart and reconnect,
+permissions and responsive layouts. Record isolated checks separately
+from hosted and installed acceptance. Use the existing Beta PR gates,
+exact database approvals, and a separately approved Production PR.
+No live data corrections or installer publication are authorized.
+
+## 18 December 2026 — Wholesale and inter-cluster workflow
+
+Remove category counts from navigation headings. Complete the stock
+register design first. Next design a separate Inventory entry under
+Purchasing & suppliers for wholesale invoices and inter-cluster deliveries.
+Keep internal movement separate from external revenue. Preview invoice
+and delivery documents using isolated demo data. Defer SQL and live
+writes until after UI and application workflow review.
+
+The local admin preview now has Invoices, Inter-cluster and Cluster rules.
+Each sending and receiving cluster pair has its own rule. Dispatched units
+are locked. A linked document uses the original movement. A delivery order
+omits price fields. The editor accepts agreed unit prices and percentages
+off the original selling price per item, for a selection or for all items.
+Chrome exercised the mixed pricing case, switching a pair's rule, locked
+quantities, the delivery print view and denial of staff access.
+
+Still pending after design review are authorized persistence of purchase
+descriptions, rules and documents, authoritative source and price checks,
+safe numbering and replay, and testing of sales, returns, stock and ledger
+effects on each supported platform. The sample provider only holds data
+in the local preview. No live writer, migration or automatic posting was
+enabled.
+
+## 18 December 2026 — Stock registers, local review
+
+Simplify Stock Movements and Stock Requests. Keep product lines in the
+opened document, put matching totals in the cards above the register,
+and place Columns beside the route or request filters. Show transfer and
+request amounts only to admins with existing cost visibility. Preserve
+backend calculations, branch access and stock handling. Use demo data.
+
+Local preview checks passed with 544 tests across 59 suites, TypeScript
+and scoped ESLint. At 320, 390, 820 and 1440 pixels, Chrome checked the
+Inventory routes and forms, including reference times, description search
+and reopening saved drafts. Admin and staff checks covered movement and
+request lists and details. Transfer, request and count descriptions use
+their existing note fields. A branch reference in this field is optional
+and does not change document numbering.
+
+## 18 December 2026 — Inventory pages, local review
+
+Start at c1456e3f. Open the existing Inventory hub before building the
+comparison. Categorize all authorized links, including Sponsorship,
+Suppliers, Purchasing, Goods Receiving, Stock Operations, transfers and
+requests. Keep the Inventory Catalog layout
+and its controls unchanged. Review lists, new and detail views, actions
+and dialogs on phone, tablet and desktop with synthetic records only.
+Preserve real permissions, readers and writers. This request is for a
+local preview. No live changes, publication or database updates.
+
+Local implementation uses the eight current Inventory destinations.
+Approvals and Verification Log keep their own navigation groups. The
+directory uses the existing permission and page visibility checks.
+Published changes and live transaction acceptance remain outside this review.
+
+Local checks passed on 18 December. TypeScript, scoped ESLint and 125
+tests in 18 suites passed. Chrome checked 14 Inventory routes and nine
+form and detail scenarios at 320, 390, 820 and 1440 pixels. At the three
+larger widths the original and new Catalog had identical visible text
+and the same measured table and first-row geometry. Search, filters,
+navigation, supplier controls, sponsorship source selection, transfer
+and request product selection used sample records. No live writes,
+physical device tests or offline acceptance were performed.
+
 ## 18 December 2026 — Background HTTP 400 investigation
 
 The owner requested a fix for the intermittent HTTP 400 responses seen

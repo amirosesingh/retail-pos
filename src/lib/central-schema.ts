@@ -628,6 +628,7 @@ export const CENTRAL_SCHEMA: CentralTableSchema[] = [
       { name: "store_id", pgType: "text" },
       { name: "store_code", pgType: "text" },
       { name: "invoice_date", pgType: "date" },
+      { name: "description", pgType: "text" },
       { name: "invoice_entry_date", pgType: "timestamptz" },
       { name: "updated_at", pgType: "timestamptz" },
       { name: "row_version", pgType: "integer" },

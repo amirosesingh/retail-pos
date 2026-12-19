@@ -102,6 +102,7 @@ describe("controlled updater", () => {
       notifyAppReady: vi.fn().mockResolvedValue({}),
       current: vi.fn().mockResolvedValue({ bundle: { ...b, id: "builtin" }, native: "1.4.74" }),
       getFailedUpdate: vi.fn().mockResolvedValue(null),
+      getPluginVersion: vi.fn().mockResolvedValue({ version: "9.1.4" }),
       download: vi.fn().mockResolvedValue(b),
       set: vi.fn().mockResolvedValue(undefined),
       reset: vi.fn().mockResolvedValue(undefined),
@@ -122,6 +123,32 @@ describe("controlled updater", () => {
       delay: vi.fn().mockResolvedValue(undefined),
     };
     service = new IosOtaService(deps);
+  });
+  it.each(["8.54.2", "9.1.4"])("tracks native %s progress and rollback only once", async (version) => {
+    vi.mocked(updater.getPluginVersion).mockResolvedValue({ version });
+    const events = new Map<string, (payload: unknown) => void>();
+    vi.mocked(updater.addListener).mockImplementation(async (name, callback) => {
+      events.set(name, callback as (payload: unknown) => void);
+      return { remove: vi.fn() };
+    });
+    const legacy = version.startsWith("8.");
+    function send(type: string, data: unknown) {
+      events.get(legacy ? type : "updaterEvent")!(legacy ? data : { type, data });
+    }
+    await Promise.all([service.boot(), service.boot()]);
+    expect(updater.addListener).toHaveBeenCalledTimes(legacy ? 2 : 1);
+    const latest = make();
+    service.state = { ...service.state, phase: "downloading", latest, progress: 0 };
+    const bundle = { version: latest.version };
+    send("download", { bundle: { version: "0.0.1" }, percent: 50 });
+    expect(service.state.progress).toBe(0);
+    send("download", { bundle, percent: 42 });
+    expect(service.state.progress).toBe(42);
+    if (!legacy) send("appReady", {});
+    expect(service.state.phase).toBe("downloading");
+    send("updateFailed", { bundle });
+    await vi.waitFor(() => expect(service.state.phase).toBe("error"));
+    expect(deps.save).toHaveBeenLastCalledWith(expect.objectContaining({ failed: [latest.version] }));
   });
   it("acknowledges startup before network checks", async () => {
     await service.boot();

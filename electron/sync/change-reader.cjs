@@ -99,11 +99,59 @@ class ChangeReader {
     return sets[0].map((row) => {
       const cashCheckoutId = cashCheckoutForContext(row.change_context);
       const refundId = refundRoute.refundContextOperation(row.change_context);
-      return { ...row, remote: Boolean(row.change_context) && !cashCheckoutId && !refundId,
+      const context = Buffer.isBuffer(row.change_context) ? row.change_context.toString("latin1") : "";
+      const wholesaleId = context.startsWith("WHOLESALE1:") ? context.slice(11) : null;
+      if (wholesaleId !== null && !UUID.test(wholesaleId)) throw new Error("Invalid wholesale tracking context.");
+      return { ...row, remote: Boolean(row.change_context) && !cashCheckoutId && !refundId && !wholesaleId,
+        ...(wholesaleId ? { wholesaleId } : {}),
         ...(cashCheckoutId ? { cashCheckoutId } : {}),
         ...(refundId ? { refundId } : {}),
         key: Object.fromEntries(primary.map((column) => [column, row[column]])), entityId: this.entityId(primary, row) };
     });
+  }
+  async wholesalePending(value,changes,tx) {
+    const name=this.table(value).table.sqlServerTable;
+    if(!["products","stock_delta_applied","item_activity_logs"].includes(name) || !changes.length)return false;
+    const key=name==="stock_delta_applied"?"movement_id":"id";
+    const ids=changes.map(c=>recordId(String((c.key??c)[key]??""))).filter(id=>UUID.test(id));
+    if(!ids.length)return false;
+    if (!tx) return this.serializableTransaction(transaction=>this.wholesalePending(value,changes,transaction));
+    const result=await this.financialQuery(tx,`DECLARE @held bit=0;
+      IF OBJECT_ID(N'dbo.wholesale_documents',N'U') IS NOT NULL
+        EXEC sys.sp_executesql N'SELECT @pending=CASE WHEN EXISTS(
+          SELECT 1 FROM dbo.wholesale_documents d WITH(HOLDLOCK)
+          CROSS APPLY OPENJSON(d.signed_json) WITH(payload nvarchar(max) N''$.bytes'') envelope
+          CROSS APPLY OPENJSON(envelope.payload, N''$.paper.lines'')
+           WITH(productId uniqueidentifier,movementId uniqueidentifier) line
+          JOIN OPENJSON(@ids) wanted ON TRY_CONVERT(uniqueidentifier,wanted.value)=
+            CASE WHEN @product=1 THEN line.productId ELSE line.movementId END
+          WHERE d.accepted_json IS NULL) THEN 1 ELSE 0 END',
+          N'@ids nvarchar(max),@product int,@pending bit OUTPUT',@ids=@wanted,@product=@isproduct,@pending=@held OUTPUT;
+      SELECT @held AS held;`,{wanted:JSON.stringify(ids),isproduct:name==="products"?1:0});
+    if(result.recordset?.[0]?.held==null)throw financialBusinessPendingError(name);
+    return Boolean(result.recordset[0].held);
+  }
+  async assertWholesaleCoverage(branchId, name, changes) {
+    for (const id of new Set(changes.map(change => change.wholesaleId))) {
+      const result = await this.connectionManager.pool.request().input("id", id).input("branch", branchId)
+        .query(`SELECT d.accepted_json,d.signed_json,k.project_origin,k.terminal_id,k.author_id,k.public_key,k.key_id
+          FROM dbo.wholesale_documents d JOIN dbo.wholesale_grants g ON g.grant_id=d.grant_id
+          JOIN dbo.pos_sync_shift_author_keys k ON k.key_id=TRY_CONVERT(uniqueidentifier,JSON_VALUE(d.signed_json,'$.keyId'))
+            AND k.author_id=g.actor_id AND TRY_CONVERT(uniqueidentifier,k.terminal_id)=g.terminal_id
+          JOIN dbo.sync_change_journal j
+          ON j.aggregate_id=d.operation_id AND j.entity_type=N'wholesale_documents'
+          WHERE d.operation_id=@id AND j.branch_id=@branch AND j.acknowledged_at IS NOT NULL`);
+      const receipt = JSON.parse(result.recordset[0]?.accepted_json ?? "null");
+      const lines = receipt?.doc?.lines;
+      if (receipt) require("../security/wholesale-author.cjs").verifyReceipt(result.recordset[0],receipt);
+      if (receipt?.doc?.id !== id || receipt.doc.origin?.id !== branchId || !Array.isArray(lines) ||
+        changes.filter(c => c.wholesaleId === id).some(c => c.operation === "D" || !lines.some(line =>
+          name === "products" ? line.productId === recordId(c.key.id) :
+          name === "stock_delta_applied" ? line.movementId === recordId(c.key.movement_id) :
+          name === "item_activity_logs" && line.movementId === recordId(c.key.id)))) {
+        throw Object.assign(new Error("Pending wholesale stock requires an accepted invoice."), { code: "EWHOLESALE_PENDING" });
+      }
+    }
   }
   readCashRoute(branchId, operationId) { return readCashRoute(this.connectionManager, branchId, operationId); }
   cashTrackingCoverage(branchId, table, changes) {
@@ -154,6 +202,7 @@ class ChangeReader {
       // Keep this check in the same serializable capture as the row read. A
       // refund committed after CT was sampled must not replace an ordinary
       // row snapshot with its still-unaccepted financial side effects.
+      if(await this.wholesalePending(table,changes,tx))throw financialBusinessPendingError(table.sqlServerTable);
       if(!exactFinancial && await this.financialBusinessPending(table,changes,branchId,source.identity.terminalId,tx))
         throw financialBusinessPendingError(table.sqlServerTable);
       const rows=(result.recordset??[]).map(value=>{const{__financial_row_json,...physical}=value,exact=JSON.parse(__financial_row_json),wire=this.financialBusinessWire(table,toCloudRow(table,physical),exact,exactFinancial);
@@ -174,7 +223,8 @@ class ChangeReader {
         : null;
       if (scope) request.input("branch", String(branchId));
       const result = await request.query(`SELECT * FROM dbo.[${table.sqlServerTable}] source${tx ? " WITH(HOLDLOCK)" : ""} WHERE (${clauses.join(" OR ")})${scope ? ` AND (${scope})` : ""};`);
-      if (tx) {
+      if(tx && await this.wholesalePending(table,changes,tx))throw financialBusinessPendingError(table.sqlServerTable);
+      if (tx && table.sqlServerTable==="shifts") {
         // The signed opening can commit after Change Tracking was sampled.
         if (await this.financialBusinessPending(table, changes, branchId, source?.identity.terminalId, tx))
           throw financialBusinessPendingError(table.sqlServerTable);
@@ -188,6 +238,8 @@ class ChangeReader {
       return this.financialTransaction(tx => read(tx,
         this.financialCoverageBinding(branchId, this.financialCoverageSource?.identity.terminalId)));
     }
+    if (["products","stock_delta_applied","item_activity_logs"].includes(table.sqlServerTable))
+      return this.serializableTransaction(tx=>read(tx));
     return read();
   }
   /** Capture current closing facts together; journal entries contain keys, not
@@ -865,6 +917,13 @@ class ChangeReader {
   async unacknowledged(value, entityIds, transaction, options) {
     const { table } = this.table(value);
     if (!entityIds.length) return new Set();
+    if (["products","stock_delta_applied","item_activity_logs"].includes(table.sqlServerTable)) {
+      const keys=entityIds.map(id=>{
+        if(typeof id==="string" && id.startsWith("{"))return JSON.parse(id);
+        return { [table.sqlServerTable==="stock_delta_applied"?"movement_id":"id"]:id };
+      });
+      if (await this.wholesalePending(table,keys,transaction)) return new Set(entityIds);
+    }
     if (SHIFT_GRAPH_TABLES.includes(table.cloudTable))
       return new Set(await this.pendingShiftGraph(table, entityIds, transaction, options) ? entityIds : []);
     const request = transaction ? new (this.connectionManager.sql().Request)(transaction) : this.connectionManager.pool.request();

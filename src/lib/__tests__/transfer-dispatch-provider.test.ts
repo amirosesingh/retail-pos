@@ -4,6 +4,7 @@ import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import type { Product, Transfer } from "@/core/types/pos-types";
 import type { RpcResult, StoredTransfer } from "../stock-transfers";
+import { completePhysicalCount } from "../stock-register";
 import { sameBranchId } from "../branch-id";
 import { sameRecordId } from "../sale-identity";
 import { reconcileDispatchProducts, type DispatchProof } from "../transfer-dispatch-result";
@@ -33,7 +34,7 @@ function harness() {
   const refresh = vi.fn();
   const activity = vi.fn().mockResolvedValue(undefined), history = vi.fn().mockResolvedValue(undefined), log = vi.fn();
   const context: Record<string, unknown> = { useCallback: (work: unknown) => work, sessionEpoch: () => epoch, bootstrapGeneration: generation,
-    stateRef, actorRef: { current: "Current display name" }, dispatchTransferInDb: database, reconcileDispatchProducts, sameRecordId, sameBranchId,
+    stateRef, actorRef: { current: "Current display name" }, dispatchTransferInDb: database, reconcileDispatchProducts, sameRecordId, sameBranchId, completePhysicalCount,
     receiveTransferInDb: receipt, verifyTransferInDb: receipt, requestBackgroundRefresh: refresh,
     setState: (update: (before: State) => State) => { state = update(state); stateRef.current = state; }, logger: { log }, trackTransition: history, recordActivity: activity };
   runInNewContext(compiled, context);
