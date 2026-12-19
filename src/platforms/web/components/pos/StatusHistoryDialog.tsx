@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { loadStatusHistory } from "@/lib/status-history-client";
 import { readCredentials } from "@/lib/pos-credentials";
-import { transferHistoryView } from "@/lib/transfer-history-view";
+import { transferHistoryView, transferReceiptReason } from "@/lib/transfer-history-view";
 import type { HistoryEntity } from "@/lib/status-history";
 
 type Entry = {
@@ -78,7 +78,12 @@ export function StatusHistoryList({
             {e.actor_name ?? "Unknown"}
             {e.actor_role ? ` (${e.actor_role})` : ""}
           </p>
-          {e.reason ? <p className="mt-2">{e.reason}</p> : null}
+          {e.reason ? (
+            <p className="mt-2">
+              {entity === "stock_transfer" && e.status_kind === "transfer_status" && e.previous_status === "received"
+                ? transferReceiptReason(e.reason) : e.reason}
+            </p>
+          ) : null}
         </li>
       ))}
     </ol>

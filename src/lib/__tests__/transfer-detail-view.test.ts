@@ -3,8 +3,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { Transfer } from "@/core/types/pos-types";
 import type { StatusHistoryRecord } from "../status-history.server";
-import { transferHistoryView } from "../transfer-history-view";
+import { transferHistoryView, transferReceiptReason } from "../transfer-history-view";
 import { LineLedger } from "@/platforms/web/components/pos/TransferWorkspace";
+
+it("describes the original count without claiming a current review outcome", () => {
+  const reason = "Physical count differs. Pending quantity review";
+  const note = " · Warehouse · Pending quantity review in a separate document";
+  const recorded = "Physical count differed. Review opened at receipt.";
+  expect(transferReceiptReason(reason)).toBe(recorded);
+  expect(transferReceiptReason(reason + note)).toBe(recorded + note);
+  for (const other of ["", "Manual note: " + reason, reason + " elsewhere", "Shortage confirmed"]) {
+    expect(transferReceiptReason(other)).toBe(other);
+  }
+});
 
 const view = vi.hoisted(() => ({ branch: "WH" }));
 vi.mock("@/lib/pos-store", () => ({

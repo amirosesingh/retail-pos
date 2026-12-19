@@ -1,5 +1,13 @@
 import type { StatusHistoryRecord } from "./status-history.server";
 
+// The count writer records this at receipt. It does not change the original
+// reason on resolution. Only the authorized review reader knows current status.
+export function transferReceiptReason(reason: string): string {
+  const prefix = "Physical count differs. Pending quantity review";
+  if (reason !== prefix && !reason.startsWith(prefix + " · ")) return reason;
+  return "Physical count differed. Review opened at receipt." + reason.slice(prefix.length);
+}
+
 // The transfer trigger records a branch copy at each end. Collapse a pair
 // only when the event IDs prove the same revision and all displayed facts
 // agree. Keep operator reports and the underlying audit rows intact.

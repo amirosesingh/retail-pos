@@ -1,3 +1,13 @@
+## 19 December 2026 — Historical count wording in #611
+
+Both live Beta quantity reviews were resolved. The receipt-time text on
+the transfer still said pending after closure, including to the creator
+without review access. Describe the original event as historical on the
+note and in transfer history. Keep the live review with authorized staff,
+preserve the operator note, recorded audit facts, posted units and existing
+permissions. Recheck both scopes and the denied sender on Beta. No database
+or Production change. Baseline is #617 (27cd74dd).
+
 ## 19 December 2026 — Assigned branch on first web sign-in
 
 During the authorized #611 test, the disposable warehouse sender was
