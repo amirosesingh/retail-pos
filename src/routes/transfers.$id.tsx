@@ -185,10 +185,10 @@ function TransferDetail() {
           <Fact label="Dispatched" value={<span className="numeric">{sent || "—"}</span>} />
           <Fact label="Added to stock" value={<span className="numeric">{transfer.postedAt || transfer.verifiedAt ? counted : "—"}</span>} />
           <Fact
-            label="Difference"
+            label="Added minus sent"
             value={
               <span className={`numeric ${sent && counted !== sent ? "text-destructive" : ""}`}>
-                {sent ? counted - sent : "—"}
+                {transfer.postedAt || transfer.verifiedAt ? counted - sent : "—"}
               </span>
             }
           />

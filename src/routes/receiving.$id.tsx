@@ -244,7 +244,7 @@ function ReceivingWorkspace() {
           {!blind && <Fact label="On the note" value={<span className="numeric">{expectedTotal}</span>} />}
           <Fact label={done ? "Added to stock" : "Counted"} value={<span className="numeric">{countedTotal}</span>} />
           {!blind && <Fact
-            label="Difference"
+            label="Added minus sent"
             value={
               <span className={`numeric ${shortOrOver ? "text-destructive" : ""}`}>
                 {untouched ? "—" : countedTotal - expectedTotal}
@@ -268,8 +268,9 @@ function ReceivingWorkspace() {
         )}
 
         <Panel
-          title="Physical count"
-          description="Type what is actually in the box, or scan each item to count it up. Enter zero for missing items. After submission you can compare the quantities. Extras stay off the shelf pending review."
+          title={done ? "Stock posting" : "Physical count"}
+          description={done ? "Only posted quantities are included in stock. Any excess is recorded separately on the count."
+            : "Type what is actually in the box, or scan each item to count it up. Enter zero for missing items. After submission you can compare the quantities. Extras stay off the shelf pending review."}
         >
           {arrived && allowed && (
             <div className="mb-4 max-w-sm">
@@ -296,7 +297,7 @@ function ReceivingWorkspace() {
                 <TableHead>Product</TableHead>
                 {!blind && <TableHead className="text-right">Sent</TableHead>}
                 <TableHead className="text-right">{done ? "Added to stock" : "Counted"}</TableHead>
-                {!blind && <TableHead className="text-right">Difference</TableHead>}
+                {!blind && <TableHead className="text-right">Added minus sent</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -314,7 +315,7 @@ function ReceivingWorkspace() {
                       value={done ? l.entered ?? "" : counts[l.productId] ?? ""}
                       disabled={!allowed || !arrived || !l.name || busy}
                       placeholder="—"
-                      aria-label={`Counted quantity for ${l.name}`}
+                      aria-label={`${done ? "Posted" : "Counted"} quantity for ${l.name}`}
                       onChange={(e) =>
                         setCounts((prev) => ({ ...prev, [l.productId]: e.target.value }))
                       }
