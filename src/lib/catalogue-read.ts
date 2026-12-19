@@ -1,6 +1,7 @@
 import { MAX_ROWS, PAGE, type PagedRead, type PageResult } from "./paged-read";
 
-/** Walk immutable product IDs without an expensive full-table exact count. */
+/** Walk immutable product IDs. An optional first-page count can reject
+ * oversize catalogues early but never proves a subsequent page is complete. */
 export async function readCataloguePages<T extends { id?: unknown }>(
   read: (afterId: string, limit: number) => PromiseLike<PageResult<T>>,
   report: (completed: number, total: number | null) => void,
@@ -18,6 +19,8 @@ export async function readCataloguePages<T extends { id?: unknown }>(
     const page = result.data;
     if (!Array.isArray(page) || page.length > limit)
       return { data: null, error: { message: "Product catalogue pagination returned an invalid page." }, total: null, capped: false };
+    if (!afterId && result.count != null && result.count > ceiling)
+      return { data: null, error: null, total: result.count, capped: true };
     if (!page.length)
       return { data: rows, error: null, total: rows.length, capped: false };
 

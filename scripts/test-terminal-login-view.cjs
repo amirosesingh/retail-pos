@@ -20,7 +20,7 @@ export const useAuth=()=>({login,cashierLogin:async()=>{throw new Error('Fixture
 export const fail=(id,error='Synthetic sign-in service unavailable. Check connection.')=>{const finish=pending.get(id);if(!finish)throw new Error('Unknown fixture request');pending.delete(id);finish({ok:false,code:'cloud-unreachable',error})};
 export const stats=()=>({calls,pending:[...pending.keys()]});
 export const useBranding=()=>({company:'Synthetic terminal login fixture'});
-export const hasNativePasswordManager=false;
+export const hasNativePasswordManager=['android','ios'].includes(new URLSearchParams(location.search).get('platform'));
 export const offerSaveLogin=async()=>{};export const requestSavedLogin=async()=>null;
 export const listTerminalStaff=async()=>({staff:[],reason:'not-authorised'});
 export const activeBranchId=()=> 'fixture-branch';export const boundBranchName=()=> 'Fixture branch';
@@ -107,6 +107,30 @@ async function main() {
     async function noOverflow(page) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     }
+    for (const [width, height, top, bottom, side] of [
+      [360, 780, 28, 24, 0], [384, 824, 32, 48, 0], [412, 915, 36, 24, 0], [844, 390, 0, 20, 42],
+    ]) {
+      currentScenario = `android-insets-${width}`;
+      const page = await pageFor(width, "android");
+      await page.setViewportSize({ width, height });
+      await page.addStyleTag({content: `:root { --safe-top:${top}px; --safe-bottom:${bottom}px; --safe-left:${side}px; --safe-right:${side}px }`});
+      await page.getByRole("tab", { name: "Supervisor / Admin" }).click();
+      const field = page.getByLabel("Password", { exact: true });
+      await field.waitFor();
+      assert.equal(await page.getByRole("button", { name: "Use saved password" }).count(), 0);
+      const card = await page.locator(".till-entry[data-android] > div").first().boundingBox();
+      assert.ok(card.x >= side && card.x + card.width <= width - side && card.y >= top);
+      if (height > 600) assert.ok(card.y + card.height <= height - bottom);
+      await noOverflow(page);
+      await field.focus();
+      await page.setViewportSize({ width, height: Math.min(378, height) });
+      await field.scrollIntoViewIfNeeded();
+      const box = await field.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= 378);
+      await noOverflow(page);
+      await page.close();
+      results.push({ width, height, platform: "android", scenario: "insets-keyboard", passed: true });
+    }
     for (const width of [390, 1440]) {
       for (const platform of ["android", "ios", "electron"]) {
         currentScenario = `${width}-${platform}-password-gate-recovery`;
@@ -116,6 +140,7 @@ async function main() {
         const setup = page.getByRole("link", { name: "Open terminal setup", exact: true });
         await setup.waitFor(); assert.equal(await setup.getAttribute("href"), "/recovery?section=activation");
         await administrator(page, width); await pauseAndRecover(page);
+        assert.equal(await page.getByRole("button", { name: "Use saved password" }).count(), platform === "ios" ? 1 : 0);
         const admin = page.getByRole("tab", { name: "Supervisor / Admin", exact: true });
         assert.equal(await admin.getAttribute("data-state"), "active");
         assert.equal(await admin.isDisabled(), true); assert.equal(await pin.isDisabled(), true);

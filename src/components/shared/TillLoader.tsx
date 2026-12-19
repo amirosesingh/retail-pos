@@ -1,45 +1,35 @@
-/**
- * The start-up screen of the till, with the connection state written on it.
- *
- * While the first heartbeat is still in flight the screen says "Connecting…"
- * and shows the pulsing cloud — it never claims the till is offline on a
- * guess, and it waits as long as the check needs. Only once the check has
- * actually answered does it turn green (central database connected) or amber
- * (working from this terminal), and only then may it offer a way out.
- */
+/** Web shows task progress only. Native terminals also show verified connectivity. */
+import { isAndroid, isTerminalApp } from "@/platform-config/platform";
+import { StartupRing } from "./StartupRing";
 import type { StartupPresentation } from "@/lib/desktop-startup-progress";
 import { useEffect, useState } from "react";
-import { ReceiptText, RefreshCw } from "lucide-react";
+import { Cloud, Database, ReceiptText, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   connectivity,
   lastHealth,
   subscribeConnectivity,
+  subscribeHealth,
   type Connectivity,
   type HealthReport,
 } from "@/core/activation/connection-health";
-import { subscribeSyncState, syncState } from "@/lib/sync-status";
-import { CloudStateIcon } from "@/platforms/web/components/pos/status/SystemStatus";
-import type { StatusTone } from "@/lib/system-status";
 import { cn } from "@/lib/utils";
 import { isOnlineOnly } from "@/lib/live-mode";
+import { observeLocalStartup, type LocalStartupState } from "@/lib/local-startup";
 import { EmergencyAccessLink } from "@/components/shared/EmergencyAccessLink";
 
-const TONE: Record<StatusTone, { bar: string; text: string; label: string }> = {
-  connecting: {
-    bar: "bg-muted-foreground/40",
-    text: "text-muted-foreground",
-    label: "Connecting…",
-  },
-  ok: { bar: "bg-success", text: "text-success", label: "Online — central database connected" },
-  busy: { bar: "bg-accent", text: "text-accent", label: "Syncing data…" },
-  offline: {
-    bar: "bg-warning",
-    text: "text-warning",
-    label: "Offline — working from this terminal",
-  },
-  error: { bar: "bg-destructive", text: "text-destructive", label: "Connection problem" },
-};
+function DatabaseIndicator({ label, icon: Icon, connected }: {
+  label: string;
+  icon: typeof Database;
+  connected?: boolean;
+}) {
+  const checking = connected === undefined;
+  return (
+    <Icon role="img" aria-label={`${label}, ${checking ? "Checking…" : connected ? "Connected" : "Disconnected"}`}
+      strokeWidth={2.25} className={cn("size-5 motion-safe:transition-colors",
+        checking ? "till-connecting text-primary" : connected ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400")} />
+  );
+}
 
 /** How long the startup screen waits before offering recovery. */
 const STALL_MS = 12000;
@@ -58,22 +48,31 @@ export function TillLoader({
   startup?: StartupPresentation;
 }) {
   const controlledStartup = Boolean(startup);
-  const [health, setHealth] = useState<HealthReport | null>(lastHealth());
-  const [state, setState] = useState<Connectivity>(connectivity());
-  const [phase, setPhase] = useState(syncState().phase);
+  const terminal = isTerminalApp();
+  const localCapable = terminal && !isOnlineOnly();
+  const [database, setDatabase] = useState<LocalStartupState | null>(null);
+  const [health, setHealth] = useState<HealthReport | null>(() => terminal ? lastHealth() : null);
+  const [state, setState] = useState<Connectivity>(() => terminal ? connectivity() : "connecting");
   const [stalled, setStalled] = useState(false);
 
   useEffect(() => {
-    const off = subscribeConnectivity((next) => {
-      setState(next);
-      setHealth(lastHealth());
-    });
-    const offSync = subscribeSyncState(() => setPhase(syncState().phase));
+    if (!localCapable || !window.pos?.database?.getState) return;
+    // Existing Electron snapshot and events only. Never open a SQL connection here.
+    return observeLocalStartup(window.pos.database, setDatabase);
+  }, [localCapable]);
+
+  useEffect(() => {
+    if (!terminal) return;
+    // SQL can change state even when the central connection stays online.
+    const off = subscribeConnectivity(setState);
+    const offHealth = subscribeHealth(setHealth);
+    setHealth(lastHealth());
+    setState(connectivity());
     return () => {
       off();
-      offSync();
+      offHealth();
     };
-  }, []);
+  }, [terminal]);
 
   // Recovery must remain available even if the first connection check is
   // stalled. Connectivity notifications must not restart this deadline.
@@ -83,40 +82,37 @@ export function TillLoader({
     return () => window.clearTimeout(stall);
   }, [controlledStartup]);
 
-  const tone: StatusTone =
-    state === "connecting"
-      ? "connecting"
-      : phase === "syncing"
-        ? "busy"
-        : state === "online"
-          ? "ok"
-          : "offline";
-  const style = TONE[tone];
+  const central = state === "connecting" ? undefined : state === "online" && health?.cloud;
+  const showLocal = localCapable && database?.enabled !== false && database?.state !== "disabled";
+  const sqlConnecting = database?.state === "enabled_connecting" || database?.state === "enabled_validating";
+  const local = sqlConnecting ? undefined : database?.connected ?? health?.local;
+  const active = !startup || startup.active;
+  const heading = startup?.message ?? message;
 
   return (
-    <div className={cn("flex w-full flex-col items-center justify-center gap-4 px-5 py-6 text-center", !compact && "min-h-dvh bg-muted/30")}>
-      <div className="flex w-full max-w-sm flex-col items-center gap-4 rounded-2xl border border-border/60 bg-card p-6 shadow-sm">
-      <div className="flex items-center justify-center gap-3">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><ReceiptText className="size-6" aria-hidden /></span>
-        <div className="text-left"><p className="text-xl font-semibold tracking-tight">Retail</p><p className="text-xs text-muted-foreground">Opening your workspace</p></div>
-      </div>
-      <p role="status" aria-live="polite" className="text-sm font-medium leading-relaxed">{startup?.message ?? message}</p>
-      {startup?.detail && <p className="text-xs text-muted-foreground">{startup.detail}</p>}
-      {startup?.notice && <p role="status" className="text-xs text-warning">{startup.notice}</p>}
-      <div className="flex max-w-full items-center justify-center gap-2 rounded-full bg-muted/60 px-3 py-2">
-        <CloudStateIcon tone={tone} className="size-5" />
-        <p className={cn("min-w-0 text-xs leading-snug", style.text)}>{style.label}</p>
-      </div>
-
-      {(!startup || startup.active) && <div role="progressbar" aria-label={startup?.message ?? message} aria-valuemin={0} aria-valuemax={100} className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-        <div className={cn("h-full rounded-full", style.bar, "w-1/2 animate-pulse")} />
-      </div>}
-
-      {!isOnlineOnly() && state !== "connecting" && health && (
-        <div className="space-y-2 text-center"><p className="text-xs text-muted-foreground">
-          Local SQL Server {health.local ? "connected" : "unavailable"}
-        </p>{!health.local && <EmergencyAccessLink />}</div>
-      )}
+    <div data-android={terminal && isAndroid() || undefined} className={cn("flex w-full items-center justify-center px-3 py-5 sm:px-6", !compact && "till-entry min-h-dvh")}>
+      <div className="w-full min-w-0 max-w-md space-y-5 rounded-3xl border border-border/75 bg-card p-5 text-card-foreground shadow-lg shadow-foreground/5 sm:p-7">
+        <div className="flex items-center gap-3">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground"><ReceiptText className="size-6" aria-hidden /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xl font-semibold tracking-tight">Retail</p>
+            <p role="status" aria-live="polite" className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{heading}</p>
+          </div>
+          {active && <span role="progressbar" aria-label={heading} className="shrink-0">
+            <StartupRing className="size-9 text-primary" />
+          </span>}
+        </div>
+        {(startup?.detail || startup?.notice) && <div className="space-y-3 [overflow-wrap:anywhere]">
+          {startup?.detail && <p className="text-sm text-muted-foreground">{startup.detail}</p>}
+          {startup?.notice && <p role="status" className="rounded-xl bg-warning/10 p-3 text-sm text-warning">{startup.notice}</p>}
+        </div>}
+        {terminal && <div className="space-y-3 border-t border-border/75 pt-4">
+          <div role="status" aria-label="Database connections" className="flex items-center justify-center gap-4">
+            <DatabaseIndicator icon={Cloud} label="Central database" connected={central} />
+            {showLocal && <DatabaseIndicator icon={Database} label="Local SQL Server" connected={local} />}
+          </div>
+          {showLocal && state !== "connecting" && local === false && <EmergencyAccessLink />}
+        </div>}
 
       {!startup && stalled && (
         <div className="flex flex-col items-center gap-3 pt-2">
@@ -131,7 +127,7 @@ export function TillLoader({
             >
               <RefreshCw className="mr-1.5 size-3.5" /> Try again
             </Button>
-            {onContinueOffline && health?.local && (
+            {onContinueOffline && showLocal && local && health?.local && (
               <Button size="sm" onClick={onContinueOffline}>
                 Continue on this terminal
               </Button>
