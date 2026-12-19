@@ -1,3 +1,12 @@
+## 19 December 2026 — Product writes and catalogue visibility
+
+The product SELECT policy uses existing authorized catalogue IDs. A
+PostgREST upsert can fail on a brand-new ID before the POS server succeeds.
+Use the permission-checked server first for eligible product saves, including
+replay. Require the matching operation result. Preserve branch ownership,
+existing IDs and the local Windows transaction path. Never relax row security
+or enter a second copy because the first request returned 42501.
+
 ## 19 December 2026 — Web and installed status menus
 
 On the website, show only the live central connection in the database menu.

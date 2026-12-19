@@ -178,7 +178,7 @@ export async function relayOp(op: SyncOp): Promise<RelayOpResult> {
       error?: string;
       code?: string;
       detail?: { table?: string; kind?: string; role?: string | null; branch?: string | null };
-      results?: RelayOpResult[];
+      results?: (RelayOpResult & { table?: string; kind?: string })[];
     } | null;
     await inspectRelay(res, body, startedAt);
     if (!res.ok) {
@@ -196,6 +196,14 @@ export async function relayOp(op: SyncOp): Promise<RelayOpResult> {
       };
     }
     const first = body?.results?.[0];
+    if (op.table === "products" && (op.kind === "insert" || op.kind === "upsert")) {
+      if (first?.ok === false) return first;
+      if (body?.ok === false) return { ok: false, code: body.code, error: body.error };
+      if (body?.ok !== true || !Array.isArray(body.results) || body.results.length !== 1 ||
+          first?.ok !== true || first.table !== op.table || first.kind !== op.kind) {
+        return { ok: false, code: "SAVE_UNCONFIRMED", error: "The server did not confirm the product save. Check Inventory before trying again." };
+      }
+    }
     return first ?? { ok: !!body?.ok };
   } catch (e) {
     const cause = e as { message?: string; code?: unknown; name?: string } | null;
