@@ -1,3 +1,5 @@
+import { CountReview } from "@/platforms/web/components/pos/TransferCountReview";
+import { hideDispatch } from "@/lib/stock-register";
 import "@/platforms/web/components/pos/inventory-operations.css";
 import { useManagerGate } from "@/lib/manager-gate";
 import { mayApproveTransferRelease } from "@/lib/transfer-approval-policy";
@@ -103,6 +105,7 @@ function TransferDetail() {
     ? (state.transfers.find((t) => t.id === transfer.sourceRequestId) ?? null)
     : null;
 
+  const blind = hideDispatch(transfer, currentStore.id);
   const asked = transfer.items.reduce((a, i) => a + i.qty, 0);
   const sent = transfer.items.reduce((a, i) => a + (i.dispatchedQty ?? 0), 0);
   const counted = transfer.items.reduce((a, i) => a + (i.verifiedQty ?? 0), 0);
@@ -129,7 +132,7 @@ function TransferDetail() {
           backLabel="Back to stock movements"
           title={transfer.ref || "Stock transfer"}
           status={transfer.status}
-          fulfilment={transfer.fulfilment}
+          fulfilment={blind ? undefined : transfer.fulfilment}
           subtitle={`Raised by ${transfer.createdBy || "—"} · ${when(transfer.createdAt)}`}
           actions={
             <>
@@ -177,10 +180,10 @@ function TransferDetail() {
           <Fact label="Status" value={TRANSFER_STATUS_LABELS[transfer.status]} />
         </div>
 
-        <div className="grid gap-4 md:grid-cols-4">
+        {!blind && <div className="grid gap-4 md:grid-cols-4">
           <Fact label="On the note" value={<span className="numeric">{asked}</span>} />
           <Fact label="Dispatched" value={<span className="numeric">{sent || "—"}</span>} />
-          <Fact label="Counted in" value={<span className="numeric">{counted || "—"}</span>} />
+          <Fact label="Added to stock" value={<span className="numeric">{transfer.postedAt || transfer.verifiedAt ? counted : "—"}</span>} />
           <Fact
             label="Difference"
             value={
@@ -189,13 +192,16 @@ function TransferDetail() {
               </span>
             }
           />
-        </div>
+        </div>}
 
+        {!blind && transfer.verifiedAt && <CountReview id={transfer.id} />}
         <Panel
           title="Lines"
-          description="Each step is recorded next to the original quantity, never over it."
+          description={blind ? "Sent quantities appear after the count is submitted." : "Each stage retains its original quantities."}
         >
-          <LineLedger transfer={transfer} />
+          {blind ? <ul className="divide-y">{transfer.items.map(i => <li className="py-2" key={i.productId}>
+            {state.products.find(p => p.id === i.productId)?.name ?? "Item " + i.productId}
+          </li>)}</ul> : <LineLedger transfer={transfer} />}
         </Panel>
 
         <div className="grid gap-6 lg:grid-cols-2">
@@ -241,7 +247,7 @@ function TransferDetail() {
           </Panel>
 
           <Panel title="History" description="Every change to this note, newest first.">
-            <StatusHistoryList entity="stock_transfer" entityId={transfer.id} />
+            {blind ? <p>History available after counting.</p> : <StatusHistoryList entity="stock_transfer" entityId={transfer.id} />}
           </Panel>
         </div>
       </div>

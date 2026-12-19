@@ -1,9 +1,10 @@
 import {createRequire} from "node:module";
 import {afterEach,beforeEach,describe,it,expect,vi} from "vitest";
 const {createTransferCentralHandoff}=createRequire(import.meta.url)("../../../electron/transfer-central-handoff.cjs");
-const mocks=vi.hoisted(()=>({bridge:null as Record<string,unknown>|null,relay:vi.fn(),prepare:vi.fn(),state:vi.fn()}));
+const mocks=vi.hoisted(()=>({bridge:null as Record<string,unknown>|null,count:vi.fn(),relay:vi.fn(),prepare:vi.fn(),state:vi.fn()}));
 vi.mock("@/platform-config/platform",()=>({isTerminalApp:()=>true}));
 vi.mock("@/core/local-db/local-db",()=>({localDb:()=>mocks.bridge}));
+vi.mock("../transfer-count",()=>({readCount:mocks.count}));
 vi.mock("@/core/api/sync-relay",()=>({relayOp:mocks.relay,relayTransferRequestApprovalState:vi.fn()}));
 vi.mock("@/core/api/pos-db",()=>({commitOps:vi.fn(),stableChildId:vi.fn()}));
 vi.mock("@/core/api/db-query",()=>({routedQuery:vi.fn()}));
@@ -32,11 +33,23 @@ describe("existing native upload barrier before central transfer authority",()=>
  });
 });
 describe("transfer client routes",()=>{
- beforeEach(()=>{vi.resetAllMocks();mocks.state.mockResolvedValue({enabled:true,configured:true,connected:true,tradingReady:true,state:"ready"});mocks.bridge={database:{getState:mocks.state},prepareCentralTransfer:mocks.prepare};mocks.prepare.mockImplementation(async({transferId,stage})=>({ok:true,transferId,stage}));mocks.relay.mockResolvedValue({ok:true});});
+ beforeEach(()=>{vi.resetAllMocks();mocks.state.mockResolvedValue({enabled:true,configured:true,connected:true,tradingReady:true,state:"ready"});mocks.bridge={database:{getState:mocks.state},prepareCentralTransfer:mocks.prepare};mocks.prepare.mockImplementation(async({transferId,stage})=>({ok:true,transferId,stage}));mocks.relay.mockResolvedValue({ok:true});mocks.count.mockResolvedValue({id,posted:2,extra:3});});
  afterEach(()=>vi.unstubAllGlobals());
  it.each(["approve","receive","verify"])("runs the verified native handoff before submitting %s centrally",async stage=>{
-  const result=stage==="approve"?await approveTransferInDb(id,"staff"):stage==="receive"?await receiveTransferInDb(id,"staff"):await verifyTransferInDb(id,"staff",[]);
-  expect(result.success).toBe(true);expect(mocks.prepare).toHaveBeenCalledExactlyOnceWith({transferId:id,stage});expect(mocks.prepare.mock.invocationCallOrder[0]).toBeLessThan(mocks.relay.mock.invocationCallOrder[0]);
+  const result=stage==="approve"?await approveTransferInDb(id,"staff"):stage==="receive"?await receiveTransferInDb(id,"staff"):await verifyTransferInDb(id,"staff",[{productId:id,qty:5}]);
+  expect(result.success).toBe(true);expect(mocks.prepare).toHaveBeenCalledExactlyOnceWith({transferId:id,stage});
+  const writer=stage==="verify"?mocks.count:mocks.relay;
+  expect(mocks.prepare.mock.invocationCallOrder[0]).toBeLessThan(writer.mock.invocationCallOrder[0]);
+  if(stage==="verify"){
+    expect(mocks.count).toHaveBeenCalledExactlyOnceWith({action:"submit",id,note:"",lines:[{productId:id,qty:5}]});
+    expect(mocks.relay).not.toHaveBeenCalled();
+  }
+ });
+ it("does not submit a count through either path when the upload is held",async()=>{
+  mocks.prepare.mockResolvedValue({ok:false,code:"TRANSFER_UPLOAD_PENDING",error:"Keep the saved draft"});
+  await expect(verifyTransferInDb(id,"staff",[{productId:id,qty:2}])).resolves.toMatchObject({success:false});
+  expect(mocks.count).not.toHaveBeenCalled();
+  expect(mocks.relay).not.toHaveBeenCalled();
  });
  it("uses the central route when local SQL is explicitly disabled",async()=>{
   mocks.state.mockResolvedValue({enabled:false,connected:false});await expect(receiveTransferInDb(id,"staff")).resolves.toMatchObject({success:true});expect(mocks.prepare).not.toHaveBeenCalled();expect(mocks.relay).toHaveBeenCalledOnce();

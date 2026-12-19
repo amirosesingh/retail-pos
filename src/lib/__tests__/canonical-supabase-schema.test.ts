@@ -306,6 +306,7 @@ describe("canonical Supabase SQL", () => {
       "supabase/migrations/20261218094500_purchase_order_description.sql",
         "supabase/migrations/20261218143000_wholesale_documents.sql",
         "supabase/migrations/20261218151500_wholesale_till_reservations.sql",
+      "supabase/migrations/20261219043000_transfer_count_reviews.sql",
       "supabase/reset.sql",
       "supabase/schema.sql",
       "supabase/sql/payment_commit_upgrade.sql",
