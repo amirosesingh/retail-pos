@@ -45,7 +45,7 @@ const COPY: Record<TransferStep, { title: string; blurb: string; column: string;
   verify: {
     title: "Verify delivery",
     blurb:
-      "Count the box line by line. These are the quantities that go onto the shelf, so a short count needs a reason.",
+      "Count every item. Extra units are held for review.",
     column: "Counted",
     cta: "Verify & post",
   },
@@ -81,7 +81,7 @@ export function TransferStepDialog({
 
   useEffect(() => {
     if (!transfer) return;
-    setQty(Object.fromEntries(transfer.items.map((i) => [i.productId, ceilingFor(step, i)])));
+    setQty(step === "receive" || step === "verify" ? {} : Object.fromEntries(transfer.items.map((i) => [i.productId, ceilingFor(step, i)])));
     setReason("");
     setBusy(false);
   }, [transfer, step]);
@@ -93,8 +93,8 @@ export function TransferStepDialog({
       (a, i) => a + (step === "verify" ? (i.dispatchedQty ?? i.qty) : i.qty),
       0,
     ) ?? 0;
-  const short = transfer ? total < asked : false;
-  const needsReason = step === "verify" && short && !reason.trim();
+  const short = step !== "receive" && step !== "verify" && !!transfer && total < asked;
+  const needsReason = step === "verify" && transfer?.items.some(i => qty[i.productId] === undefined);
 
   if (!transfer) return null;
 
@@ -105,7 +105,7 @@ export function TransferStepDialog({
       await onConfirm(
         transfer.items.map((i) => ({
           productId: i.productId,
-          qty: Math.max(0, Math.min(ceilingFor(step, i), qty[i.productId] ?? 0)),
+          qty: step === "verify" ? qty[i.productId] : Math.max(0, Math.min(ceilingFor(step, i), qty[i.productId] ?? 0)),
         })),
         reason.trim() || undefined,
       );
@@ -131,22 +131,20 @@ export function TransferStepDialog({
             ? transfer.items.map((i) => (
                 <div key={i.productId} className="flex items-center justify-between gap-3">
                   <span className="truncate text-sm">{nameOf(i.productId)}</span>
-                  <span className="numeric text-sm text-muted-foreground">
-                    sent {i.dispatchedQty ?? i.qty}
-                  </span>
+
                 </div>
               ))
             : transfer.items.map((i) => {
-                const cap = ceilingFor(step, i);
+                const cap = step === "verify" ? 2147483647 : ceilingFor(step, i);
                 return (
                   <div key={i.productId} className="flex items-center gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm">{nameOf(i.productId)}</div>
-                      <div className="numeric text-[11px] text-muted-foreground">
+                      {step !== "verify" && <div className="numeric text-[11px] text-muted-foreground">
                         asked {i.qty}
                         {i.approvedQty !== undefined && ` · approved ${i.approvedQty}`}
                         {i.dispatchedQty !== undefined && ` · sent ${i.dispatchedQty}`}
-                      </div>
+                      </div>}
                     </div>
                     <div className="w-24">
                       <Label className="sr-only">{copy.column}</Label>
@@ -155,16 +153,17 @@ export function TransferStepDialog({
                         min={0}
                         max={cap}
                         className="numeric text-right"
-                        value={qty[i.productId] ?? 0}
-                        onChange={(e) =>
+                        value={qty[i.productId] ?? ""}
+                        onChange={(e) => {
+                          if (step === "verify" && !/^\d+$/.test(e.target.value)) { setQty(prev => {const next = {...prev}; delete next[i.productId]; return next;}); return; }
                           setQty((prev) => ({
                             ...prev,
                             [i.productId]: Math.max(
                               0,
                               Math.min(cap, Math.floor(Number(e.target.value) || 0)),
                             ),
-                          }))
-                        }
+                          }));
+                        }}
                       />
                     </div>
                   </div>
@@ -188,9 +187,7 @@ export function TransferStepDialog({
           <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
             {step === "dispatch"
               ? "This is a part send. The note will close on this quantity — the shortfall is not carried forward."
-              : step === "verify"
-                ? "The count is short of what was dispatched. Only the counted quantity goes on the shelf; the difference is flagged as missing in transit."
-                : "This is less than was asked for. The difference is recorded on the note."}
+              : "This is less than was asked for. The difference is recorded on the note."}
           </p>
         )}
         <DialogFooter>

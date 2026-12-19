@@ -17,6 +17,20 @@ Do not repeat the migration. Windows testing used disposable databases and
 test registrations only. Keep existing PCs, installer distribution, fleet
 enrollment and Production unchanged. See the task tracker for rollout gates.
 
+## 19 December 2026 — Blind receiving for all stock transfers
+
+Owner extended the same rule to intra-cluster and inter-cluster transfers.
+Post the lesser of sent and counted per line. Keep shortages and excess
+units open until authorized quantity-only review. Never change invoice
+prices or release excess stock by recording a review.
+The receiving branch must enter every physical count before seeing the
+sent quantities. Notify the authorized sender and responsible administrators
+on submission. Preserve branch scope, existing arrival, discrepancy, stock
+and catalogue rules. Check receiver views, zero counts, partial counts,
+notification delivery, retry and sender visibility separately.
+Use a separate Beta PR from 0467e3e7. Hosted migrations, shared test writes
+and Production actions each retain their separate approval requirements.
+
 ## 18 December 2026 — Beta stock protection on every issue path
 
 Owner approved extending stock controls in a separate Beta change. Reserve

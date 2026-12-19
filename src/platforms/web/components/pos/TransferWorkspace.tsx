@@ -69,7 +69,7 @@ export function useTransferRecord(id: string) {
     let live = true;
     setLoading(true);
     setError(null);
-    void loadTransfer(id, { throwOnError: true }).then((t) => {
+    void loadTransfer(id, { throwOnError: true, branch: state.currentStoreId }).then((t) => {
       if (!live) return;
       setFetched({ id, transfer: t });
     }).catch((cause: unknown) => {
@@ -81,7 +81,7 @@ export function useTransferRecord(id: string) {
     return () => {
       live = false;
     };
-  }, [id, inState, attempt]);
+  }, [id, inState, attempt, state.currentStoreId]);
   useEffect(() => {
     if (!error || inState) return;
     return subscribeBackgroundRefresh(() => setAttempt(value => value + 1));
@@ -218,7 +218,7 @@ export function LineLedger({ transfer }: { transfer: Transfer }) {
           <TableHead className="text-right">Requested</TableHead>
           <TableHead className="text-right">Approved</TableHead>
           <TableHead className="text-right">Sent</TableHead>
-          <TableHead className="text-right">Counted</TableHead>
+          <TableHead className="text-right">Added to stock</TableHead>
           <TableHead className="text-right">Shortfall</TableHead>
           <TableHead className="text-right">On hand here</TableHead>
         </TableRow>
@@ -263,7 +263,7 @@ export function LineLedger({ transfer }: { transfer: Transfer }) {
           </TableCell>
           <TableCell className="numeric text-right font-semibold">{totals.sent || "—"}</TableCell>
           <TableCell className="numeric text-right font-semibold">
-            {totals.counted || "—"}
+            {transfer.items.some(i => i.verifiedQty != null) ? totals.counted : "—"}
           </TableCell>
           <TableCell />
           <TableCell />

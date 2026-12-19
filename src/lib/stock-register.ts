@@ -19,6 +19,25 @@ function totalFor(items: TransferItem[], key: "approvedQty" | "dispatchedQty" | 
   return total;
 }
 
+/** Every incoming transfer stays blind through arrival, even when cached. */
+export function hideDispatch(t: Transfer, branch: string) {
+  return t.kind !== "request" && sameBranchId(t.toStoreId, branch) &&
+    t.status !== "completed" && t.status !== "completed_with_discrepancy";
+}
+
+export function physicalQuantity(raw: string) {
+  if (!/^\d+$/.test(raw.trim())) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n <= 2147483647 ? n : null;
+}
+
+export function completePhysicalCount(t: Transfer, lines: {productId: string; qty: number}[]) {
+  if (!lines.length || t.items.length !== lines.length) return false;
+  const ids = new Set(lines.map(l => l.productId.toLowerCase()));
+  return ids.size === lines.length && lines.every(l => Number.isInteger(l.qty) && l.qty >= 0 && l.qty <= 2147483647)
+    && t.items.every(i => ids.delete(i.productId.toLowerCase()));
+}
+
 export function stockMovementRow(t: Transfer, branch: string) {
   const incoming = sameBranchId(t.toStoreId, branch);
   const outgoing = sameBranchId(t.fromStoreId, branch);
@@ -31,7 +50,7 @@ export function stockMovementRow(t: Transfer, branch: string) {
   const sentUnits = sent ? totalFor(t.items, "dispatchedQty") : null;
   const countedUnits = completed ? totalFor(t.items, "verifiedQty") : null;
   const [stage, units] = request ? ["Requested", ordered.units] as const
-    : completed ? ["Counted", countedUnits] as const
+    : completed ? ["Added to stock", countedUnits] as const
     : sent ? ["Sent", sentUnits] as const
     : approved ? ["Approved", approvedUnits] as const
     : ["Planned", ordered.units] as const;
@@ -54,6 +73,7 @@ export function stockMovementRow(t: Transfer, branch: string) {
     inbound: Number(incoming && t.status === "dispatched"),
     arrived: Number(incoming && t.status === "received"),
   };
+  if (hideDispatch(t, branch)) return { event, time, stage: "Awaiting count", units: null, summary };
   if (!request) {
     if (approved) summary[approvedUnits === null ? "missingApproved" : "approved"] = approvedUnits ?? 1;
     if (sent) summary[sentUnits === null ? "missingSent" : "sent"] = sentUnits ?? 1;

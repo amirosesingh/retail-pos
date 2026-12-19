@@ -35,7 +35,7 @@ export function StockRegister({ kind, query, setQuery, filters, children }: {
         status ? (totals.ready ?? 0) + " ready to send" : undefined]);
       if (qty && !totals.missingSent) metrics.push(["Units sent", totals.sent ?? 0, Truck,
         receive ? (totals.inbound ?? 0) + " incoming in transit" : undefined]);
-      if (qty && !totals.missingCounted) metrics.push(["Units counted", totals.counted ?? 0, PackageCheck,
+      if (qty && !totals.missingCounted) metrics.push(["Units posted", totals.counted ?? 0, PackageCheck,
         receive ? (totals.arrived ?? 0) + " awaiting count" : undefined]);
       if (qty && (totals.missingApproved || totals.missingSent || totals.missingCounted)) {
         metrics[0][3] = "Incomplete quantities excluded";

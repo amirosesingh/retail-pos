@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Transfer } from "@/core/types/pos-types";
-import { requestedItems, stockMovementRow } from "../stock-register";
+import { completePhysicalCount, physicalQuantity, requestedItems, stockMovementRow } from "../stock-register";
 import { catalogColumnPositions } from "../table-column-policy";
 
 const transfer: Transfer = {
@@ -15,8 +15,8 @@ describe("stock registers", () => {
       .toEqual({items:2, units:7});
   });
   it("uses the movement time and quantity, independent of later edits", () => {
-    expect(stockMovementRow(transfer, "B")).toMatchObject({
-      time: transfer.dispatchedAt, units: 6, summary: {inbound: 1, sent: 6, approved: 7},
+    expect(stockMovementRow(transfer, "A")).toMatchObject({
+      time: transfer.dispatchedAt, units: 6, summary: {inbound: 0, sent: 6, approved: 7},
     });
     expect(stockMovementRow(transfer, "A").summary.inbound).toBe(0);
     const posted = {...transfer, status: "completed_with_discrepancy" as const,
@@ -24,6 +24,20 @@ describe("stock registers", () => {
     expect(stockMovementRow(posted, "B")).toMatchObject({
       time: posted.postedAt, units: 0, summary: {counted: 0, sent: 6},
     });
+  });
+  it("hides incoming totals through arrival, with no limit hint on the count", () => {
+    for (const status of ["awaiting_approval","approved","dispatched","received"] as const) {
+      const row = stockMovementRow({...transfer,status}, "B");
+      expect(row.units).toBeNull();
+      expect(row.summary).not.toHaveProperty("sent");
+      expect(row.summary).not.toHaveProperty("approved");
+    }
+    expect(physicalQuantity("0")).toBe(0);
+    for (const raw of ["", " ", "-1", "1e2", "0.4", "2147483648"]) expect(physicalQuantity(raw)).toBeNull();
+    expect(completePhysicalCount(transfer, [])).toBe(false);
+    expect(completePhysicalCount(transfer, [{productId:"p",qty:0}])).toBe(true);
+    expect(completePhysicalCount(transfer, [{productId:"p",qty:8}])).toBe(true);
+    expect(completePhysicalCount(transfer, [{productId:"p",qty:1.5}])).toBe(false);
   });
   it("does not count the linked request as another dispatch", () => {
     const request = stockMovementRow({...transfer, kind: "request"}, "A");

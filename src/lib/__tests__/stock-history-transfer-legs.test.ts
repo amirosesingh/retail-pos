@@ -6,7 +6,7 @@ const repo = new URL("../../../", import.meta.url);
 const fixture = await import(new URL("scripts/fixtures/transfer-dispatch-fixture.mjs", repo).href) as {
   fixtureSql: string;
   migration: string;
-  ids: { actor: string; child: string; product: string; product2: string };
+  ids: { actor: string; parent:string; child: string; product: string; product2: string };
   sourceFunction: (name: string, sql: string) => string;
   seedSql: (options?: { extra?: string; cross?: boolean }) => string;
   dispatchSql: (quantity: number, id: string, native: boolean) => string;
@@ -76,6 +76,84 @@ describe("stock history evidence from the real transfer stock writers", () => {
     ]);
     await db.query(fixture.dispatchSql(3, fixture.ids.child, false));
     expect(await evidence()).toEqual(legs);
+  });
+
+  it.each([[false, 2], [true, 5], [true, 0], [false, 3]] as const)(
+    "blind count cross=%s physical=%s keeps evidence, posts once and limits review", async (cross, qty) => {
+      const { child, actor, product } = fixture.ids;
+      await db.exec("BEGIN");
+      try {
+        if (cross) await db.exec("update stores set group_id='apparel' where id='B'; update stock_transfers set transfer_scope='INTER_GROUP',to_group_id='apparel';");
+        await db.exec(await loadSql("supabase/migrations/20261219043000_transfer_count_reviews.sql"));
+        await db.query(fixture.dispatchSql(3, child, false));
+        await db.exec(fixture.nativeIdentity);
+        await db.query(receive("receive"));
+        const call = async (command: object, who = receiver, branch = "B") =>
+          (await db.query<{receipt: Record<string, unknown>}>("select public.pos_transfer_count_v1($1,$2,$3) receipt",
+            [who, branch, JSON.stringify(command)])).rows[0].receipt;
+        const reject = async (command: object, who = receiver, branch = "B") => {
+          await db.exec("SAVEPOINT rejected");
+          await expect(call(command, who, branch)).rejects.toThrow();
+          await db.exec("ROLLBACK TO SAVEPOINT rejected");
+        };
+        const submit = { action:"submit", id:child, lines:[{productId:product, qty}], note:"Counted at door" };
+        const labels = { action:"labels",id:child };
+        expect(await call(labels)).toEqual([{id:product,name:"Fixture product",barcode:"FX-1",sku:"FXSKU"}]);
+        await reject(labels,receiver,"C");
+        await reject({...submit,lines:[]});
+        await reject({...submit,lines:[{productId:product,qty:-1}]});
+        await reject(submit, receiver,"C");
+        if (qty === 5) {
+          await db.exec(`CREATE FUNCTION private.reject_activity() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'Activity unavailable'; END $$;
+            CREATE TRIGGER fail_count_message BEFORE INSERT ON public.activity_events
+            FOR EACH ROW WHEN (NEW.client_event_id LIKE 'count-%') EXECUTE FUNCTION private.reject_activity();`);
+          await reject(submit);
+          expect((await db.query('select * from private.transfer_counts')).rows).toHaveLength(0);
+          expect((await db.query("select status from stock_transfers where id=$1",[child])).rows[0]).toMatchObject({status:"received"});
+          expect((await evidence()).filter((row) => (row as {phase:string}).phase === "verify")).toHaveLength(0);
+          await db.exec("DROP TRIGGER fail_count_message ON public.activity_events");
+        }
+        const proof = await call(submit);
+        expect(proof).toMatchObject({short:Math.max(0,3-qty),extra:Math.max(0,qty-3),posted:Math.min(qty,3),
+          lines:[{sent:3,counted:qty,posted:Math.min(qty,3)}]});
+        expect(await call(submit)).toEqual(proof);
+        await reject({...submit,note:"changed"});
+        const effects = (await evidence()).filter((row) => (row as {phase:string}).phase === "verify");
+        expect(effects).toHaveLength(qty ? 1 : 0);
+        if (qty) expect(effects[0]).toMatchObject({ delta:String(Math.min(3,qty)) });
+        expect((await db.query("select id from activity_events where client_event_id like 'count-%'")).rows).toHaveLength(1);
+        await db.exec("UPDATE app_users SET permissions=permissions||jsonb_build_object('can_approve_transfer', true) WHERE id='"+actor+"'");
+        const review = {action:"resolve",id:child,decision:qty>3?"returned":"confirmed",note:"Warehouse case S34"};
+        expect(await call(review)).toBeNull();
+        const pending = () => call({action:"open",offset:0},actor,"A");
+        expect(await pending()).toHaveLength(qty===3?0:1);
+        if (qty!==3) {
+          if (qty>3) await reject({...review,decision:"confirmed"},actor,"A");
+          const resolved = await call(review,actor,"A");
+          expect(await call(review,actor,"A")).toEqual(resolved);
+          expect(await pending()).toHaveLength(0);
+          await reject({...review,note:"Replace"},actor,"A");
+          expect((await call({action:"detail",id:child})).resolution).toBeTruthy();
+        }
+      } finally { await db.exec("ROLLBACK"); }
+    });
+  it("keeps shortage and excess separate even when the total counted matches the dispatch", async () => {
+    const { child, parent, product, product2 } = fixture.ids;
+    await db.exec("BEGIN");
+    try {
+      await db.exec(await loadSql("supabase/migrations/20261219043000_transfer_count_reviews.sql"));
+      for (const id of [parent,child]) await db.query(
+        "insert into stock_transfer_items(transfer_id,product_id,quantity,quantity_approved) values ($1,$2,3,3)",[id,product2]);
+      const pair = [product,product2].map(product_id => ({product_id,qty:3}));
+      await db.query("select public.stock_transfer_dispatch_atomic($1,'Dispatcher',$2)",[child,JSON.stringify(pair)]);
+      await db.exec(fixture.nativeIdentity);
+      await db.query(receive("receive"));
+      const submit = {action:"submit",id:child,note:"",lines:[{productId:product,qty:1},{productId:product2,qty:5}]};
+      const rows = await db.query("select public.pos_transfer_count_v1($1,'B',$2) receipt",[receiver,JSON.stringify(submit)]);
+      expect(rows.rows[0]).toMatchObject({receipt:{short:2,extra:2,posted:4,
+        lines:[{sent:3,counted:1,posted:1},{sent:3,counted:5,posted:3}]}});
+    } finally { await db.exec("ROLLBACK"); }
   });
 
   it("leaves arrival stock unchanged and binds only the verified destination addition", async () => {

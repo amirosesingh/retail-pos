@@ -92,6 +92,8 @@ function RequestDetail() {
   );
   const fulfillingTransfer = state.transfers.find((t) => t.sourceRequestId === transfer.id) ?? null;
 
+  const blind = sameBranchId(transfer.toStoreId, currentStore.id) &&
+    fulfillingTransfer?.status !== "completed" && fulfillingTransfer?.status !== "completed_with_discrepancy";
   const requested = transfer.items.reduce((a, i) => a + i.qty, 0);
   const approved = transfer.items.reduce((a, i) => a + (i.approvedQty ?? 0), 0);
   const fulfilled =
@@ -116,7 +118,7 @@ function RequestDetail() {
           backLabel="Back to stock movements"
           title={transfer.ref || "Stock request"}
           status={transfer.status}
-          fulfilment={transfer.fulfilment}
+          fulfilment={blind ? undefined : transfer.fulfilment}
           subtitle={`Raised by ${transfer.createdBy || "—"} · ${when(transfer.createdAt)}`}
           actions={
             <>
@@ -159,12 +161,12 @@ function RequestDetail() {
 
         <div className="grid gap-4 md:grid-cols-4">
           <Fact label="Requested" value={<span className="numeric">{requested}</span>} />
-          <Fact label="Approved" value={<span className="numeric">{approved || "—"}</span>} />
-          <Fact label="Fulfilled" value={<span className="numeric">{fulfilled}</span>} />
+          <Fact label="Approved" value={<span className="numeric">{blind ? "—" : approved || "—"}</span>} />
+          <Fact label="Fulfilled" value={<span className="numeric">{blind ? "—" : fulfilled}</span>} />
           <Fact
             label="Remaining"
             value={
-              <span className={`numeric ${remaining ? "text-warning" : ""}`}>{remaining}</span>
+              <span className={`numeric ${!blind && remaining ? "text-warning" : ""}`}>{blind ? "—" : remaining}</span>
             }
           />
         </div>
@@ -173,7 +175,7 @@ function RequestDetail() {
           title="Lines"
           description="Original quantities are never overwritten — later steps are recorded beside them."
         >
-          <LineLedger transfer={transfer} />
+          <LineLedger transfer={blind ? { ...transfer, items: transfer.items.map(({ productId, qty }) => ({ productId, qty })) } : transfer} />
         </Panel>
 
         <div className="grid gap-6 lg:grid-cols-2">
@@ -213,7 +215,7 @@ function RequestDetail() {
           </Panel>
 
           <Panel title="History" description="Every change to this request, newest first.">
-            <StatusHistoryList entity="stock_transfer" entityId={transfer.id} />
+            {blind ? <p>History available after counting.</p> : <StatusHistoryList entity="stock_transfer" entityId={transfer.id} />}
           </Panel>
         </div>
       </div>

@@ -13,6 +13,33 @@ the exact files, release checks and remaining acceptance in the promotion
 PR. No Production application, migration, operator PC, enrollment or
 installer change is authorized. Keep reservations off.
 
+## 19 December 2026 — Blind receiving for all stock transfers
+
+Owner extended the same rule to intra-cluster and inter-cluster transfers.
+Post the lesser of sent and counted per line. Keep shortages and excess
+units open until authorized quantity-only review. Never change invoice
+prices or release excess stock by recording a review.
+The receiving branch must enter every physical count before seeing the
+sent quantities. Notify the authorized sender and responsible administrators
+on submission. Preserve branch scope, existing arrival, discrepancy, stock
+and catalogue rules. Check receiver views, zero counts, partial counts,
+notification delivery, retry and sender visibility separately.
+
+Beta PR #613 follows the customer accounts merge #612. The approved Beta
+files were applied once, ledger versions 20261219042340 (accounts) and
+20261219042438 (receiving). Both hashes matched. Before and after each
+change, invoices and their rendered data, collections, transfer headers
+and lines, products, sales and shifts had identical checksums. New tables
+were empty. Transaction tests were confined to disposable fixtures.
+Local testing covered both transfer scopes, withheld excess, offsetting
+differences, retries, rollback, notification failure and native handoff.
+Isolated UI checks at 320, 390, 820 and 1440 px covered the comparison,
+open list, review evidence, credit, deposits and later collections.
+The updated receiving UI restricts normal reads. Legacy APIs and
+pre-upgrade replicas may retain quantities. Verify device rollout, actual
+notification delivery and hosted workflows before Production. Keep #611
+on hold until acceptance and fresh approval for the combined scope.
+
 ## 18 December 2026 — Beta stock protection on every issue path
 
 Owner approved extending stock controls in a separate Beta change. Reserve

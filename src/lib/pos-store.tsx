@@ -1,3 +1,4 @@
+import { completePhysicalCount } from "./stock-register";
 import { CLEARANCE_BUCKETS, clearanceFromBuckets, campaignPromotion, type ClearanceEdit } from "./clearance-campaign";
 import { clearanceAtSale, itemSaleOffers } from "./item-sales";
 import { posDayKey } from "./time-zone";
@@ -961,7 +962,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       }
       running = true;
       try {
-        const rows = await loadTransfers();
+        const rows = await loadTransfers(state.currentStoreId);
         if (!cancelled) {
           const byId = new Map(rows.map((row) => [row.id, row]));
           setState((current) => {
@@ -4327,7 +4328,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       observe(() => recordActivity({
         type: "transfer_sent",
         title: `Transfer ${before.ref} is on its way`,
-        message: `${source || "The sending branch"} dispatched ${total} unit(s) to this branch.`,
+        message: `${source || "The sending branch"} dispatched a delivery. Count each item on arrival.`,
         actorName: proof.dispatched_by ?? actorRef.current,
         storeId: before.toStoreId,
         entityType: "stock_transfer",
@@ -4411,12 +4412,11 @@ export function PosProvider({ children }: { children: ReactNode }) {
       if (before.status !== "received")
         return { success: false, error: "This delivery has already been checked in." };
 
-      const counted = linesFor(before, lines, (i) => i.dispatchedQty ?? i.approvedQty ?? i.qty);
-      const sent = before.items.reduce((a, i) => a + (i.dispatchedQty ?? i.qty), 0);
+      if (!sameBranchId(s0.currentStoreId, before.toStoreId) || !completePhysicalCount(before, lines))
+        return { success: false, error: "Count every item at the receiving branch. Enter zero for missing units." };
+      // Send the physical count unchanged. Only the central writer decides what to post.
+      const counted = lines;
       const total = counted.reduce((a, l) => a + l.qty, 0);
-      const short = total < sent;
-      if (short && !reason?.trim())
-        return { success: false, error: "A short delivery needs a reason." };
 
       const actor = actorRef.current;
       const res = await verifyTransferInDb(id, actor, counted, reason);
@@ -4426,7 +4426,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
       // The backend can match a different destination SKU, and a live read
       // may already have the posted balance by the time this response arrives.
       requestBackgroundRefresh();
-      const status: TransferStatus = short ? "completed_with_discrepancy" : "completed";
+      const different = !!(res.count?.short || res.count?.extra);
+      const status: TransferStatus = res.count?.short ? "completed_with_discrepancy" : "completed";
 
       logger.log("inventory", "Stock transfer verified", "transfers", {
         transferId: id,
@@ -4434,7 +4435,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         fromStoreId: before.fromStoreId,
         toStoreId: before.toStoreId,
         quantity: total,
-        short,
+        different,
       });
       trackTransition({
         entity: "stock_transfer",

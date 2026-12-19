@@ -21,6 +21,22 @@ describe("multi-branch stock transfer contract", () => {
     routedQuery.mockResolvedValueOnce([{ id: "note", status: "draft" }]).mockRejectedValueOnce(new Error("Line read failed"));
     await expect(loadTransfer("note", { throwOnError: true })).rejects.toThrow("Line read failed");
   });
+  it.each(["INTRA_GROUP", "INTER_GROUP"])("reads only product identifiers before counting %s", async transfer_scope => {
+    const row = { id:"delivery", from_store_id:"A", to_store_id:"B", kind:"transfer", status:"received", transfer_scope };
+    const full = { id:"item", transfer_id:"delivery", product_id:"p", quantity:15, quantity_dispatched:12,
+      quantity_received:12, quantity_approved:14 };
+    routedQuery.mockReset().mockImplementation(async (table:string) => table==="stock_transfers" ? [row] : [full]);
+    const list = await loadTransfers("B");
+    const detail = await loadTransfer(row.id,{branch:"B"});
+    for (const item of [list[0].items[0],detail?.items[0]]) {
+      expect(item).toMatchObject({productId:"p",qty:0,approvedQty:undefined,receivedQty:undefined,dispatchedQty:undefined});
+    }
+    expect(routedQuery).toHaveBeenLastCalledWith("stock_transfer_items",expect.objectContaining({columns:"id,transfer_id,product_id"}));
+    expect((await loadTransfers("A"))[0].items[0].dispatchedQty).toBe(12);
+    row.status = "completed";
+    expect((await loadTransfers("B"))[0].items[0].dispatchedQty).toBe(12);
+  });
+
   it("loads transfer line groups with bounded concurrency and retains every page", async () => {
     routedQuery.mockReset();
     const headers = Array.from({ length: 350 }, (_, id) => ({ id: `transfer-${id}`, status: "draft" }));

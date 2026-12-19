@@ -1,3 +1,4 @@
+import { PendingCounts } from "@/platforms/web/components/pos/TransferCountReview";
 import { matchesInventorySearch } from "@/lib/inventory-page-search";
 import { InventoryHeader } from "@/platforms/web/components/pos/InventoryWorkspace";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
@@ -5,7 +6,7 @@ import { canonicalBranchId, sameBranchId } from "@/lib/branch-id";
 import { useAuth } from "@/lib/pos-auth";
 import { useVisibility } from "@/lib/ui-visibility";
 import { StockRegister } from "@/platforms/web/components/pos/StockRegister";
-import { stockMovementRow } from "@/lib/stock-register";
+import { hideDispatch, stockMovementRow } from "@/lib/stock-register";
 /**
  * Stock movements log.
  *
@@ -104,7 +105,7 @@ function Transfers() {
   function print(t: Transfer) {
     const from = storeOf(t.fromStoreId);
     const to = storeOf(t.toStoreId);
-    if (from && to) printTransferNote(t, state.products, from, to, showCosts);
+    if (from && to && !hideDispatch(t, currentStore.id)) printTransferNote(t, state.products, from, to, showCosts);
   }
 
   return (
@@ -126,6 +127,7 @@ function Transfers() {
           </div>
         </InventoryHeader>
 
+        <PendingCounts />
         <StockRegister kind="transfers" query={query} setQuery={setQuery} filters={(
                 [
                   ["all", "All routes"],
@@ -192,7 +194,7 @@ function Transfers() {
                       <Badge status={t.status} variant="outline" className={statusStyle[t.status]}>
                         {TRANSFER_STATUS_LABELS[t.status]}
                       </Badge>
-                      {t.fulfilment && t.fulfilment !== "full" && (
+                      {!hideDispatch(t, currentStore.id) && t.fulfilment && t.fulfilment !== "full" && (
                         <div className="text-[10px] text-warning">
                           {fulfilmentLabel[t.fulfilment]}
                         </div>
@@ -225,7 +227,7 @@ function Transfers() {
                             </Link>
                           )}
                         </Button>}
-                        {canOpen && <Button
+                        {canOpen && !hideDispatch(t, currentStore.id) && <Button
                           size="sm"
                           variant="outline"
                           title="Print note"
