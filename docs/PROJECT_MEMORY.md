@@ -1,3 +1,10 @@
+## 19 December 2026 — Catch-all notice on refresh
+
+On Beta a browser event or rejected promise can reach the catch-all just
+after the active shift banner. Keep the browser reference separate from
+product save results. Do not put exception text or session details in UI
+diagnostics. A generic notification alone cannot identify a failing write.
+
 ## 19 December 2026 — Private sync notification scope
 
 Opening a branch in the browser does not grant its private notification

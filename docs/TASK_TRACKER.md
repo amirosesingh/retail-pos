@@ -1,3 +1,12 @@
+## 19 December 2026 — Trace the refresh warning on Beta
+
+- [x] Reproduce the catch-all alert before saving and on reload. Keep the
+  existing rejection and business-error handling. Only Beta shows a short
+  code for the event type and location in a compiled script. No raw error
+  messages, filenames, private records or remote reporting are added.
+- [ ] Use the live reference to isolate the cause, then verify its fix on
+  the affected route. Revert this change alone to remove the reference.
+
 ## 19 December 2026 — Fix repeated branch notification denials
 
 - [x] Read-only investigation found repeated Realtime denials for an active
@@ -6,7 +15,9 @@
 - [x] Test private topics for assigned staff, unassigned supervisors,
   admins, machines, sign-out and delayed scope changes. Keep scoped row
   notifications, approval delivery and polling independent.
-- [ ] Verify hosted Beta after deployment. No grants, role assignments,
+- [x] Admin on hosted Beta refreshed Inventory with no branch denials in
+  the observed logs. Unassigned supervisor behavior was tested in isolation.
+  No grants, role assignments,
   schema, stored transactions or installers change. Reverting this PR on
   9a759ee0a restores the previous subscription selection only.
 
@@ -22,8 +33,9 @@ resubmit the real item. Keep all database policies and quantities intact.
   178 focused tests, lint and TypeScript passed. A disposable PostgreSQL
   test reproduced 42501, rejected a denied user, accepted a permitted
   creation and replay, and kept the product outside the other catalogue.
-- [ ] Check one owner-approved zero-stock test item through Beta Demo Shop,
-  reload and verify one matching record. No Production writes or installers.
+- [x] Added one owner-approved zero-stock test item through Beta Demo Shop.
+  Reload showed one matching archived record, confirmed by read-only SQL.
+  Inventory still held 39 units. One product POST returned 201 with no 403.
 - Roll back this PR alone to return to the prior direct-first routing.
 
 ## 19 December 2026 — Browser connection display
