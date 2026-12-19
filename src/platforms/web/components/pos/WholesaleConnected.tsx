@@ -3,14 +3,14 @@ import { Button } from "@/components/ui/button";
 import { usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import { runWholesale, WholesaleError } from "@/lib/wholesale-client";
-import { wholesaleCommand, type WholesaleCommand } from "@/lib/wholesale-input";
-import type { WholesaleDocument, WholesaleSource, WholesaleWorkspaceData as Data } from "@/lib/wholesale-documents";
+import { webCommand, type WholesaleCommand } from "@/lib/wholesale-input";
+import type { WholesaleCustomer, WholesaleDocument, WholesaleSource, WholesaleWorkspaceData as Data } from "@/lib/wholesale-documents";
 import WholesaleWorkspace from "./WholesaleWorkspace";
 
 type Register = Pick<Data, "rules" | "shipments" | "clusters" | "documents" | "report" | "mayEditRules" | "machines"> & {
   source: WholesaleSource; more: boolean;
 };
-type Write = Extract<WholesaleCommand, { operationId: string }>;
+type Write = Exclude<Extract<WholesaleCommand, { operationId: string }>, { action: "customer" }>;
 const firstPage = { index: 0, search: "" };
 
 export default function WholesaleConnected() {
@@ -61,14 +61,15 @@ function RegisterView({ source, choices, select }: {
   }, [page, revision, source]);
   async function post(command: Write) {
     if (writing.current) throw new Error("A save is in progress.");
-    if (!wholesaleCommand.safeParse(command).success) throw new Error("Check the order, amount and field lengths.");
+    if (!webCommand.safeParse(command).success) throw new Error("Check the order, amount and field lengths.");
     writing.current = true;
     setLocked(true);
     try {
       const result = await runWholesale(command) as WholesaleDocument;
       if (!active.current) throw new Error("Return to the original location and verify the invoice.");
       if (command.action !== "rule" && (!result?.reference || result.origin?.id !== source ||
-          result.id !== (command.action === "issue" ? command.operationId : command.invoiceId) ||
+          result.id !== (command.action === "collect" ? command.invoiceId : command.operationId) ||
+          (command.action === "accountIssue" && ((result.customerId ?? undefined) !== command.customerId || result.terms !== command.terms)) ||
           (command.payment && !result.collections?.some(row => row.id === command.operationId && row.amount === command.payment?.amount))))
         throw new Error("Unconfirmed receipt.");
       setPending(undefined);
@@ -100,11 +101,39 @@ function RegisterView({ source, choices, select }: {
       const previous = record.rules.find(r => r.from === rule.from && r.to === rule.to)?.mode ?? null;
       await post({ action: "rule", source, ...rule, previous, operationId: crypto.randomUUID() });
     },
-    issue: draft => post({
-      action: "issue", mode: draft.mode, defaultMode: draft.defaultMode, source, shipmentId: draft.shipmentId,
-      operationId: draft.operationId, address: draft.address, customer: draft.customer, description: draft.description ?? "",
-      entries: draft.entries.map(line => ({ ...line, retail: line.retail ?? -1 })), payment: draft.payment,
-    }),
+    accounts: {
+      search: async (query, offset) => {
+        const rows = await runWholesale({ action: "customers", source, query, offset }) as WholesaleCustomer[];
+        if (!active.current || !Array.isArray(rows) || rows.some(c => !c.id || c.source !== source))
+          throw new Error("Check the selected account location.");
+        return rows;
+      },
+      create: async (operationId, profile) => {
+        const row = await runWholesale({ action: "customer", source, ...profile, operationId }) as WholesaleCustomer;
+        if (!active.current || row?.id !== operationId || row.source !== source)
+          throw new Error("Unable to verify the saved customer.");
+        return row;
+      },
+      statement: async (customerId, offset) => {
+        const result = await runWholesale({ action: "statement", customerId, source, offset }) as {
+          customer: WholesaleCustomer; documents: WholesaleDocument[];
+        };
+        if (!active.current || result?.customer?.source !== source || result.customer.id !== customerId ||
+            !Array.isArray(result.documents) || result.documents.some(d => d.origin.id !== source || d.customerId !== customerId))
+          throw new Error("Check the selected customer and branch.");
+        return result;
+      },
+    },
+    issue: draft => {
+      const details = { source, operationId: draft.operationId, address: draft.address, customer: draft.customer,
+        description: draft.description ?? "", entries: draft.entries.map(line => ({ ...line, retail: line.retail ?? -1 })),
+        payment: draft.payment };
+      if (!draft.shipmentId && draft.mode === "wholesale") {
+        if (!draft.terms || draft.shipmentId || draft.mode !== "wholesale") throw new Error("Review the customer account.");
+        return post({ ...details, action: "accountIssue", mode: "wholesale", customerId: draft.customerId, terms: draft.terms });
+      }
+      return post({ ...details, action: "issue", mode: draft.mode, defaultMode: draft.defaultMode, shipmentId: draft.shipmentId });
+    },
     collect: (invoiceId, operationId, payment) => post({ action: "collect", invoiceId, operationId, payment, source }),
   };
   return <WholesaleWorkspace data={data} location={choices.length > 1 && <select value={source} aria-label="Dispatch location"
