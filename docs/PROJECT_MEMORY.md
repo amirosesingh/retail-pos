@@ -1,3 +1,11 @@
+## 19 December 2026 — Inventory promotion boundary
+
+Prepare the combined Inventory and wholesale Production PR for review.
+Beta approvals cover Beta only. Keep Production database changes and the
+Production merge pending separate approvals. A web release must leave
+operator PCs and enrollment unchanged. Treat Windows installation and
+real fleet verification as separate work.
+
 ## 18 December 2026 — Beta reservation schema and isolated Windows acceptance
 
 The subsequent approval for [#609](https://github.com/amirosesingh/retail-pos/pull/609)
