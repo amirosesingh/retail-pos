@@ -1,4 +1,4 @@
-import { sameBranchId } from "@/lib/branch-id";
+import { canonicalBranchId, sameBranchId } from "@/lib/branch-id";
 import type { localDb } from "@/core/local-db/local-db";
 import type { Store } from "@/core/types/pos-types";
 
@@ -88,6 +88,23 @@ export function canSelectLocation(
 ): boolean {
   if (registeredBranchId) return sameBranchId(id, registeredBranchId);
   return maySwitchBranches || !boundId || sameBranchId(id, boundId);
+}
+
+/** A web operator's assignment precedes directory order and any prior browser selection.
+ * Native sessions continue to use their verified terminal and management rules. */
+export function assignedWebLocation(
+  platform: string, canSwitch: boolean, storeId: string | null | undefined,
+): string | null {
+  return platform === "web" && !canSwitch ? canonicalBranchId(storeId) || null : null;
+}
+
+export function stateForLocation<T extends { currentStoreId: string }>(state: T, assignment: string | null): T {
+  return assignment && assignment !== state.currentStoreId ? { ...state, currentStoreId: assignment } : state;
+}
+
+export function hasAssignedLocation(stores: readonly Store[], assignment: string | null): boolean {
+  return !assignment || stores.some(store =>
+    sameBranchId(store.id, assignment) && store.active !== false && !store.archivedAt);
 }
 
 /** An explicit or registered branch never falls back to an unrelated first row. */
