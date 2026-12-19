@@ -14,6 +14,16 @@ if(packaged) {
   console.log("Using packaged sync workers in Electron",process.versions.electron);
 }
 const native=packaged?require("node:module").createRequire(path.join(archive,"scripts","test.cjs")):require;
+// A source-tree driver can work even when packaging has omitted a transitive
+// dependency. Open both disposable databases through the packaged adapter.
+let packagedSql;
+if(packaged) {
+  for(const dependency of ["mssql/msnodesqlv8","msnodesqlv8"]) {
+    assert(native.resolve(dependency).startsWith(archive+path.sep),dependency+" must come from the package");
+  }
+  const {ConnectionManager}=native("../electron/db/connection-manager.cjs");
+  packagedSql=new ConnectionManager().sql();
+}
 const {CloudClient}=native("../electron/sync/cloud-client.cjs");
 const {PullWorker}=native("../electron/sync/pull-worker.cjs");
 const {PushWorker}=native("../electron/sync/push-worker.cjs");
@@ -83,7 +93,7 @@ async function main(){
         days:()=>readDays(connectionManager.pool.request(),branchId)});
     }
     for(const slot of [1,2]){
-      const till=await createLocal(branchId,{extraTables:[name]});
+      const till=await createLocal(branchId,{extraTables:[name],packagedSql});
       tills.push(till);
       Object.assign(till,{registration:randomUUID(),pages:[]});
       await till.manager.pool.request().batch("ALTER TABLE dbo.sync_change_journal ADD created_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET();");

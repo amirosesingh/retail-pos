@@ -21,7 +21,7 @@ hosted migration, terminal reassignment, data maintenance or installer.
 - [x] Test cash, card, split payments, stock recovery, refunds, corrections
   and Management reads in separate disposable Windows and Postgres contracts.
   Recheck the combined Beta branch, protected field tests and permissions.
-  1,298 tests passed across 109 focused files. The four opt-in cases also
+  1,300 tests passed across 109 focused files. The four opt-in cases also
   passed on Windows LocalDB in a separate 20-test run. The runs overlap.
   Recovery screens passed 13 review and 38 startup groups. SQL Server passed
   61 legacy recovery groups. The sandbox package uses Electron 44.9.1.
@@ -39,8 +39,19 @@ hosted migration, terminal reassignment, data maintenance or installer.
   pending sale preserved one bill, item, positive payment and close per
   till. Four stock movements restored both products to their original
   quantities. This test used disposable service and authentication fixtures.
-- [ ] Exercise the signed-in operator path in two isolated packaged windows
-  with pending work and a competing administrator decision.
+- [x] In two isolated packaged windows using a loopback authentication
+  fixture, register a synthetic terminal, validate and connect SQL, sign
+  in and read the pending day through the preload bridge. Admin saw only
+  the expected day. Ordinary staff and a foreign branch were denied.
+  The two pending journal entries survived in each disposable database.
+  The concurrent correction test above exercised a separate SQL fixture.
+- [x] Detect an incomplete local build made from a shared dependency
+  folder. It lacked a transitive SQL driver dependency despite passing
+  the existing package smoke test. Use the actual packaged connection
+  manager for both disposable SQL pools. A clean build using the lockfile
+  passed the test. Distinguish a missing application module from ODBC.
+  No installed PC, database setting or system driver was changed.
+- [ ] Verify the remaining release gates before any installer publication.
   Keep closed-versus-closed PC replacements blocked pending an authorized
   central correction workflow. No direct overwrite or branch widening.
 - Rollback before rollout is a scoped revert on ff8aff50f. After deployment

@@ -6,6 +6,23 @@ const { installDailyProgress, readDays } = require("../../../electron/sync/daily
 const { databaseIssues } = require("../../../electron/sync/database-issues.cjs");
 const { UnitUploadProof } = require("../../../electron/sync/unit-upload-proof.cjs");
 
+describe("Windows SQL connection messages", () => {
+  const { safeError } = require("../../../electron/db/errors.cjs");
+  const { failureKind } = require("../../../electron/db/startup-activity.cjs");
+  it("separates an incomplete application package from a missing ODBC driver", () => {
+    const error = safeError(Object.assign(new Error("Cannot find module '@tediousjs/connection-string' in private-path"), { code: "MODULE_NOT_FOUND" }));
+    expect(error).toMatchObject({ ok: false, code: "EDATABASE_MODULE" });
+    expect(JSON.stringify(error)).not.toMatch(/private-path|tediousjs|install microsoft/i);
+    expect(safeError(error)).toEqual(error);
+    expect(failureKind(error)).toEqual({ failure: "blocked", reason: "configuration" });
+  });
+  it("keeps ODBC, login and temporary failures distinct", () => {
+    expect(safeError(new Error("[IM002] Data source name not found")).code).toBe("EDRIVER_MISSING");
+    expect(safeError(new Error("Login failed for user")).code).toBe("EAUTH");
+    expect(safeError(new Error("Request timeout")).code).toBe("ETIMEOUT");
+  });
+});
+
 describe("catalogue units in one push cycle", () => {
   const row = { id: "77777777-abcd-4321-9000-444444444444", code: "pack", row_version: 3 };
   const operation = { table: "uom_units", rows: [row], changes: [{}] };
