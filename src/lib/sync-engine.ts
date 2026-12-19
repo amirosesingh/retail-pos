@@ -5,8 +5,8 @@ import { hasRequiredPlatformConfig } from "./platform-config-ready";
 import { sessionEpoch, isCurrentEpoch } from "./session-epoch";
 import { hasSignedInIdentity, subscribeCentralAuthSession, centralAuthAccessToken } from "./session-presence";
 import { createSerialChannelReplacer } from "./realtime-channel-replacer";
-import { createSyncWakeChannels } from "./sync-wake-channels";
-import { readTerminalConfig, subscribeTerminalConfig } from "@/core/activation/terminal-tokens";
+import { createSyncWakeChannels, syncWakeAccess } from "./sync-wake-channels";
+import { subscribeTerminalConfig } from "@/core/activation/terminal-tokens";
 
 import { needsIdleCatchup } from "./live-query-tables";
 import { tableSyncAllowed } from "./sync-policy";
@@ -26,7 +26,7 @@ import {
   syncState,
 } from "./sync-status";
 import { recordSync } from "./sync-audit";
-import { activeBranchId } from "./active-branch";
+import { activeBranchId, branchTerminalConfig, subscribeActiveBranch } from "./active-branch";
 import { beginSyncRun, endSyncRun, markTableSync } from "./sync-progress";
 
 /**
@@ -984,6 +984,8 @@ export function startSyncEngine() {
     if (state === "offline") sleep();
     else if (recovered) {
       wake();
+      // Recheck the notification scope after an offline or interrupted join.
+      if (hasStaffSession()) installSyncWake();
       // A terminal that was offline while an administrator changed a rule
       // must not wait for a live event it already missed: reconnecting
       // re-reads the central configuration straight away.
@@ -1017,14 +1019,29 @@ export function startSyncEngine() {
         queueLiveChange({reason:`database-trigger:${table}`,table,storeId:activeBranchId()});
     },
     () => { if (desktopBridge) wake(); announceSettingsChange("realtime:subscribed"); },
-    async () => {
+    async (branch, terminal) => {
       const token = centralAuthAccessToken();
       if (!token || !hasStaffSession()) return false;
+      const client = externalClientSnapshot();
+      const current = () => token === centralAuthAccessToken() && hasStaffSession() &&
+        branch === activeBranchId() && terminal === (branchTerminalConfig()?.tokenId ?? null) &&
+        client === externalClientSnapshot();
+      // Read once per join, with the same verified token used by Realtime.
+      // Scoped row subscriptions and polling keep working if this read fails.
+      const { data, error } = await client.rpc("current_app_user").select("role,store_id,is_active,email")
+        .abortSignal(AbortSignal.timeout(6000)).setHeader("Authorization", `Bearer ${token}`);
+      if (!current() || error || data?.length !== 1) return false;
+      const access = syncWakeAccess(data[0], branch, terminal, branchTerminalConfig()?.locationId ?? null);
+      if (!access) return false;
       await supabaseExternal.realtime.setAuth(token);
-      return token === centralAuthAccessToken() && hasStaffSession();
+      return current() && access;
     },
   );
-  const installSyncWake = () => { void syncWakeChannels?.replace(activeBranchId(),readTerminalConfig()?.tokenId ?? null,liveHasStaffSession); };
+  let wakeBranch = activeBranchId();
+  const installSyncWake = () => {
+    wakeBranch = activeBranchId();
+    void syncWakeChannels.replace(wakeBranch, branchTerminalConfig()?.tokenId ?? null, liveHasStaffSession);
+  };
   const offTerminalWake = subscribeTerminalConfig(installSyncWake);
   installSyncWake();
   const liveChannels = createSerialChannelReplacer<ReturnType<typeof supabaseExternal.channel>>({
@@ -1107,6 +1124,11 @@ export function startSyncEngine() {
     });
   };
   installLiveChannel(liveHasStaffSession);
+  const offBranchWake = subscribeActiveBranch(() => {
+    if (activeBranchId() === wakeBranch) return;
+    installSyncWake();
+    if (liveHasStaffSession && !desktopBridge) installLiveChannel(true);
+  });
   const offVerifiedAuth = subscribeCentralAuthSession(() => {
     // INITIAL_SESSION only restores a cache; it must never open protected
     // Realtime channels before AuthProvider proves that session server-side.
@@ -1129,6 +1151,7 @@ export function startSyncEngine() {
     if (liveTimer) window.clearTimeout(liveTimer);
     pendingLiveChanges.clear();
     offVerifiedAuth();
+    offBranchWake();
     offTerminalWake();
     void syncWakeChannels?.stop();
     void liveChannels.stop();
