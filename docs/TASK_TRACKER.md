@@ -1,3 +1,25 @@
+## 19 December 2026 — Prepare Windows and Android with Production web
+
+- [x] #623 merged at 1daba4443. All nine checks passed. Hosted Beta
+  showed the central connection, no desktop counters and a single
+  zero-stock test product. Both isolated packaged profiles passed.
+  Final conflicting amounts still require an administrator in Shifts.
+- [x] Add and test an explicit Windows and Android option for a stable
+  tag. Skip iOS build, download, publication and attachment in this mode.
+  Keep both package checks and web and SQL readiness mandatory.
+  Local tests passed 32 Vitest and 32 Node cases. The GitHub Actions
+  expression evaluator verified 4,096 combinations of tag, platform,
+  cancellation, readiness, event and build status.
+- [ ] Provide the version-matched existing-database Windows update
+  separately. Test older managed schemas and repeat application in
+  disposable databases first. Never infer a database version from
+  the application patch number or downgrade a newer schema.
+- [ ] Review the exact Beta to main promotion with the owner. Check web,
+  versioned SQL bundles, matching installers and public update feeds.
+  No hosted migration, enrolment, changes to Membership, stock opening,
+  iOS publication or changes to installed tills. Preserve the last
+  published pair for recovery.
+
 ## 19 December 2026 — Windows synchronization and recovery (#623)
 
 The owner requested isolated tests and deferred the backup service. Keep
