@@ -7,7 +7,7 @@ const {createHistoryPolicyRun}=require('../sync/history-read-scope.cjs');
 const { assertLegacyApply } = require("../sync/grouped-settings-handoff.cjs");
 const SHIFT_GRAPH_TABLES = new Set(["shifts", "shift_cash_counts", "shift_reconciliations",
   "shift_close_events", "shift_notifications", "shift_variance_alerts"]);
-async function applySnapshot(cloud, transaction, table, rows, reader, branchId) {
+async function applySnapshot(cloud, transaction, table, rows, reader, branchId, selectMissing) {
   if (table.cloudTable === "pos_store_settings") await assertLegacyApply(transaction, branchId);
   const changes = rows.map(row => ({entity_id:keyFor(table,row),row_data:row,tombstone:false}));
   if (!changes.length) return {applied:0,alreadyMatching:0};
@@ -15,7 +15,11 @@ async function applySnapshot(cloud, transaction, table, rows, reader, branchId) 
   if (protectedGraph && !reader) throw Object.assign(new Error("The local closing-change guard is required before a snapshot can advance."), {code:"ELOCAL_PENDING_UNVERIFIED",table:table.cloudTable});
   const pending = new Set([...(reader ? await reader.unacknowledged(table, changes.map(change=>change.entity_id), transaction, {branchId,changes}) : [])].map(canonicalEntityKey));
   if (protectedGraph && pending.size) throw Object.assign(new Error("The closing snapshot is waiting for pending local uploads; its page remains pending."), {code:"ELOCAL_UPLOAD_PENDING",table:table.cloudTable});
-  const safe = changes.filter(change => !pending.has(canonicalEntityKey(change.entity_id)));
+  if (selectMissing && pending.size)
+    throw Object.assign(new Error("Waiting for outstanding local uploads before continuing recovery."),{code:"ELOCAL_UPLOAD_PENDING",table:table.cloudTable});
+  const safe = selectMissing
+    ? (await selectMissing(transaction,table,rows)).map(row=>({entity_id:keyFor(table,row),row_data:row,tombstone:false}))
+    : changes.filter(change => !pending.has(canonicalEntityKey(change.entity_id)));
   const result = safe.length ? await cloud.applyLocalBatch(transaction,table,{rows:safe,tombstones:[],...(protectedGraph?{branchId}:{})}) : {applied:0,alreadyMatching:0};
   if (protectedGraph && (!result || result.deferred || result.conflicts || result.applied+result.alreadyMatching!==safe.length))
     throw Object.assign(new Error(result?.outcomes?.find(item=>["deferred","conflict"].includes(item.status))?.reason ?? "The closing snapshot was not confirmed locally; its page remains pending."),
@@ -56,6 +60,9 @@ async function refreshTable({registry,cloud,connectionManager,branchId,historyDa
     diagnosticPhase="download";
     reportActivity(onActivity,{phase:"downloading",table:table.cloudTable,processedRows:completed});
     const page=await snapshotPage({cloud,connectionManager,table,branchId,historyDays,cursor,size,rowFilter,recovery,historyPolicyRun});const batch=page.batch;size=page.nextLimit;
+    if(progress?.selectMissing)size=Math.min(size,100);
+    if(progress?.selectMissing && (!Array.isArray(batch.rows)||batch.cursor!=null&&!batch.rows.length))
+      throw Object.assign(new Error("The recovery snapshot page was incomplete."),{code:"ESYNC_GAP_INCOMPLETE",table:table.cloudTable});
     diagnosticPhase="local_apply";
     reportActivity(onActivity,{phase:"applying",table:table.cloudTable,processedRows:completed});
     const rows=batch.rows??[];
@@ -66,7 +73,7 @@ async function refreshTable({registry,cloud,connectionManager,branchId,historyDa
       recovery?.beforePage(prepared,selected,table);
       const graphCount=await applyShiftGraphs({transaction,connectionManager,registry,reader,branchId,prepared,recovery});
       const result=page.historyPrepared?{applied:await page.historyPrepared.apply(transaction),alreadyMatching:0}:
-        await applySnapshot(cloud,transaction,table,selected.filter(row=>!prepared.covers({table_name:table.cloudTable,entity_id:keyFor(table,row),row_data:row})),reader,branchId);
+        await applySnapshot(cloud,transaction,table,selected.filter(row=>!prepared.covers({table_name:table.cloudTable,entity_id:keyFor(table,row),row_data:row})),reader,branchId,progress?.selectMissing);
       const nextCursor=batch.cursor??null;
       if(progress&&nextCursor!==null&&nextCursor===cursor)throw Object.assign(new Error("History download cursor did not advance."),{code:"EHISTORY_PROGRESS"});
       const nextCompleted=completed+result.applied+graphCount;
@@ -75,7 +82,7 @@ async function refreshTable({registry,cloud,connectionManager,branchId,historyDa
       await transaction.commit();completed=nextCompleted;cursor=nextCursor;
       recovery?.committed(transaction);
       reportActivity(onActivity,{phase:"applying",table:table.cloudTable,processedRows:completed});
-      await progress?.committed?.();
+      await progress?.committed?.({completed});
     }catch(error){await Promise.resolve(transaction.rollback()).catch(()=>undefined);throw error;}
     rows.length=0;
   }while(cursor);}catch(error){throw tagBootstrapDiagnostic(error,{table:table.cloudTable,phase:diagnosticPhase,origin:diagnosticOrigin});}

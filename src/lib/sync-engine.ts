@@ -5,8 +5,8 @@ import { hasRequiredPlatformConfig } from "./platform-config-ready";
 import { sessionEpoch, isCurrentEpoch } from "./session-epoch";
 import { hasSignedInIdentity, subscribeCentralAuthSession, centralAuthAccessToken } from "./session-presence";
 import { createSerialChannelReplacer } from "./realtime-channel-replacer";
-import { createSyncWakeChannels } from "./sync-wake-channels";
-import { readTerminalConfig, subscribeTerminalConfig } from "@/core/activation/terminal-tokens";
+import { createSyncWakeChannels, syncWakeAccess } from "./sync-wake-channels";
+import { subscribeTerminalConfig } from "@/core/activation/terminal-tokens";
 
 import { needsIdleCatchup } from "./live-query-tables";
 import { tableSyncAllowed } from "./sync-policy";
@@ -26,7 +26,7 @@ import {
   syncState,
 } from "./sync-status";
 import { recordSync } from "./sync-audit";
-import { activeBranchId } from "./active-branch";
+import { activeBranchId, branchTerminalConfig, subscribeActiveBranch } from "./active-branch";
 import { beginSyncRun, endSyncRun, markTableSync } from "./sync-progress";
 
 /**
@@ -135,7 +135,7 @@ const KEY_MISSING =
   "Your work is saved on this device and will upload automatically.";
 
 /** Relay the operation and report the outcome in plain language. */
-async function viaRelay(context: string, op: SyncOp): Promise<{ ok: boolean; error?: string }> {
+async function viaRelay(context: string, op: SyncOp): Promise<{ ok: boolean; error?: string; code?: string }> {
   const relayed = await relayOp(op);
   // The server relay cannot write without its key. Anyone signed in with a real
   // staff account still can, using their own session, so try that before giving
@@ -248,12 +248,13 @@ export async function runOpLive(context: string, op: SyncOp): Promise<void> {
   // Shift rows intentionally expose only a safe SELECT projection, while a
   // generic PostgREST upsert requires SELECT. Sign-in history is also hidden
   // from cashiers, while recording their own sign-in must still succeed.
-  // Day-end summaries
-  // also need to work for PIN sessions that have no Supabase Auth token. Both
-  // already have a branch-scoped server relay, so avoid a guaranteed 403/401
-  // direct attempt before using it.
+  // PostgREST also checks SELECT on proposed product rows for ON CONFLICT.
+  // A new ID cannot be in the existing catalogue yet. Use the same authorized
+  // server write for live saves and outbox retries, preserving the original ID.
+  const catalogueSave = op.table === "products" && (op.kind === "insert" || op.kind === "upsert");
   if (
     ((op.kind === "rpc" && op.fn === "pos_sale_commit" && (op.args._clearance || op.args._clearance_choices)) || op.table === "stores" ||
+      catalogueSave ||
       op.table === "shifts" ||
       op.table === "shift_sessions" ||
       op.table === "shift_notifications" ||
@@ -266,7 +267,7 @@ export async function runOpLive(context: string, op: SyncOp): Promise<void> {
       await broadcastSettingsChange(op.table);
       return;
     }
-    throw new Error(relayed.error ?? "The server could not save this change");
+    throw Object.assign(new Error(relayed.error ?? "The server could not save this change"), { code: relayed.code });
   }
 
   let res = await execute(op);
@@ -983,6 +984,8 @@ export function startSyncEngine() {
     if (state === "offline") sleep();
     else if (recovered) {
       wake();
+      // Recheck the notification scope after an offline or interrupted join.
+      if (hasStaffSession()) installSyncWake();
       // A terminal that was offline while an administrator changed a rule
       // must not wait for a live event it already missed: reconnecting
       // re-reads the central configuration straight away.
@@ -1007,20 +1010,38 @@ export function startSyncEngine() {
   let liveHasStaffSession = hasStaffSession();
   const syncWakeChannels = createSyncWakeChannels(supabaseExternal,
     table => {
-      // Online screens need database-originated settings hints too, including
-      // changes made outside this browser. Private channels carry table names only.
-      if (desktopBridge || (LIVE_SETTINGS_TABLES as readonly string[]).includes(table))
+      // Private hints contain a table name only. Online readers without a row
+      // subscription still need to refresh after other clients commit. Keep
+      // the existing targeted row path for large catalogues and transactions.
+      const hasRowListener = (ORGANIZATION_LIVE_TABLES as readonly string[]).includes(table) ||
+        BRANCH_LIVE_TABLES.some(source => source.table === table);
+      if (desktopBridge || !hasRowListener || (LIVE_SETTINGS_TABLES as readonly string[]).includes(table))
         queueLiveChange({reason:`database-trigger:${table}`,table,storeId:activeBranchId()});
     },
     () => { if (desktopBridge) wake(); announceSettingsChange("realtime:subscribed"); },
-    async () => {
+    async (branch, terminal) => {
       const token = centralAuthAccessToken();
       if (!token || !hasStaffSession()) return false;
+      const client = externalClientSnapshot();
+      const current = () => token === centralAuthAccessToken() && hasStaffSession() &&
+        branch === activeBranchId() && terminal === (branchTerminalConfig()?.tokenId ?? null) &&
+        client === externalClientSnapshot();
+      // Read once per join, with the same verified token used by Realtime.
+      // Scoped row subscriptions and polling keep working if this read fails.
+      const { data, error } = await client.rpc("current_app_user").select("role,store_id,is_active,email")
+        .abortSignal(AbortSignal.timeout(6000)).setHeader("Authorization", `Bearer ${token}`);
+      if (!current() || error || data?.length !== 1) return false;
+      const access = syncWakeAccess(data[0], branch, terminal, branchTerminalConfig()?.locationId ?? null);
+      if (!access) return false;
       await supabaseExternal.realtime.setAuth(token);
-      return token === centralAuthAccessToken() && hasStaffSession();
+      return current() && access;
     },
   );
-  const installSyncWake = () => { void syncWakeChannels?.replace(activeBranchId(),readTerminalConfig()?.tokenId ?? null,liveHasStaffSession); };
+  let wakeBranch = activeBranchId();
+  const installSyncWake = () => {
+    wakeBranch = activeBranchId();
+    void syncWakeChannels.replace(wakeBranch, branchTerminalConfig()?.tokenId ?? null, liveHasStaffSession);
+  };
   const offTerminalWake = subscribeTerminalConfig(installSyncWake);
   installSyncWake();
   const liveChannels = createSerialChannelReplacer<ReturnType<typeof supabaseExternal.channel>>({
@@ -1103,6 +1124,11 @@ export function startSyncEngine() {
     });
   };
   installLiveChannel(liveHasStaffSession);
+  const offBranchWake = subscribeActiveBranch(() => {
+    if (activeBranchId() === wakeBranch) return;
+    installSyncWake();
+    if (liveHasStaffSession && !desktopBridge) installLiveChannel(true);
+  });
   const offVerifiedAuth = subscribeCentralAuthSession(() => {
     // INITIAL_SESSION only restores a cache; it must never open protected
     // Realtime channels before AuthProvider proves that session server-side.
@@ -1125,6 +1151,7 @@ export function startSyncEngine() {
     if (liveTimer) window.clearTimeout(liveTimer);
     pendingLiveChanges.clear();
     offVerifiedAuth();
+    offBranchWake();
     offTerminalWake();
     void syncWakeChannels?.stop();
     void liveChannels.stop();

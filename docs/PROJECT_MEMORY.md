@@ -1,3 +1,82 @@
+## 19 December 2026 — Windows database diagnostics
+
+During #627 review, sync progress could discard a valid database health
+and schema inspection. Bind these results to the connection independently
+of sync notifications. Clear them on disconnect and profile change.
+Retain the existing sync engine, queues and installer safety checks.
+
+## 19 December 2026 — Production web, Windows and Android
+
+The owner selected web, Windows and Android for the next Production
+release. Keep the existing administrator correction in Shifts for
+conflicting final closings. Leave iOS builds, updates and files alone.
+Membership work, stock opening and automated backups remain deferred.
+Use the verified web-first gate and one matching Windows and Android
+pair. Preserve the current three-platform option for other releases.
+
+## 19 December 2026 — Local Windows synchronization and review
+
+Windows recovery follows the approved two-way sync plan on the existing
+native workers. The owner deferred backup work. Use branch-scoped journal
+dates for pending work and actual active tables for transfers. Keep unknown
+counts distinct from zero. Stop age-based deletion of retained SQL data,
+including queued cleanup jobs from older builds. This does not recover
+previously removed history or disable SQL Server Change Tracking cleanup.
+
+Keep delivery evidence separate from Change Tracking progress. A quiet
+poll can check all eligible mirrors in one SQL round trip. Never reuse
+that result across runs or advance a cursor from it. When tracking expires,
+preserve outstanding uploads and existing rows. Recheck the current scope,
+history bounds and actual signatures before advancing recovery. Keep the
+protected shift, financial and history workflows. An operator's choice of
+a PC closing is not permission to replace a competing closed central shift.
+
+## 19 December 2026 — Catch-all notice on refresh
+
+The observed reference was UI-LAYOUT, a browser ResizeObserver notification
+when the responsive table resized during observation. Perform the first fit
+immediately and schedule subsequent writes once per frame. Do not convert
+native deferred-layout notices into failed POS actions. Actual exceptions,
+rejected promises and untrusted events still use normal error handling.
+
+On Beta a browser event or rejected promise can reach the catch-all just
+after the active shift banner. Keep the browser reference separate from
+product save results. Do not put exception text or session details in UI
+diagnostics. A generic notification alone cannot identify a failing write.
+
+## 19 December 2026 — Private sync notification scope
+
+Opening a branch in the browser does not grant its private notification
+channel. Read the active profile for the verified token when joining. Keep
+the authorized global topic, branch-scoped row listeners and normal polling
+for supervisors without an assigned shop. Never grant a supervisor the
+admin subscription rule or use a cached web activation as a machine claim.
+The database remains authoritative. Private hints carry no business rows.
+
+## 19 December 2026 — Product writes and catalogue visibility
+
+The product SELECT policy uses existing authorized catalogue IDs. A
+PostgREST upsert can fail on a brand-new ID before the POS server succeeds.
+Use the permission-checked server first for eligible product saves, including
+replay. Require the matching operation result. Preserve branch ownership,
+existing IDs and the local Windows transaction path. Never relax row security
+or enter a second copy because the first request returned 42501.
+
+## 19 December 2026 — Web and installed status menus
+
+On the website, show only the live central connection in the database menu.
+An unavailable or unverified check must not say Connected. The app shell
+determines this behavior, independent of viewport width. Windows and native
+mobile keep the full status view. This changes presentation only.
+
+## 19 December 2026 — Separate the shared POS design from Windows recovery
+
+The owner wants completed design work reviewed and integrated on Beta before
+the remaining Windows sync work. Respect custom Appearance settings and
+derive metrics and health from the selected store and configured services.
+Keep preview fixtures local. A successful hosted web check does not certify
+Windows synchronization, mobile packages or a Production release.
+
 ## 19 December 2026 — Historical count wording in #611
 
 Both live Beta quantity reviews were resolved. The receipt-time text on

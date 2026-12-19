@@ -1,4 +1,3 @@
-import { formatTime as systemTime } from "@/lib/time-zone";
 /**
  * The one status indicator for the whole app (web, desktop till and Android).
  *
@@ -7,14 +6,20 @@ import { formatTime as systemTime } from "@/lib/time-zone";
  */
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Cloud, CloudAlert, CloudOff, RefreshCw } from "lucide-react";
+import { Cloud, CloudAlert, CloudOff, RefreshCw, Settings2 } from "lucide-react";
+import { StatusValue } from "./StatusValue";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { useSystemStatus, type StatusTone } from "@/lib/system-status";
+import { subject } from "@/lib/sync-subject";
+import { sameBranchId } from "@/lib/branch-id";
+import { useSystemStatus, type StatusTone, type SystemStatus } from "@/lib/system-status";
 import { heartbeat } from "@/core/activation/connection-health";
+import type { ServiceCheck } from "@/lib/system-health";
 
-const TONE_TEXT: Record<StatusTone, string> = {
+import { databaseMenuState, type MenuTone } from "./use-system-integration";
+const TONE_TEXT: Record<MenuTone, string> = {
+  warning: "text-warning",
   connecting: "text-muted-foreground",
   ok: "text-success",
   busy: "text-accent",
@@ -22,7 +27,8 @@ const TONE_TEXT: Record<StatusTone, string> = {
   error: "text-destructive",
 };
 
-const TONE_CHIP: Record<StatusTone, string> = {
+const TONE_CHIP: Record<MenuTone, string> = {
+  warning: "border-warning/40 bg-warning/10 text-warning",
   connecting: "border-border bg-surface-2 text-muted-foreground",
   ok: "border-success/40 bg-success/10 text-success",
   busy: "border-accent/40 bg-accent/10 text-accent",
@@ -31,7 +37,7 @@ const TONE_CHIP: Record<StatusTone, string> = {
 };
 
 /** The cloud icon in the state the tone describes. */
-export function CloudStateIcon({ tone, className }: { tone: StatusTone; className?: string }) {
+export function CloudStateIcon({ tone, className }: { tone: MenuTone; className?: string }) {
   const Icon = tone === "offline" ? CloudOff : tone === "error" ? CloudAlert : Cloud;
   return (
     <Icon
@@ -41,7 +47,6 @@ export function CloudStateIcon({ tone, className }: { tone: StatusTone; classNam
   );
 }
 
-const time = (value: string | null) => (value ? systemTime(value) : "—");
 
 /** Start-up / full-screen version: just the cloud, nothing else. */
 export function ConnectingCloud({ className }: { className?: string }) {
@@ -57,135 +62,93 @@ export function ConnectingCloud({ className }: { className?: string }) {
   );
 }
 
-/** The persistent badge plus its details panel. */
-export function SystemStatusBadge({
-  className,
-  showLabel = true,
-}: {
-  className?: string;
-  showLabel?: boolean;
+type MenuProps = {
+  canConfigure: boolean;
+  branchId: string;
+  browserPending: number | null;
+  databaseCheck?: ServiceCheck;
+  refresh: () => void;
+};
+
+function statusRow(label: string, value: string, tone?: MenuTone) {
+  const text = <span className={cn("ml-auto min-w-0 break-words text-right text-xs font-medium", tone ? TONE_TEXT[tone] : "text-muted-foreground")}>{value}</span>;
+  return (
+    <div className="flex min-h-8 items-center gap-2 px-2 py-1 text-xs">
+      <span className="shrink-0">{label}</span>{text}
+    </div>
+  );
+}
+
+export function DatabaseDetails({ status, canConfigure, branchId, browserPending, databaseCheck, refresh, close }: MenuProps & {
+  status: SystemStatus;
+  close: () => void;
 }) {
+  const [busy, setBusy] = useState(false);
+  const { web, local, pending, cloud, cloudTone, state, tone, issue } = databaseMenuState(status, browserPending, databaseCheck);
+  if (web) return (
+    <div className="p-1.5" aria-live="polite">
+      <StatusValue label="Central database" value={cloud} color={TONE_TEXT[cloudTone]} at={databaseCheck?.at} />
+    </div>
+  );
+  const work = status.activeWork;
+  const subjects = canConfigure && work && sameBranchId(branchId, work.branchId) ? work.tables.map(subject).join(", ") : "";
+  const sql = !status.local.connected ? "Unavailable" : !status.local.ready ? "Preparing" : status.local.inUse ? "Ready" : "Standby";
+  const errors = [
+    status.failed ? `${status.failed} failed` : "",
+    status.conflicts ? `${status.conflicts} conflicts` : "",
+  ].filter(Boolean).join(" · ");
+  return <>
+    <div className="flex items-center gap-1 border-b py-1 pl-3 pr-1.5">
+      <CloudStateIcon tone={tone} />
+      <h2 className="mr-auto text-sm font-semibold">Database &amp; sync</h2>
+      <Button size="icon" variant="ghost" className="size-8" disabled={busy}
+        aria-label="Re-check connection" title="Re-check connection" onClick={() => {
+          setBusy(true);
+          refresh();
+          void heartbeat().catch(() => undefined).finally(() => setBusy(false));
+        }}>
+        <RefreshCw className={cn("size-4", busy && "animate-spin")} />
+      </Button>
+      {canConfigure && <Button asChild size="icon" variant="ghost" className="size-8">
+        <Link to="/settings/database" aria-label="Database settings" title="Database settings" onClick={close}>
+          <Settings2 className="size-4" />
+        </Link>
+      </Button>}
+    </div>
+    <div className="p-1.5" aria-live="polite">
+      <StatusValue label="Central database" value={cloud} color={TONE_TEXT[cloudTone]} at={status.checkedAt} />
+      {local && <StatusValue label="Local SQL Server" value={sql} at={status.local.lastCheckedAt}
+        color={TONE_TEXT[!status.local.connected ? "error" : status.local.ready ? "ok" : "connecting"]} />}
+      {statusRow("Saving to", status.databaseMode)}
+      {statusRow("Pending", pending?.toLocaleString() ?? "Unconfirmed", pending === 0 ? "ok" : "warning")}
+      {local && browserPending !== 0 && statusRow("Browser queue", browserPending?.toLocaleString() ?? "Unconfirmed", "warning")}
+      <StatusValue label="Sync" value={state} color={TONE_TEXT[tone]} at={status.lastSyncAt} timeLabel="Last sync" empty="No sync yet" />
+      {subjects && work && statusRow(`${work.count.toLocaleString()} syncing`, subjects, "busy")}
+    </div>
+    {issue && <div className="flex items-center justify-between gap-2 border-t bg-destructive/5 px-3 py-1.5 text-xs text-destructive">
+      <span>{errors || "Database errors"}</span>
+      {canConfigure && <Button asChild size="sm" variant="outline" className="h-8 rounded-lg border-destructive/30 text-xs text-destructive">
+        <Link to="/settings/database" onClick={close}>Check</Link>
+      </Button>}
+    </div>}
+  </>;
+}
+
+export function SystemStatusBadge({ className, ...props }: MenuProps & { className?: string }) {
   const status = useSystemStatus();
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  const refresh = () => {
-    setBusy(true);
-    void heartbeat().finally(() => setBusy(false));
-  };
-
+  const { web, cloud, tone, pending } = databaseMenuState(status, props.browserPending, props.databaseCheck);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Connection: ${status.label}`}
-          title={status.detail}
-          className={cn(
-            "flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs",
-            TONE_CHIP[status.tone],
-            className,
-          )}
-        >
-          <CloudStateIcon tone={status.tone} className="size-3.5" />
-          {showLabel && <span className="whitespace-nowrap">{status.label}</span>}
-          {!showLabel && status.pending > 0 && (
-            <span className="text-[10px] font-semibold">{status.pending}</span>
-          )}
+        <button type="button" aria-label={`Connection: ${web ? cloud : status.label}`} title={web ? "Central database" : "Database & sync"}
+          className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs", TONE_CHIP[tone], className)}>
+          <CloudStateIcon tone={tone} className="size-3.5" />
+          {pending != null && pending > 0 && <span className="text-xs font-semibold">{pending}</span>}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(22rem,calc(100vw-1rem))] space-y-4 rounded-xl">
-        <div className="flex flex-wrap items-center gap-2">
-          <CloudStateIcon tone={status.tone} />
-          <p className="text-sm font-semibold">
-            Database & synchronization
-          </p>
-          <span className="ml-auto text-[11px] text-muted-foreground">{status.label}</span>
-        </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">{status.detail}</p>
-        <div className="rounded-lg border border-primary/15 bg-primary/5 px-3 py-2">
-          <p className="text-[11px] text-muted-foreground">Saving transactions to</p>
-          <p className="mt-1 text-sm font-semibold text-primary">{status.databaseMode}</p>
-        </div>
-
-        <dl className="space-y-1.5 text-[11px]">
-          {
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Online Supabase</dt>
-              <dd
-                className={cn(
-                  "font-medium",
-                  status.connectivity === "online" ? "text-success" : status.connectivity === "connecting" ? "text-muted-foreground" : "text-destructive",
-                )}
-              >
-                {!status.cloudConfigured ? "Not configured" : status.credentialsInvalid ? "Check credentials" : status.connectivity === "online" ? "Connected" : status.connectivity === "connecting" ? "Checking…" : "Unavailable"}
-              </dd>
-            </div>
-          }
-          <div className="flex justify-between gap-3">
-            <dt className="text-muted-foreground">Connection checked</dt>
-            <dd className="font-medium">{time(status.checkedAt)}</dd>
-          </div>
-          {status.local.connected && (
-            <>
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Local SQL Server</dt>
-                <dd className={cn("font-medium", status.local.ready ? "text-success" : "text-muted-foreground")}>
-                  {status.local.ready ? "Ready" : "Preparing"}{!status.local.inUse ? " · not in use" : ""}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Local database</dt>
-                <dd className="max-w-48 break-all text-right font-medium">
-                  {status.local.database ?? "SQL Server"}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">SQL health checked</dt>
-                <dd className="font-medium">{time(status.local.lastCheckedAt)}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Sync queue</dt>
-                <dd
-                  className={cn("font-medium", status.failed ? "text-destructive" : "text-success")}
-                >
-                  {status.pending} waiting · {status.failed} errors
-                </dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Synchronization</dt>
-                <dd className="font-medium">
-                  {status.syncing ? (status.syncPhase === "pulling" ? "Receiving updates" : "Sending updates") : status.lastError || status.failed ? "Needs attention" : status.pending ? "Waiting to send" : status.lastSyncAt ? "Up to date" : "Waiting for first sync"}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Last cloud synchronization</dt>
-                <dd className="font-medium">{time(status.lastSyncAt)}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Conflicts</dt>
-                <dd className="font-medium">{status.conflicts}</dd>
-              </div>
-            </>
-          )}
-        </dl>
-
-        {status.lastError && (
-          <p className="rounded-md border border-destructive/40 bg-destructive/5 p-2 text-[11px] text-destructive">
-            {status.lastError}
-          </p>
-        )}
-
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" className="flex-1" disabled={busy} onClick={refresh}>
-            <RefreshCw className={cn("size-3.5", busy && "animate-spin")} /> Re-check
-          </Button>
-          <Button asChild size="sm" className="flex-1">
-            <Link to="/settings/database" onClick={() => setOpen(false)}>
-              Database settings
-            </Link>
-          </Button>
-        </div>
+      <PopoverContent align="end" className="max-h-[var(--radix-popover-content-available-height)] w-[min(18.5rem,calc(100vw-1rem))] overflow-y-auto rounded-xl p-0">
+        <DatabaseDetails {...props} status={status} close={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   );

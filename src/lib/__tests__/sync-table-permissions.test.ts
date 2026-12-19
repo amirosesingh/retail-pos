@@ -4,6 +4,9 @@ const mocks = vi.hoisted(() => ({
   staff: vi.fn(),
   relayAllowed: vi.fn(),
   relay: vi.fn(),
+  persist: vi.fn(),
+  ack: vi.fn(),
+  wake: vi.fn(),
   local: vi.fn(),
   from: vi.fn(),
   upsert: vi.fn(),
@@ -32,6 +35,12 @@ vi.mock("@/core/api/sync-relay", () => ({
   relayOp: mocks.relay,
 }));
 vi.mock("@/core/local-db/local-db", () => ({ localDb: mocks.local }));
+vi.mock("../browser-sync-outbox", async load => ({
+  ...await load<typeof import("../browser-sync-outbox")>(),
+  persistBrowserBatch: mocks.persist,
+  acknowledgeBrowserBatch: mocks.ack,
+  wakeBrowserOutbox: mocks.wake,
+}));
 vi.mock("../sync-outbox", () => ({ isOnline: () => true, isOnlineSyncEnabled: () => true }));
 vi.mock("../sync-status", () => ({
   syncState: () => ({}),
@@ -56,7 +65,7 @@ vi.mock("../session-expiry", async (loadOriginal) => ({
 
 import { pullDelta, runOpLive } from "../sync-engine";
 import { bumpSessionEpoch } from "../session-epoch";
-import { db } from "@/core/api/pos-db";
+import { commitOps, db } from "@/core/api/pos-db";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -65,6 +74,8 @@ beforeEach(() => {
   mocks.local.mockReturnValue(null);
   mocks.relayAllowed.mockReturnValue(true);
   mocks.relay.mockResolvedValue({ ok: true });
+  mocks.persist.mockResolvedValue("test-batch");
+  mocks.ack.mockResolvedValue(undefined);
   mocks.upsert.mockResolvedValue({ error: null });
   mocks.getUser.mockResolvedValue({ data: { user: { id: "staff-1" } }, error: null });
   mocks.getSession.mockResolvedValue({
@@ -98,6 +109,47 @@ describe("cashier sign-in recording without history read access", () => {
     await expect(runOpLive("Saving shift sign-in", op)).rejects.toThrow("Branch forbidden");
     expect(mocks.from).not.toHaveBeenCalled();
   });
+});
+
+describe("catalogue saves with an authorized server session", () => {
+  const row = { id: "new-product", name: "Test shoe", barcode: "001234", owner_store_id: "branch-1" };
+  it("keeps an unconfirmed batch for retry and acknowledges only a confirmed save", async () => {
+    mocks.staff.mockReturnValue(true);
+    const op = { kind: "upsert" as const, table: "products", rows: [row] };
+    mocks.relay.mockResolvedValueOnce({ ok: false, code: "SAVE_UNCONFIRMED", error: "No receipt" });
+    await expect(commitOps("Saving product", [op])).resolves.toBe("offline");
+    expect(mocks.ack).not.toHaveBeenCalled();
+    expect(mocks.wake).toHaveBeenCalledOnce();
+    await expect(commitOps("Saving product", [op])).resolves.toBe("cloud");
+    expect(mocks.ack).toHaveBeenCalledExactlyOnceWith("test-batch");
+    expect(mocks.relay.mock.calls).toEqual([[op], [op]]);
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+  it.each(["insert", "upsert"] as const)("routes a signed-in staff %s directly to the POS server", async kind => {
+    mocks.staff.mockReturnValue(true);
+    const op = { kind, table: "products", rows: [row] };
+    await runOpLive("Saving product", op);
+    expect(mocks.relay).toHaveBeenCalledExactlyOnceWith(op);
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+  it("keeps the product IDs and owner on a retry after an uncertain response", async () => {
+    mocks.staff.mockReturnValue(true);
+    const op = { kind: "upsert" as const, table: "products", rows: [row, { ...row, id: "new-2", barcode: "002345" }] };
+    mocks.relay.mockResolvedValueOnce({ ok: false, error: "Network timeout" });
+    await expect(runOpLive("Saving products", op)).rejects.toThrow("Network timeout");
+    await runOpLive("Saving products", op);
+    expect(mocks.relay.mock.calls).toEqual([[op], [op]]);
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+  it.each(["Permission denied", "Branch forbidden", "Sign in again", "Save unconfirmed"])(
+    "does not retry a refused product through direct access (%s)", async error => {
+      mocks.staff.mockReturnValue(true);
+      mocks.relay.mockResolvedValueOnce({ ok: false, error });
+      await expect(runOpLive("Saving product", { kind: "upsert", table: "products", rows: [row] })).rejects.toThrow(error);
+      expect(mocks.relay).toHaveBeenCalledTimes(1);
+      expect(mocks.from).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("protected background table access", () => {

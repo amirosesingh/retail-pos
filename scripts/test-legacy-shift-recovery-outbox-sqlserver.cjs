@@ -671,6 +671,80 @@ async function main() {
         assert.equal(String((await checkpoints.get(branchId, tableName, "push")).change_tracking_version), captured);
       }
     });
+    await test("mixed same-day review rolls back together, replays once and leaves the unselected shift unchanged",async()=>{
+      const pc = await runtimeSeed(), cloud = await runtimeSeed(), skipped = await runtimeSeed();
+      const open = toCloud(pc.localGraphText).map(part => ({ ...part, rows: part.table === "shifts" ?
+        [{ ...part.rows[0], status: "OPEN", state: "ACTIVE", closed_at: null }] : [] }));
+      const accepted = toCloud(cloud.localGraphText);
+      accepted[0].rows[0].note = "Existing central correction";
+      runtimeGraphs.set(pc.id,open); runtimeGraphs.set(cloud.id,accepted);
+      // Exercise the same privilege, sender and argument gates as the window.
+      // Only the sender and transport are test doubles here. Decisions reach
+      // the runtime service and the private LocalDB transaction below.
+      const session = require("../electron/admin-session.cjs");
+      const privilege = require("../electron/ipc-privilege.cjs");
+      const { WriteBarrier } = require("../electron/sync/write-barrier.cjs");
+      const { installLegacyShiftRecoveryIpc, CHANNELS } = require("../electron/sync/legacy-shift-recovery-ipc.cjs");
+      const handlers = new Map(), sender = {}, frame = {};
+      const ipcMain = { handle: (name, fn) => handlers.set(name,fn) };
+      let wakes = 0;
+      privilege.install(ipcMain, { writeBarrier: new WriteBarrier() });
+      installLegacyShiftRecoveryIpc({ ipcMain, service: runtimeService, session,
+        isPosSender: e => e.sender === sender && e.senderFrame === frame,
+        onAdoptCommitted: () => { wakes++; } });
+      const invoke = (name, value, senderFrame = frame) => handlers.get(name)({ sender, senderFrame }, value);
+      const signIn = () => {
+        session.grant("admin","fixture.admin",{},"pos",branchId);
+        session.bindVerifiedAuthor(authorId,"fixture.admin");
+      };
+      signIn();
+      const reported = await invoke(CHANNELS.list,{shiftIds:[pc.id,cloud.id]});
+      assert.equal(reported.ok,true);
+      assert.deepEqual(new Set(reported.items.map(item=>item.shiftId)),new Set([pc.id,cloud.id]));
+      const localPreview = await invoke(CHANNELS.preview,pc.id), cloudPreview = await invoke(CHANNELS.preview,cloud.id);
+      assert(localPreview.canApprove && cloudPreview.canAcceptCloud);
+      const selected = {reason:"Checked two original closing slips",decisions:[
+        {shiftId:pc.id,decisionId:crypto.randomUUID(),captureKey:localPreview.captureKey,choice:"pc"},
+        {shiftId:cloud.id,decisionId:crypto.randomUUID(),captureKey:cloudPreview.captureKey,choice:"cloud"},
+      ]};
+      const count = async ()=>(await pool.request().input("pc",pc.id).input("cloud",cloud.id).query(
+        "SELECT (SELECT COUNT(*) FROM dbo.pos_sync_shift_legacy_recoveries WHERE shift_id=@pc) queued,(SELECT COUNT(*) FROM dbo.pos_shift_recovery_adoptions WHERE shift_id=@cloud) adopted;")).recordset[0];
+      const before=await checkpointState(), calls=recoveryNetworkCalls;
+      const submit = () => invoke(CHANNELS.saveReviews,selected);
+      assert.equal((await invoke(CHANNELS.saveReviews,selected,{})).ok,false);
+      session.grant("supervisor","fixture.supervisor",{can_manage_sync_backup:true},"pos",branchId);
+      assert.equal((await submit()).ok,false);
+      session.clear();
+      assert.equal((await submit()).ok,false);
+      signIn();
+      // A second administrator corrected one of the selected closings after preview.
+      accepted[0].rows[0].note = "New central correction";
+      const changed = await submit();
+      assert.equal(changed.code,"ELEGACY_RECOVERY_REVIEW_CHANGED");
+      assert.equal(changed.reviewIndex,1);
+      assert.equal(wakes,0);
+      assert.deepEqual(await count(),{queued:0,adopted:0});
+      assert.equal(await graph(cloud.id),cloud.localGraphText);
+      const updated = await invoke(CHANNELS.preview,cloud.id);
+      assert(updated.canAcceptCloud && updated.captureKey !== cloudPreview.captureKey);
+      selected.decisions[1].captureKey = updated.captureKey;
+      selected.decisions[1].decisionId = crypto.randomUUID();
+      crashAfterAck=true;
+      await assert.rejects(runtimeService.saveReviews(selected),error=>error.code==="ELEGACY_RECOVERY_FIXTURE_CRASH" && error.reviewIndex===1);
+      assert.deepEqual(await count(),{queued:0,adopted:0});
+      assert.equal(await graph(cloud.id),cloud.localGraphText);
+      const saved=await submit();
+      assert.equal(saved.ok,true);
+      assert.equal(wakes,1);
+      assert.deepEqual(saved.results.map(row=>row.state),["PENDING","ADOPTED"]);
+      assert.deepEqual(await submit(),saved);
+      session.clear();
+      assert.deepEqual(await count(),{queued:1,adopted:1});
+      assert.equal(await graph(skipped.id),skipped.localGraphText);
+      assert.equal(await graph(pc.id),pc.localGraphText);
+      assert.equal(JSON.parse(await graph(cloud.id))[0].rows[0].note,"New central correction");
+      assert.deepEqual(await checkpointState(),before);assert.equal(recoveryNetworkCalls,calls);
+    });
     await test("a later unattributed deletion stays held instead of inheriting reviewed coverage",async()=>{
       const unknown=crypto.randomUUID();await pool.request().input('id',unknown).input('branch',branchId).query("INSERT dbo.shifts(id,store_id,status,state,row_version) VALUES(@id,@branch,'OPEN','ACTIVE',1);DELETE dbo.shifts WHERE id=@id;");
       const incoming=await runtimeCloud.shiftGraph({shiftId:gapReview.id}),before=await checkpointState();

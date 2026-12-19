@@ -31,7 +31,7 @@ describe("lifecycle coordinator failure diagnostics", () => {
   it("keeps the existing successful startup path and readiness result", async () => {
     const { f, coordinator, service } = fixture({ ok: true });
     expect(await f.ensure({ branchId: "fixture-branch" })).toMatchObject({ ok: true, branchId: "fixture-branch", historyPending: false });
-    expect(coordinator.runNow).toHaveBeenCalledTimes(1); expect(f.retain).toHaveBeenCalledTimes(1);
+    expect(coordinator.runNow).toHaveBeenCalledTimes(1); expect(f.retain).not.toHaveBeenCalled();
     expect(service.markReady).toHaveBeenCalledWith({ phase: "ready", branchId: "fixture-branch", historyDays: 90 });
   });
   it("preserves the actual final sync failure through startup without granting readiness", async () => {

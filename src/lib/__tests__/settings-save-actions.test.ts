@@ -50,6 +50,12 @@ describe("settings save actions", () => {
     const firstRun = read("src/platforms/web/components/pos/ConnectDatabaseScreen.tsx");
 
     expect(settings).toContain('<CloudConnectionPanel presentation="dialog" />');
+    expect(read("src/routes/settings.system.tsx")).not.toContain("CloudConnectionPanel");
+    const status = read("src/platforms/web/components/pos/settings/panels/SystemStatusPanel.tsx");
+    expect(status).toContain("Status dashboard");
+    expect(status).toContain("<UnpairTerminalCard />");
+    expect(status).toContain("Subdomains &amp; API configuration");
+    expect(status).toContain("Clear app cache & reload");
     expect(cloud).toContain('presentation = "panel"');
     expect(cloud).toContain("<DialogContent");
     expect(cloud).toContain("Configure connection");

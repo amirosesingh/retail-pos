@@ -11,8 +11,38 @@ import {
 import { discoverLocalSqlServers } from "../../../../electron/db/local-server-discovery.cjs";
 // @ts-expect-error CommonJS Electron module has no declaration file.
 import { databaseIdentifier } from "../../../../electron/db/migrations.cjs";
+// @ts-expect-error CommonJS Electron module has no declaration file.
+import { LocalDataLifecycle } from "../../../../electron/jobs/lifecycle.cjs";
 
 describe("local SQL Server wizard server step", () => {
+  it("keeps schema tools available during validation and only saves on the last step", () => {
+    const wizard = readFileSync("src/platforms/windows/components/LocalDatabaseWizard.tsx", "utf8");
+    const validate = wizard.slice(wizard.indexOf("{step === 5 && ("), wizard.indexOf("{step === 6 && ("));
+    expect(validate).toContain("exportMigrations()");
+    expect(validate).toContain("migrateDatabase(profile)");
+    expect(validate).toContain("validateDatabase(profile)");
+    expect(validate).not.toContain("saveAndConnect(");
+    const save = wizard.slice(wizard.indexOf("{step === 6 && ("));
+    expect(save).toContain("authorizeDatabaseChange()");
+    expect(save).toContain("saveAndConnect(profile)");
+    expect(save).not.toMatch(/retentionDays|history retention|migrateDatabase\(|validateDatabase\(/i);
+  });
+
+  it("retires a saved age cleanup without querying business tables or starting a new cleanup", async () => {
+    const job = { branch_id: "branch-A", job_type: "retention", progress: { days: 30 } };
+    const query = vi.fn();
+    const worker = Object.create(LocalDataLifecycle.prototype);
+    worker.syncCoordinator = { withExclusive: (run: () => Promise<unknown>) => run() };
+    worker.jobRepository = { active: async () => job };
+    worker.jobManager = { run: vi.fn((_type, work, saved) => work({ query, job: saved })) };
+    await expect(worker.resume("branch-B", 30)).resolves.toBeNull();
+    await expect(worker.retain("branch-A", 30)).resolves.toMatchObject({ skipped: true });
+    expect(worker.jobManager.run).not.toHaveBeenCalled();
+    await expect(worker.resume("branch-A", 30)).resolves.toEqual({ skipped: true, deleted: 0 });
+    expect(worker.jobManager.run).toHaveBeenCalledWith("retention", expect.any(Function), job, { branchId: "branch-A" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("never provisions Retail POS inside a SQL Server system database", () => {
     for (const name of ["master", "MODEL", " msdb ", "tempdb"]) {
       expect(() => databaseIdentifier(name)).toThrow(/system database/i);
@@ -186,7 +216,9 @@ describe("local SQL Server wizard server step", () => {
     expect(operations).toContain("businessBatches");
     expect(operations).toContain("failure.error_message");
     expect(operations).toContain("conflict.reason");
-    expect(operations.match(/await mirrorTerminalConfigToDesktop\(\)/g)).toHaveLength(4);
+    // Manual sync, both check modes through one handler, and targeted repair.
+    expect(operations.match(/await mirrorTerminalConfigToDesktop\(\)/g)).toHaveLength(3);
+    expect(operations).toContain("reconcile(deep ? { deep: true } : {})");
     expect(operations).toContain("hasDatabaseConnectivityError");
     expect(operations).toContain("Open Database Settings");
     expect(operations).toContain("OPEN_LOCAL_DATABASE_SETTINGS_EVENT");

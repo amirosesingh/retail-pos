@@ -2520,6 +2520,12 @@ async function commitOpsInternal(
     setCloudDirect(operational);
     return noteCommitTarget("cloud");
   } catch (cloud) {
+    if (pendingId && (cloud as { code?: string } | null)?.code === "SAVE_UNCONFIRMED" &&
+        ops.some(op => op.table === "products" && (op.kind === "upsert" || op.kind === "insert"))) {
+      // Keep the existing batch and IDs until the product result is confirmed.
+      wakeBrowserOutbox();
+      return noteCommitTarget("offline");
+    }
     if (!isConnectionError(cloud)) {
       if (pendingId) await acknowledgeBrowserBatch(pendingId).catch(() => undefined);
       throw cloud;

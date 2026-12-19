@@ -99,10 +99,12 @@ const CHANNEL_LEVELS = {
   "sync:legacy-recovery-preview": ADMIN,
   "sync:legacy-recovery-approve": ADMIN,
   "sync:legacy-recovery-accept-cloud": ADMIN,
+  "sync:legacy-recovery-save-reviews": ADMIN,
   "sync:held-sale-review-list": ADMIN,
   "sync:held-sale-review-preview": ADMIN,
   "sync:held-sale-review-resolve": ADMIN,
   "sync:recovery-evidence": ADMIN,
+  "sync:daily-progress": ADMIN,
   "receipts:find-exact": OPEN,
   "receipts:refund": OPEN,
   "receipts:refund-approval-status": OPEN, // Main checks current person, branch and original receipt
@@ -214,7 +216,7 @@ const CHANNEL_LEVELS = {
   "jobs:get-active": OPEN,
   "jobs:get-history": OPEN,
   "sync:get-status": OPEN,
-  "sync:get-failures": OPEN,
+  "sync:get-failures": ADMIN,
   "telemetry:presence": OPEN,
   "driver:list": OPEN,
   "pos:test": OPEN,
@@ -491,7 +493,7 @@ function allowed(channel, args = []) {
     // extend the POS idle session merely by calling this open channel.
     return true;
   }
-  if (["sync:legacy-recovery-list", "sync:legacy-recovery-preview", "sync:legacy-recovery-approve", "sync:legacy-recovery-accept-cloud"].includes(channel)) {
+  if (["sync:legacy-recovery-list", "sync:legacy-recovery-preview", "sync:legacy-recovery-approve", "sync:legacy-recovery-accept-cloud", "sync:legacy-recovery-save-reviews"].includes(channel)) {
     if (!adminSession.hasPosAuthority() || adminSession.identity()?.level !== "admin") return false;
     adminSession.touch(); return true;
   }
@@ -499,7 +501,7 @@ function allowed(channel, args = []) {
     // The fixed handler verifies the trusted frame before touching the session.
     return adminSession.hasPosAuthority() && adminSession.identity()?.level === "admin";
   }
-  if (channel === "sync:recovery-evidence")
+  if (channel === "sync:recovery-evidence" || channel === "sync:daily-progress" || channel === "sync:get-failures")
     return adminSession.hasPosAuthority() && (adminSession.hasLevel(ADMIN) || adminSession.hasPermission("can_manage_sync_backup"));
   if (channel === "business:management-report") {
     if (!adminSession.hasPosAuthority()) return false;
@@ -717,7 +719,7 @@ function localRecoveryAction(channel, args = []) {
     "database:test-server", "database:list-databases",
   ].includes(channel);
   if (channel.startsWith("sqladmin:")) return true;
-  if (channel.startsWith("sync:")) return !["sync:get-status", "sync:get-failures", "sync:recovery-evidence", "sync:pause"].includes(channel);
+  if (channel.startsWith("sync:")) return !["sync:get-status", "sync:get-failures", "sync:recovery-evidence", "sync:daily-progress", "sync:pause"].includes(channel);
   if (channel.startsWith("pos:")) return true;
   if (channel === "config:set") return ["localDatabaseProfile", "localDatabaseEnabled"].includes(String(args[0]).trim());
   return ["config:write", "config:reset"].includes(channel);

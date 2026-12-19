@@ -563,7 +563,7 @@ class PullWorker {
     return { ...batch, rows: batch.rows.filter(change => change.table_name !== grouped.TABLE),
       tombstones: batch.tombstones.filter(change => change.table_name !== grouped.TABLE) };
   }
-  async run({ branchId, batchSize = 500, skipMembership = false, onProgress = () => {}, extendedHandback = false }, enrollment = null) {
+  async run({ branchId, batchSize = 500, skipMembership = false, onProgress = () => {}, onWork, extendedHandback = false }, enrollment = null) {
     if (!branchId) throw new Error("A branch is required for synchronization.");
     // A single legacy settings/audit row can approach 2 MiB. Keep downloads at
     // the database's byte-safe minimum even when a caller asks for a larger
@@ -617,6 +617,8 @@ class PullWorker {
       if (!Number.isFinite(Number(batch.cursor)) || Number(batch.cursor) <= Number(checkpoint?.committed_cursor ?? 0))
         throw Object.assign(new Error("The cloud change cursor did not advance. Download stopped to avoid replaying the same page."), { code: "ESYNC_CURSOR" });
       const beforePage = merged;
+      const receiving=[...batch.rows,...batch.tombstones];
+      onWork?.("pull",[...new Set(receiving.map(row=>row.table_name))],receiving.length);
       const conflictsBeforePage = conflictCount;
       // Feed pages are ordered by change cursor, not by foreign-key dependency.
       // A store update can arrive before the page containing its new group.
@@ -661,7 +663,9 @@ class PullWorker {
         // Do not introduce a history→business lock order in mixed feed pages.
         merged+=await history.apply(transaction);
         await history.assert(transaction);
-        await this.checkpoints.save(branchId, "__feed__", "pull", { committed_cursor: batch.cursor }, transaction);
+        if (this.checkpoints.commitFeedPage)
+          await this.checkpoints.commitFeedPage(branchId,checkpoint?.committed_cursor,batch.cursor,transaction);
+        else await this.checkpoints.save(branchId, "__feed__", "pull", { committed_cursor: batch.cursor }, transaction);
         if (cashCoverage || applicable !== batch) this.cloud.assertRequestContext(groupedSource, false);
         await transaction.commit();
       } catch (error) {
@@ -692,6 +696,7 @@ class PullWorker {
         changes: appliedChanges.map(row => ({ table: row.table_name, entityId: row.row_data?.product_id && row.table_name === "product_barcodes" ? row.row_data.product_id : row.row_data?.id ?? (() => { try { return JSON.parse(row.entity_id).id ?? null; } catch { return null; } })() })) });
       checkpoint = { ...(checkpoint ?? {}), committed_cursor: batch.cursor };
       if (tables.length) onProgress({ direction: "pull", table: tables.join(", "), completed: merged - beforePage });
+      onWork?.(null);
       batch.rows.length = 0; batch.tombstones.length = 0;
       if (batch.count < page.limit && batch.continuation !== true) break;
     }

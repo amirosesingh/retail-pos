@@ -3,6 +3,10 @@
 import { sameBranchId } from "./branch-id";
 
 export type NativeSyncSnapshot = {
+  activeWork?: unknown;
+  pendingUnavailable?: boolean;
+  uploadPending?: boolean;
+  downloadPending?: boolean;
   pending?: unknown;
   failed?: unknown;
   conflicts?: unknown;
@@ -72,7 +76,7 @@ export function nativeSyncSummary(
     detail: disabled ? "Local SQL synchronization is disabled; saved local work has not been checked."
       : "Native synchronization status could not be read. Upload completion is not confirmed.", pending: null,
   };
-  const pending = count(snapshot.pending);
+  const pending = snapshot.pendingUnavailable ? null : count(snapshot.pending);
   const failed = count(snapshot.failed);
   const conflicts = count(snapshot.conflicts);
   const error = typeof snapshot.lastError === "string" ? snapshot.lastError.trim() : "";
@@ -98,7 +102,9 @@ export function nativeSyncSummary(
   if (snapshot.paused) return {
     state: "degraded", label: "Paused", pending, detail: "Native synchronization is paused; queued work is retained.",
   };
-  if (snapshot.running || ["pushing", "pulling"].includes(String(snapshot.phase))) return {
+  const moving = "activeWork" in snapshot ? snapshot.running && snapshot.activeWork
+    : snapshot.running || ["pushing", "pulling"].includes(String(snapshot.phase));
+  if (moving) return {
     state: "checking", label: snapshot.phase === "pulling" ? "Receiving updates" : snapshot.phase === "pushing" ? "Sending updates" : "Synchronizing",
     detail: "Native synchronization is running. Its final result is not yet confirmed.", pending,
   };
@@ -134,6 +140,10 @@ export function nativeSyncSummary(
       detail:[warning,saved?`${saved} missing history record${saved===1?' has':'s have'} been saved locally.`:'Checking retained history for missing records.',
         'Recovery continues from saved progress. This does not acknowledge retained local uploads.'].filter(Boolean).join(' ')};
   }
+  if(snapshot.uploadPending || snapshot.downloadPending) return {
+    state:"degraded", label:"Changes pending", pending,
+    detail:snapshot.downloadPending ? "Waiting for local changes before applying the next download." : "Some uploads still need confirmation.",
+  };
   if (pending === null || failed === null || conflicts === null) return {
     state: "checking", label: "Checking synchronization", pending,
     detail: "The native journal queue and error counts have not all been confirmed.",

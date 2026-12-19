@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { supabaseExternal } from "@/integrations/supabase/external-client";
 import { readTerminalConfig } from "@/core/activation/terminal-tokens";
@@ -13,11 +13,19 @@ import { isNative } from "@/platform-config/platform";
 type Check = { label: string; ok: boolean; warn?: boolean; detail: string };
 
 /** Checks sign-in and the network services used for central saves. */
-export function ConnectionCheck() {
+export function ConnectionCheck({ onErrors }: { onErrors?: (messages: string[]) => void } = {}) {
+  const [success,setSuccess] = useState(false);
+  useEffect(() => {
+    if (!success) return;
+    const timer = window.setTimeout(() => setSuccess(false), 3500);
+    return () => window.clearTimeout(timer);
+  }, [success]);
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [busy, setBusy] = useState(false);
 
   const run = async () => {
+    if (busy) return;
+    setSuccess(false);
     setBusy(true);
     const results: Check[] = [];
     try {
@@ -94,33 +102,30 @@ export function ConnectionCheck() {
     });
 
 
-      setChecks(results);
+
     } catch (error) {
       results.push({
         label: "Connection check",
         ok: false,
         detail: describeError(error, "Checking the connection"),
       });
-      setChecks(results);
+
     } finally {
+      const failures = results.filter(item => !item.ok);
+      onErrors?.(failures.map(item => item.label + " · " + item.detail));
+      setChecks(failures);
+      setSuccess(results.length > 0 && !failures.length);
       setBusy(false);
     }
   };
 
   return (
-    <div className="space-y-2 rounded-md border border-border px-3 py-2">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <p className="text-sm">Central connection check</p>
-          <p className="text-xs text-muted-foreground">
-            Checks sign-in and server connectivity. To confirm a saved sale, check its central acceptance evidence.
-          </p>
-        </div>
+    <div className="relative">
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void run()}>
           {busy ? "Checking…" : "Run connection check"}
         </Button>
-      </div>
-      {checks && (
+      {success && <p role="status" className="absolute right-0 top-full z-30 mt-2 w-56 rounded-xl border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg">All connection checks passed.</p>}
+      {!onErrors && checks?.length ? (
         <ul className="space-y-1 text-xs">
           {checks.map((c) => (
             <li
@@ -133,7 +138,7 @@ export function ConnectionCheck() {
             </li>
           ))}
         </ul>
-      )}
+      ) : null}
     </div>
   );
 }

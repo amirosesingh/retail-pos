@@ -29,6 +29,7 @@ import { sessionIdleSeconds, useAutoLock } from "@/lib/auto-lock";
 import { SidebarNav, useSidebarCollapsed } from "@/platforms/web/components/pos/SidebarNav";
 import {
   ConnectionStatusButton,
+  SystemIntegrationProvider,
   SystemAlertsButton,
 } from "@/platforms/web/components/pos/StatusCluster";
 
@@ -566,6 +567,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
 
   return (
     <TooltipProvider delayDuration={250} skipDelayDuration={100} disableHoverableContent>
+      <SystemIntegrationProvider>
       <div className="pos-scaled flex h-dvh min-h-dvh flex-col overflow-hidden bg-background text-foreground">
         <DbConnectionModal />
         <CloudSetupGate />
@@ -652,7 +654,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                 <span className="hidden sm:inline-flex">
                   <LiveClock compact />
                 </span>
-                <MobileStatusSheet />
+                {isMobile && <MobileStatusSheet />}
                 <ApprovalTokenButton compact />
                 {isMobile && <ActivityBell />}
                 <NativeUpdateSlot />
@@ -668,8 +670,8 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                 <span className="hidden xl:inline-flex">
                   <LiveClock />
                 </span>
-                <ConnectionStatusButton />
-                <SystemAlertsButton />
+                {!isMobile && <ConnectionStatusButton />}
+                {!isMobile && <SystemAlertsButton />}
                 <ApprovalTokenButton />
                 {!isMobile && <ActivityBell />}
                 <NativeUpdateSlot desktop />
@@ -745,6 +747,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
           </div>
         </ShiftGuard>
       </div>
+      </SystemIntegrationProvider>
     </TooltipProvider>
   );
 }

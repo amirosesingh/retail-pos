@@ -199,7 +199,11 @@ class LocalDataLifecycle {
     if(await this.cachedSnapshotReady(branchId,historyDays,job))this.databaseService.markReady({phase:"history_recovery",syncReady:false,branchId,historyDays});
   }
   async bootstrap(branchId,historyDays,existing=null,onActivity=()=>{}){return this.jobManager.run(this.bootstrapType(historyDays),context=>runBootstrap({registry:this.registry,reader:this.reader,cloud:this.cloud,connectionManager:this.connectionManager,checkpoints:this.checkpoints,branchId,historyDays,context,onActivity}),existing,{branchId});}
-  async retain(branchId,historyDays,existing=null){if(historyDays===7300)return{status:"completed",skipped:true};return this.jobManager.run("retention",context=>runRetention({connectionManager:this.connectionManager,days:historyDays,context}),existing,{branchId});}
+  // Only finish jobs left by older releases. Never schedule age-based cleanup.
+  async retain(branchId, _historyDays, existing = null) {
+    if (!existing) return { status: "completed", skipped: true };
+    return this.jobManager.run("retention", runRetention, existing, { branchId });
+  }
   async resume(branchId,historyDays,onActivity=()=>{}){const active=await this.jobRepository.active();if(!active||String(active.branch_id??"")!==String(branchId))return null;if(String(active.job_type).startsWith("bootstrap_"))return this.bootstrap(branchId,Number(String(active.job_type).slice(10))||historyDays,active,onActivity);if(active.job_type==="retention")return this.retain(branchId,historyDays,active);return null;}
   async recoverChangeTrackingGap(branchId,historyDays,tableName,onActivity=()=>{},assertSource){
     const table=this.registry.tables.find(candidate=>candidate.sqlServerTable===tableName);
@@ -212,9 +216,9 @@ class LocalDataLifecycle {
       await recovery.proveMissing(this.cloud);
       const proof=await recovery.finish();return {table:table.sqlServerTable,completed:refreshed.completed,...proof};
     }
-    // The failed push has already uploaded durable aggregate-journal work. Pull
-    // an authoritative branch-scoped snapshot before establishing a new SQL
-    // Change Tracking baseline; never advance the checkpoint first.
+    if(!MEMBERSHIP_TABLES.has(table.cloudTable))
+      return require("../sync/mirror-recovery.cjs").recoverMirror(this,branchId,historyDays,table,onActivity);
+    // Preserve the separate Membership path.
     const version=await this.connectionManager.pool.request().query("SELECT CHANGE_TRACKING_CURRENT_VERSION() current_version;");
     const currentVersion=Number(version.recordset?.[0]?.current_version??0);
     const baseline = { change_tracking_version: currentVersion };
@@ -304,8 +308,6 @@ class LocalDataLifecycle {
     }
     if(!synced.ok)throw this.syncFailure(synced,synced.error??"Final synchronization failed.");
     if(this.deferredHistoryPolicy&&this.historyPending(branchId))await this.historyStep(branchId,{force:true,onActivity});
-    reportActivity(onActivity,{phase:"retaining"});
-    await this.retain(branchId,historyDays);
     reportActivity(onActivity,{phase:"checking"});
     const differences=await this.reconcileAndRecover(branchId,historyDays,onActivity);
     const blockers=differences.filter(row=>row.table!=='change_history'||!this.historyPending(branchId));
@@ -416,23 +418,38 @@ class LocalDataLifecycle {
     return differences;
   }
   async repair(branchId,historyDays=90,tableNames=[]){
+    const source=this.reconciliationIdentity(branchId,historyDays);
+    const check=()=>this.assertReconciliationIdentity(source,branchId,historyDays);
     const allowed=new Set(this.registry.tables.map(table=>table.cloudTable));
     const requested=[...new Set((tableNames??[]).map(String).filter(table=>allowed.has(table)))];
     if(!requested.length)return this.reconcile(branchId,historyDays);
     const pushed=await this.syncCoordinator.runNow({branchId,batchSize:10});
     if(!pushed.ok)throw this.syncFailure(pushed,pushed.error??"Synchronization failed before repair.");
+    check();
+    if(pushed.pendingUnavailable||pushed.uploadPending||pushed.pending||pushed.failed||pushed.conflicts||pushed.allUploaded===false)
+      throw Object.assign(new Error("Saved changes must be confirmed before recovering missing records."),{code:"ELOCAL_UPLOAD_PENDING"});
     for(const tableName of requested){
+      check();
       if(tableName==='change_history')await this.historyStep(branchId,{force:true});
-      else await refreshTable({registry:this.registry,reader:this.reader,cloud:this.cloud,connectionManager:this.connectionManager,branchId,historyDays,tableName});
+      else await refreshTable({registry:this.registry,reader:this.reader,cloud:this.cloud,connectionManager:this.connectionManager,branchId,historyDays,tableName,
+        progress:{beforeDownload:check,beforeApply:check,save:check,committed:check,
+          ...(!SHIFT_GRAPH_TABLES.includes(tableName)&&!MEMBERSHIP_TABLES.has(tableName)?{selectMissing:require("../sync/mirror-recovery.cjs").missingRows}:{})}});
     }
+    check();
     const pulled=await this.syncCoordinator.runNow({branchId,batchSize:10});
     if(!pulled.ok)throw this.syncFailure(pulled,pulled.error??"Synchronization failed after repair.");
-    return this.reconcile(branchId,historyDays);
+    check();
+    const verified=await this.verify(branchId,historyDays,requested);
+    return verified.tables.filter(table=>!table.verified);
   }
   async verify(branchId,historyDays=90,tableNames=[]){
+    const source=this.reconciliationIdentity(branchId,historyDays);
+    const check=()=>this.assertReconciliationIdentity(source,branchId,historyDays);
     await this.reconcile(branchId,historyDays);
+    check();
     const counts=new Map((this.syncCoordinator.snapshot().tables??[]).map(table=>[table.table,table]));
-    const report=await verifyTables({connectionManager:this.connectionManager,registry:this.registry,reader:this.reader,cloud:this.cloud,branchId,historyDays,tableNames,onTable:(_table,tables)=>this.syncCoordinator.recordVerification({comparedAt:new Date().toISOString(),verified:false,tables:tables.map(table=>({...counts.get(table.table),...table}))})});
+    const report=await verifyTables({connectionManager:this.connectionManager,registry:this.registry,reader:this.reader,cloud:this.cloud,branchId,historyDays,tableNames,assertSource:check});
+    check();
     report.tables=report.tables.map(table=>({...counts.get(table.table),...table}));
     this.syncCoordinator.recordVerification({comparedAt:report.verifiedAt,verified:report.verified,tables:report.tables});
     return report;

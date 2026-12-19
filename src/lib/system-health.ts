@@ -17,6 +17,9 @@ export type ServiceCheck = {
   label: string;
   state: ServiceState;
   detail: string;
+  /** This service is intentionally switched off. No reachability claim. */
+  disabled?: boolean;
+  browserPending?: number | null;
   /** round trip in ms, when the check measured one */
   latency?: number;
   at: string;
@@ -72,22 +75,25 @@ const now = () => new Date().toISOString();
 /** Can we read from the central database with the configured key? */
 export async function checkDatabase(): Promise<ServiceCheck> {
   const started = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
   try {
     const { error } = await supabaseExternal
       .from("public_flags")
       .select("key")
-      .limit(1);
+      .limit(1)
+      .abortSignal(controller.signal);
     if (error) throw error;
     return {
       id: "database",
       label: "Central POS database",
       state: "ok",
-      detail: "Members, bills and catalogue reachable.",
+      detail: "The central database responded.",
       latency: Date.now() - started,
       at: now(),
     };
   } catch (e) {
-    const detail = e instanceof Error ? e.message : String(e);
+    const detail = controller.signal.aborted ? "Database check timed out." : "Could not reach the central database.";
     recordError("database", "DB_UNREACHABLE", detail);
     return {
       id: "database",
@@ -97,6 +103,8 @@ export async function checkDatabase(): Promise<ServiceCheck> {
       latency: Date.now() - started,
       at: now(),
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -130,7 +138,7 @@ export function checkRealtime(timeoutMs = 6000): Promise<ServiceCheck> {
       timeoutMs,
     );
     channel.subscribe((status) => {
-      if (status === "SUBSCRIBED") finish("ok", "Instant voucher and stock updates live.");
+      if (status === "SUBSCRIBED") finish("ok", "Realtime connection available.");
       else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT")
         finish("down", `Websocket status ${status}.`);
     });
@@ -170,8 +178,10 @@ export async function checkDomain(input: string, label: string): Promise<Service
       detail: `Unknown — this terminal is offline, so ${parsed.host} could not be tested.`,
     };
   }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
   try {
-    await fetch(parsed.url, { mode: "no-cors", cache: "no-store" });
+    await fetch(parsed.url, { mode: "no-cors", cache: "no-store", signal: controller.signal });
     return {
       ...base,
       url: parsed.url,
@@ -189,6 +199,8 @@ export async function checkDomain(input: string, label: string): Promise<Service
       detail,
       latency: Date.now() - started,
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -229,6 +241,7 @@ export async function checkSync(): Promise<ServiceCheck> {
   return {
     id: "sync",
     label: "POS sync queue",
+    browserPending: browser.pending,
     state: summaries.some(summary => summary.state === "degraded") ? "degraded"
       : summaries.some(summary => summary.state === "checking") ? "checking" : "ok",
     detail: local ? `Local SQL: ${local.detail} Browser: ${browser.detail}` : browser.detail,
@@ -253,17 +266,24 @@ export const STATE_LABEL: Record<ServiceState, string> = {
   checking: "Checking…",
 };
 
-export async function runDiagnostics(
+export async function checkServices(
   domains: Array<string | { url: string; label: string }>,
 ): Promise<ServiceCheck[]> {
   const entries = domains.map((d) =>
     typeof d === "string" ? { url: d, label: normaliseDomain(d)?.host ?? d } : d,
   );
-  const [database, realtime, sync, ...domainChecks] = await Promise.all([
-    checkDatabase(),
-    checkRealtime(),
-    checkSync(),
-    ...entries.map((e) => checkDomain(e.url, e.label)),
-  ]);
-  return [database, realtime, ...domainChecks, sync];
+  const probes = [
+    { id: "database", label: "Central POS database", read: checkDatabase },
+    { id: "realtime", label: "Realtime listener", read: checkRealtime },
+    ...entries.map(({ url, label }) => ({ id: "domain:" + label, label, read: () => checkDomain(url, label) })),
+  ];
+  return Promise.all(probes.map(async ({ id, label, read }): Promise<ServiceCheck> => {
+    try { return { ...await read(), id }; }
+    catch { return { id, label, state: "degraded", detail: "Check unavailable. Retrying automatically.", at: now() }; }
+  }));
+}
+
+export async function runDiagnostics(domains: Parameters<typeof checkServices>[0]): Promise<ServiceCheck[]> {
+  const [services, sync] = await Promise.all([checkServices(domains), checkSync()]);
+  return [...services, sync];
 }

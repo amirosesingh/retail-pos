@@ -7,7 +7,7 @@ import { readBrowserOutboxStatus } from "../browser-sync-outbox";
 const boundary = vi.hoisted(() => ({ cloud: vi.fn(), write: vi.fn() }));
 vi.mock("@/integrations/supabase/external-client", () => ({ supabaseExternal: { from: boundary.cloud, channel: boundary.cloud } }));
 vi.mock("../business-storage", () => ({ readBusinessValue: () => null, writeBusinessValue: boundary.write }));
-import { checkSync } from "../system-health";
+import { checkDatabase, checkSync } from "../system-health";
 
 beforeEach(() => { vi.clearAllMocks(); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -19,6 +19,28 @@ const native = (patch: NativeSyncSnapshot = {}): NativeSyncSnapshot => ({
 });
 
 describe("native journal status presentation", () => {
+  it("keeps an unconfirmed queue separate from a reported zero and respects older till snapshots", () => {
+    const db = { enabled: true, connected: true, tradingReady: true };
+    expect(nativeSyncSummary(native({ pendingUnavailable: true }), db).pending).toBeNull();
+    expect(nativeSyncSummary(native({ running: true }), db).state).not.toBe("ok");
+    expect(nativeSyncSummary(native({ running: true, activeWork: null }), db).state).toBe("ok");
+    expect(nativeSyncSummary(native({ downloadPending: true }), db).state).toBe("degraded");
+    expect(nativeSyncSummary(native({ uploadPending: true }), db).state).toBe("degraded");
+  });
+
+  it("reads central health through the configured client without reporting access to untested data", async () => {
+    const abortSignal = vi.fn().mockResolvedValueOnce({ error: null }).mockResolvedValueOnce({ error: { message: "private detail" } });
+    boundary.cloud.mockReturnValue({ select: () => ({ limit: () => ({ abortSignal }) }) });
+    const healthy = await checkDatabase();
+    expect(boundary.cloud).toHaveBeenCalledWith("public_flags");
+    expect(healthy.state).toBe("ok");
+    expect(healthy.detail).not.toMatch(/bills|members|catalogue/i);
+    const failed = await checkDatabase();
+    expect(failed.state).toBe("down");
+    expect(failed.detail).not.toContain("private detail");
+    boundary.cloud.mockReset();
+  });
+
   it("does not claim completion for zero queued rows while history recovery is failing", () => {
     const summary = nativeSyncSummary(native({ lastError: "ECHANGEGAP: history checkpoint expired", lastPushAt: null, lastPullAt: null }));
     expect(summary).toMatchObject({ state: "degraded", label: "Needs attention", pending: 0 });
@@ -275,6 +297,7 @@ describe("existing health-check transport integration", () => {
 /** Execute the actual TSX component's hooks and async handlers. The JSX tree is
  * an inspectable value; a separate Chrome fixture verifies real React rendering. */
 function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true }, options: {
+  schema?: unknown; readSchema?: () => Promise<unknown>;
   branchId?: string; sync?: unknown; failures?: unknown; reviewOperator?: string; evidence?: (entry: unknown) => Promise<unknown>;
 } = {}) {
   const ts = createRequire(import.meta.url)("typescript") as typeof import("typescript");
@@ -298,7 +321,7 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
   let releaseHealth!: (value: unknown) => void;
   const health = new Promise(resolve => { releaseHealth = resolve; });
   const api = {
-    database: { getState: async () => databaseRead, health: () => health, schemaStatus: async () => ({ ok: true }),
+    database: { getState: async () => databaseRead, health: () => health, schemaStatus: options.readSchema ?? (async () => options.schema ?? { ok: true }),
       subscribe: (callback: (next: unknown) => void) => { databaseCallback = callback; return () => undefined; } },
     jobs: { getActive: async () => null, subscribe: () => () => undefined },
     sync: { getStatus: async () => options.sync ?? native(), getFailures: async () => options.failures ?? {},
@@ -310,6 +333,7 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
     exports, window: { pos: api }, require: (name: string) => {
       if (name === "react") return react;
       if (name === "react/jsx-runtime") return { jsx: (type: unknown, props: Element["props"]) => ({ type, props }), jsxs: (type: unknown, props: Element["props"]) => ({ type, props }) };
+      if (name === "@/lib/sync-subject") return { subject: String };
       if (name === "@/lib/sync-status-summary") return { nativeSyncSummary, isNativeDatabaseSnapshot };
       if (name === "@/lib/branch-id") return { sameBranchId: (left: unknown, right: unknown) => left === right };
       if (name === "@/lib/time-zone") return { formatDateTime: String };
@@ -320,7 +344,13 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
   const render = () => { cursor = 0; return exports.LocalDatabaseOperations!({ branchId: options.branchId, reviewOperator: options.reviewOperator }); };
   const first = render();
   effects.splice(0).forEach(effect => effect());
-  const settle = async () => { releaseHealth({ ok: true }); for (let index = 0; index < 10; index++) await Promise.resolve(); };
+  const settle = async () => { releaseHealth({ ok: true }); for (let index = 0; index < 20; index++) await Promise.resolve(); };
+  const diagnostics = () => {
+    const card = (render()?.props.children as Element[])?.[0];
+    expect(card?.type).toBe("DatabaseHealthCard");
+    const props = card.props as { health?: unknown; schema?: unknown };
+    return [props.health, props.schema];
+  };
   const status = (tree: unknown): string | null => {
     if (Array.isArray(tree)) return tree.map(status).find(value => value !== null) ?? null;
     if (!tree || typeof tree !== "object") return null;
@@ -333,12 +363,46 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
     const node = tree as Element;
     return node.props?.children === value ? node : findText(node.props?.children, value);
   };
-  return { first, render, settle, status, findText, runNow: api.sync.runNow,
+  return { first, render, settle, status, findText, diagnostics, runNow: api.sync.runNow,
     emitDatabase: (next: unknown) => databaseCallback!(next), emitSync: (next: unknown) => syncCallback!(next) };
 }
 
 describe("actual local panel database freshness", () => {
   const ready = { enabled: true, connected: true, tradingReady: true, state: "enabled_ready" };
+
+  it("keeps both database diagnostics while sync starts and finishes during inspection", async () => {
+    const panel = panelHarness(ready, undefined, { schema: { ok: true, ready: false } });
+    panel.emitSync({ ...native(), running: true });
+    panel.emitSync({ ...native(), running: false });
+    await panel.settle();
+    expect(panel.diagnostics()).toEqual([{ ok: true }, { ok: true, ready: false }]);
+    expect(panel.runNow).not.toHaveBeenCalled();
+  });
+
+  it("does not display the previous connection's diagnostics after disconnecting", async () => {
+    const panel = panelHarness(ready);
+    await panel.settle();
+    panel.emitDatabase({ enabled: true, connected: false, state: "unavailable" });
+    expect(panel.diagnostics()).toEqual([{}, {}]);
+  });
+
+  it("keeps a slow old profile from overwriting the new profile and ignores repeated progress", async () => {
+    let releaseOld!: (value: unknown) => void;
+    const old = new Promise(resolve => { releaseOld = resolve; });
+    const readSchema = vi.fn().mockReturnValueOnce(old).mockResolvedValue({ ok: true, ready: true });
+    const panel = panelHarness({ ...ready, profile: { database: "A" } }, undefined, { readSchema });
+    await panel.settle();
+    expect(readSchema).toHaveBeenCalledTimes(1);
+    const next = { ...ready, profile: { database: "B" } };
+    panel.emitDatabase(next);
+    panel.emitDatabase(next);
+    panel.emitSync({ ...native(), running: true });
+    await panel.settle();
+    releaseOld({ ok: false });
+    await panel.settle();
+    expect(readSchema).toHaveBeenCalledTimes(2);
+    expect(panel.diagnostics()).toEqual([{ ok: true }, { ok: true, ready: true }]);
+  });
 
   it("distinguishes count equality from verified contents", async () => {
     const panel = panelHarness(ready, undefined, { sync: { ...native(), tables: [
@@ -472,6 +536,31 @@ describe("actual local panel database freshness", () => {
     expect(panel.findText(panel.render(), "Stock movement acceptance saved")).toBeDefined();
     panel.emitDatabase({ ...ready, connected: false });
     expect(panel.findText(panel.render(), "Stock movement acceptance saved")).toBeUndefined();
+  });
+
+  it("checks each listed operation once, in order, keeping receipts separate from missing proof and sale metadata", async () => {
+    const ids=[1,2,3,4].map(n=>String(n).repeat(8)+"-1111-4111-8111-111111111111");
+    const batches=ids.map((aggregate_id,i)=>({aggregate_id,entity_type:i===2?"sales":"stock_history_movements",
+      error:i===2?"FIN62_SALE_BIRTH_ALREADY_EXISTS":"ESTOCK_HISTORY_AUTHOR_REQUIRED"}));
+    let active=0,peak=0;
+    const evidence=vi.fn(async (arg:unknown)=>{
+      const {kind,batchId}=arg as {kind:string;batchId:string};
+      active++; peak=Math.max(active,peak);await Promise.resolve(); active--;
+      if(batchId===ids[0])throw Error("Connection lost");
+      return {ok:true,batchId,kind,branchId:"branch-a",reference:batchId,savedAt:"2026-12-18T00:00:00Z",
+        savedRows:1,queuedRows:batchId===ids[3]?1:0,originalProof:"saved",
+        receipt:kind==="sale"?"financial-metadata":batchId===ids[1]?"stock":null};
+    });
+    const panel=panelHarness(ready,undefined,{branchId:"branch-a",reviewOperator:"admin",evidence,
+      failures:{businessBatches:[...batches,batches[0]]}});
+    await panel.settle();
+    const check=panel.findText(panel.render(),"Verify all")!;
+    await Promise.all([check.props.onClick!(),check.props.onClick!()]);
+    expect(peak).toBe(1);expect(evidence.mock.calls.map(call=>(call[0] as {batchId:string}).batchId)).toEqual(ids);
+    for(const text of ["Evidence could not be confirmed for this saved batch.","Matching stock receipt found",
+      "Sale needs a receipt check","Waiting for a receipt","Financial history receipt saved. Complete sale acceptance remains unconfirmed."])
+      expect(panel.findText(panel.render(),text)).toBeDefined();
+    expect(panel.runNow).not.toHaveBeenCalled();
   });
 
   it("does not restore a stale connected snapshot after a newer disconnect event", async () => {

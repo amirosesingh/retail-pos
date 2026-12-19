@@ -1,3 +1,190 @@
+## 19 December 2026 — Windows database status during sync
+
+- [x] Reproduce #627's missing database diagnostics and stale status
+  after disconnect. Scope checks to the active SQL connection and
+  ignore delayed results from a previous profile. No changes to the
+  database, synchronization engine, local writes or update channel.
+- [x] Run the panel, local server and checkpoint suites (87 passed),
+  lint and TypeScript. Verify a second profile wins a delayed response.
+- [ ] Check the Beta fix and refreshed #627 checks before promotion.
+  Confirm the tagged SQL files, Production website, Windows and Android
+  update feeds. The iOS release stays excluded.
+
+## 19 December 2026 — Prepare Windows and Android with Production web
+
+- [x] #623 merged at 1daba4443. All nine checks passed. Hosted Beta
+  showed the central connection, no desktop counters and a single
+  zero-stock test product. Both isolated packaged profiles passed.
+  Final conflicting amounts still require an administrator in Shifts.
+- [x] Add and test an explicit Windows and Android option for a stable
+  tag. Skip iOS build, download, publication and attachment in this mode.
+  Keep both package checks and web and SQL readiness mandatory.
+  Local tests passed 32 Vitest and 32 Node cases. The GitHub Actions
+  expression evaluator verified 4,096 combinations of tag, platform,
+  cancellation, readiness, event and build status.
+- [ ] Provide the version-matched existing-database Windows update
+  separately. Test older managed schemas and repeat application in
+  disposable databases first. Never infer a database version from
+  the application patch number or downgrade a newer schema.
+- [ ] Review the exact Beta to main promotion with the owner. Check web,
+  versioned SQL bundles, matching installers and public update feeds.
+  No hosted migration, enrolment, changes to Membership, stock opening,
+  iOS publication or changes to installed tills. Preserve the last
+  published pair for recovery.
+
+## 19 December 2026 — Windows synchronization and recovery (#623)
+
+The owner requested isolated tests and deferred the backup service. Keep
+this work separate from the web fixes in #619, #620, #621 and #622. No
+hosted migration, terminal reassignment, data maintenance or installer.
+
+- [x] Report journal dates, pending changes and actual active transfers.
+  Consolidate errors. Show multiple guarded decisions for saved closings
+  and read-only evidence checks without acknowledging business records.
+- [x] Reuse SQL readiness results for the current connection. Keep schema
+  tools on step six, save on the final step and retire age-based cleanup.
+  The disposable wizard verified 78 tables and 24 upgrades, repeat install
+  and preservation of sample receipts and audit data from 2000.
+- [x] Exercise lost replies, restart, rollback, expired Change Tracking,
+  resume at row 100, divergent retained rows and idle cycles on two separate
+  Windows LocalDB instances and a disposable Postgres service adapter. For
+  the unit fixture, one new row uploaded once. Six idle polls returned no
+  business rows. A separate 25,000-product fixture verified three quiet
+  passes across 60 eligible tables with no individual changed-ID calls or
+  cursor updates. These timings and results are specific to this fixture.
+- [x] Test cash, card, split payments, stock recovery, refunds, corrections
+  and Management reads in separate disposable Windows and Postgres contracts.
+  Recheck the combined Beta branch, protected field tests and permissions.
+  1,300 tests passed across 109 focused files. The four opt-in cases also
+  passed on Windows LocalDB in a separate 20-test run. The runs overlap.
+  Recovery screens passed 13 review and 38 startup groups. SQL Server passed
+  61 legacy recovery groups. The sandbox package uses Electron 44.9.1.
+- [x] Run mixed review decisions through the installed IPC handlers and
+  permission wrapper against a disposable SQL Server. A changed second
+  closing halted both choices before write. A fresh comparison, rollback
+  and retry preserved the unselected shift and produced one queue entry
+  and one local adoption. A supervisor, a signed-out user and the wrong
+  window frame were denied. The sender and remote service were simulated.
+- [x] Two packaged worker instances with independent synthetic terminal
+  identities, SQL Server LocalDB and a loopback PostgreSQL 17 service
+  completed offline sales, closings and refunds. The first lost its reply
+  after commit and retried. The second kept its queue during revocation.
+  Switching between the prior and new workers with an open shift and a
+  pending sale preserved one bill, item, positive payment and close per
+  till. Four stock movements restored both products to their original
+  quantities. This test used disposable service and authentication fixtures.
+- [x] In two isolated packaged windows using a loopback authentication
+  fixture, register a synthetic terminal, validate and connect SQL, sign
+  in and read the pending day through the preload bridge. Admin saw only
+  the expected day. Ordinary staff and a foreign branch were denied.
+  The two pending journal entries survived in each disposable database.
+  The concurrent correction test above exercised a separate SQL fixture.
+- [x] Detect an incomplete local build made from a shared dependency
+  folder. It lacked a transitive SQL driver dependency despite passing
+  the existing package smoke test. Use the actual packaged connection
+  manager for both disposable SQL pools. A clean build using the lockfile
+  passed the test. Distinguish a missing application module from ODBC.
+  No installed PC, database setting or system driver was changed.
+- [ ] Verify the remaining release gates before any installer publication.
+  Keep closed-versus-closed PC replacements blocked pending an authorized
+  central correction workflow. No direct overwrite or branch widening.
+- Rollback before rollout is a scoped revert on ff8aff50f. After deployment
+  preserve every queue, decision, receipt and cursor. Do not restore an
+  older age-cleanup job or erase a checkpoint as part of a rollback.
+
+## 19 December 2026 — Trace the refresh warning on Beta
+
+- [x] Reproduce the catch-all alert before saving and on reload. Keep the
+  existing rejection and business-error handling. Only Beta shows a short
+  code for the event type and location in a compiled script. No raw error
+  messages, filenames, private records or remote reporting are added.
+- [x] Admin on Beta 2a5609a5a observed UI-LAYOUT on Inventory twice with
+  a 958 by 854 viewport and a 663 px table pane. Chromium reproduced seven
+  layout notifications when switching the prior table between compact and
+  full layouts. Deferring resize-driven writes eliminated all seven and
+  retained the input and correct widths. 192 focused tests passed.
+- [x] On ff8aff50f two Admin reloads at 958 by 854 stayed connected and
+  displayed no error. Search found the one archived zero-stock test row.
+  A read-only check confirmed one record. A scoped revert on 2a5609a5a
+  restores the prior resize and browser notification handling.
+
+## 19 December 2026 — Fix repeated branch notification denials
+
+- [x] Read-only investigation found repeated Realtime denials for an active
+  supervisor without a home branch. The old browser attempted a private
+  subscription for the selected shop. No permission changes are needed.
+- [x] Test private topics for assigned staff, unassigned supervisors,
+  admins, machines, sign-out and delayed scope changes. Keep scoped row
+  notifications, approval delivery and polling independent.
+- [x] #622 merged into Beta at 41c134fd6. All nine post-merge checks passed.
+- [x] Admin on hosted Beta refreshed Inventory with no branch denials in
+  the observed logs. Unassigned supervisor behavior was tested in isolation.
+  No grants, role assignments,
+  schema, stored transactions or installers change. Reverting this PR on
+  9a759ee0a restores the previous subscription selection only.
+
+## 19 December 2026 — Product saves through the POS server
+
+The owner reported 42501 while adding a product. Read-only Production
+checks found a rejected authenticated upsert, followed by a successful
+server write and one matching archived product with zero stock. Do not
+resubmit the real item. Keep all database policies and quantities intact.
+
+- [x] Verify that product insert/upsert uses the authorized POS server
+  first, preserving stable IDs, denials, offline replay and SQL Server saves.
+  178 focused tests, lint and TypeScript passed. A disposable PostgreSQL
+  test reproduced 42501, rejected a denied user, accepted a permitted
+  creation and replay, and kept the product outside the other catalogue.
+- [x] Added one owner-approved zero-stock test item through Beta Demo Shop.
+  Reload showed one matching archived record, confirmed by read-only SQL.
+  Inventory still held 39 units. One product POST returned 201 with no 403.
+- Roll back this PR alone to return to the prior direct-first routing.
+
+## 19 December 2026 — Browser connection display
+
+After #619, the owner requested a single Central database status in the
+web header and phone browser menu. Remove queue badges, pending counts
+and synchronization detail from the web status surfaces. Keep live errors
+and the existing installed Windows and Capacitor views. Preserve the
+background transfer workers, settings access and all saved records.
+
+- [x] Local checks against Beta `b770878ce` passed with 89 Vitest tests,
+  TypeScript, lint, synthetic Chrome checks at 320/390/768/1360, offline
+  and reconnect, and a simulated native bridge at 390/768/1360. These
+  are UI checks, not installed-device or hosted acceptance.
+- [x] #620 merged at 16d689745. All nine post-merge jobs passed including
+  the Beta deployment. Signed-in browser acceptance is still pending.
+  Revert this interface PR alone if
+  necessary. No business storage or queue change is included.
+
+## 19 December 2026 — Responsive POS and online status
+
+The owner requested a separate Beta PR for all completed shared interface
+changes, superseding the earlier decision to wait for Windows sync. Check
+the ordinary online data sources, permissions and unavailable states. Never
+include preview data. Preserve the current Windows engine, queued work,
+database settings and operator choices. No schema changes or publication.
+
+- [x] Verify responsive defaults and saved Appearance choices, Inventory
+  value alignment, swipe, search, exports and cashier restrictions.
+- [x] Check Settings categories, navigation, mobile and desktop status,
+  security checks, database connection check and refreshing online views.
+- [x] PR #619 merged as `b770878ce`. Applicable PR, merged-commit and
+  Cloudflare checks passed. The local demo opened 97 routes. Status menus
+  passed simulated offline and recovery cases at 390, 768 and 1360.
+- [ ] Compare the signed-in Beta interface with live, authorized values.
+- [ ] Keep the Windows synchronization work together in a follow-up. This
+  includes local SQL setup and permanent history, date progress, verification,
+  recovery and decision workflows. Verify isolated tills and backups first.
+
+Local evidence against Beta `d0c722c0e` on Windows, 19 December. The
+Inventory workflow (`node scripts/test-inventory-workspace.cjs`) passed
+320, 390, 800 and 1440 with synthetic records and role changes. Focused
+Vitest covered sizing, status and settings. A read-only Beta check identified
+the branch catalogue and stock totals to compare again after deployment.
+No demo records or test bridges ship with the application. Revert just this
+PR to roll back the interface. Preserve all database profiles and queues.
+
 ## 19 December 2026 — Historical count wording in #611
 
 Both live Beta quantity reviews were resolved. The receipt-time text on

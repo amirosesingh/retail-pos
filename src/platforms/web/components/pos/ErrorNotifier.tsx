@@ -16,6 +16,8 @@ import { useEffect, useRef } from "react";
 
 import { describeError, showNotification } from "@/lib/notify";
 import { hasRequiredPlatformConfig } from "@/lib/platform-config-ready";
+import { RELEASE_CHANNEL } from "@/lib/release-channel";
+import { isDeferredLayoutNotice, uiFailureReference } from "@/lib/ui-failure-reference";
 
 export function ErrorNotifier() {
   // Assume the app is configured until the local check says otherwise, so a
@@ -46,17 +48,25 @@ export function ErrorNotifier() {
   useEffect(() => {
     let last = "";
     let lastAt = 0;
-    const announce = (error: unknown) => {
+    const announce = (error: unknown, event?: ErrorEvent) => {
       if (!configured.current) return;
       const message = describeError(error, "This action");
+      const reference = RELEASE_CHANNEL === "beta"
+        ? uiFailureReference(event ? "event" : "promise", error, event) : undefined;
+      const notice = reference ? message + reference : message;
       // The same failure can fire twice in a row; only tell the user once.
-      if (message === last && Date.now() - lastAt < 4000) return;
-      last = message;
+      if (notice === last && Date.now() - lastAt < 4000) return;
+      last = notice;
       lastAt = Date.now();
-      showNotification(message, "error");
+      showNotification(message, "error", reference);
     };
     const onRejection = (event: PromiseRejectionEvent) => announce(event.reason);
-    const onError = (event: ErrorEvent) => announce(event.error ?? event.message);
+    const onError = (event: ErrorEvent) => {
+      // No POS operation failed. Preserve browser diagnostics and leave
+      // other listeners and the browser's default reporting untouched.
+      if (isDeferredLayoutNotice(event)) return;
+      announce(event.error ?? event.message, event);
+    };
     window.addEventListener("unhandledrejection", onRejection);
     window.addEventListener("error", onError);
     return () => {

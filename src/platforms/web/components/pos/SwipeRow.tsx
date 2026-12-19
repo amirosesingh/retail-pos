@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { observeLayout } from "@/lib/observe-layout";
 import "./swipe-row.css";
 
 /** Native scrolling for touch, trackpad and keyboard. The marker only indicates position. */
@@ -100,12 +101,10 @@ export function SwipeRow({
       measure();
     };
     layout();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(layout);
-    observer?.observe(row);
-    for (const child of row.children) observer?.observe(child);
+    const stopObserving = observeLayout([row, ...Array.from(row.children)], layout);
     row.addEventListener("scroll", measure, { passive: true });
     return () => {
-      observer?.disconnect();
+      stopObserving();
       row.removeEventListener("scroll", measure);
     };
   }, [children, fitCards]);

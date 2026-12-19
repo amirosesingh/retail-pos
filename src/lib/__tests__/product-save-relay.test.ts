@@ -1,0 +1,93 @@
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { afterEach, expect, it, vi } from "vitest";
+import type { RelayScope } from "@/core/api/relay-policy.server";
+
+const wire = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/external-supabase-config", () => ({
+  supabaseConfig: () => ({ url: "https://test.invalid", anonKey: "fixture" }),
+  runtimeEnvValue: () => "fixture-service-key",
+}));
+vi.mock("@/lib/fetch-deadline", () => ({ fetchWithDeadline: wire }));
+vi.mock("@/lib/pos-credentials", () => ({
+  authHeaders: async () => ({}), readCredentials: async () => ({}), cashierTokenSync: () => null,
+}));
+vi.mock("@/lib/server-origin", () => ({
+  serverOrigin: () => "", serverUrl: (url: string) => url, serverUnreachableOnDevice: () => false,
+}));
+import { relayOp } from "@/core/api/sync-relay";
+import { runRelayOp } from "@/core/api/pos-relay.server";
+
+const row = { id: "00120000-0000-4000-8000-000000000009", name: "Fixture", owner_store_id: "A" };
+const op = { table: "products", kind: "upsert" as const, rows: [row] };
+const confirmation = { ok: true, table: op.table, kind: op.kind };
+
+afterEach(() => { vi.unstubAllGlobals(); wire.mockReset(); });
+
+it("accepts only the matching product result and preserves real denials", async () => {
+  for (const results of [undefined, [], [confirmation, confirmation], [{ ...confirmation, kind: "insert" }],
+    [{ ...confirmation, table: "stores" }], [{ ...confirmation, ok: "true" }]]) {
+    wire.mockResolvedValueOnce(Response.json({ ok: true, results }));
+    expect(await relayOp(op)).toMatchObject({ ok: false, code: "SAVE_UNCONFIRMED" });
+  }
+  wire.mockResolvedValueOnce(Response.json({ ok: false, code: "PERMISSION_DENIED" }, { status: 403 }));
+  expect(await relayOp(op)).toMatchObject({ ok: false, code: "PERMISSION_DENIED" });
+  wire.mockResolvedValueOnce(Response.json({ ok: true, results: [confirmation] }));
+  expect(await relayOp(op)).toEqual(confirmation);
+  expect(wire.mock.calls.at(-1)?.[0]).toBe("/api/v1/pos/sync");
+});
+
+it("reproduces 42501 on the direct proposed row, then saves once with grants and branch visibility intact", async () => {
+  const db = new PGlite();
+  try {
+    const source = readFileSync("supabase/migrations/20261203105500_restore_verified_purchase_catalogue_visibility.sql", "utf8");
+    const fn = source.match(/CREATE OR REPLACE FUNCTION public\.readable_catalogue_product_ids\(\)[\s\S]*?\$fn\$;/)?.[0];
+    expect(fn).toBeDefined();
+    await db.exec(`
+      CREATE ROLE authenticated;
+      CREATE TABLE stores(id text PRIMARY KEY, group_id text);
+      INSERT INTO stores VALUES ('A','one'), ('B','two');
+      CREATE TABLE stock_transfers(id uuid,to_store_id text,posted_at timestamptz,status text);
+      CREATE TABLE stock_transfer_items(transfer_id uuid,product_id uuid,quantity_verified int,quantity_received int);
+      CREATE TABLE verified_purchase_catalogue_receipts(product_id uuid,store_id text);
+      CREATE TABLE products(id uuid PRIMARY KEY, name text, owner_store_id text, stock_by_store jsonb, stock_quantity int DEFAULT 0);
+      CREATE FUNCTION user_has_store_access(text) RETURNS boolean LANGUAGE sql AS $$ SELECT $1=current_setting('fixture.branch') $$;
+      CREATE FUNCTION branch_catalogue_is_private(text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+      CREATE FUNCTION is_staff_now() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+      ${fn}
+      ALTER TABLE products ENABLE ROW LEVEL SECURITY;
+      GRANT SELECT,INSERT,UPDATE ON products TO authenticated;
+      CREATE POLICY staff_read ON products FOR SELECT TO authenticated USING (id IN (SELECT readable_catalogue_product_ids()));
+      CREATE POLICY staff_insert ON products FOR INSERT TO authenticated WITH CHECK (is_staff_now());
+      CREATE POLICY staff_update ON products FOR UPDATE TO authenticated USING (is_staff_now()) WITH CHECK (is_staff_now());
+      SET fixture.branch='A';
+      SET ROLE authenticated;
+    `);
+    const save = "INSERT INTO products(id,name,owner_store_id) VALUES($1,$2,$3) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name RETURNING 1";
+    await expect(db.query(save, [row.id, row.name, row.owner_store_id])).rejects.toMatchObject({ code: "42501" });
+    await db.exec("RESET ROLE");
+    const writes = vi.fn(async (url: string, init: RequestInit) => {
+      expect(url).toMatch(/^https:\/\/test\.invalid\/rest\/v1\/products\?/);
+      if (init.method !== "POST") return Response.json((await db.query("SELECT id,name FROM products")).rows);
+      expect(new Headers(init.headers).get("Prefer")).toContain("resolution=merge-duplicates");
+      const [item] = JSON.parse(String(init.body));
+      await db.query(save, [item.id, item.name, item.owner_store_id]);
+      return new Response(null, { status: 201 });
+    });
+    vi.stubGlobal("fetch", writes);
+    const staff: RelayScope = {
+      kind: "staff", label: "fixture", storeId: "A", staffUserId: "staff", actorName: "Tester",
+      isSupervisor: false, role: "staff", roleSlug: "cashier", permissions: {},
+    };
+    expect(await runRelayOp(op, staff)).toMatchObject({ ok: false, code: "PERMISSION_DENIED" });
+    expect((await db.query("SELECT * FROM products")).rows).toEqual([]);
+    const authorized = { ...staff, permissions: { can_add_new_product: true } };
+    expect(await runRelayOp(op, authorized)).toMatchObject({ ok: true });
+    expect(await runRelayOp(op, authorized)).toMatchObject({ ok: true });
+    await db.exec("SET ROLE authenticated");
+    expect((await db.query("SELECT id,name,owner_store_id,stock_quantity FROM products")).rows)
+      .toEqual([{ ...row, stock_quantity: 0 }]);
+    await db.exec("SET fixture.branch='B'");
+    expect((await db.query("SELECT id FROM products")).rows).toEqual([]);
+  } finally { await db.close(); }
+}, 30_000);

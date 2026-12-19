@@ -9,7 +9,9 @@ import {
   subscribeConnectivity,
   type Connectivity,
 } from "@/core/activation/connection-health";
-import { hasLocalSqlEngine } from "@/core/local-db/local-db";
+import { hasLocalSqlEngine, type LocalSyncStatus } from "@/core/local-db/local-db";
+import { subscribeSyncState, syncState } from "./sync-status";
+import { nativeSyncSummary } from "./sync-status-summary";
 
 export type StatusTone = "connecting" | "ok" | "busy" | "offline" | "error";
 
@@ -22,6 +24,9 @@ export type SystemStatus = {
   credentialsInvalid: boolean;
   databaseMode: string;
   pending: number;
+  pendingKnown: boolean;
+  activeWork: LocalSyncStatus["activeWork"];
+  queueLabel: string | null;
   conflicts: number;
   syncing: boolean;
   syncPhase: string;
@@ -31,6 +36,7 @@ export type SystemStatus = {
   lastError: string | null;
   cloudConfigured: boolean;
   local: {
+    enabled: boolean;
     connected: boolean;
     ready: boolean;
     inUse: boolean;
@@ -75,6 +81,7 @@ export function useSystemStatus(): SystemStatus {
   const [desktopDatabase, setDesktopDatabase] = useState<Record<string, unknown> | null>(null);
   const [desktopSync, setDesktopSync] = useState<Record<string, unknown> | null>(null);
   const databaseMode = useSyncExternalStore(subscribeDatabaseMode, effectiveDatabaseMode, () => "online");
+  const browser = useSyncExternalStore(subscribeSyncState, syncState, syncState);
   useEffect(() => subscribeConnectivity(() => force((value) => value + 1)), []);
   useEffect(() => {
     if (!hasLocalSqlEngine()) return;
@@ -104,9 +111,10 @@ export function useSystemStatus(): SystemStatus {
 
   const conn = connectivity();
   const health = lastHealth();
-  const credentialsInvalid = desktopSync?.credentialsInvalid === true;
-  const status = describeStatus({ connectivity: conn, credentialsInvalid });
   const desktop = hasLocalSqlEngine();
+  const credentialsInvalid = desktop ? desktopSync?.credentialsInvalid === true : browser.credentialsInvalid;
+  const status = describeStatus({ connectivity: conn, credentialsInvalid });
+  const enabled = desktop && desktopDatabase?.enabled !== false && desktopDatabase?.state !== "disabled";
   const localConnected = desktop && desktopDatabase?.connected === true;
   const localReady = localConnected && desktopDatabase?.tradingReady === true;
   const localInUse = localConnected && databaseMode === "local";
@@ -114,9 +122,13 @@ export function useSystemStatus(): SystemStatus {
     server?: string;
     database?: string;
   } | null;
-  const syncing =
-    desktop &&
-    (desktopSync?.running === true || (desktopSync?.running == null && ["pushing", "pulling"].includes(String(desktopSync?.phase))));
+  const work = desktopSync?.activeWork as LocalSyncStatus["activeWork"];
+  const activeWork = desktopSync?.running === true && work && Array.isArray(work.tables) && work.tables.every(t => typeof t === "string") ? work : null;
+  const syncing = desktop
+    ? desktopSync && "activeWork" in desktopSync ? Boolean(activeWork)
+      : desktopSync?.running === true || (desktopSync?.running == null && ["pushing", "pulling"].includes(String(desktopSync?.phase)))
+    : browser.phase === "syncing";
+  const summary = enabled ? nativeSyncSummary(desktopSync, desktopDatabase ?? {}) : null;
   const lastPushAt = typeof desktopSync?.lastPushAt === "string" ? desktopSync.lastPushAt : null;
   const lastPullAt = typeof desktopSync?.lastPullAt === "string" ? desktopSync.lastPullAt : null;
   const lastSyncAt =
@@ -124,7 +136,7 @@ export function useSystemStatus(): SystemStatus {
       .filter((value): value is string => Boolean(value))
       .sort()
       .at(-1) ?? null;
-  const syncError = typeof desktopSync?.lastError === "string" ? desktopSync.lastError : null;
+  const syncError = desktop ? typeof desktopSync?.lastError === "string" ? desktopSync.lastError : null : browser.lastError;
   const syncPhase = typeof desktopSync?.phase === "string" ? desktopSync.phase : "idle";
   const desktopView = localInUse
     ? !localReady
@@ -162,17 +174,22 @@ export function useSystemStatus(): SystemStatus {
     ...desktopView,
     checkedAt: health?.at ? new Date(health.at).toISOString() : null,
     credentialsInvalid,
-    databaseMode: localInUse ? "Local SQL Server" : "Online Supabase",
-    pending: Number(desktopSync?.pending ?? 0),
+    databaseMode: localInUse ? localReady ? "Local SQL Server" : "Preparing local SQL" :
+      enabled && databaseMode === "local" ? "Local SQL unavailable" : "Online Supabase",
+    pending: summary?.pending ?? 0,
+    pendingKnown: summary?.pending != null,
+    queueLabel: summary && summary.state !== "ok" ? summary.label : null,
+    activeWork,
     conflicts: Number(desktopSync?.conflicts ?? 0),
     syncing,
     syncPhase,
     failed: Number(desktopSync?.failed ?? 0),
     syncEnabled: true,
-    lastSyncAt,
+    lastSyncAt: desktop ? lastSyncAt : browser.lastSyncAt,
     lastError: syncError,
     cloudConfigured: hasSupabaseConfig(),
     local: {
+      enabled,
       connected: localConnected,
       ready: localReady,
       inUse: localInUse,

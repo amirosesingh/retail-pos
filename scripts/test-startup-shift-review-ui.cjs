@@ -10,7 +10,7 @@ assert.deepEqual(process.argv.slice(2), ["--run"]);
   fs.mkdirSync(dir, { recursive: true });
   const service = new DatabaseService({ secureConfig: { enabled: () => true, profile: () => ({ database: "owned-ui-fixture" }) }, manager: { isConnected: () => true } });
   service.validated = true;
-  const blocked = service.transition("enabled_bootstrapping", { code: "ELOCAL_PENDING_UNVERIFIED", error: "Retained local closings require review" });
+  const blocked = service.transition("enabled_bootstrapping", { code: "ELOCAL_PENDING_UNVERIFIED", table: "shifts", error: "Retained local closings require review" });
   assert.equal(blocked.tradingReady, true);
   fs.writeFileSync(path.join(dir, "index.html"), '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/.tmp/startup-shift-review-ui/main.tsx"></script></body></html>');
   fs.writeFileSync(path.join(dir, "mock.tsx"), `
@@ -82,7 +82,7 @@ createRoot(document.getElementById('root')).render(<App/>);
   let server, browser, groups = 0;
   const errors = [], remote = [];
   try {
-    server = await createServer({ configFile: false, root, envDir: false, cacheDir: path.join(dir, ".vite"), plugins: [react(), tailwind()],
+    server = await createServer({ configFile: false, root, envDir: false, optimizeDeps:{entries:[".tmp/startup-shift-review-ui/main.tsx"]}, cacheDir: path.join(dir, ".vite"), plugins: [react(), tailwind()],
       resolve: { alias: [...names.map(find => ({ find, replacement: path.join(dir, "mock.tsx") })), ...popupRuntimeAliases(), { find: "@", replacement: path.join(root, "src") }] },
       server: { host: "127.0.0.1", port: 0, fs: { allow: [root, fs.realpathSync(path.join(root, "node_modules"))] } }, logLevel: "error" });
     await server.listen(); const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
@@ -105,7 +105,7 @@ createRoot(document.getElementById('root')).render(<App/>);
       await page.getByRole("button", { name: /CLOSED · 00000000/ }).click();
       await page.getByLabel("Closing comparison", { exact: true }).waitFor();
       assert.equal(await page.locator('[data-normal-trading]').count(), 0);
-      assert.equal(await page.getByRole("button", { name: "Save reviewed recovery", exact: true }).isDisabled(), true);
+      assert.equal(await page.getByRole("button", { name: "Save choices", exact: true }).isDisabled(), true);
       assert.deepEqual(await page.evaluate(() => [window.fixture.approvals, window.fixture.adoptions]), [0, 0]); groups++;
       await page.evaluate(() => window.fixture.patch({ role: "staff", actor: "new-branch-cashier", proof: false }));
       await page.getByText("This signed-in account cannot approve saved shift recovery.", { exact: true }).waitFor();
@@ -120,12 +120,12 @@ createRoot(document.getElementById('root')).render(<App/>);
       await readOnly.getByText(/Saving a recovery decision requires the approved recovery metadata upgrade/).waitFor();
       await readOnly.getByRole("button", { name: /CLOSED · 00000000/ }).click();
       const comparison = readOnly.getByLabel("Closing comparison", { exact: true });
-      await comparison.getByRole("heading", { name: "Local SQL Server", exact: true }).waitFor();
-      await comparison.getByRole("heading", { name: "Cloud", exact: true }).waitFor();
+      await comparison.getByRole("columnheader", { name: "Local SQL Server", exact: true }).waitFor();
+      await comparison.getByRole("columnheader", { name: "Cloud", exact: true }).waitFor();
       await comparison.getByText("2026-10-31T20:00:00.1234567Z", { exact: true }).waitFor();
       await comparison.getByText("2026-10-31T08:00:01.1234560Z", { exact: true }).waitFor();
-      assert.deepEqual(await comparison.locator("dt").filter({ hasText: /^Record version$/ }).locator("xpath=following-sibling::dd[1]").allTextContents(), ["5", "2"]);
-      assert.equal(await readOnly.getByRole("button", { name: /Save reviewed recovery|Use reviewed cloud closing locally/ }).count(), 0);
+      assert.deepEqual(await comparison.getByRole("row").filter({ hasText: /Record version/ }).locator("td").allTextContents(), ["5", "2"]);
+      assert.equal(await readOnly.getByRole("button", { name: /Save .*choice|This PC|Use reviewed cloud closing locally/ }).count(), 0);
       assert.deepEqual(await readOnly.evaluate(() => [window.fixture.reads, window.fixture.previews, window.fixture.approvals, window.fixture.adoptions]), [1, 1, 0, 0]);
       assert.deepEqual(await readOnly.evaluate(() => window.fixture.navigations), []); groups++; await readOnly.close();
       const compareHeld = async scenario => {
