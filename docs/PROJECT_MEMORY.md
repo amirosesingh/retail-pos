@@ -1,3 +1,10 @@
+## 19 December 2026 — Windows database diagnostics
+
+During #627 review, sync progress could discard a valid database health
+and schema inspection. Bind these results to the connection independently
+of sync notifications. Clear them on disconnect and profile change.
+Retain the existing sync engine, queues and installer safety checks.
+
 ## 19 December 2026 — Production web, Windows and Android
 
 The owner selected web, Windows and Android for the next Production

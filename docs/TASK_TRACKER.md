@@ -1,3 +1,15 @@
+## 19 December 2026 — Windows database status during sync
+
+- [x] Reproduce #627's missing database diagnostics and stale status
+  after disconnect. Scope checks to the active SQL connection and
+  ignore delayed results from a previous profile. No changes to the
+  database, synchronization engine, local writes or update channel.
+- [x] Run the panel, local server and checkpoint suites (87 passed),
+  lint and TypeScript. Verify a second profile wins a delayed response.
+- [ ] Check the Beta fix and refreshed #627 checks before promotion.
+  Confirm the tagged SQL files, Production website, Windows and Android
+  update feeds. The iOS release stays excluded.
+
 ## 19 December 2026 — Prepare Windows and Android with Production web
 
 - [x] #623 merged at 1daba4443. All nine checks passed. Hosted Beta
