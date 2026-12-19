@@ -12,6 +12,47 @@
   Inventory, search and all three Home views. Synthetic results do not
   establish hosted capacity for 728 concurrent terminals.
 
+## Login and loading performance review
+
+- [x] Web loading shows only task progress. Keep connectivity checks and
+  native terminal diagnostics independent from this presentation choice.
+- [x] Use a single smooth expanding and contracting ring while signing in
+  and opening the workspace. Respect reduced motion and blocked states.
+- [x] Center compact, icon-only indicators below a divider on native
+  startup. Reflect each connection separately and omit disabled SQL.
+  Keep text equivalents for assistive technology and a reduced-motion mode.
+- [x] Omit Android's extra saved-password picker above the username.
+  Preserve normal system autofill and the existing iOS password flow.
+
+- [x] Compare Beta 9180c5d19 with the v1.4.102 Windows reader. Replace
+  the startup active and archived stock counts with a bounded, branch-filtered
+  capacity check. Keep exact Inventory totals and pagination safety.
+  Batch settings, offers and shifts without changing their filters. Fetch
+  the cloud count with the first product page and retain the final probe.
+- [x] Run isolated LocalDB catalogue tests through one million products and
+  the workspace settings test with empty sets, optional tables and multiple
+  scopes. In an alternating local comparison, all 18 snapshots matched with
+  2,300 products and 500 recent receipts including lines and tenders.
+  Median after warm-up was 129.5 ms before and 119.5 ms after across eight
+  timed reads per version. The fixture excluded network, sign-in and UI time.
+- [x] Open an interactive local demo of sign-in, loading and arrival.
+  Keep demo accounts and simulated timing outside deployable builds.
+  Check Windows PIN and password and web password views. The clean local
+  suite passed 9,543 tests with 11 opt-in skips. TypeScript, focused lint
+  and 10 isolated login scenarios passed.
+- [x] The owner approved live Beta verification after each passing Beta
+  merge. #631 merged at 59bfe5857 after checks on 0f49ad080, including
+  the Android sign-in change. Four additional simulated Android layouts
+  passed in the 14-scenario browser test. No installer or Production release.
+- [ ] Measure login to usable workspace and verify the deployed Beta web
+  workflow. Measure cold startup, authentication, SQL and recovery time
+  on the reporting PC separately.
+  Keep its registration, settings and pending uploads intact.
+- [x] #632 covers search, navigation and Home. In a local synthetic
+  12,000-product benchmark the median repeat query dropped from 14.17 to
+  0.77 ms. First text index build took 45.08 ms. A separate 728-location
+  fixture matched independent per-shop totals. Live checks remain above.
+
 ## 19 December 2026 — Windows approval history recovery
 
 - [x] Recheck the current terminal, branch and token before accepting sync
@@ -53,9 +94,10 @@
   path remains available. The isolated dependency and three-product
   fixtures cover child-first pages, local and relay denial, in-flight
   registration changes and retaining a pending edit on replay.
-- [ ] Check the final head of Beta PR #629 and verify Beta integration.
-  Confirm the actual queue on the reporting PC after a separately approved
-  Windows release. No live repair, schema change or installer requested here.
+- [x] Beta #629 and Production #630 shipped in v1.4.102. The downloaded
+  Windows build passed isolated pending-work recovery with two SQL tills.
+- [ ] Confirm recovery of the actual queue on the reporting PC after
+  the owner updates it. No live repair or schema change in this review.
 
 ## 19 December 2026 — Windows database status during sync
 

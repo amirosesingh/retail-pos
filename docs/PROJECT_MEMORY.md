@@ -7,6 +7,24 @@ web sales history. Keep the existing native route, report period, time zone
 and deterministic receipt order. Search indexes belong to one authorized
 product list and eligibility policy. Preserve exact scans and multiple owners.
 
+## Beta sign-in and navigation acceptance
+
+Omit the central database row and status on web loading screens. Preserve
+normal retry, authentication and terminal connectivity behavior.
+
+The owner approved merging each passing Beta PR, followed by verification
+with live Beta records. Measure time from sign-in to a usable
+workspace. Follow up on product search, Home totals and large branch lists.
+Avoid full-screen waits inside a confirmed session. A different user,
+location or report scope must never see the previous scope's data.
+
+## Login and loading preview
+
+The owner wants to review login, loading and arrival together with demo
+records while improving data loading time. Preserve local SQL readiness,
+registered scope, staff authorization and durable pending work. Keep the
+preview isolated from operator accounts, live databases and releases.
+
 ## 19 December 2026 — Expired Windows change history and pending uploads
 
 The registered location and current terminal credentials must still match

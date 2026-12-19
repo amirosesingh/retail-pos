@@ -4,6 +4,52 @@
 
 @custom-variant dark (&:is(.dark *));
 
+.till-entry {
+  background-color: var(--background);
+  background-image: radial-gradient(ellipse at 50% 0%, color-mix(in oklab, var(--primary) 9%, transparent), transparent 65%);
+}
+
+/* Android's contained WebView already excludes system bars. Respect any
+   remaining cutout insets, including landscape, without adding them twice. */
+.till-entry[data-android] {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: max(.75rem, var(--safe-top)) max(.75rem, var(--safe-right))
+    max(.75rem, var(--safe-bottom)) max(.75rem, var(--safe-left));
+}
+@media (max-height: 540px) {
+  .till-entry[data-android] {
+    padding-block: max(.375rem, var(--safe-top)) max(.375rem, var(--safe-bottom));
+  }
+  .till-entry[data-android] > div {
+    padding-block: .75rem;
+  }
+  .till-entry[data-android] > div > :not(:last-child) { margin-block-end: .5rem; }
+  .till-entry[data-android] input { scroll-margin-block: 1rem; }
+}
+@keyframes till-rotate {
+  to { transform: rotate(360deg); }
+}
+@keyframes till-arc {
+  0% { stroke-dasharray: 8 92; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 75 25; stroke-dashoffset: -16.5; }
+  100% { stroke-dasharray: 8 92; stroke-dashoffset: -100; }
+}
+.till-connecting {
+  filter: drop-shadow(0 0 3px currentColor);
+}
+@keyframes till-glow {
+  from { filter: drop-shadow(0 0 1px transparent); opacity: .65; }
+  to { filter: drop-shadow(0 0 4px currentColor); opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .till-connecting { animation: till-glow .85s ease-in-out infinite alternate; }
+  .till-progress {
+    transform-origin: center;
+    animation: till-rotate 2s linear infinite, till-arc 1.65s ease-in-out infinite;
+  }
+}
+
 :root {
   --analytics-revenue: #2563eb;
   --analytics-profit: #0f766e;
