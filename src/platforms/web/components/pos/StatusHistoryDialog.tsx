@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { loadStatusHistory } from "@/lib/status-history-client";
 import { readCredentials } from "@/lib/pos-credentials";
+import { transferHistoryView } from "@/lib/transfer-history-view";
 import type { HistoryEntity } from "@/lib/status-history";
 
 type Entry = {
@@ -73,7 +74,7 @@ export function StatusHistoryList({
             <span className="text-xs text-muted-foreground">{when(e.occurred_at)}</span>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            {e.status_kind !== "status" ? `${pretty(e.status_kind)} · ` : ""}
+            {e.status_kind !== "status" ? `${pretty(e.status_kind)} · ` : entity === "stock_transfer" ? "Operator report · " : ""}
             {e.actor_name ?? "Unknown"}
             {e.actor_role ? ` (${e.actor_role})` : ""}
           </p>
@@ -113,7 +114,7 @@ function useStatusHistory(entity: HistoryEntity, entityId: string, active: boole
           setEntries([]);
           return;
         }
-        setEntries(res.entries as Entry[]);
+        setEntries(entity === "stock_transfer" ? transferHistoryView(res.entries) : res.entries);
       } catch {
         if (!live) return;
         setError("History is only available when this till is connected.");

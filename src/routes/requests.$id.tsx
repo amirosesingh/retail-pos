@@ -215,7 +215,7 @@ function RequestDetail() {
           </Panel>
 
           <Panel title="History" description="Every change to this request, newest first.">
-            {blind ? <p>History available after counting.</p> : <StatusHistoryList entity="stock_transfer" entityId={transfer.id} />}
+            {blind ? <p>History available after counting.</p> : <StatusHistoryList key={JSON.stringify([currentStore.id, transfer.id, transfer.status])} entity="stock_transfer" entityId={transfer.id} />}
           </Panel>
         </div>
       </div>
