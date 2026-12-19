@@ -58,13 +58,17 @@ import {
 import { type BackendTestResult } from "@/lib/backend-config";
 import { publicSupabaseConfig } from "@/lib/external-supabase-config";
 
+import { ConnectionCheck } from "../../ConnectionCheck";
+
 export function CloudConnectionPanel({
+  onCheckErrors,
   onConnected,
   presentation = "panel",
   recoveryUnlocked = false,
 }: {
   onConnected?: () => void | Promise<void>;
   presentation?: "panel" | "dialog";
+  onCheckErrors?: (messages: string[]) => void;
   /** The parent EmergencyPinGate has opened Electron's short repair session. */
   recoveryUnlocked?: boolean;
 } = {}) {
@@ -128,6 +132,7 @@ export function CloudConnectionPanel({
               </p>
               {detail ? <p className="mt-1 text-xs text-muted-foreground">{detail}</p> : null}
             </div>
+            <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
@@ -137,6 +142,8 @@ export function CloudConnectionPanel({
               <CloudCog className="size-4" />
               {terminal ? "Configure connection" : "View connection details"}
             </Button>
+            <ConnectionCheck onErrors={onCheckErrors} />
+            </div>
           </div>
         </section>
         <Dialog open={configurationOpen} onOpenChange={setConfigurationOpen}>

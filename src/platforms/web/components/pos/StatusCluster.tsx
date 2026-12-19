@@ -13,14 +13,15 @@
  * No database path, instance or table name is ever printed inline — that
  * detail lives in the popover only.
  */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Link, useLocation } from "@tanstack/react-router";
 import {
   Activity,
   Settings2,
   ShieldAlert,
-  ShieldCheck,
+  RefreshCw,
 } from "lucide-react";
+import { StatusValue } from "./status/StatusValue";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -28,19 +29,22 @@ import { usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import {
   overallState,
-  runDiagnostics,
+  checkServices,
+  checkSync,
   STATE_LABEL,
   type ServiceCheck,
   type ServiceState,
 } from "@/lib/system-health";
-import {
-  listSecurityFindings,
-  SEVERITY_TONE,
-  SOURCE_LABEL,
-  type SecurityFinding,
-} from "@/lib/security-alerts";
+import { countOpenFindings, SECURITY_FINDINGS_CHANGED } from "@/lib/security-alerts";
+import { IntegrationContext, useDatabaseMenu, useSystemIntegration } from "./status/use-system-integration";
+import { useSettingsNav } from "./settings/use-settings-nav";
+import { subscribeExternalClientReset } from "@/integrations/supabase/external-client";
+import { APP_RESUME_EVENT, connectivity, subscribeConnectivity } from "@/core/activation/connection-health";
+import { hasCentralAuthSession, subscribeCentralAuthSession } from "@/lib/session-presence";
+import { createRefreshQueue } from "@/lib/background-refresh";
+import { subscribeDataChange } from "@/lib/sync-engine";
 import { SystemStatusBadge } from "@/platforms/web/components/pos/status/SystemStatus";
-import { usePublicFlags } from "@/lib/public-flags";
+import { loadPublicFlags, usePublicFlags } from "@/lib/public-flags";
 
 const DOT: Record<ServiceState, string> = {
   ok: "bg-success",
@@ -72,7 +76,6 @@ function SplitTrigger({
   leftTone,
   rightTone,
   split,
-  badge,
   label,
   className,
 }: {
@@ -81,7 +84,6 @@ function SplitTrigger({
   leftTone: Tone;
   rightTone: Tone;
   split: boolean;
-  badge?: number;
   label: string;
   className?: string;
 }) {
@@ -106,11 +108,6 @@ function SplitTrigger({
       ) : (
         <span className="flex items-center">{rightTone !== "idle" && rightTone !== "ok" ? right : left}</span>
       )}
-      {!!badge && badge > 0 && (
-        <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-destructive text-[9px] font-semibold text-destructive-foreground">
-          {badge > 9 ? "9+" : badge}
-        </span>
-      )}
     </button>
   );
 }
@@ -119,77 +116,210 @@ function SplitTrigger({
 /* System integration + security alerts                                */
 /* ------------------------------------------------------------------ */
 
-const SEEN_KEY = "pos.security.seen";
+const unavailable = (id: string, label: string): ServiceCheck => ({
+  id, label, state: "degraded", detail: "Status unavailable. Retrying automatically.", at: new Date().toISOString(),
+});
 
-export function SystemAlertsButton({ className }: { className?: string }) {
-  const { state: pos } = usePos();
-  const { isAdmin } = useAuth();
-  const integrations = pos.settings.integrations;
-  const { flags } = usePublicFlags();
-  const [checks, setChecks] = useState<ServiceCheck[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [findings, setFindings] = useState<SecurityFinding[]>([]);
-  const [open, setOpen] = useState(false);
-
-  const probe = useCallback(
-    () =>
-      runDiagnostics([
-        ...(flags.member ? [{ url: integrations.memberDomain, label: "Member domain" }] : []),
-        ...(flags.redeem ? [{ url: integrations.redeemDomain, label: "Redeem domain" }] : []),
-      ]).then((results) => [
-        ...results,
-        ...(!flags.member ? [{ id: "domain:member-disabled", label: "Member domain", state: "ok" as const, detail: "Switched off in settings.", at: new Date().toISOString() }] : []),
-        ...(!flags.redeem ? [{ id: "domain:redeem-disabled", label: "Redeem domain", state: "ok" as const, detail: "Switched off in settings.", at: new Date().toISOString() }] : []),
-      ]),
-    [flags.member, flags.redeem, integrations.memberDomain, integrations.redeemDomain],
-  );
-
+/** One observer for the desktop header, mobile sheet and Settings dashboard. */
+export function SystemIntegrationProvider({ children }: { children: ReactNode }) {
+  const { state, currentStore } = usePos();
+  const { user, authUserId, isAdmin } = useAuth();
+  const { cards } = useSettingsNav();
+  const canOpenSystem = cards.some(card => card.id === "system");
+  const session = useSyncExternalStore(subscribeCentralAuthSession, hasCentralAuthSession, () => false);
+  const readAlerts = isAdmin && session && cards.some(card => card.id === "security-alerts");
+  const { memberDomain, redeemDomain } = state.settings.integrations;
+  const { flags: { member, redeem }, ready } = usePublicFlags();
+  const [project, setProject] = useState(0);
+  useEffect(() => subscribeExternalClientReset(() => setProject(value => value + 1)), []);
+  const scope = JSON.stringify([project, authUserId, user?.staffId, currentStore.id, readAlerts, ready, member, memberDomain, redeem, redeemDomain]);
+  const [snapshot, setSnapshot] = useState<{ scope: string; services: ServiceCheck[]; sync?: ServiceCheck; alerts?: ServiceCheck; count: number | null; busy: boolean }>();
+  const [watching, watch] = useState(false);
+  const systemPage = useLocation().pathname === "/settings/system";
+  const detailed = watching || systemPage;
+  const refreshRef = useRef<() => void>(() => {});
+  const refresh = useCallback(() => refreshRef.current(), []);
   useEffect(() => {
     let live = true;
-    const tick = () => {
-      if (document.visibilityState === "hidden") return;
-      void probe().then((r) => live && setChecks(r));
+    const visible = () => live && document.visibilityState !== "hidden";
+    const patch = (changes: Partial<NonNullable<typeof snapshot>>) => {
+      if (live) setSnapshot(previous => ({
+        ...(previous?.scope === scope ? previous : { scope, services: [], count: null, busy: false }),
+        ...changes,
+      }));
     };
-    tick();
-    const t = window.setInterval(tick, 120_000);
-    document.addEventListener("visibilitychange", tick);
+    const services = createRefreshQueue(async () => {
+      if (!visible()) return;
+      patch({ busy: true });
+      const domains = [
+        { enabled: member, url: memberDomain, label: "Member domain" },
+        { enabled: redeem, url: redeemDomain, label: "Redeem domain" },
+      ];
+      const results = await checkServices(ready ? domains.filter(d => d.enabled) : []);
+      for (const domain of domains) {
+        if (ready && domain.enabled) continue;
+        const id = "domain:" + domain.label;
+        results.push(ready
+          ? { id, label: domain.label, state: "ok", disabled: true, detail: "Switched off in settings.", at: new Date().toISOString() }
+          : unavailable(id, domain.label));
+      }
+      patch({ services: results, busy: false });
+    }, () => patch({ busy: false, services: [unavailable("services", "Service connection")] }));
+    const sync = createRefreshQueue(async () => {
+      if (visible()) patch({ sync: await checkSync() });
+    }, () => patch({ sync: unavailable("sync", "POS sync queue") }));
+    const alertResult = (count: number | null) => patch({
+      count, alerts: count === null ? unavailable("security", "Security check") : undefined,
+    });
+    const alerts = createRefreshQueue(async () => {
+      if (readAlerts && visible()) alertResult(await countOpenFindings());
+    }, () => alertResult(null));
+    const checkAll = () => {
+      if (!visible()) return;
+      void services.retry();
+      void sync.retry();
+      void alerts.retry();
+    };
+    refreshRef.current = checkAll;
+    let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+    let syncTimer: ReturnType<typeof setTimeout> | undefined;
+    const resume = () => {
+      if (!visible() || resumeTimer !== undefined) return;
+      resumeTimer = setTimeout(() => {
+        resumeTimer = undefined;
+        if (!visible()) return;
+        void services.refresh();
+        void sync.refresh();
+        void alerts.refresh();
+      }, 150);
+    };
+    // A journal update does not need another database, websocket or domain probe.
+    const queueChanged = () => {
+      if (!visible() || syncTimer !== undefined) return;
+      syncTimer = setTimeout(() => { syncTimer = undefined; void sync.refresh(); }, 250);
+    };
+    const findingChanged = () => { if (readAlerts && visible()) void alerts.refresh(); };
+    let previous = connectivity();
+    const offNetwork = subscribeConnectivity(next => {
+      if (previous === next) return;
+      previous = next;
+      resume();
+    });
+    const offData = subscribeDataChange(change => {
+      if (change.table === "security_findings") findingChanged();
+      if (change.table === "public_flags" && visible()) void loadPublicFlags(true);
+    });
+    const offSync = window.pos?.sync?.subscribe?.(queueChanged);
+    const offDatabase = window.pos?.database?.subscribe?.(queueChanged);
+    window.addEventListener("pos:browser-outbox-changed", queueChanged);
+    window.addEventListener(SECURITY_FINDINGS_CHANGED, findingChanged);
+    window.addEventListener("online", resume);
+    window.addEventListener("offline", resume);
+    window.addEventListener(APP_RESUME_EVENT, resume);
+    document.addEventListener("visibilitychange", resume);
+    checkAll();
     return () => {
       live = false;
-      window.clearInterval(t);
-      document.removeEventListener("visibilitychange", tick);
+      refreshRef.current = () => {};
+      services.stop(); sync.stop(); alerts.stop();
+      clearTimeout(resumeTimer); clearTimeout(syncTimer);
+      offNetwork(); offData(); offSync?.(); offDatabase?.();
+      window.removeEventListener("pos:browser-outbox-changed", queueChanged);
+      window.removeEventListener(SECURITY_FINDINGS_CHANGED, findingChanged);
+      window.removeEventListener("online", resume);
+      window.removeEventListener("offline", resume);
+      window.removeEventListener(APP_RESUME_EVENT, resume);
+      document.removeEventListener("visibilitychange", resume);
     };
-  }, [probe]);
-
-  const refreshFindings = useCallback(async () => {
-    // The header only needs existing alerts. Running the full database posture
-    // audit every 90 seconds made every open admin session do unnecessary work.
-    const rows = (await listSecurityFindings()).filter((f) => f.status === "open");
-    setFindings(rows);
-    if (typeof window !== "undefined")
-      localStorage.setItem(SEEN_KEY, JSON.stringify(rows.map((f) => f.id).slice(0, 300)));
-  }, []);
+  }, [scope, member, memberDomain, redeem, redeemDomain, ready, readAlerts]);
 
   useEffect(() => {
-    if (!isAdmin) return;
-    const tick = () => {
-      if (document.visibilityState !== "hidden") void refreshFindings();
-    };
-    tick();
-    const t = setInterval(tick, 90_000);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [isAdmin, refreshFindings]);
+    if (detailed) refresh();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      if (detailed || !ready) void loadPublicFlags(true);
+      refresh();
+    }, detailed ? 20_000 : 90_000);
+    return () => window.clearInterval(timer);
+  }, [detailed, refresh, ready]);
 
-  const serviceState = busy && !checks.length ? "checking" : overallState(checks);
+  const value = useMemo(() => {
+    const active = snapshot?.scope === scope ? snapshot : undefined;
+    const checks = [...(active?.services ?? [])];
+    if (active?.sync) checks.push(active.sync);
+    if (readAlerts && active?.alerts) checks.push(active.alerts);
+    if (active?.busy && !active.services.length && active.sync) {
+      checks.unshift({ id: "checking", label: "Services", state: "checking", detail: "Checking connections…", at: "" });
+    }
+    return { checks, busy: active?.busy ?? true, alertCount: readAlerts ? active?.count ?? null : null, canOpenSystem, refresh, watch };
+  }, [scope, snapshot, readAlerts, canOpenSystem, refresh]);
+  return <IntegrationContext.Provider value={value}>{children}</IntegrationContext.Provider>;
+}
+
+function serviceLabel(check: ServiceCheck) {
+  if (check.disabled) return "Off";
+  if (check.state === "checking") return "Checking";
+  if (check.state === "down") return "Unavailable";
+  if (check.state === "degraded") return "Check status";
+  if (check.id === "sync") return "Ready";
+  return "Online";
+}
+
+export function IntegrationDetails({ onNavigate }: { onNavigate: () => void }) {
+  const { checks, busy, alertCount, canOpenSystem, refresh, watch } = useSystemIntegration();
+  const alertsActive = (alertCount ?? 0) > 0;
+  useEffect(() => {
+    watch(true);
+    return () => watch(false);
+  }, [watch]);
+  return <>
+    <div className="flex items-center gap-1.5 border-b py-1 pl-3 pr-1.5">
+      <Activity className="size-4 shrink-0 text-primary" />
+      <h2 className="mr-auto text-sm font-semibold">System integration</h2>
+      <Button aria-label="Test again" title="Test again" size="icon" className="size-8" variant="ghost" disabled={busy} onClick={refresh}>
+        <RefreshCw className={cn("size-4", busy && "animate-spin")} />
+      </Button>
+      {canOpenSystem && <Button asChild size="icon" className="size-8" variant="ghost">
+        <Link to="/settings/system" aria-label="Open settings" title="Open settings" onClick={onNavigate}>
+          <Settings2 className="size-4" />
+        </Link>
+      </Button>}
+    </div>
+    <ul className="p-1.5" aria-live="polite">
+      {checks.map(c => (
+        <li key={c.id}>
+          <StatusValue
+            label={c.label}
+            value={serviceLabel(c)}
+            at={c.disabled ? null : c.at}
+            dot={c.disabled ? "bg-muted-foreground/50" : DOT[c.state]}
+            color={c.disabled || c.state === "checking" ? "text-muted-foreground" :
+              c.state === "down" ? "text-destructive" : c.state === "degraded" ? "text-warning" : "text-success"}
+          />
+        </li>
+      ))}
+      {!checks.length && <li className="py-3 text-xs text-muted-foreground">Checking services…</li>}
+    </ul>
+    {alertsActive && (
+      <div className="flex items-center gap-2 border-t bg-destructive/5 px-3 py-1.5 text-destructive">
+        <ShieldAlert className="size-4" />
+        <p className="text-xs font-medium">Security alerts</p>
+        <Button asChild size="sm" variant="outline" className="ml-auto h-8 rounded-lg border-destructive/30 text-xs text-destructive">
+          <Link to="/settings/system" search={{ tab: "security-alerts" }} onClick={onNavigate}>Check</Link>
+        </Button>
+      </div>
+    )}
+  </>;
+}
+
+export function SystemAlertsButton({ className }: { className?: string }) {
+  const { checks, alertCount } = useSystemIntegration();
+  const [open, setOpen] = useState(false);
+  const serviceState = overallState(checks);
   const serviceTone: Tone =
     serviceState === "ok" ? "ok" : serviceState === "degraded" ? "warn" : serviceState === "down" ? "bad" : "idle";
-  const alertCount = isAdmin ? findings.length : 0;
-  const alertsActive = alertCount > 0;
-  const servicesActive = serviceTone === "warn" || serviceTone === "bad";
-  const split = alertsActive && servicesActive;
+  const alertsActive = (alertCount ?? 0) > 0;
+  const split = alertsActive && (serviceTone === "warn" || serviceTone === "bad");
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -198,110 +328,15 @@ export function SystemAlertsButton({ className }: { className?: string }) {
           <SplitTrigger
             split={split}
             leftTone={serviceTone}
-            rightTone={alertsActive ? "bad" : "ok"}
-            badge={!split && alertsActive ? alertCount : undefined}
-            label={`System ${STATE_LABEL[serviceState]}${alertsActive ? ` · ${alertCount} security alert${alertCount > 1 ? "s" : ""}` : ""}`}
+            rightTone={alertsActive ? "bad" : "idle"}
+            label={`System integration · ${STATE_LABEL[serviceState]}${alertsActive ? " · Security alerts" : ""}`}
             left={<Activity className="size-3.5" />}
-            right={alertsActive ? <ShieldAlert className="size-3.5" /> : <ShieldCheck className="size-3.5" />}
+            right={<ShieldAlert className="size-3.5" />}
           />
         </span>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(24rem,calc(100vw-1rem))] p-0">
-        <div className="space-y-3 border-b border-border p-3">
-          <div className="flex items-center gap-2">
-            <Activity className="size-4 text-primary" />
-            <p className="text-sm font-semibold">System integration</p>
-            <span className="ml-auto text-[11px] text-muted-foreground">
-              {STATE_LABEL[serviceState]}
-            </span>
-          </div>
-          <ul className="space-y-2">
-            {checks.map((c) => (
-              <li key={c.id} className="flex items-start gap-2">
-                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", DOT[c.state])} />
-                <div className="min-w-0">
-                  <p className="text-xs font-medium">{c.label}</p>
-                  <p className="text-[11px] text-muted-foreground">{c.detail}</p>
-                </div>
-              </li>
-            ))}
-            {!checks.length && (
-              <li className="text-[11px] text-muted-foreground">Running first check…</li>
-            )}
-          </ul>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              className="flex-1"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                void probe()
-                  .then(setChecks)
-                  .finally(() => setBusy(false));
-              }}
-            >
-              {busy ? "Testing…" : "Test again"}
-            </Button>
-            <Button asChild size="sm" className="flex-1">
-              <Link to="/settings/system" onClick={() => setOpen(false)}>
-                <Settings2 className="size-3.5" /> Open settings
-              </Link>
-            </Button>
-          </div>
-        </div>
-
-        {isAdmin && (
-          <>
-            <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-              {alertsActive ? (
-                <ShieldAlert className="size-4 text-destructive" />
-              ) : (
-                <ShieldCheck className="size-4 text-success" />
-              )}
-              <p className="text-sm font-medium">Security alerts</p>
-              <span className="ml-auto text-[11px] text-muted-foreground">
-                {alertCount ? `${alertCount} open` : "All clear"}
-              </span>
-            </div>
-            <div className="max-h-64 overflow-y-auto">
-              {!alertsActive ? (
-                <p className="px-3 py-5 text-center text-xs text-muted-foreground">
-                  Nothing open. The last checks came back clean.
-                </p>
-              ) : (
-                findings.slice(0, 8).map((f) => (
-                  <div key={f.id} className="border-b border-border/60 px-3 py-2 last:border-0">
-                    <div className="flex items-start gap-2">
-                      <span
-                        className={cn(
-                          "shrink-0 rounded border px-1.5 py-0.5 text-[9px] uppercase",
-                          SEVERITY_TONE[f.severity],
-                        )}
-                      >
-                        {f.severity}
-                      </span>
-                      <p className="min-w-0 text-xs font-medium">{f.title}</p>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">{f.detail}</p>
-                    <p className="mt-1 text-[10px] text-muted-foreground">
-                      {SOURCE_LABEL[f.source]}
-                      {f.deploymentRef ? ` · ${f.deploymentRef}` : ""}
-                    </p>
-                  </div>
-                ))
-              )}
-            </div>
-            <div className="border-t border-border p-2">
-              <Button asChild size="sm" variant="secondary" className="w-full text-xs">
-                <Link to="/settings/security-alerts" onClick={() => setOpen(false)}>
-                  Review all findings
-                </Link>
-              </Button>
-            </div>
-          </>
-        )}
+      <PopoverContent align="end" className="max-h-[var(--radix-popover-content-available-height)] w-[min(18.5rem,calc(100vw-1rem))] overflow-y-auto rounded-xl p-0">
+        <IntegrationDetails onNavigate={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   );
@@ -312,5 +347,6 @@ export function SystemAlertsButton({ className }: { className?: string }) {
 /* ------------------------------------------------------------------ */
 
 export function ConnectionStatusButton({ className }: { className?: string }) {
-  return <SystemStatusBadge className={className} showLabel={false} />;
+  const menu = useDatabaseMenu();
+  return <SystemStatusBadge className={className} {...menu} />;
 }

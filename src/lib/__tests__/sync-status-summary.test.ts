@@ -7,7 +7,7 @@ import { readBrowserOutboxStatus } from "../browser-sync-outbox";
 const boundary = vi.hoisted(() => ({ cloud: vi.fn(), write: vi.fn() }));
 vi.mock("@/integrations/supabase/external-client", () => ({ supabaseExternal: { from: boundary.cloud, channel: boundary.cloud } }));
 vi.mock("../business-storage", () => ({ readBusinessValue: () => null, writeBusinessValue: boundary.write }));
-import { checkSync } from "../system-health";
+import { checkDatabase, checkSync } from "../system-health";
 
 beforeEach(() => { vi.clearAllMocks(); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -19,6 +19,28 @@ const native = (patch: NativeSyncSnapshot = {}): NativeSyncSnapshot => ({
 });
 
 describe("native journal status presentation", () => {
+  it("keeps an unconfirmed queue separate from a reported zero and respects older till snapshots", () => {
+    const db = { enabled: true, connected: true, tradingReady: true };
+    expect(nativeSyncSummary(native({ pendingUnavailable: true }), db).pending).toBeNull();
+    expect(nativeSyncSummary(native({ running: true }), db).state).not.toBe("ok");
+    expect(nativeSyncSummary(native({ running: true, activeWork: null }), db).state).toBe("ok");
+    expect(nativeSyncSummary(native({ downloadPending: true }), db).state).toBe("degraded");
+    expect(nativeSyncSummary(native({ uploadPending: true }), db).state).toBe("degraded");
+  });
+
+  it("reads central health through the configured client without reporting access to untested data", async () => {
+    const abortSignal = vi.fn().mockResolvedValueOnce({ error: null }).mockResolvedValueOnce({ error: { message: "private detail" } });
+    boundary.cloud.mockReturnValue({ select: () => ({ limit: () => ({ abortSignal }) }) });
+    const healthy = await checkDatabase();
+    expect(boundary.cloud).toHaveBeenCalledWith("public_flags");
+    expect(healthy.state).toBe("ok");
+    expect(healthy.detail).not.toMatch(/bills|members|catalogue/i);
+    const failed = await checkDatabase();
+    expect(failed.state).toBe("down");
+    expect(failed.detail).not.toContain("private detail");
+    boundary.cloud.mockReset();
+  });
+
   it("does not claim completion for zero queued rows while history recovery is failing", () => {
     const summary = nativeSyncSummary(native({ lastError: "ECHANGEGAP: history checkpoint expired", lastPushAt: null, lastPullAt: null }));
     expect(summary).toMatchObject({ state: "degraded", label: "Needs attention", pending: 0 });

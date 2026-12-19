@@ -3,7 +3,6 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { SettingsFrame } from "@/platforms/web/components/pos/settings/SettingsFrame";
 import { SettingsTabs } from "@/platforms/web/components/pos/settings/SettingsTabs";
 import { SystemStatusPanel } from "@/platforms/web/components/pos/settings/panels/SystemStatusPanel";
-import { CloudConnectionPanel } from "@/platforms/web/components/pos/settings/panels/CloudConnectionPanel";
 import { LogicHealthPanel } from "@/platforms/web/components/pos/settings/panels/LogicHealthPanel";
 import { SecurityAlertsPanel } from "@/platforms/web/components/pos/settings/panels/SecurityAlertsPanel";
 import { InheritancePanel } from "@/platforms/web/components/pos/settings/panels/InheritancePanel";
@@ -48,12 +47,7 @@ function SystemSettingsPage() {
       />
 
       <div className="w-full min-w-0 max-w-full">
-        {tab === "system" && (
-          <div className="space-y-4">
-            <CloudConnectionPanel presentation="dialog" />
-            <SystemStatusPanel />
-          </div>
-        )}
+        {tab === "system" && <SystemStatusPanel />}
         {tab === "logic-health" && <LogicHealthPanel />}
         {tab === "security-alerts" && <SecurityAlertsPanel />}
         {tab === "inheritance" && <InheritancePanel />}

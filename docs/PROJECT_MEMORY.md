@@ -1,3 +1,11 @@
+## 19 December 2026 — Separate the shared POS design from Windows recovery
+
+The owner wants completed design work reviewed and integrated on Beta before
+the remaining Windows sync work. Respect custom Appearance settings and
+derive metrics and health from the selected store and configured services.
+Keep preview fixtures local. A successful hosted web check does not certify
+Windows synchronization, mobile packages or a Production release.
+
 ## 19 December 2026 — Historical count wording in #611
 
 Both live Beta quantity reviews were resolved. The receipt-time text on

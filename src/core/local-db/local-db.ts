@@ -330,6 +330,7 @@ export type SavedRecoveryEvidence = {
 };
 
 export type LocalSyncStatus = {
+  activeWork?: { direction: "push" | "pull"; tables: string[]; count: number; branchId: string } | null;
   connected: boolean;
   tradingReady?: boolean;
   durability?: { ok: boolean; code?: string | null; error?: string; rolledBack?: boolean };
