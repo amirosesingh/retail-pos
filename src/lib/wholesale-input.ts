@@ -26,12 +26,27 @@ export const wholesaleCommand = z.discriminatedUnion("action", [
     address: z.string().trim().max(500), description: z.string().trim().max(500),
     payment: payment.optional(), entries: z.array(entry).min(1).max(500) }).strict(),
 ]);
-export type WholesaleCommand = z.infer<typeof wholesaleCommand>;
+// The offline signed protocol stays strict. Customer accounts are online only.
+const terms = z.enum(["credit", "delivery", "now"]);
+const webCommand = z.union([wholesaleCommand,
+  z.object({ action: z.literal("customers"), source: branch, query: z.string().trim().max(120),
+    offset: z.number().int().min(0).max(1000000) }).strict(),
+  z.object({ action: z.literal("statement"), source: branch, customerId: key,
+    offset: z.number().int().min(0).max(1000000) }).strict(),
+  z.object({ action: z.literal("customer"), source: branch, operationId: key, name: z.string().trim().min(1).max(180),
+    phone: z.string().trim().max(60), address: z.string().trim().max(500) }).strict(),
+  z.object({ action: z.literal("accountIssue"), source: branch, operationId: key, customerId: key.optional(), terms,
+    mode: z.literal("wholesale"), customer: z.string().trim().min(1).max(180),
+    address: z.string().trim().max(500), description: z.string().trim().max(500),
+    payment: payment.optional(), entries: z.array(entry).min(1).max(500) }).strict(),
+]);
+export type WholesaleCommand = z.infer<typeof webCommand>;
+export { webCommand };
 export const wholesaleRequest = z.object({
   sessionToken: z.string().min(10).max(400).optional(),
   accessToken: z.string().max(4000).optional(),
   terminalToken: z.string().max(200).optional(),
   cashierToken: z.string().max(2000).optional(),
   deviceBindingProof: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
-  command: wholesaleCommand,
+  command: webCommand,
 }).strict();

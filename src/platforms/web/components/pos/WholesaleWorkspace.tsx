@@ -7,12 +7,13 @@ import { matchesInventorySearch } from "@/lib/inventory-page-search";
 import { money } from "@/lib/pos-store";
 import { formatDateTime } from "@/lib/time-zone";
 import {
-  dispatchDraft, outstanding, quoteDocument, type ClusterMode, type InvoiceDraft, type WholesaleDocument,
+  termLabels, dispatchDraft, outstanding, quoteDocument, type ClusterMode, type InvoiceDraft, type WholesaleDocument,
   type WholesaleWorkspaceData,
 } from "@/lib/wholesale-documents";
 import { InventoryHeader, InventorySearch } from "./InventoryWorkspace";
 import { WholesaleEditor } from "./WholesaleEditor";
 import { CollectPayment } from "./WholesalePayment";
+import { Accounts } from "./WholesaleAccounts";
 import "./wholesale.css";
 
 type Data = WholesaleWorkspaceData;
@@ -66,6 +67,7 @@ export function DocumentView({ paper, onBack, onToggle, data, onPaid }: { data: 
         {!delivery && <strong className="text-lg">{internal ? "Transfer value" : "Invoice total"} {money(doc.total / 100)}</strong>}
       </div>
       {!delivery && !internal && <section className="space-y-2 border-t pt-3">
+        {doc.terms && <strong>Payment terms · {termLabels[doc.terms]}</strong>}
         {doc.collections?.map(row => <div key={row.id} className="flex flex-wrap justify-between gap-2">
           <span>{[row.method === "cash" ? "Cash" : row.method === "bank" ? "Bank transfer" : row.machine ?? "Card",
             row.cardType, row.reference].filter(Boolean).join(" · ")}
@@ -140,6 +142,7 @@ function PairRules({ data }: { data: Data }) {
 export default function WholesaleWorkspace({ data, location }: { data: Data; location?: React.ReactNode }) {
   const [tab, setTab] = useState("Invoices");
   const [query, setQuery] = useState(data.page?.search ?? "");
+  const [customer, setCustomer] = useState<string>();
   const [editor, setEditor] = useState<InvoiceDraft>();
   const [paper, setPaper] = useState<Paper>();
   const issued = new Map(data.documents.filter(doc => doc.shipmentId).map(doc => [doc.shipmentId, doc]));
@@ -152,7 +155,7 @@ export default function WholesaleWorkspace({ data, location }: { data: Data; loc
     return totals;
   }, { sales: 0, collected: 0, outstanding: 0, payable: 0 });
   const showTab = (next: string) => {
-    setTab(next); setQuery("");
+    setTab(next); setQuery(""); setCustomer(undefined);
     if (data.page?.search || data.page?.index) data.page.change(0, "");
   };
   const rows = inter ? data.shipments.map(shipment => ({
@@ -178,10 +181,10 @@ export default function WholesaleWorkspace({ data, location }: { data: Data; loc
         })}><Plus /> New invoice</Button>
       </InventoryHeader>
       <div className="stock-toolbar">
-        <div className="stock-tabs">{["Invoices", "Inter-cluster", ...(data.mayEditRules !== false ? ["Cluster rules"] : []), "Sales & balances"].map(name =>
+        <div className="stock-tabs">{["Invoices", ...(data.accounts ? ["Customers"] : []), "Inter-cluster", ...(data.mayEditRules !== false ? ["Cluster rules"] : []), "Sales & balances"].map(name =>
           <Button key={name} aria-pressed={tab === name} variant={tab === name ? "default" : "outline"}
             onClick={() => showTab(name)}>{name}</Button>)}</div>
-        {tab !== "Cluster rules" && <form className="stock-actions" onSubmit={e => { e.preventDefault(); data.page?.change(0, query); }}>
+        {tab !== "Customers" && tab !== "Cluster rules" && <form className="stock-actions" onSubmit={e => { e.preventDefault(); data.page?.change(0, query); }}>
           <InventorySearch label="Search reference or name" value={query} onChange={text => {
             setQuery(text); if (!text && data.page?.search) data.page.change(0, "");
           }} />
@@ -198,7 +201,11 @@ export default function WholesaleWorkspace({ data, location }: { data: Data; loc
         </div>
         <p className="mt-2 text-xs text-muted-foreground">Totals include every wholesale invoice at this location. Search filters the list only.</p>
       </div>}
-      {tab === "Cluster rules" ? <PairRules data={data} /> : <section className="stock-panel">
+      {tab === "Customers" && data.accounts ? <Accounts api={data.accounts} initialId={customer}
+        select={row => { setCustomer(row.id); setEditor({ operationId: crypto.randomUUID(), originId: row.source,
+          customerId: row.id, customer: row.name, address: row.address, mode: "wholesale", entries: [] }); }}
+        open={doc => { setCustomer(doc.customerId); setPaper({ doc, delivery: false }); }} /> :
+        tab === "Cluster rules" ? <PairRules data={data} /> : <section className="stock-panel">
         {inter && <p className="border-b p-4 text-muted-foreground">Only dispatched transfers between different clusters appear here.</p>}
         {!visible.length ? <p className="p-5">No matching records.</p> : <Table clientDataControls={false}>
           <TableHeader><TableRow><TableHead>Reference</TableHead><TableHead>Route</TableHead>
@@ -211,7 +218,8 @@ export default function WholesaleWorkspace({ data, location }: { data: Data; loc
               <TableCell className="stock-reference"><strong>{ref}</strong><time dateTime={at}>{formatDateTime(at)}</time>
                 <span>{doc?.description ?? (inter ? doc?.reference : doc?.shipmentRef)}</span></TableCell>
               <TableCell><div className="stock-route">{from} → {to}</div></TableCell>
-              <TableCell>{mode ? modes[mode] : "Rule needed"}{!doc && mode && <small className="block text-primary">Draft</small>}</TableCell>
+              <TableCell>{mode ? modes[mode] : "Rule needed"}
+                {doc?.terms && <small className="block text-muted-foreground">{termLabels[doc.terms]} · {outstanding(doc) ? money(outstanding(doc) / 100) + " due" : "Paid"}</small>}{!doc && mode && <small className="block text-primary">Draft</small>}</TableCell>
               <TableCell>{inter ? quantity : doc && money(doc.total / 100)}</TableCell>
               {reporting && doc && <><TableCell>{money((doc.total - outstanding(doc)) / 100)}</TableCell>
                 <TableCell>{money(outstanding(doc) / 100)}</TableCell></>}
@@ -233,7 +241,7 @@ export default function WholesaleWorkspace({ data, location }: { data: Data; loc
           })}</TableBody>
         </Table>}
       </section>}
-      {data.page && tab !== "Cluster rules" && (!!data.page.index || data.page.more) && <div className="stock-toolbar">
+      {data.page && tab !== "Customers" && tab !== "Cluster rules" && (!!data.page.index || data.page.more) && <div className="stock-toolbar">
         <Button variant="outline" disabled={!data.page.index} onClick={() => data.page?.change(data.page.index - 1, data.page.search)}>Previous</Button>
         <Button variant="outline" disabled={!data.page.more} onClick={() => data.page?.change(data.page.index + 1, data.page.search)}>Next</Button>
       </div>}

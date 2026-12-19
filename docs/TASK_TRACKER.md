@@ -24,8 +24,21 @@ sent quantities. Notify the authorized sender and responsible administrators
 on submission. Preserve branch scope, existing arrival, discrepancy, stock
 and catalogue rules. Check receiver views, zero counts, partial counts,
 notification delivery, retry and sender visibility separately.
-Use a separate Beta PR from 0467e3e7. Hosted migrations, shared test writes
-and Production actions each retain their separate approval requirements.
+
+Beta PR #613 follows the customer accounts merge #612. The approved Beta
+files were applied once, ledger versions 20261219042340 (accounts) and
+20261219042438 (receiving). Both hashes matched. Before and after each
+change, invoices and their rendered data, collections, transfer headers
+and lines, products, sales and shifts had identical checksums. New tables
+were empty. Transaction tests were confined to disposable fixtures.
+Local testing covered both transfer scopes, withheld excess, offsetting
+differences, retries, rollback, notification failure and native handoff.
+Isolated UI checks at 320, 390, 820 and 1440 px covered the comparison,
+open list, review evidence, credit, deposits and later collections.
+The updated receiving UI restricts normal reads. Legacy APIs and
+pre-upgrade replicas may retain quantities. Verify device rollout, actual
+notification delivery and hosted workflows before Production. Keep #611
+on hold until acceptance and fresh approval for the combined scope.
 
 ## 18 December 2026 — Beta stock protection on every issue path
 
@@ -115,6 +128,17 @@ trusted terminal-bound number grant, local stock, business receipt,
 existing journal ownership and verified reconnect agree. Preserve
 offline work across restarts. No operator database or installer
 changes are authorized by the isolated tests.
+
+## 19 December 2026 — Wholesale customer accounts
+
+Choose payment terms explicitly on each invoice. Never default to a customer
+preference. Track credit and payment on delivery by customer at the issuing location.
+Keep partial payments, later collections, invoice history and receipt replay.
+Do not infer account ownership from existing customer names. Keep offline
+work and inter-cluster documents independent. Verify source and admin scope,
+zero payment, deposits, collection, replay and statement totals in isolation.
+Use a separate Beta PR from 0467e3e7. Hosted migrations, shared test writes
+and Production actions each retain their separate approval requirements.
 
 ## 18 December 2026 — Inventory implementation and release
 

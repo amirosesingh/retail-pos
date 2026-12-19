@@ -19,12 +19,23 @@ export type Shipment = {
   issued?: WholesaleDocument; id: string; reference: string; origin: WholesaleSource; destination: WholesaleSource;
   at: string; lines: { productId: string; quantity: number; product?: QuotedProduct }[];
 };
+export const termLabels = { credit: "On credit", delivery: "Pay on delivery", now: "Pay now" };
+export type CustomerTerms = "credit" | "delivery" | "now";
+export type CustomerProfile = { name: string; address: string; phone: string };
+export type WholesaleCustomer = CustomerProfile & { id: string; source: string; outstanding: number; open: number };
+export type WholesaleAccounts = {
+  search: (query: string, offset: number) => Promise<WholesaleCustomer[]>;
+  create: (id: string, profile: CustomerProfile) => Promise<WholesaleCustomer>;
+  statement: (id: string, offset: number) => Promise<{ customer: WholesaleCustomer; documents: WholesaleDocument[] }>;
+};
 export type InvoiceDraft = {
+  customerId?: string; terms?: CustomerTerms;
   operationId: string; originId: string; customer: string; address: string;
   shipmentId?: string; mode: ClusterMode; entries: InvoiceEntry[]; description?: string;
   payment?: Collection; defaultMode?: ClusterMode | null;
 };
 export type WholesaleDocument = {
+  customerId?: string; terms?: CustomerTerms;
   id: string; reference: string; delivery: string; origin: WholesaleSource; customer: string;
   address: string; shipmentRef?: string; mode: ClusterMode; issuedAt: string; operator: string;
   lines: QuotedLine[]; total: number; shipmentId?: string; description?: string;
@@ -108,6 +119,7 @@ export function checkShipment(draft: InvoiceDraft, shipment: Shipment | undefine
 }
 
 export type WholesaleWorkspaceData = {
+  accounts?: WholesaleAccounts;
   demo?: boolean;
   machines?: CardMachine[];
   report?: { sales: number; collected: number; outstanding: number; payable: number };

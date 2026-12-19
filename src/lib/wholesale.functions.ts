@@ -17,7 +17,8 @@ export const wholesaleOperation = createServerFn({ method: "POST" })
           (scope.storeId && (scope.storeId !== command.source || command.action === "rule"))) {
         return { ok: false as const, retry: false, error: "An authorized administrator is required for this location." };
       }
-      const result = await serviceRest("rpc/pos_wholesale_v1", {
+      const account = ["customers", "customer", "statement", "accountIssue"].includes(command.action);
+      const result = await serviceRest(account ? "rpc/pos_wholesale_accounts_v1" : "rpc/pos_wholesale_v1", {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(25000), body: JSON.stringify({
           p_actor: scope.appUserId, p_scope: scope.storeId ?? null, p_command: command,
         }),
