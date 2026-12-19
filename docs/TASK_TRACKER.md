@@ -1,3 +1,41 @@
+## 19 December 2026 — Windows approval history recovery
+
+- [x] Recheck the current terminal, branch and token before accepting sync
+  progress. Reject stale replies and retry from the saved position. Verify
+  held-ticket recovery on core 24 and 25 with optional Stock History 31.
+
+- [x] Owner refinement. Show only verified differences between two shift
+  records. One decision covers the whole closing, separate from sales and
+  payments. Display comparisons in a table with direct PC/cloud controls.
+  Missing evidence stays in diagnostics. Recover missing data when proved.
+- [x] Recheck open tickets after ordinary web sale downloads as well as
+  shift recovery. Match exact held cart, branch and confirmed parent before
+  completing a hold. A reused bill number alone grants no authority.
+
+- [x] Trace the expired history alert and repeated pending-upload warning on
+  Beta baseline `0a1dd4ebd`. Preserve existing registration, SQL schema,
+  journal, branch access, receipts, review authority and checkpoint guards.
+- [x] Gate snapshot downloads on outstanding local work. Re-enter the
+  coordinator once for a new write during recovery and retain unresolved
+  entries for subsequent scheduled retries or authorized review.
+- [x] Run `node scripts/test-daily-sync-two-tills.cjs --run` with two owned
+  SQL Server LocalDB instances, ODBC 18 and a disposable PostgreSQL service
+  double. Check restart, lost replies, idle cycles, retained conflicts,
+  an approval arriving during download and a missing operation identity.
+- [x] Exercise the Windows panel in isolated Electron 44.9.1 with a simulated
+  bridge. Confirm ordinary waits stay quiet, the review opens once, two
+  closing choices can differ and leaving both pending makes no write.
+- [x] Run the current-core held status and held sale SQL fixtures. Verified
+  30 status groups, exact graph adoption, retry, rollback, and read-only
+  schema recognition for 24, 25 and 25 with the independent 31 ledger entry.
+  The original installer's approval and supported target remain unchanged.
+- [x] Check real React layouts and routes with synthetic bridge responses
+  (15 recovery and 38 startup groups), and verify credential rotation,
+  registration denial and rollback inside the two-till test.
+- [ ] Complete current-head regression checks and verify Beta integration.
+  Confirm the actual queue on the reporting PC after a separately approved
+  Windows release. No live repair, schema change or installer requested here.
+
 ## 19 December 2026 — Windows database status during sync
 
 - [x] Reproduce #627's missing database diagnostics and stale status

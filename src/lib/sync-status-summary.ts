@@ -3,6 +3,8 @@
 import { sameBranchId } from "./branch-id";
 
 export type NativeSyncSnapshot = {
+  heldStatusRecovery?: {reviewRequired?:number; deferred?:boolean; code?:string|null};
+  mirrorRecovery?: unknown;
   activeWork?: unknown;
   pendingUnavailable?: boolean;
   uploadPending?: boolean;
@@ -65,6 +67,15 @@ function count(value: unknown): number | null {
   return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
 
+export function heldTicketIssue(held:NativeSyncSnapshot["heldStatusRecovery"]) {
+  if (!held?.deferred) return null;
+  if (held.code==="EHELD_STATUS_SCHEMA") return "Held bills are protected. Verify the local database schema before comparing tickets.";
+  if (held.code==="EHELD_STATUS_CT_REVIEW") return "Held bills are waiting for verified local change history. No tickets were replaced.";
+  if (held.code==="EHELD_STATUS_CHANGED") return "A held bill changed while syncing. The next check will use the updated ticket.";
+  if (Number(held.reviewRequired)>0) return "A held bill could not be matched to a confirmed closing. Compare the bill before continuing.";
+  return null;
+}
+
 export function nativeSyncSummary(
   snapshot: NativeSyncSnapshot | null | undefined,
   database: NativeDatabaseSnapshot = {},
@@ -80,6 +91,14 @@ export function nativeSyncSummary(
   const failed = count(snapshot.failed);
   const conflicts = count(snapshot.conflicts);
   const error = typeof snapshot.lastError === "string" ? snapshot.lastError.trim() : "";
+  const mirror = snapshot.mirrorRecovery as { state?: string; message?: string; code?: string; uploads?: {failed?: boolean;review?:boolean} } | undefined;
+  if (!disabled && database.connected === true && !snapshot.paused && !snapshot.pendingUnavailable &&
+      !failed && !conflicts && mirror?.message && (!error || error === mirror.message)) {
+    if (mirror.state==="review") return {state:"degraded",label:"Sync needs review",detail:mirror.message,pending};
+    if (mirror.uploads?.review) return {state:"degraded",label:"Upload needs verification",detail:mirror.message,pending};
+    if (mirror.state==="waiting" && mirror.code==="ELOCAL_UPLOAD_PENDING" && !mirror.uploads?.failed)
+      return {state:"checking",label:"Waiting for upload confirmation",detail:mirror.message,pending};
+  }
   if (error || failed || conflicts) return {
     state: "degraded", label: "Needs attention", pending,
     detail: [error, snapshot.running ? "Retrying synchronization; the previous failure is not yet resolved." : "", failed ? `${failed} failed journal upload${failed === 1 ? "" : "s"}.` : "",
@@ -107,6 +126,10 @@ export function nativeSyncSummary(
   if (moving) return {
     state: "checking", label: snapshot.phase === "pulling" ? "Receiving updates" : snapshot.phase === "pushing" ? "Sending updates" : "Synchronizing",
     detail: "Native synchronization is running. Its final result is not yet confirmed.", pending,
+  };
+  const heldIssue = heldTicketIssue(snapshot.heldStatusRecovery);
+  if (heldIssue) return {
+    state: "degraded", label: "Held bills pending", detail: heldIssue, pending,
   };
   const groupedDownload = snapshot.groupedSettingsPilot;
   if (groupedDownload && typeof groupedDownload.branchId === "string" && groupedDownload.branchId &&

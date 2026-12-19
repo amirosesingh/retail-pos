@@ -232,10 +232,16 @@ class LocalDataLifecycle {
   }
   async pushWithGapRecovery(branchId,historyDays,onActivity=()=>{}){
     const recovered=new Set();let heldRecoveryAttempted=false;
+    let retrySource=null;
     while(true){
       try{
         reportActivity(onActivity,{phase:"uploading"});
-        const result=await this.syncCoordinator.runPush({branchId,batchSize:500,onProgress:progress=>reportActivity(onActivity,{phase:"uploading",table:progress.table})});
+        // pushWithGapRecovery already holds the lifecycle's sync lease.
+        retrySource?.();
+        let result;
+        try {
+          result=await this.syncCoordinator.runPush({branchId,batchSize:500,onProgress:progress=>reportActivity(onActivity,{phase:"uploading",table:progress.table})});
+        } finally { retrySource?.(); }
         if(this.jobRepository?.recovery&&this.cloud.terminalId?.())await historyRecovery.cleanup(this,branchId,historyDays);
         return{result,recovered:[...recovered]};
       }catch(error){
@@ -252,7 +258,16 @@ class LocalDataLifecycle {
         // means the recovery did not establish a usable baseline, so surface
         // the original failure instead of looping forever.
         if(recovered.has(tableName))throw error;
-        await this.recoverChangeTrackingGap(branchId,historyDays,tableName,onActivity);
+        try{
+          await this.recoverChangeTrackingGap(branchId,historyDays,tableName,onActivity);
+        }catch(hold){
+          // A local write committed after the uploader went idle. Re-enter
+          // the ordinary authorized lane once, after the page rolled back.
+          if(retrySource || hold?.code!=="ELOCAL_UPLOAD_PENDING" || hold.table!==tableName ||
+            typeof hold.recheckMirror!=="function")throw hold;
+          retrySource=hold.recheckMirror;
+          continue;
+        }
         recovered.add(tableName);
       }
     }

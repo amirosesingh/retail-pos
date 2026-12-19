@@ -46,14 +46,14 @@ async function main(){
     async function put(conn,row){
       await conn.query("INSERT INTO entries(id,body) values ($1,$2) ON CONFLICT(id) DO NOTHING",[row.id,JSON.stringify(row)]);
     }
-    function bind(till){
+    function bind(till,name="uom_units"){
       const {manager:connectionManager}=till;
       const registry={tables:till.registry.tables.filter(t=>t.cloudTable===name)};
       const reader=new ChangeReader(connectionManager,registry);
       const checkpoints=new CheckpointRepository(connectionManager);
-      const cloud=new CloudClient({connectionManager});
-      cloud.terminalId=()=>till.registration;
-      cloud.requestContext=()=>({fingerprint:till.registration,pool:connectionManager.pool});
+      const cloud=new CloudClient({connectionManager,configStore:{get:()=>"https://fixture.invalid"},
+        terminalStore:{read:()=>({tokenId:till.registration,locationId:till.location??branchId,
+          deviceType:"pc",deviceUse:"operations",deviceBindingProof:till.bindingProof})}});
       cloud.pushAggregate=async({batchId,branchId:branch,operations})=>{
         assert.equal(branch,branchId);
         if(till.traffic)till.traffic.uploaded+=operations.reduce((n,op)=>n+op.rows.length,0);
@@ -93,7 +93,7 @@ async function main(){
         days:()=>readDays(connectionManager.pool.request(),branchId)});
     }
     for(const slot of [1,2]){
-      const till=await createLocal(branchId,{extraTables:[name],packagedSql});
+      const till=await createLocal(branchId,{extraTables:[name,"authorization_log"],packagedSql});
       tills.push(till);
       Object.assign(till,{registration:randomUUID(),pages:[]});
       await till.manager.pool.request().batch("ALTER TABLE dbo.sync_change_journal ADD created_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET();");
@@ -129,9 +129,24 @@ async function main(){
     assert.equal(await b.checkpoints.get(branchId,"__feed__","pull"),null);
     assert.equal((await sql(b,"SELECT * FROM dbo.uom_units")).length,1);
     await b.restart();bind(b);
+    const savePage=b.checkpoints.commitFeedPage.bind(b.checkpoints);
+    b.checkpoints.commitFeedPage=async(...args)=>{
+      await savePage(...args);
+      b.bindingProof="a".repeat(64);
+    };
+    const rotated=await b.sync({pullOnly:true});
+    assert.equal(rotated.code,"ESYNC_REQUEST_CONTEXT_CHANGED");
+    assert.equal(await b.checkpoints.get(branchId,"__feed__","pull"),null);
+    assert.equal((await sql(b,"SELECT * FROM dbo.uom_units")).length,1);
+    b.checkpoints.commitFeedPage=savePage;
+    b.location="other";
+    const foreign=await b.sync({pullOnly:true});
+    assert.equal(foreign.code,"EACTIVATION_BINDING");
+    assert.equal(await b.checkpoints.get(branchId,"__feed__","pull"),null);
+    b.location=branchId;
     const pulled=await b.sync({pullOnly:true});assert(pulled.ok,pulled.error);
     assert.equal((await b.checkpoints.get(branchId,"__feed__","pull")).committed_cursor,before.committed_cursor);
-    console.log("Upload acknowledgement loss, restart and download rollback passed.");
+    console.log("Upload acknowledgement loss, restart, proof rotation, branch refusal and download rollback passed.");
     await db.transaction(async tx=>{for(let i=3;i<=125;i++)await put(tx,unit(i));});
     for(const till of tills){
       await till.manager.pool.request().batch(`
@@ -221,6 +236,58 @@ async function main(){
     assert.equal((await sql(a,"SELECT name FROM dbo.uom_units WHERE code=N'T1'"))[0].name,"Retained");
     assert.equal((await sql(b,"SELECT name FROM dbo.uom_units WHERE code=N'T1'"))[0].name,"Different");
     console.log("Pending and same-count/different-content cases retained. Neither checkpoint advanced.");
+    // Keep the earlier fixture's pending row on a different branch while
+    // testing that an unrelated branch's journal is never uploaded here.
+    await a.manager.pool.request().query("UPDATE dbo.sync_change_journal SET branch_id='other-test-branch' WHERE entity_type='uom_units' AND acknowledged_at IS NULL");
+    // A separate scoped snapshot on the same two disposable SQL instances.
+    await db.exec("ALTER TABLE entries RENAME TO units; CREATE TABLE entries(seq serial primary key,id uuid unique,body jsonb not null)");
+    const audit="authorization_log";
+    for(const till of tills){
+      bind(till,audit);
+      resetTraffic(till);
+      await till.checkpoints.save(branchId,audit,"push",{change_tracking_version:1});
+      await till.manager.pool.request().batch(`
+        ALTER TABLE dbo.authorization_log DISABLE CHANGE_TRACKING;
+        ALTER TABLE dbo.authorization_log ENABLE CHANGE_TRACKING;`);
+      await assert.rejects(till.reader.changedIds(till.table,1),{code:"ECHANGEGAP"});
+    }
+    const queueApproval=async(till,unassigned=false)=>{
+      const id=randomUUID();
+      await till.insert(audit,{id,action_key:"discount_over_limit",mode_used:"pin",store_id:branchId,
+        terminal_id:till.registration,outcome:"approved",detail:{test:true},created_at:"2026-12-19T12:52:11.000Z"});
+      await till.manager.pool.request().input("id",unassigned?null:id).input("key",JSON.stringify({id})).input("branch",branchId)
+        .query(`INSERT dbo.sync_change_journal(entity_type,entity_id,operation,branch_id,entity_version,aggregate_id)
+          VALUES('authorization_log',@key,'insert',@branch,1,TRY_CONVERT(uniqueidentifier,@id))`);
+    };
+    const page=a.cloud.bootstrapPage;
+    let inserted=false;
+    a.cloud.bootstrapPage=async input=>{
+      const result=await page(input);
+      if(!inserted){inserted=true;await queueApproval(a);}
+      return result;
+    };
+    assert.equal((await a.sync({pushOnly:true})).code,"ECHANGEGAP");
+    const resumed=await a.lifecycle.pushWithGapRecovery(branchId,90);
+    assert.deepEqual(resumed.recovered,[audit]);
+    assert.equal(a.syncCoordinator.snapshot().lastError,null);
+    assert.equal(a.syncCoordinator.snapshot().mirrorRecovery.state,"restored");
+    assert.equal(a.traffic.uploaded,1);
+    assert.equal((await db.query("SELECT * FROM entries")).rows.length,1);
+    assert.equal((await sql(a,"SELECT * FROM dbo.sync_change_journal WHERE entity_type='authorization_log' AND acknowledged_at IS NULL")).length,0);
+    assert.ok((await sql(a,"SELECT * FROM dbo.sync_change_journal WHERE entity_type='uom_units' AND acknowledged_at IS NULL AND last_error IS NULL")).length>0);
+    assert.equal((await b.recover()).verified,true);
+    for(const till of tills)assert.equal((await sql(till,"SELECT id FROM dbo.authorization_log")).length,1);
+    console.log("An approval committed during download was uploaded once and verified on two tills. Other queued work stayed untouched.");
+    await queueApproval(b,true);
+    resetTraffic(b);
+    await b.checkpoints.save(branchId,audit,"push",{change_tracking_version:1});
+    await assert.rejects(b.lifecycle.pushWithGapRecovery(branchId,90),{code:"ELOCAL_UPLOAD_PENDING",table:audit});
+    const held=b.syncCoordinator.snapshot().mirrorRecovery;
+    assert.equal(held.state,"waiting");assert.equal(held.uploads.review,true);assert.equal(held.uploads.count,1);
+    assert.equal(b.traffic.snapshots,0);
+    assert.equal(Number((await b.checkpoints.get(branchId,audit,"push")).change_tracking_version),1);
+    assert.equal((await sql(b,"SELECT * FROM dbo.sync_change_journal WHERE entity_type='authorization_log' AND acknowledged_at IS NULL")).length,1);
+    console.log("Unattributed approval retained for review without snapshot download, journal acknowledgement or cursor advance.");
   }finally{
     await Promise.all(tills.map(till=>till.close()));
     await db.close();

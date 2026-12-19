@@ -615,6 +615,9 @@ async function main() {
       return runtimeService.acceptCloud({captureKey:preview.captureKey,decisionId:crypto.randomUUID(),reason:'Explicit matching-record re-verification by actual Administrator'});};
     await test("matching Admin re-review is append-only and preserves business rows and baseline generation",async()=>{
       gapReview=await runtimeSeed();runtimeGraphs.set(gapReview.id,toCloud(gapReview.localGraphText));const before=await graph(gapReview.id);
+      const match=await runtimeService.preview(gapReview.id,{differencesOnly:true});
+      assert.equal(match.classification,"exact");assert.equal(match.readOnly,true);
+      assert.equal(match.captureKey,null);assert.equal(match.canAcceptCloud,false);
       await confirmMatching(gapReview.id);
       const baseline=async()=>(await pool.request().input('shift',gapReview.id).query('SELECT * FROM dbo.pos_sync_shift_baselines WHERE shift_id=@shift;')).recordset;
       const prior=await baseline();await confirmMatching(gapReview.id);assert.deepEqual(await baseline(),prior);assert.equal(await graph(gapReview.id),before);

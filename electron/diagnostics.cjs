@@ -202,8 +202,16 @@ function databaseErrors(limit = 100) {
     const isFailure = (!normalUnconfiguredState && detail?.connected === false) || Boolean(detail?.code) || Boolean(detail?.message) || /(?:error|failed|failure|timeout|migration_required)/i.test(text);
     if (!isFailure || /(?:validating|connecting|disconnect(?:ed)?|disabled)$/i.test(String(detail?.state ?? ""))) continue;
     const stage = detail?.stage ?? null;
-    const signature = [category, stage ?? event, detail?.code ?? "", detail?.message ?? ""].join("|");
+    // A single mirror hold is also observed by the SQL state transition
+    // and the enclosing sync action. Keep raw events on disk, but let only
+    // a completed bootstrap retire the one actionable hold in this view.
+    const mirrorHold = ["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW"].includes(detail?.code) &&
+      ["database.state","synchronization.bootstrap.failed","synchronization.automatic.failed","synchronization.manual.failed"].includes(event) &&
+      detail?.bootstrapOrigin==="gap_recovery" && detail.table;
+    const signature = mirrorHold ? JSON.stringify(["mirror",detail.table,detail.code,detail.message]) :
+      [category, stage ?? event, detail?.code ?? "", detail?.message ?? ""].join("|");
     const previous = active.get(signature);
+    if(mirrorHold && previous?.stage==="bootstrap" && stage!=="bootstrap")continue;
     active.set(signature, {
       id: `${match[1]}:${event}:${signature}`,
       occurred_at: match[1],

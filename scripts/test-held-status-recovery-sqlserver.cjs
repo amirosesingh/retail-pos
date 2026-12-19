@@ -267,6 +267,22 @@ async function main() {
             : null,
       };
     };
+    await test("routine web sync needs the exact completed cart and confirmed sale, then commits once",async()=>{
+      await reset();
+      const ticket=await seed({localParent:true});
+      const reconcile=()=>helper.reconcile({...scope(),requireExactHold:true});
+      records=[];
+      assert.deepEqual(await reconcile(),{updated:0,reviewRequired:0,deferred:false,code:null});
+      records=[parentRecord(ticket)];
+      assert.equal((await reconcile()).updated,0);
+      assert.deepEqual(await native(ticket.id),JSON.parse(ticket.before));
+      assert.equal(await receiptCount(),0);
+      records=[await heldRecord(ticket,"completed")];
+      assert.equal((await reconcile()).updated,1);
+      assert.equal((await reconcile()).updated,0);
+      assert.deepEqual(await native(ticket.id),{...JSON.parse(ticket.before),status:"completed"});
+      assert.equal(await receiptCount(),1);
+    });
     await test("accepted parent adopts status only, retains all exact fields and records compact same-transaction provenance", async () => {
       await reset();
       const value = await seed({ localParent: true });
@@ -879,7 +895,7 @@ async function main() {
     console.log(
       "PASS " +
         count +
-        " full-core24 owned SQL held-status recovery groups; cloud proofs are injected fixture responses, not hosted device acceptance",
+        " current-core owned SQL held-status recovery groups; cloud proofs are injected fixture responses, not hosted device acceptance",
     );
   } finally {
     await f.close();

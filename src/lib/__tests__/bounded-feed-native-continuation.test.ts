@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const require = createRequire(import.meta.url);
 const { CloudClient } = require("../../../electron/sync/cloud-client.cjs");
 const { PullWorker } = require("../../../electron/sync/pull-worker.cjs");
-const client = () => new CloudClient({configStore:{get:()=>"https://fixture.invalid"},terminalStore:{read:()=>({tokenId:"fixture",deviceBindingProof:"a".repeat(64)})}});
+const client = () => new CloudClient({configStore:{get:()=>"https://fixture.invalid"},terminalStore:{read:()=>({tokenId:"fixture",locationId:"b",deviceBindingProof:"a".repeat(64)})}});
 const scoped = {"X-POS-Scoped-History-Transport":"1"};
 const headers = {...scoped,"X-POS-Feed-Projection":"1","X-POS-Feed-Continue":"1"};
 const change = (cursor:number,tombstone=false) => ({cursor,table_name:"products",entity_id:JSON.stringify({id:String(cursor)}),row_data:{id:String(cursor)},tombstone});
@@ -62,6 +62,59 @@ function harness(){
  return {worker,cloud,checkpoints,saves,applied};
 }
 describe("bounded feed prefix replay and completion",()=>{
+ it("uses only the current Management directory and never grants a Management upload",async()=>{
+  const c=client();
+  c.connectionManager={pool:{}};
+  c.terminalStore.read=()=>({tokenId:"management",deviceUse:"management",deviceType:"pc"});
+  let branches=[{id:"a"},{id:"b"}];
+  c.request=vi.fn(async()=>({ok:true,branches}));
+  await c.managementBranches();
+  const first=c.captureSyncScope("b");
+  expect(()=>first()).not.toThrow();
+  expect(()=>c.captureSyncScope("a",{upload:true})).toThrow();
+  branches=[{id:"a"}];
+  await c.managementBranches();
+  expect(()=>first()).toThrow();
+  expect(()=>c.captureSyncScope("b")).toThrow();
+  expect(()=>c.captureSyncScope("a")()).not.toThrow();
+ });
+ it("invalidates an upload context when the device is reassigned, even if the branch is switched back with a new token",()=>{
+  const c=client(),saved={tokenId:"old",locationId:"a",deviceType:"pc",deviceUse:"operations"};
+  c.terminalStore.read=()=>({...saved});
+  const before=c.captureSyncScope("a",{upload:true});
+  saved.locationId="b";
+  expect(()=>before()).toThrow();
+  expect(()=>c.captureSyncScope("a",{upload:true})).toThrow();
+  saved.locationId="a";saved.tokenId="new";
+  expect(()=>before()).toThrow();
+  expect(()=>c.captureSyncScope("a",{upload:true})()).not.toThrow();
+ });
+ it("rejects a stale token and resumes from the same cursor with the current registered token",async()=>{
+  const h=harness(), registration={tokenId:"old",locationId:"b",deviceBindingProof:"a".repeat(64)};
+  h.cloud.terminalStore.read=()=>({...registration});
+  const sent:Record<string,unknown>[]=[];
+  vi.stubGlobal("fetch",vi.fn(async(_url:unknown,init:RequestInit)=>{
+    sent.push(JSON.parse(String(init.body)));
+    if(sent.length===1){registration.tokenId="current";registration.deviceBindingProof="b".repeat(64);}
+    return response([change(1)],{...headers,"X-POS-Feed-Continue":"0"});
+  }));
+  const run=()=>h.worker.run({branchId:"b",skipMembership:true});
+  await expect(run()).rejects.toMatchObject({code:"ESYNC_REQUEST_CONTEXT_CHANGED"});
+  expect(h.applied).toEqual([]);expect(h.saves).toEqual([]);
+  await run();
+  expect(sent.map(s=>s.terminalToken)).toEqual(["old","current"]);
+  expect(sent[1]).toMatchObject({deviceBindingProof:registration.deviceBindingProof,sqlServerScopedHistory:{branchId:"b",cursor:0}});
+  expect(h.saves).toEqual([1]);expect(h.applied).toEqual([1]);
+ });
+ it("denies absent, conflicting and foreign registrations before any feed I/O",async()=>{
+  const h=harness(),fetcher=vi.fn();vi.stubGlobal("fetch",fetcher);
+  for (const terminal of [{},{tokenId:"t",locationId:"other"},{tokenId:"t",locationId:"b",branchId:"other"},
+    {tokenId:"t",deviceUse:"management"},{tokenId:"t",locationId:"b",deviceType:"mobile"}]){
+    h.cloud.terminalStore.read=()=>terminal;
+    await expect(h.worker.run({branchId:"b",skipMembership:true})).rejects.toMatchObject({code:"EACTIVATION_BINDING"});
+  }
+  expect(fetcher).not.toHaveBeenCalled();expect(h.saves).toEqual([]);
+ });
  it("continues short protected prefixes without omissions including tombstones",async()=>{
   const fetcher=vi.fn().mockResolvedValueOnce(response([change(1)],headers)).mockResolvedValueOnce(response([change(2,true)],headers)).mockResolvedValueOnce(response([change(3)],{...headers,"X-POS-Feed-Continue":"0"}));vi.stubGlobal("fetch",fetcher);
   const h=harness();expect(await h.worker.run({branchId:"b",skipMembership:true})).toMatchObject({merged:3});expect(h.applied).toEqual([1,2,3]);expect(h.saves).toEqual([1,2,3]);expect(fetcher).toHaveBeenCalledTimes(3);

@@ -139,7 +139,23 @@ async function main() {
       .input("expectedDatabaseName", sql.NVarChar(128), f.database)
       .query(metadata);
   try {
-    await f.installCore();
+    // The separately reviewed installer targets 24 only. Exercise it on
+    // that version, then verify the decisions survive a normal upgrade.
+    const { installerSections, splitBatches, SESSION_OPTIONS } = require("../electron/db/installer-source.cjs");
+    const parts = installerSections();
+    const installSections = async sources => {
+      for (const source of sources) for (const batch of splitBatches(source))
+        await pool.request().batch(SESSION_OPTIONS+"\n"+batch);
+    };
+    assert.equal(parts.migrations.at(-1).version,25);
+    const schema24=parts.schema.replace(/(CREATE TABLE dbo\.\[purchase_orders\] \([^;]*?)\[description\] nvarchar\(max\) NULL,/, "$1")
+      .replace("IF COL_LENGTH(N'dbo.purchase_orders', N'description') IS NULL ALTER TABLE dbo.[purchase_orders] ADD [description] nvarchar(max) NULL;", "");
+    assert.notEqual(schema24, parts.schema);
+    await installSections([schema24,...parts.migrations.filter(m=>m.version<=24).map(m=>m.sql)]);
+    const { probe, readProbe } = require("../electron/db/shift-recovery-metadata.cjs").packageFiles();
+    const classify = async text => (await pool.request().query(text)).recordset[0].core_state;
+    assert.equal(await classify(probe.text),"supported");
+    assert.equal(await classify(readProbe),"supported");
     await pool
       .request()
       .input("branch", branchId)
@@ -275,6 +291,25 @@ async function main() {
     await install(pool);
     await assert.rejects(install(pool), /metadata needs verification/);
     console.log("PASS wrong-target, ambient transaction and repeated DDL refusal");
+    await installSections([parts.migrations.at(-1).sql, parts.validation]);
+    assert.equal(await classify(probe.text),"unknown");
+    assert.equal(await classify(readProbe),"supported");
+    await pool.request().query("INSERT dbo.pos_schema_migrations(version,name) VALUES(31,N'stock_history_effective_ledger')");
+    assert.equal(await classify(readProbe),"supported");
+    for(const change of [
+      "INSERT dbo.pos_schema_migrations(version,name) VALUES(26,N'unknown')",
+      "UPDATE dbo.pos_schema_migrations SET name=N'other' WHERE version=31",
+      "ALTER TABLE dbo.purchase_orders ALTER COLUMN description nvarchar(32) NULL"
+    ]) {
+      const trial=new sql.Transaction(pool);
+      await trial.begin();
+      try {
+        // Keep expected probe refusals inside this disposable test transaction.
+        await trial.request().query("SET XACT_ABORT OFF; "+change);
+        assert.equal((await trial.request().query(readProbe)).recordset[0].core_state,"unknown");
+      } finally { await trial.rollback(); }
+    }
+    console.log("PASS read-only recovery on 24, 25 and 25 with the independent 31 ledger entry, rejecting unknown upgrades and column drift");
 
     await reset();
     await pool

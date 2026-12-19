@@ -68,7 +68,7 @@ function fixture({ageDays=0,alterDate=false}={}){
     if(loseBusinessReply&&body.sqlServerAggregate?.financialLedgerProjection&&response.ok){loseBusinessReply=false;throw new TypeError("fixture lost response after commit");}
     return response;
   });
-  const cloud=new CloudClient({terminalStore:{read:()=>({tokenId:terminal,deviceBindingProof:"c".repeat(64)})},configStore:{get:()=>"https://fixture-pos.test"}});
+  const cloud=new CloudClient({terminalStore:{read:()=>({tokenId:terminal,locationId:"A",deviceBindingProof:"c".repeat(64)})},configStore:{get:()=>"https://fixture-pos.test"}});
   const reader={financialHistory:vi.fn(async()=>metadata.filter(item=>!acknowledged.has(item.operationId))),acknowledgeFinancialHistory:vi.fn(async(item:{operationId:string})=>{acknowledged.add(item.operationId);}),
     pendingAggregates:vi.fn(async(_branch:string,_limit:number,deferred:string[])=>localAccepted||deferred.includes(saleOperation)?[]:[{aggregateId:saleOperation,changes:[{entity_type:"sales",entity_id:JSON.stringify({id:sale}),key:{id:sale},operation:"update"}]}]),
     financialAggregateRequired:async()=>true,financialHistoryReady:async()=>acknowledged.size===2,financialRefundApprovals:async()=>[saved],rows:async()=>[row],

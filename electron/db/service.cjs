@@ -132,7 +132,8 @@ class DatabaseService {
     if (!STATES.has(state)) throw new Error(`Unknown database state: ${state}`);
     this.state = state; this.detail = detail;
     const snapshot = this.snapshot();
-    this.log("database.state", { state, connected: snapshot.connected, code: detail?.code, stage: detail?.stage, message: detail?.error });
+    this.log("database.state", { state, connected: snapshot.connected, code: detail?.code, stage: detail?.stage, message: detail?.error,
+      ...(detail?.bootstrapOrigin==="gap_recovery"?{bootstrapOrigin:"gap_recovery",table:detail.table}:{}) });
     this.publish(snapshot); return snapshot;
   }
   async setEnabled(value) {

@@ -10,6 +10,24 @@ function fixture(table='shifts'){
  return{lifecycle,recovery,syncCoordinator,gap,events,databaseService,checkpoints};
 }
 describe('startup shift guard does not suppress independent confirmed held completions',()=>{
+ it('bounds an approval write race to one extra upload attempt per cycle',async()=>{
+  const f=fixture('authorization_log'),recheckMirror=vi.fn();
+  const hold=Object.assign(Error('waiting'),{code:'ELOCAL_UPLOAD_PENDING',table:'authorization_log',recheckMirror});
+  f.lifecycle.recoverChangeTrackingGap.mockRejectedValue(hold);
+  await expect(f.lifecycle.pushWithGapRecovery('branch',90)).rejects.toBe(hold);
+  expect(f.syncCoordinator.runPush).toHaveBeenCalledTimes(2);
+  expect(recheckMirror).toHaveBeenCalledTimes(2);
+  expect(f.checkpoints.save).not.toHaveBeenCalled();
+ });
+ it('aborts the extra upload when the captured recovery source changed',async()=>{
+  const f=fixture('authorization_log');
+  f.lifecycle.recoverChangeTrackingGap.mockRejectedValue(Object.assign(Error('waiting'),{
+   code:'ELOCAL_UPLOAD_PENDING',table:'authorization_log',recheckMirror:()=>{throw Error('registration changed');}
+  }));
+  await expect(f.lifecycle.pushWithGapRecovery('branch',90)).rejects.toThrow('registration changed');
+  expect(f.syncCoordinator.runPush).toHaveBeenCalledOnce();
+  expect(f.checkpoints.save).not.toHaveBeenCalled();
+ });
  it('runs the optional bounded callback in the existing exclusive lease before blocked shift recovery',async()=>{
   const f=fixture();await expect(f.lifecycle.pushWithGapRecovery('branch',90)).rejects.toBe(f.gap);
   expect(f.events).toEqual(['push','held','shift']);expect(f.recovery).toHaveBeenCalledExactlyOnceWith({branchId:'branch',onActivity:expect.any(Function)});
