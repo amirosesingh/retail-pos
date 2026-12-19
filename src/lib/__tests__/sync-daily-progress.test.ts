@@ -121,6 +121,32 @@ describe("daily journal activity", () => {
       unavailable:["failed uploads"], failures:[{branch_id:"a"}]});
     expect(await databaseIssues({...context, current: () => false})).toEqual({unavailable:["errors for the current connection"]});
   });
+  it("limits queue references to the current branch, table and unchanged recovery",async()=>{
+    const hold={table:"authorization_log",branchId:"a",code:"ELOCAL_UPLOAD_PENDING"};
+    const entry={reference:"21",created_at:"2026-12-19T12:52:11Z",kind:"unassigned"};
+    const sql=request([entry]);
+    const context={
+      branchId:"a",current:()=>true,mirror:()=>hold,
+      manager:{pool:{request:()=>sql},isConnected:()=>true},
+      diagnostics:{databaseErrors:()=>[]},jobs:{failures:()=>[]},reader:{failedAggregates:()=>[]},
+    };
+    expect((await databaseIssues(context)).waiting).toEqual({branchId:"a",table:hold.table,entries:[entry]});
+    expect(sql.args.get("entity")).toBe(hold.table);
+    const query=sql.query.mock.calls.at(-1)![0];
+    expect(query).toContain("TOP (100)");
+    expect(query).not.toMatch(/entity_id|SELECT \*|payload/);
+    expect((await databaseIssues({...context,branchId:"b"})).waiting).toBeUndefined();
+    expect((await databaseIssues({...context,mirror:()=>({...hold})})).waiting).toBeUndefined();
+  });
+  it("distinguishes a queued mirror upload from a conflict or failure", () => {
+    const db = {connected:true,tradingReady:true};
+    const message="Waiting for the approval upload.";
+    const mirrorRecovery={state:"waiting",code:"ELOCAL_UPLOAD_PENDING",message};
+    expect(nativeSyncSummary({mirrorRecovery,lastError:message,pending:2},db)).toMatchObject({state:"checking",pending:2});
+    expect(nativeSyncSummary({mirrorRecovery,lastError:"Access denied"},db).state).toBe("degraded");
+    expect(nativeSyncSummary({mirrorRecovery,failed:1},db).state).toBe("degraded");
+    expect(nativeSyncSummary({mirrorRecovery:{...mirrorRecovery,state:"review"}},db).label).toBe("Sync needs review");
+  });
   it("distinguishes empty wake-ups, real work and unconfirmed queue counts", () => {
     const db = {connected:true,tradingReady:true};
     const status = {pending:0, conflicts:0, failed:0, running:true, phase:"pulling", lastPushAt:"2026-12-01"};

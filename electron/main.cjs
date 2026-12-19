@@ -340,7 +340,7 @@ const recoveryMetadataInstaller = new ShiftRecoveryMetadataInstaller({
   approvedArtifactHash: null,
   verified: () => legacyShiftRecovery.invalidateCapability(),
 });
-async function recoverLocalHeldStatuses({branchId,onActivity=()=>{}}={}) {
+async function recoverLocalHeldStatuses({branchId,onActivity=()=>{},requireExactHold=false}={}) {
   const deferred=code=>({updated:0,reviewRequired:0,deferred:true,code});
   try {
     const terminal=terminalStore.read(),registered=require("./verified-activation.cjs").binding(terminal);
@@ -360,7 +360,7 @@ async function recoverLocalHeldStatuses({branchId,onActivity=()=>{}}={}) {
     if(result?.length!==1||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(result[0].database_guid)||typeof result[0].database_name!=="string"||!result[0].database_name||result[0].configured_id!==result[0].actual_id||!Number.isInteger(result[0].actual_id)||result[0].actual_id<5||![0,1].includes(result[0].has_tickets))return deferred("EHELD_STATUS_CONTEXT");
     if(!result[0].has_tickets)return{updated:0,reviewRequired:0,deferred:false,code:null};
     try{onActivity({phase:"checking",table:"held_orders"});}catch{/* Presentation grants no recovery authority. */}
-    const recovered=await heldStatusRecovery.reconcile({branchId:recordId(branchId),terminalId:recordId(terminal.tokenId),profile:databaseManager.profile,assertCurrent,sourceKey:createHash("sha256").update(expected).digest("hex"),expectedDatabaseGuid:result[0].database_guid,expectedDatabaseName:result[0].database_name});
+    const recovered=await heldStatusRecovery.reconcile({branchId:recordId(branchId),terminalId:recordId(terminal.tokenId),profile:databaseManager.profile,assertCurrent,sourceKey:createHash("sha256").update(expected).digest("hex"),expectedDatabaseGuid:result[0].database_guid,expectedDatabaseName:result[0].database_name,requireExactHold});
     assertCurrent();return recovered;
   } catch(error) {
     const code=/^EHELD_STATUS_[A-Z_]{1,40}$/.test(String(error?.code??""))?error.code:"EHELD_STATUS_RETRY";
@@ -639,6 +639,8 @@ async function observedDatabaseOperation(category, stage, work) {
     diagnostics.logConnection(`${category}.${stage}.failed`, {
       category, stage, code: error?.code ?? "EDATABASE", message: error?.message ?? String(error),
       ...diagnostics.sqlErrorDiagnostic?.(error),
+      ...(["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW"].includes(error?.code)
+        ? diagnostics.bootstrapDiagnostic(error,syncRegistry.tables.map(table=>table.cloudTable)) : {}),
     });
     throw error;
   }
@@ -680,6 +682,11 @@ function prepareLocalData({force=false}={}){
           ? "Retail could not reach the central service to finish verifying store data. Verification will retry when the connection returns."
           : String(error?.message??error),
         differences:error?.differences,...(retryableConnection?{retryableConnection:true,retryForce:force}:{}),...(table?{table}:{})};
+      if(["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW"].includes(error?.code) && failureDiagnostic.bootstrapOrigin==="gap_recovery" && table){
+        detail.bootstrapOrigin="gap_recovery";
+        detail.retryPendingMirror=error.code==="ELOCAL_UPLOAD_PENDING";
+        detail.retryForce=force;
+      }
       if(localDataLifecycle.preserveCachedReady?.())databaseService.markReady(detail);
       else databaseService.transition("enabled_bootstrapping",detail);
       diagnostics.logConnection("synchronization.bootstrap.failed", { category:"synchronization", stage:"bootstrap", code:error?.code??"EBOOTSTRAP", message:String(error?.message??error), ...diagnostics.sqlErrorDiagnostic?.(error), ...failureDiagnostic });
@@ -822,6 +829,19 @@ async function runAutomaticSync() {
   const coreRevision=historyCadence.beginCore();
   automaticSyncQueued = false;
   void approvalTokenVerifier.refresh();
+  // A later ordinary sync can skip an activity table or encounter no gap
+  // after another writer confirmed the last upload. Resume the interrupted
+  // lifecycle so the original preparation checks also finish.
+  if(databaseState.detail?.retryPendingMirror===true && databaseState.detail?.code==="ELOCAL_UPLOAD_PENDING"){
+    let ok=false;
+    try{
+      const result=await prepareLocalData({force:databaseState.detail.retryForce===true});
+      ok=result?.ok===true;
+    }catch{ /* prepareLocalData retains the current cause and readiness gate. */ }
+    historyCadence.finishCore(coreRevision,{ok,nextMs:ok?250:AUTO_SYNC_RETRY_MS});
+    scheduleAutomaticSync(historyCadence.nextDelay(),{historyContinuation:true});
+    return;
+  }
   const includeActivity = Date.now() - lastActivityFlush >= ACTIVITY_INTERVAL_MS;
   let result = await syncCoordinator.runNow({ branchId: localBranchId(), batchSize: 500, includeActivity });
   if (result.ok && includeActivity) lastActivityFlush = Date.now();
@@ -3072,6 +3092,7 @@ function registerIpc() {
       management===isManagementDevice() && (management || !!branchId && branchId===authorizedLocalBranch());
     return require("./sync/database-issues.cjs").databaseIssues({
       diagnostics,jobs:jobRepository,reader:changeReader,manager:databaseManager,branchId,current,
+      mirror:()=>syncCoordinator.snapshot().mirrorRecovery,
     });
   });
   ipcMain.handle("sync:reconcile", (_e, options) => guard.guarded(async()=>{try{const input=guard.options(options,{name:"reconciliation options"});const branchId=localBranchId();if(!branchId)throw Object.assign(new Error("A branch is required for reconciliation."),{code:"EBRANCH"});const historyDays=Number(databaseConfig.profile()?.retentionDays)||90;if(input.deep===true){const report=await localDataLifecycle.verify(branchId,historyDays,Array.isArray(input.tables)?input.tables:[]);return{ok:true,verified:report.verified,differences:report.tables.filter(table=>!table.verified),verification:report.tables,lastVerifiedAt:report.verifiedAt};}const differences=input.repair===true?await localDataLifecycle.repair(branchId,historyDays,Array.isArray(input.tables)?input.tables:[]):await localDataLifecycle.reconcile(branchId,historyDays);const historyPending=localDataLifecycle.historyPending(branchId);return{ok:true,matched:differences.length===0&&!historyPending,differences,...(historyPending?{historyPending}:{}),verification:syncCoordinator.snapshot().tables,lastComparedAt:syncCoordinator.snapshot().lastComparedAt};}catch(error){return{ok:false,code:error?.code??"ERECONCILE",error:String(error?.message??error)};}}));

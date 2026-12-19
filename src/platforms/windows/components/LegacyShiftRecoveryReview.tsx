@@ -36,7 +36,9 @@ function readList(reply: List): List {
 function readPreview(reply: Preview): Preview {
   requireOk(reply);
   const fields: Array<keyof Summary> = ["openedAt", "closedAt", "countedCash", "countedCard", "countedDigital", "expectedCash", "expectedCard", "expectedDigital"];
-  if (!UUID.test(reply.shiftId) || typeof reply.classification !== "string" || typeof reply.canApprove !== "boolean" ||
+  if (!UUID.test(reply.shiftId) || !["exact","metadata-only-candidate","parent-summary-candidate",
+    "legacy-local-closing-needs-review","competing-closings-needs-review","unverified-difference-needs-review"].includes(reply.classification) ||
+      typeof reply.canApprove !== "boolean" || (reply.classification === "exact" && (reply.canApprove || reply.canAcceptCloud)) ||
       [reply.local, reply.cloud].some(summary => !summary || typeof summary.status !== "string" || fields.some(field => !textOrNull(summary[field])) ||
         (summary.updatedAt !== undefined && !textOrNull(summary.updatedAt)) || (summary.rowVersion !== undefined && !textOrNull(summary.rowVersion))) ||
       (reply.canApprove && reply.classification !== "legacy-local-closing-needs-review") || (reply.canAcceptCloud !== undefined && typeof reply.canAcceptCloud !== "boolean")) invalid();
@@ -57,7 +59,7 @@ type RecordReview = { preview?:Preview; decision?:Decision; saved?:Outcome["stat
 type Conflict = { entity_id?:string };
 const fields: Array<[string, keyof Summary]> = [["Status", "status"], ["Opened", "openedAt"], ["Closed", "closedAt"], ["Last updated", "updatedAt"], ["Record version", "rowVersion"], ["Counted cash", "countedCash"],
     ["Counted card", "countedCard"], ["Counted digital", "countedDigital"], ["Expected cash", "expectedCash"], ["Expected card", "expectedCard"], ["Expected digital", "expectedDigital"]];
-const important = fields.slice(5);
+const important = fields.filter(([,key])=>key!=="updatedAt" && key!=="rowVersion");
 const pendingMessage = "Cloud acceptance is not yet confirmed.";
 const recordDay = (value:string|null) => value?.match(/^\d{4}-\d\d-\d\d/)?.[0] ?? value?.split(",")[0] ?? "Date unavailable";
 const clock = (value:string|null) => value?.match(/(?:T|,? )(\d\d:\d\d)/)?.[1] ?? value ?? "—";
@@ -91,7 +93,19 @@ async function submit(bridge:Api, input:Submission):Promise<Outcome[]> {
   return [{shiftId, decisionId, state:"ADOPTED"}];
 }
 
-export function LegacyShiftRecoveryReview({conflicts=[]}:{conflicts?:Conflict[]} = {}) {
+// Mounted only inside an authorized review, for explicitly identified
+// shift conflicts. Re-renders and dismissal must not restart a comparison.
+function StartComparison({onStart}:{onStart:()=>void}) {
+  const [start]=useState(()=>onStart);
+  useEffect(()=>{
+    let active=true;
+    queueMicrotask(()=>{if(active)start();});
+    return ()=>{active=false;};
+  },[start]);
+  return null;
+}
+
+export function LegacyShiftRecoveryReview({conflicts=[],openRequested=false}:{conflicts?:Conflict[];openRequested?:boolean} = {}) {
   const { isAdmin, user, authUserId } = useAuth();
   const [open,setOpen] = useState(false);
   const [busy,setBusy] = useState<string|null>(null);
@@ -116,7 +130,12 @@ export function LegacyShiftRecoveryReview({conflicts=[]}:{conflicts?:Conflict[]}
   }, [isAdmin, user?.staffId, authUserId, reset, invalidate]);
   const bridge = api();
   if (!isAdmin || !bridge) return null;
-  const items = list?.items ?? [];
+  const checked = list?.items ?? [];
+  const items = checked.filter(item=>{
+    const row=records[item.shiftId];
+    return row?.saved || (row?.preview && row.preview.classification!=="exact");
+  });
+  const incomplete=checked.filter(item=>records[item.shiftId]?.error);
   const selected = items.flatMap(item=>records[item.shiftId]?.decision ?? []);
   const pcCount = selected.filter(row=>row.choice==="pc").length;
   const cloudCount = selected.length-pcCount;
@@ -147,24 +166,25 @@ export function LegacyShiftRecoveryReview({conflicts=[]}:{conflicts?:Conflict[]}
   const load = (afterId:string|null=null,targeted=false) => run("Reading shifts",async current=>{
     const ids = [...new Set(conflicts.flatMap(row=>row.entity_id && UUID.test(row.entity_id)?[row.entity_id.toLowerCase()]:[]))];
     const narrow=targeted && ids.length>0 && ids.length<=100;
-    const result=readList(await bridge.list({afterId,limit:narrow?100:25,...(narrow?{shiftIds:ids}:{})}));
+    const result=readList(await bridge.list({afterId,limit:10,...(narrow?{shiftIds:ids}:{})}));
     if (!current()) return;
     if (!result.available || (list && !!result.readOnly!==readOnly)) {
       setRecords({}); setDetail(null); setReason(""); setRetry(null);
       if (result.available) {setList(null);throw new Error("Review access changed. Reopen the saved shifts.");}
     }
+    if(result.items.length>10 || result.nextAfterId && result.nextAfterId===afterId)invalid();
     const merged = new Map<string,Item>();
-    if (result.available && (afterId || filtered)) for (const item of items) merged.set(item.shiftId,item);
+    if (result.available && afterId) for (const item of checked) merged.set(item.shiftId,item);
     for (const item of result.items) {
       const id=item.shiftId.toLowerCase();
-      if (narrow && !ids.includes(id)) invalid();
+      if (merged.has(id) || (narrow && !ids.includes(id))) invalid();
       merged.set(id,{...item,shiftId:id});
     }
     setList({...result,items:[...merged.values()]}); setFiltered(narrow);
-    // Only prefetch reported conflicts. Browsing history never scans other shifts in the background.
-    if (narrow) for (const item of Array.from(merged.values()).slice(0,3)) {
+    // Only the current page is read. Don't re-capture earlier selections.
+    for (const item of result.items) {
       if (!current()) return;
-      await inspect(item.shiftId,current,!!result.readOnly,false);
+      await inspect(item.shiftId.toLowerCase(),current,!!result.readOnly,false);
     }
   });
   const choose = (preview:Preview,choice:Choice) => {
@@ -207,75 +227,85 @@ export function LegacyShiftRecoveryReview({conflicts=[]}:{conflicts?:Conflict[]}
       }
     }
   });
+  const start=()=>{if (!lock.current) {setOpen(true);void load(null,true);}};
   return <>
-    <Button type="button" variant="outline" onClick={()=>{if (!lock.current) {setOpen(true);void load(null,true);}}}>Review saved closings</Button>
+    {openRequested && conflicts.length<=100 && conflicts.some(row=>row.entity_id && UUID.test(row.entity_id)) &&
+      <StartComparison onStart={start}/>}
+    <Button type="button" variant="outline" onClick={start}>Review saved closings</Button>
     <Dialog open={open} onOpenChange={value=>{if(!value && busy!=="Saving choices") reset();}}>
       <DialogContent className="flex max-h-[92dvh] flex-col gap-3 overflow-hidden p-4 sm:max-w-3xl sm:p-5">
         <DialogHeader className="shrink-0">
           <DialogTitle>Review shift closings</DialogTitle>
-          <DialogDescription>Choose a whole closing for each shift. Leave any undecided shift blank.</DialogDescription>
+          <DialogDescription>Each choice applies to the whole closing. Bills and payments are checked separately. Leave undecided rows blank.</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain pr-1" aria-label="Saved shifts">
           {list?.available===false && <p className="text-sm">This database needs the reviewed recovery metadata upgrade before saved closings can be reviewed. Existing shifts have not been changed.</p>}
           {readOnly && <p role="status" className="text-sm">Read-only comparison. Saving a recovery decision requires the approved recovery metadata upgrade on this PC.</p>}
-          {list?.available && !items.length && <p className="text-sm text-muted-foreground">{filtered?"No reported shift is available on this terminal.":"No shifts are listed for this registered terminal."}</p>}
-          {items.map(item=>{
-            const id=item.shiftId, record=records[id], preview=record?.preview;
-            const active=detail===id, choice=record?.decision?.choice;
-            const available=!!preview && !readOnly && !preview.readOnly;
-            const timestamp=preview?.local.openedAt ?? item.openedAt;
-            const label=recordDay(timestamp)+" · "+clock(timestamp);
-            const short=items.some(other=>other.shiftId!==id && other.shiftId.slice(0,8)===id.slice(0,8)) ? id:id.slice(0,8);
-            const diffs=preview ? important.filter(([,key])=>preview.local[key]!==preview.cloud[key]) : [];
-            const visible=preview ? fields.filter(([,key])=>preview.local[key]!==undefined || preview.cloud[key]!==undefined) : [];
-            return <section key={id} aria-label={"Shift "+short} className={"min-w-0 overflow-hidden rounded-xl border text-sm [overflow-wrap:anywhere] "+(choice?"border-primary/60":"border-border")}>
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/35 px-3 py-2">
-                <div className="min-w-0">
-                  <h3 className="font-semibold tabular-nums">{label}{item.closedAt?" – "+clock(item.closedAt):""}</h3>
-                  <p className="text-xs text-muted-foreground">{item.status} · {short}</p>
-                </div>
-                {record?.saved ? <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium">{record.saved==="PENDING"?"PC closing queued":"Cloud closing saved locally"}</span> :
-                  preview ? <Button type="button" size="sm" variant="ghost" aria-expanded={active} onClick={()=>setDetail(active?null:id)}>{active?"Less detail":"Details"}</Button> :
-                    <Button type="button" size="sm" variant="outline" disabled={locked} aria-label={"Compare "+item.status+" · "+short}
-                      onClick={()=>void run("Reading comparison",current=>inspect(id,current,readOnly,true))}>{record?.error?"Compare again":"Compare"}</Button>}
-              </div>
-              {record?.error && <p role="alert" className="p-3 text-xs text-destructive">{record.error}</p>}
-              {preview && <section aria-label="Closing comparison">
-                <div className="p-2 sm:p-3">
-                  {available && (canUse(preview,"pc",bridge)||canUse(preview,"cloud",bridge)) ?
-                    <div role="group" aria-label="Which closing should be kept?" className="grid grid-cols-3 items-center gap-1 sm:gap-2">
-                      <span className="pl-1 text-xs font-medium">{choice?"Keep":"Choose"}</span>
-                      {(["pc","cloud"] as const).map(side=>{
-                        const allowed=canUse(preview,side,bridge);
-                        return <Button type="button" key={side} size="sm" variant={choice===side?"default":"outline"}
-                          className={"min-w-0 px-1 text-xs sm:text-sm "+(choice===side?"hover:bg-primary hover:text-primary-foreground":"")} aria-pressed={choice===side}
-                          disabled={!allowed || locked || (!choice && selected.length>=limit)} onClick={()=>choose(preview,side)}>
-                          {choice===side?"✓ ":""}{side==="pc"?"This PC":"Cloud"}
-                        </Button>;
-                      })}
-                    </div> :
-                    <p className="text-xs text-muted-foreground">{preview.classification==="exact"?"Records match. No decision needed.":preview.readOnly||readOnly?"Read-only comparison":"Review required. No safe choice is available on this PC."}</p>}
-                  {!active && <div className="mt-2 space-y-1 text-xs tabular-nums">
-                    {(diffs.length ? diffs : [["Status","status"]] as Array<[string,keyof Summary]>).map(([title,key])=>
-                      <div key={key} className="grid grid-cols-3 items-center gap-1 sm:gap-2">
-                        <span className="pl-1 text-muted-foreground first-letter:uppercase">{title.replace("Counted ","")}</span>
-                        <span className="text-center"><span className="sr-only">This PC </span>{displayValue(preview.local[key])}</span>
-                        <span className="text-center"><span className="sr-only">Cloud </span>{displayValue(preview.cloud[key])}</span>
-                      </div>)}
-                  </div>}
-                  {available && !preview.canApprove && preview.classification==="competing-closings-needs-review" &&
-                    <p className="mt-2 text-xs text-muted-foreground">Both closings are final. Keeping the PC amounts requires an authorized central correction.</p>}
-                  {available && !preview.canAcceptCloud && preview.canApprove &&
-                    <p className="mt-2 text-xs text-muted-foreground">The cloud has no closing yet. The PC closing can be submitted for acceptance.</p>}
-                </div>
-                {active && <div className="space-y-2 border-t p-2">
+          {list?.available && !busy && !items.length && !incomplete.length &&
+            <p role="status" className="rounded-lg bg-muted p-3 text-sm">No conflicting closings found in this group.</p>}
+          {incomplete.map(item=><div key={item.shiftId} className="rounded-lg border p-3 text-sm">
+            <p role="alert">Comparison unavailable · {item.shiftId.slice(0,8)} · {records[item.shiftId].error}</p>
+            <Button type="button" variant="outline" size="sm" disabled={locked}
+              onClick={()=>void run("Reading comparison",current=>inspect(item.shiftId,current,readOnly,false))}>Compare again</Button>
+          </div>)}
+          {!!items.length && <table className="w-full table-fixed border-separate border-spacing-0 text-xs tabular-nums [overflow-wrap:anywhere]" aria-label="Conflicting shift closings">
+            <thead><tr className="bg-muted text-left">
+              <th scope="col" className="w-[34%] rounded-l-lg p-2">Shift</th>
+              <th scope="col" className="p-2 text-center">This PC</th>
+              <th scope="col" className="rounded-r-lg p-2 text-center">Cloud</th>
+            </tr></thead>
+            {items.map(item=>{
+              const id=item.shiftId, record=records[id], preview=record.preview;
+              const active=detail===id, choice=record.decision?.choice;
+              const timestamp=preview?.local.openedAt ?? item.openedAt;
+              const short=items.some(other=>other.shiftId!==id && other.shiftId.slice(0,8)===id.slice(0,8)) ? id:id.slice(0,8);
+              if(record.saved)return <tbody key={id}><tr><th className="p-2 text-left">{short}</th><td colSpan={2} className="p-2">{record.saved==="PENDING"?"PC closing queued":"Cloud closing saved locally"}</td></tr></tbody>;
+              if(!preview)return null;
+              const diffs=important.filter(([,key])=>preview.local[key]!==preview.cloud[key]);
+              const visible=fields.filter(([,key])=>preview.local[key]!==undefined || preview.cloud[key]!==undefined);
+              const actionable=!readOnly && (canUse(preview,"pc",bridge)||canUse(preview,"cloud",bridge));
+              return <tbody key={id} aria-label="Closing comparison">
+                <tr className={choice?"bg-primary/10":"bg-muted/40"}>
+                  <th scope="row" className="border-t p-2 text-left">
+                    <div>{recordDay(timestamp)}</div>
+                    <div className="font-normal text-muted-foreground">{clock(timestamp)} · {short}</div>
+                  </th>
+                  {(["pc","cloud"] as const).map(side=>{
+                    const allowed=canUse(preview,side,bridge);
+                    return <td key={side} className="border-t p-1 text-center">
+                      {actionable ? <Button type="button" size="sm" variant={choice===side?"default":"outline"}
+                        className="w-full min-w-0 whitespace-normal px-1 text-xs" aria-pressed={choice===side}
+                        disabled={!allowed || locked || (!choice && selected.length>=limit)} onClick={()=>choose(preview,side)}>
+                        {choice===side?"✓ ":""}{side==="pc"?"This PC":"Cloud"}
+                      </Button> : (side==="pc"?preview.local.status:preview.cloud.status)}
+                    </td>;
+                  })}
+                </tr>
+                {diffs.map(([title,key])=><tr key={key}>
+                  <th scope="row" className="px-2 py-1 text-left font-normal text-muted-foreground">{title}</th>
+                  <td className="px-1 py-1 text-center">{displayValue(preview.local[key])}</td>
+                  <td className="px-1 py-1 text-center">{displayValue(preview.cloud[key])}</td>
+                </tr>)}
+                <tr><td colSpan={3} className="pb-2"><div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="min-w-0 flex-1 px-2 text-muted-foreground">
+                    {readOnly||preview.readOnly?"Read-only comparison":preview.classification==="competing-closings-needs-review"
+                      ?"Both closings are final. Keeping the PC amounts requires an authorized central correction."
+                      :preview.canApprove?"The cloud has no closing yet. The PC closing can be submitted for acceptance."
+                      :!actionable?"No safe choice is available on this PC."
+                      :!diffs.length?"Saved history or record details differ. Check the comparison.":"Only verified choices are enabled."}
+                  </span>
+                  <Button type="button" size="sm" variant="ghost" aria-expanded={active}
+                    aria-label={"Compare "+item.status+" · "+short} onClick={()=>setDetail(active?null:id)}>{active?"Less detail":"Compare"}</Button>
+                </div></td></tr>
+                {active && <tr><td colSpan={3}><div className="space-y-2 rounded-lg border p-2">
                   <table className="w-full table-fixed text-left text-xs tabular-nums [overflow-wrap:anywhere]">
                     <thead className="bg-muted"><tr><th className="p-2">Shift</th><th className="p-2">Local SQL Server</th><th className="p-2">Cloud</th></tr></thead>
                     <tbody>{visible.map(([title,key])=>{
                       const changed=preview.local[key]!==preview.cloud[key];
                       return <tr key={key} className={changed?"border-t bg-amber-500/10":"border-t"}>
-                        <th scope="row" className="p-2 font-medium">{title}{changed && <span className="block text-[11px] text-amber-800 dark:text-amber-300">Different</span>}</th>
-                        <td className="p-2">{displayValue(preview.local[key])}</td><td className="p-2">{displayValue(preview.cloud[key])}</td>
+                        <th className="p-2 text-left font-medium">{title}</th>
+                        <td className="p-2">{displayValue(preview.local[key])}</td>
+                        <td className="p-2">{displayValue(preview.cloud[key])}</td>
                       </tr>;
                     })}</tbody>
                   </table>
@@ -292,12 +322,11 @@ export function LegacyShiftRecoveryReview({conflicts=[]}:{conflicts?:Conflict[]}
                       </div>)}
                     </div>)}
                   </details>}
-                </div>}
-              </section>}
-            </section>;
-          })}
-          {filtered && <Button type="button" size="sm" variant="ghost" disabled={locked} onClick={()=>void load()}>Browse other shifts</Button>}
-          {!filtered && list?.nextAfterId && <Button type="button" variant="ghost" disabled={locked} onClick={()=>void load(list.nextAfterId)}>More shifts</Button>}
+                </div></td></tr>}
+              </tbody>;
+            })}
+          </table>}
+          {list?.nextAfterId && <Button type="button" variant="ghost" disabled={locked} onClick={()=>void load(list.nextAfterId,filtered)}>Check next 10 shifts</Button>}
         </div>
         <div className="max-h-[46dvh] shrink-0 space-y-2 overflow-y-auto border-t pt-3 text-xs">
           {busy && <p role="status" className="text-muted-foreground">{busy}…</p>}

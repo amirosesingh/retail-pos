@@ -395,6 +395,7 @@ class PushWorker {
   async pushAggregates(branchId, batchSize, isolate = false, onProgress = () => {}, includeActivity = true, stockHistoryBudget = null, onWork, unitProof) {
     branchId = recordId(branchId);
     this.pushErrors = []; this.blockedTables = new Set();
+    const assertScope = this.cloud.captureSyncScope?.(branchId, { upload: true });
     this.stockHistoryHolds = new Set();
     this.cashUploadHeld = null;
     this.refundUploadHeld = null;
@@ -501,10 +502,14 @@ class PushWorker {
           const verified=this.validateFinancialBasis(shiftFinancialBasis.proof);
           shiftFinancialBasis=prepareShiftFinancialBasis({...intent,shiftFinancialBasis:{basisJson:shiftFinancialBasis.basisJson,proof:verified}},branchId,shiftAuthor);
         }
-        const acknowledgement=await this.retry(()=>this.cloud.pushAggregate({batchId:intent.intentId,branchId,shiftIntent,...(shiftAuthor?{shiftAuthor}:{}),...(shiftClosingStart?{shiftClosingStart}:{}),...(shiftFinancialBasis?{shiftFinancialBasis}:{})}));
+        const acknowledgement=await this.retry(()=>{
+          assertScope?.();
+          return this.cloud.pushAggregate({batchId:intent.intentId,branchId,shiftIntent,...(shiftAuthor?{shiftAuthor}:{}),...(shiftClosingStart?{shiftClosingStart}:{}),...(shiftFinancialBasis?{shiftFinancialBasis}:{})});
+        });
         if(!acknowledgement?.ok)throw new Error(acknowledgement?.error??"Cloud did not acknowledge the closing intent.");
         const proof=assertShiftClosureAcknowledgement(acknowledgement,intent.operations,branchId,intent,this.registry);
         assertShiftFinancialAcknowledgement(acknowledgement,intent,shiftFinancialBasis);
+        assertScope?.();
         await this.reader.acknowledgeProtectedIntent(intent,proof);
         pushed+=aggregate.changes.length;
         onProgress({direction:"push",table:intent.operations.map(operation=>operation.table).join(", "),completed:aggregate.changes.length});
@@ -591,6 +596,7 @@ class PushWorker {
         if (!coveredLegacy && finalChanges.some((change) => !["settings_overrides", "settings_scoped"].includes(change.entity_type) ||
           !["global", "cluster"].includes(String(changeKey(change).scope ?? "").toLowerCase())))
           throw new Error("The aggregate has no writable rows and cannot be acknowledged safely.");
+        assertScope?.();
         await this.reader.acknowledgeAggregate(aggregate.aggregateId);
         continue;
       }
@@ -643,19 +649,30 @@ class PushWorker {
         const refundSales=financialRequired?operations.filter(op=>op.table==='sales'&&!op.deletePhase).flatMap(op=>op.rows).filter(row=>row.is_refunded===true).map(row=>recordId(row.id)):[];
         const financialRefundApprovals=refundSales.length?await this.reader.financialRefundApprovals?.(branchId,terminalId,refundSales)??[]:[];
         const financialCoverageToken=financialRequired?this.reader.prepareFinancialBusinessCoverage?.({operations,batchId,branchId,terminalId}):null;
-        const send = () =>
-          this.cloud.pushAggregate({ batchId, branchId, operations,...(openingSidecar?{shiftFinancialOpening:openingSidecar}:{}),...(financialRequired?{financialLedgerProjection:true}:{}),...(financialRefundApprovals.length?{financialRefundApprovals}:{}),
+        const send = () => {
+          assertScope?.();
+          return this.cloud.pushAggregate({ batchId, branchId, operations,...(openingSidecar?{shiftFinancialOpening:openingSidecar}:{}),...(financialRequired?{financialLedgerProjection:true}:{}),...(financialRefundApprovals.length?{financialRefundApprovals}:{}),
             ...(stockSource?{stockSourceCohorts:stockSource.cohorts}:{}) });
+        };
         const acknowledged = openingSidecar
           ? await this.sendFinancialReviewable(branchId,terminalId,"shifts",batchId,send)
           : await this.retry(send);
         assertBatchAcknowledgement(acknowledged, batchId);
         assertShiftClosureAcknowledgement(acknowledged, operations, branchId);
+        assertScope?.();
         if(financialRequired)await this.reader.acknowledgeFinancialBusinessRows?.({token:financialCoverageToken,operations,batchId,acknowledgement:acknowledged,branchId,terminalId});
         if(financialOpening){if(typeof this.reader.acknowledgeFinancialOpening!=='function')throw Object.assign(new Error('The opening acknowledgement cannot be persisted.'),{code:'EFINANCIAL_HISTORY_UNCONFIRMED',table:'shifts'});await this.reader.acknowledgeFinancialOpening(financialOpening,acknowledged,branchId,terminalId);}
-        if(stockSource)await this.stockHistory.acknowledgeBusiness(stockSource,acknowledged);
-        if (frozenBooking) await this.reader.acknowledgeBookingUpload(aggregate, frozenBooking, branchId);
-        else for (const id of originalIds) await this.reader.acknowledgeAggregate(id);
+        if(stockSource){
+          assertScope?.();
+          await this.stockHistory.acknowledgeBusiness(stockSource,acknowledged);
+        }
+        if (frozenBooking) {
+          assertScope?.();
+          await this.reader.acknowledgeBookingUpload(aggregate, frozenBooking, branchId);
+        } else for (const id of originalIds) {
+          assertScope?.();
+          await this.reader.acknowledgeAggregate(id);
+        }
         if (unitProof && operations.length === 1 && operations[0].table === "uom_units")
           unitProof.accept(operations[0]);
         pushed += aggregate.changes.length;
@@ -668,6 +685,7 @@ class PushWorker {
         throw error;
       }
       } catch(error) {
+        if (error?.code === "ESYNC_REQUEST_CONTEXT_CHANGED" || error?.code === "EACTIVATION_BINDING") throw error;
         if (error.financialSaleRegistration) throw error;
         if (error?.code === 'EFINANCIAL_BUSINESS_PENDING') {
           originalIds.forEach(id => deferred.add(id));
@@ -710,6 +728,7 @@ class PushWorker {
   async run({ branchId, batchSize = 500, onProgress = () => {}, onWork, includeActivity = true, final = false, retryReviewHolds = false }) {
     branchId = recordId(branchId);
     if (!branchId) throw new Error("A branch is required for synchronization.");
+    const assertScope = this.cloud.captureSyncScope?.(branchId, { upload: true });
     if (retryReviewHolds) {
       this.financialReviewHolds.clear();
       this.stockHistory?.retryMissingAuthorReview?.(branchId, this.cloud.terminalId?.() ?? "");
@@ -719,6 +738,7 @@ class PushWorker {
     const stockHistoryBudget=final?null:{remaining:1};
     const unitProof = new UnitUploadProof(this.reader, this.cloud);
     let pushed = await this.pushAggregates(branchId, batchSize, true, onProgress, includeActivity, stockHistoryBudget, onWork, unitProof);
+    assertScope?.();
     let cashUploadHeld = this.cashUploadHeld;
     let refundUploadHeld = this.refundUploadHeld;
     const stockHistoryHolds = new Set(this.stockHistoryHolds);
@@ -820,6 +840,7 @@ class PushWorker {
         }
         if (!changes.length) {
           const version = Math.max(...window.map((row) => Number(row.version)));
+          assertScope?.();
           await this.checkpoints.save(branchId, table.sqlServerTable, "push", {
             change_tracking_version: version,
           });
@@ -892,17 +913,19 @@ class PushWorker {
         let acknowledged;
         try {
           onWork?.("push",[table.cloudTable],changes.length);
-          acknowledged = await this.retry(() =>
-            withParents
+          acknowledged = await this.retry(() => {
+            assertScope?.();
+            return withParents
               ? this.cloud.pushAggregate({ batchId: uploadId, branchId, operations })
-              : this.cloud.pushBatch({ batchId: uploadId, branchId, table: table.cloudTable, changes, rows }),
-          );
+              : this.cloud.pushBatch({ batchId: uploadId, branchId, table: table.cloudTable, changes, rows });
+          });
         } catch (error) {
           if ((governance.has(table.cloudTable) || requiresSettingsProof) &&
             error?.code === "GOVERNANCE_AUTH_REQUIRED") { deferredTables.add(table.cloudTable); break; }
           throw error;
         }
         assertBatchAcknowledgement(acknowledged, uploadId);
+        assertScope?.();
         assertShiftClosureAcknowledgement(acknowledged, operations, branchId);
         const version = Math.max(...changes.map((row) => Number(row.version)));
         await this.checkpoints.save(branchId, table.sqlServerTable, "push", {

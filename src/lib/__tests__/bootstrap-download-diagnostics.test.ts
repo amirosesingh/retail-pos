@@ -23,7 +23,10 @@ function sqlHarness() {
   const commit = vi.fn(async () => { events.push("commit"); });
   const rollback = vi.fn(async () => { events.push("rollback"); });
   class Transaction { begin = begin; commit = commit; rollback = rollback; }
-  const connectionManager = { sql: vi.fn(() => ({ Transaction, ISOLATION_LEVEL: { SERIALIZABLE: 4 } })), pool: { request: () => ({ query: vi.fn(async () => ({ recordset: [{ current_version: 42 }] })) }) } };
+  const connectionManager = { sql: vi.fn(() => ({ Transaction, ISOLATION_LEVEL: { SERIALIZABLE: 4 } })), pool: { request: () => ({
+    input() { return this; },
+    query: vi.fn(async (sql: string) => ({ recordset: sql.includes("sync_change_journal") ? [] : [{ current_version: 42 }] })),
+  }) } };
   const cloud = { bootstrapPage: vi.fn(async (_input: { table: string; limit: number }) => ({ rows: [{ id: "one" }], cursor: null })), applyLocalBatch: vi.fn(async () => { events.push("apply"); }) };
   const checkpoints = { get: vi.fn(async () => null), save: vi.fn(async () => { events.push("baseline"); }) };
   const context = { job: { dependency_index: 0, last_committed_cursor: null, batch_number: 0 }, waitWhilePaused: vi.fn(), checkpoint: vi.fn(async (_patch: unknown, _transaction?: unknown) => { events.push("checkpoint"); }) };

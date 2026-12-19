@@ -9,7 +9,8 @@ const { databaseName } = require("./backup.cjs");
 
 const FORMAT = "retail.shift-recovery-metadata.v1";
 // These pins are part of the reviewed application, independent of the supplied
-// manifest. Even rollout-OFF may execute only this exact read-only probe.
+// manifest. Installation uses only the original core 24 probe. The separate
+// read-only compatibility probe below is pinned independently.
 const PACKAGE_HASHES = Object.freeze({
   manifest:"92F1B5718284628C073869F0378792EE614D85B0F7AECC9F165E6E5F7F961364",
   installer:"EA7FE2C83130B7A7890B06F737EC6E8743302118E144C468C41084AFC5B9C760",
@@ -38,6 +39,23 @@ const controls = new Set([
   "admin:adopt-session",
 ]);
 
+function recoveryReadProbe(text) {
+  // Core 25 adds exactly one nullable nvarchar(max) column. Check the full
+  // catalogue against the corresponding fingerprint, including collation.
+  // Module 31 has an independent ledger entry and no recovery authority.
+  const columns24 = "5E0438AE5BFFE107E35013FFFA1AF41164C484493E1396C88405517F70A176E9";
+  const columns25 = "C1823C3454CD8761B6EFD3F0EB7A05BA5C7E93D74169A25CD475CA2195A54574";
+  const current = text.replace("WHERE version>24)", `WHERE version>24 AND NOT
+    ((version=25 AND ISNULL(name,N'''')=N''purchase_order_description'')
+    OR (version=31 AND ISNULL(name,N'''')=N''stock_history_effective_ledger'')))`)
+    .replace("DECLARE @definitionVariants TABLE", `DECLARE @is25 bit=CASE WHEN EXISTS
+    (SELECT 1 FROM dbo.pos_schema_migrations WHERE version=25) THEN 1 ELSE 0 END;
+ IF @is25=1 INSERT @expectedColumns VALUES(N''purchase_orders'',N''description'',N''$DATABASE_DEFAULT'');
+ DECLARE @definitionVariants TABLE`)
+    .replace(`@fingerprint<>N''${columns24}''`, `@fingerprint<>CASE WHEN @is25=1 THEN N''${columns25}'' ELSE N''${columns24}'' END`);
+  if (sha(current) !== "CA3B0741B18BA1898CFEC7DE5935940A849A99468CB2C76AB34767B25F910B4D") fail("ERECOVERY_METADATA_PACKAGE");
+  return current;
+}
 function packageFiles(directory = path.join(__dirname, "../../database/sqlserver/recovery")) {
   const read = (name, limit) => {
     const file = path.join(directory, name), stat = fs.lstatSync(file);
@@ -58,6 +76,7 @@ function packageFiles(directory = path.join(__dirname, "../../database/sqlserver
     manifest[kind].text = file.text;
   }
   for (let i = 0; i < 4; i++) if (manifest.prefixes[i]?.prefix !== i || manifest.prefixes[i].state !== ["absent", "prefix", "prefix", "matching"][i] || !HASH.test(manifest.prefixes[i].schemaFingerprint)) fail("ERECOVERY_METADATA_PACKAGE");
+  manifest.readProbe = recoveryReadProbe(manifest.probe.text);
   return manifest;
 }
 
@@ -130,7 +149,8 @@ class ShiftRecoveryMetadataInstaller {
         if(target?.length!==1 || !Number.isInteger(target[0].current_database_id) || target[0].current_database_id<5 || target[0].configured_database_id!==target[0].current_database_id || target[0].database_name!==expectedDatabaseName)fail("ERECOVERY_METADATA_CONTEXT");
         const canonicalName=target[0].database_name;
         const probe = async () => {
-          assertCurrent(); const value = await request().query(manifest.probe.text); assertCurrent();
+          const sql = this.approvedArtifactHash === manifest.installer.sha256 ? manifest.probe.text : manifest.readProbe ?? manifest.probe.text;
+          assertCurrent(); const value = await request().query(sql); assertCurrent();
           const row=probeRow(value, manifest, canonicalName);
           if(row.database_guid!==expectedDatabaseGuid)fail("ERECOVERY_METADATA_CONTEXT");
           return row;

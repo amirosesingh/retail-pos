@@ -73,7 +73,7 @@ function fixture() {
     databaseConfig: { profile: () => ({ retentionDays: 90 }) },
     diagnostics: { ...log, logConnection: (event: string, detail: Record<string, unknown>) => {
       calls.push({ event, detail }); log.logConnection(event, detail);
-    } }, syncRegistry: { tables: [{ cloudTable: "shifts" }] },
+    } }, syncRegistry: { tables: [{ cloudTable: "shifts" }, { cloudTable: "authorization_log" }] },
     MEMBERSHIP_TABLES: new Set(["members"]), reconciliationError: () => Error("count review"),
     guard: { options: (input: object) => input, guarded: (work: () => Promise<unknown>) => work() },
     ipcMain: { handle: (name: string, handler: (_event: unknown, options?: object) => Promise<unknown>) => manual.set(name, handler) },
@@ -90,6 +90,35 @@ function fixture() {
 afterEach(() => vi.useRealTimers());
 
 describe("actual Main scoped recovery reports the final operation outcome", () => {
+  it("groups the SQL state and sync hold, then retries the lifecycle even if the ordinary gap is gone", async () => {
+    const f=fixture();
+    const table="authorization_log",code="ELOCAL_UPLOAD_PENDING",message="Approval history awaiting upload";
+    const failure=f.log.tagBootstrapDiagnostic(Object.assign(Error(message),{code,table}),
+      {table,phase:"local_apply",origin:"gap_recovery"});
+    f.log.logConnection("database.state",{state:"enabled_ready",code,message,table,bootstrapOrigin:"gap_recovery"});
+    f.gap(); f.ensure.mockRejectedValueOnce(failure);
+    await f.context.runAutomaticSync();
+    const detail=f.context.databaseService.transition.mock.calls.at(-1)![1];
+    expect(detail).toMatchObject({retryPendingMirror:true,table,code,syncReady:false});
+    expect(f.log.databaseErrors()).toMatchObject([{stage:"bootstrap",code}]);
+    expect(f.log.entries("failure.log")).toHaveLength(3);
+    expect(f.scheduled.at(-1)).toBe(60000);
+    f.databaseState.detail=detail;
+    vi.advanceTimersByTime(60000);
+    await f.context.runAutomaticSync();
+    expect(f.runNow).toHaveBeenCalledTimes(1);
+    expect(f.ensure).toHaveBeenCalledTimes(2);
+    expect(f.log.databaseErrors()).toEqual([]);
+    expect(f.log.entries("failure.log")).toHaveLength(3);
+  });
+  it("keeps other tables and independent failures when grouping recovery diagnostics", () => {
+    const f=fixture();
+    for(const table of ["authorization_log","products"])
+      for(const stage of ["bootstrap","automatic","manual"])
+        f.log.logConnection("synchronization."+stage+".failed",{category:"synchronization",stage,table,bootstrapOrigin:"gap_recovery",code:"ELOCAL_UPLOAD_PENDING",message:"pending"});
+    f.log.logConnection("synchronization.automatic.failed",{category:"synchronization",stage:"automatic",code:"HTTP_403",message:"Access denied"});
+    expect(f.log.databaseErrors().map(row=>row.code).sort()).toEqual(["ELOCAL_UPLOAD_PENDING","ELOCAL_UPLOAD_PENDING","HTTP_403"]);
+  });
   it.each([false, true])("resumes startup verification with its original force policy after the central service recovers (%s)", async force => {
     const f = fixture();
     f.databaseState.state = "enabled_bootstrapping";

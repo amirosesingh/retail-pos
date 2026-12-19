@@ -382,6 +382,31 @@ describe("actual Main held recovery callback admission", () => {
 });
 
 describe("coordinator retains the protected shift failure", () => {
+  it("checks web sales after a committed download and skips idle, final and upload-only passes",async()=>{
+    let sales=false;
+    const recover=vi.fn(async(input:{branchId:string;requireExactHold:boolean})=>{
+      expect(coordinator.ownsExclusive()).toBe(true);
+      expect(input).toEqual({branchId:branch,requireExactHold:true});
+      return {updated:1,deferred:false};
+    });
+    const coordinator=new SyncCoordinator({
+      pushWorker:{run:async()=>({pushed:0})},
+      pullWorker:{run:async({onProgress}:{onProgress:(progress:object)=>void})=>{
+        if(sales)onProgress({direction:"pull",table:"products, sales",completed:2});
+        return {merged:sales?2:0};
+      }},
+      recoverHeldStatuses:recover,
+    });
+    expect((await coordinator.runNow({branchId:branch})).ok).toBe(true);
+    await coordinator.runNow({branchId:branch});
+    expect(recover).toHaveBeenCalledOnce();
+    sales=true;
+    await coordinator.runNow({branchId:branch,pushOnly:true});
+    await coordinator.runNow({branchId:branch,final:true});
+    expect(recover).toHaveBeenCalledOnce();
+    expect(await coordinator.runNow({branchId:branch})).toMatchObject({ok:true,heldStatusRecovery:{updated:1}});
+    expect(recover).toHaveBeenCalledTimes(2);
+  });
   it("can update independent held status while keeping the shift error and feed blocked", async () => {
     const gap = Object.assign(Error("shift recovery still required"), {
         code: "ECHANGEGAP",

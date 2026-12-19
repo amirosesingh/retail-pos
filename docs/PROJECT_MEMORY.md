@@ -1,3 +1,34 @@
+## 19 December 2026 — Expired Windows change history and pending uploads
+
+The registered location and current terminal credentials must still match
+when synchronization advances. A credential rotation invalidates the old
+response. Core 25 adds the purchase description. Stock History 31 is an
+independent module. Read-only recovery checks must recognize the reviewed
+shapes without authorizing a schema installation.
+
+The reported authorization history warning came from another PC. Keep
+recovery automatic when a saved change is waiting for acknowledgement.
+Use the current registered till and authorized branch, one uploader and
+the saved operation identities. Distinguish an upload wait from an actual
+disagreement. Show one actionable status and the applicable record review
+in the authorized Database view. Retain evidence and original diagnostics.
+Keep the existing explicit PC or cloud decisions for eligible closings,
+with administrator correction in Shifts for competing final amounts.
+An approval audit entry is not an editable financial decision.
+
+Only show conflicting records with both copies present in the shift choice
+table. Each choice covers the closing as a unit. A separate bill or tender
+conflict has independent evidence. Reconcile a web-completed ticket back
+to the PC after verifying the exact saved cart and sale. Keep a pending
+ticket when the bill number is the only link.
+
+The comparison request skips a matching closing without writing a new
+evidence capture. Preserve explicit administrator re-verification and the
+original correction path. For registration changes, repeat the authorized
+request under a fresh context. Never relabel a pending journal entry.
+Rollback is a targeted revert of the Windows recovery changes from Beta
+base `0a1dd4ebd`. No database rollback or queue reset is needed.
+
 ## 19 December 2026 — Windows database diagnostics
 
 During #627 review, sync progress could discard a valid database health

@@ -91,6 +91,7 @@ class ShiftRecoveryEvidenceStore {
       const localText = input.localGraphText, cloudText = input.cloudGraphText;
       if (!UUID.test(jobId)) fail();
       const plan = validateGraphs(this.registry, scope, shiftId, localText, cloudText);
+      if (input.skipExact === true && plan.kind === "exact") return Object.freeze({ classification: plan.kind, captureKey: null });
       const localHash = hash(localText), cloudHash = hash(cloudText);
       const key = captureKey(scope, shiftId, localHash, cloudHash);
       await this.preflight(transaction, scope);

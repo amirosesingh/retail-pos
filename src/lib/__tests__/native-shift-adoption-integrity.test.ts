@@ -94,7 +94,8 @@ function fixture(parent: Row | null = open()) {
   const pool = { request: () => new Request(pool) };
   const manager = { pool, sql: () => ({ Transaction, Request, ISOLATION_LEVEL: { SERIALIZABLE: 4 } }) };
   const reader = new ChangeReader(manager, registry);
-  const cloud = new CloudClient({ configStore: {}, terminalStore: { read: () => ({}) }, connectionManager: manager });
+  const cloud = new CloudClient({ configStore: {get:()=>"https://fixture.invalid"},
+    terminalStore: { read: () => ({ tokenId:"test-till", locationId:branch }) }, connectionManager: manager });
   const pages: Row[] = [];
   cloud.shiftGraph = vi.fn(async ({ branchId, shiftId }: Row) => ({
     ok: true, shiftGraphVersion: 1, branchId, shiftId, graphToken: null, closedAtRaw: null,

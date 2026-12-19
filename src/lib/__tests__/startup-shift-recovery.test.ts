@@ -100,7 +100,7 @@ function fixture({ initialState }: { initialState?: Promise<object> } = {}) {
     if (item.type === "button" && !item.props.disabled && typeof item.props.onClick === "function") buttons.set(contents.replace(/<[^>]*>/g, ""), item.props.onClick as () => Promise<void>);
     return `<${item.type}>${contents}</${item.type}>`;
   };
-  const render = async () => { let result = ""; for (let attempt = 0; attempt < 5; attempt++) { buttons.clear(); result = renderNode(jsx(Boot, { children: jsx(Route.component, {}) })); for (const effect of effects.splice(0)) effect(); await Promise.resolve(); await Promise.resolve(); } return result; };
+  const render = async () => { let result = ""; for (let attempt = 0; attempt < 10; attempt++) { buttons.clear(); result = renderNode(jsx(Boot, { children: jsx(Route.component, {}) })); for (const effect of effects.splice(0)) effect(); await Promise.resolve(); await Promise.resolve(); } return result; };
   return { render, navigate, retry: () => buttons.get("Retry local database")!(), retryStartup, snapshot: () => databaseService.snapshot(),
     click: (label: string) => buttons.get(label)!(), canClick: (label: string) => buttons.has(label), list, preview, approve, acceptCloud,
     beginActivity: () => databaseService.beginStartupActivity(),
@@ -241,14 +241,14 @@ describe("held startup review with actual native POS identity admission", () => 
     expect(html).toContain(openedAt); expect(html).toContain(closedAt);
     expect(html).toMatch(/Record version[\s\S]*?<td[^>]*>1<\/td>\s*<td[^>]*>4<\/td>/);
     expect(html).not.toContain("Save reviewed recovery"); expect(html).not.toContain("Use reviewed cloud closing locally");
-    expect(f.preview).toHaveBeenCalledExactlyOnceWith(shiftId);
+    expect(f.preview).toHaveBeenCalledExactlyOnceWith(shiftId,{differencesOnly:true});
     expect(f.approve).not.toHaveBeenCalled(); expect(f.acceptCloud).not.toHaveBeenCalled(); expect(f.navigate).not.toHaveBeenCalled();
   });
   it("rejects a malformed read-only response that includes a write capability", async () => {
     const f = fixture();
     f.list.mockResolvedValue({ ...savedShifts, readOnly: true });
     f.preview.mockResolvedValue({ ...comparison, readOnly: true, captureKey: null, canApprove: false, canAcceptCloud: true });
-    await f.login(); await f.render(); await f.click("Review saved closings"); await f.render(); await f.click(openShiftLabel);
+    await f.login(); await f.render(); await f.click("Review saved closings"); await f.render();
     const html = await f.render();
     expect(html).toContain("The saved shift response is incomplete"); expect(html).not.toContain(closedAt);
     expect(f.approve).not.toHaveBeenCalled(); expect(f.acceptCloud).not.toHaveBeenCalled();

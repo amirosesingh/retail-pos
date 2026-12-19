@@ -3,7 +3,7 @@ import { DailySyncProgress, type DailyReport } from "./DailySyncProgress";
 import { subject } from "@/lib/sync-subject";
 import { Table } from "@/components/ui/table";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,7 @@ import { DatabaseHealthCard } from "./DatabaseHealthCard";
 import { DatabaseJobProgress, type DatabaseJob } from "./DatabaseJobProgress";
 import { mirrorTerminalConfigToDesktop } from "@/core/activation/terminal-tokens";
 import { OPEN_LOCAL_DATABASE_SETTINGS_EVENT } from "./LocalDatabaseWizard";
-import { isNativeDatabaseSnapshot, nativeSyncSummary } from "@/lib/sync-status-summary";
+import { heldTicketIssue, isNativeDatabaseSnapshot, nativeSyncSummary, type NativeSyncSnapshot } from "@/lib/sync-status-summary";
 import { LegacyShiftRecoveryReview } from "./LegacyShiftRecoveryReview";
 import { HeldBillRecoveryReview } from "./HeldBillRecoveryReview";
 import { sameBranchId } from "@/lib/branch-id";
@@ -43,14 +43,16 @@ const uploadLabels: Record<StoreSettingsEditUpload["status"], string> = {
   PAUSED: "Paused",
   UNAVAILABLE: "Pilot connection unavailable",
 };
-type SyncState = { management?: boolean; legacyRecovery?: { held?:boolean }; mirrorRecovery?: {
+type SyncState = { management?: boolean; heldStatusRecovery?:NativeSyncSnapshot["heldStatusRecovery"]; legacyRecovery?: { held?:boolean; code?:string }; mirrorRecovery?: {
+  message?:string; code?:string; uploads?: { count:number; more:boolean; review:boolean; failed:boolean } | null;
   branchId:string; table:string; missing:number; state:"recovering"|"restored"|"review"|"waiting";
 } | null; activeWork?:{direction:"push"|"pull";tables:string[];count:number;branchId:string}|null; historyRecovery?: {branchId?: string; pending?: boolean; nextRetryAt?:string|null; completedRows?:number}; pendingUnavailable?: boolean; downloadPending?:boolean; uploadPending?:boolean; phase?: string; running?: boolean; paused?: boolean; pending?: number; failed?: number; conflicts?: number; membershipDeferred?: boolean; membershipMirrored?: number; lastPushAt?: string | null; lastPullAt?: string | null; lastComparedAt?: string | null; lastVerifiedAt?: string | null; tables?: TableStatus[]; pushed?: number; merged?: number; currentTable?: string | null; lastError?: string | null; queuedTables?: { table: string; pending: number; failed: number; error?: string | null }[]; recentTables?: { table: string; direction: "push" | "pull"; rows: number; at: string }[]; groupedSettingsPilot?: GroupedSettingsPilot | null; storeSettingsEditUpload?: StoreSettingsEditUpload | null };
 type FailureRow = { job_id?: string; job_type?: string; status?: string; phase?: string; current_table?: string | null; error_code?: string | null; error_message?: string | null; updated_at?: string | null };
 type ConflictRow = { local_version?: string | number | null; remote_version?: string | number | null; conflict_id?: string; entity_type?: string; entity_id?: string; reason?: string; created_at?: string | null };
 type DatabaseErrorRow = { id?: string; occurred_at?: string; event?: string; category?: string; stage?: string | null; state?: string | null; code?: string | null; message?: string | null; occurrences?: number };
 type BusinessBatchRow = { aggregate_id?: string; entity_type?: string; attempts?: number; error?: string; created_at?: string | null; last_attempt_at?: string | null; rows?: number };
-type Failures = { unavailable?: string[]; databaseErrors?: DatabaseErrorRow[]; failures?: FailureRow[]; businessBatches?: BusinessBatchRow[]; conflictRows?: ConflictRow[]; conflicts?: number };
+type Failures = { unavailable?: string[]; databaseErrors?: DatabaseErrorRow[]; failures?: FailureRow[]; businessBatches?: BusinessBatchRow[]; conflictRows?: ConflictRow[]; conflicts?: number;
+  waiting?: { branchId:string; table:string; entries:{reference:string;created_at:string;kind:"queued"|"unassigned"|"failed"}[] } };
 type Result = Record<string, unknown>;
 type DatabaseApi = {
   getState(): Promise<DatabaseState>; health(): Promise<Result>; schemaStatus(): Promise<Result>;
@@ -217,6 +219,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failureDetailsOpen, setFailureDetailsOpen] = useState(false);
+  const [openComparison,setOpenComparison]=useState(false);
   useEffect(() => { if (connectionErrors?.length) setFailureDetailsOpen(true); }, [connectionErrors]);
   const [checkOpen, setCheckOpen] = useState(false);
   const [deep, setDeep] = useState(false);
@@ -339,18 +342,20 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
   const hasDatabaseConnectivityError = state.connected === false || (Boolean(sync.lastError) && isDatabaseConnectivityFailure({ error_message: sync.lastError }));
   const review = financialReviewReason(sync.lastError);
   const canReviewEvidence = Boolean(branchId && reviewOperator && shell().sync?.getRecoveryEvidence);
-  const cases:EvidenceRow[] = [];
-  const listedKeys = new Set<string>();
-  if (canReviewEvidence) for (const row of failures.businessBatches ?? []) {
-    const entry=verificationCase(row);
-    if (!entry || listedKeys.has(evidenceKey(entry))) continue;
-    listedKeys.add(evidenceKey(entry));
-    cases.push({...entry, reviewReason:financialReviewReason(row.error), savedAt:row.created_at});
-  }
+  const {cases,listedKeys} = useMemo(()=>{
+    const cases:EvidenceRow[] = [];
+    const listedKeys = new Set<string>();
+    if (canReviewEvidence) for (const row of failures.businessBatches ?? []) {
+      const entry=verificationCase(row);
+      if (!entry || listedKeys.has(evidenceKey(entry))) continue;
+      listedKeys.add(evidenceKey(entry));
+      cases.push({...entry, reviewReason:financialReviewReason(row.error), savedAt:row.created_at});
+    }
+    return {cases,listedKeys};
+  },[canReviewEvidence,failures.businessBatches]);
   const scopedChecks = Object.values(checks).filter(check=>check.scope===scope);
   const checking = scopedChecks.some(check=>check.state==="checking");
   const evidenceRows = [...cases,...scopedChecks.filter(check=>!listedKeys.has(evidenceKey(check.entry))).map(check=>check.entry)];
-  const databaseErrors = failures.databaseErrors ?? [];
 
   const conflictCount = Math.max(Number(failures.conflicts ?? 0),failures.conflictRows?.length ?? 0,Number(sync.conflicts ?? 0));
   const tableDifferences = (sync.management ? [] : sync.tables ?? []).filter((table) => table.status === "DIFFERENT");
@@ -360,24 +365,32 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
     ? sync.groupedSettingsPilot : null;
   const settingsUpload = branchId && sameBranchId(sync.storeSettingsEditUpload?.branchId, branchId)
     ? sync.storeSettingsEditUpload : null;
-  const syncSummary = nativeSyncSummary({ ...sync, groupedSettingsPilot: groupedSettings,
+  const mirror = !sync.management && branchId && sameBranchId(branchId,sync.mirrorRecovery?.branchId) ? sync.mirrorRecovery : null;
+  const syncSummary = nativeSyncSummary({ ...sync, mirrorRecovery:mirror, groupedSettingsPilot: groupedSettings,
     storeSettingsEditUpload: settingsUpload }, state, syncReadFailed || databaseReadFailed);
   const queuedTables = (sync.queuedTables ?? []).filter((row) =>
     (row.pending > 0 || row.failed > 0) && row.table !== activeTable);
   const dailyRead = shell().sync?.getDailyProgress;
   const history = branchId && sameBranchId(sync.historyRecovery?.branchId,branchId) ? sync.historyRecovery : null;
-  const mirror = !sync.management && branchId && sameBranchId(branchId,sync.mirrorRecovery?.branchId) ? sync.mirrorRecovery : null;
+  const waiting = mirror?.code==="ELOCAL_UPLOAD_PENDING" && failures.waiting?.table===mirror.table &&
+    sameBranchId(mirror.branchId,failures.waiting.branchId) ? failures.waiting.entries : [];
+  const retrying = mirror?.state==="waiting" && mirror.code==="ELOCAL_UPLOAD_PENDING" &&
+    syncSummary.state==="checking" && !!mirror.message;
+  const databaseErrors = (failures.databaseErrors ?? []).filter(row=>!retrying || row.message!==mirror?.message);
   const showClosings = !sync.management && Boolean(sync.legacyRecovery?.held || cases.some(item => item.kind === "shift") ||
     review && financialReview[review].kind === "shift" || tableDifferences.some(row=>row.table==="shifts") ||
     failures.conflictRows?.some(row=>row.entity_type==="shifts") || /shift|closing/i.test(sync.lastError ?? ""));
-  const showHolds = !sync.management && Boolean(tableDifferences.some(row=>row.table==="held_orders") ||
+  const holdIssue = !sync.management && heldTicketIssue(sync.heldStatusRecovery);
+  const showHolds = !sync.management && Boolean(holdIssue && Number(sync.heldStatusRecovery?.reviewRequired)>0 ||
+    tableDifferences.some(row=>row.table==="held_orders") ||
     failures.conflictRows?.some(row=>row.entity_type==="held_orders") || /held.bill|held_order|hold recovery/i.test(sync.lastError ?? ""));
   const currentErrors = Array.from(new Set([
+    holdIssue,
     error,
     sync.legacyRecovery?.held && !sync.lastError ? "A shift closing needs review. Compare the saved values before continuing." : null,
     ...(connectionErrors ?? []),
-    mirror?.state === "review" ? `${subject(mirror.table)} still differs after checking both copies. Saved versions have been preserved.` : null,
-    sync.lastError && !(review && cases.some(entry => entry.reviewReason === review)) ? review
+    mirror?.state === "review" ? mirror.message ?? `${subject(mirror.table)} still differs after checking both copies. Saved versions have been preserved.` : null,
+    sync.lastError && !retrying && !(review && cases.some(entry => entry.reviewReason === review)) ? review
       ? `${financialReview[review].title}. ${financialReview[review].message}` : sync.lastError : null,
     databaseReadFailed ? "Local database status could not be read. Refresh to check again." : null,
     syncReadFailed || sync.pendingUnavailable ? "Synchronization status could not be read. Refresh to check again." : null,
@@ -402,6 +415,32 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
   const direction = work?.direction === "pull" ? "Download" : "Upload";
   const dailyAvailable = Boolean(!sync.management && branchId && reviewOperator && state.connected && dailyRead);
   const pendingTotal = sync.pendingUnavailable || syncSummary.pending===null ? null : syncSummary.pending+Number(sync.failed??0);
+  // The authenticated Database view is the review surface. Ordinary
+  // retries and table counts never open a financial decision window.
+  const prompted=useRef(new Set<string>());
+  useEffect(()=>{
+    if(!branchId || !reviewOperator || !state.enabled || !state.connected || state.localRecoveryPending || sync.management || sync.running ||
+      busy || checkOpen || failureReadFailed || syncReadFailed || databaseReadFailed)return;
+    const reviewKeys = [
+      ...(sync.legacyRecovery?.held && ["ELEGACY_RECOVERY_REVIEW_REQUIRED","ELEGACY_RECOVERY_REVIEW_CHANGED"].includes(sync.legacyRecovery.code??"")
+        ? ["closing/"+sync.legacyRecovery.code] : []),
+      ...(failures.conflictRows??[]).filter(row=>row.entity_type==="shifts" || row.local_version!=null && row.remote_version!=null)
+        .map(row=>[row.entity_type,row.conflict_id??row.entity_id,row.local_version,row.remote_version].join("/")),
+      ...cases.filter(entry=>entry.reviewReason).map(evidenceKey),
+      ...(review ? [review] : []),
+    ];
+    const fresh=reviewKeys.filter(key=>!prompted.current.has(scope+"/"+key));
+    if(fresh.length){
+      for(const key of fresh)prompted.current.add(scope+"/"+key);
+      if(!failureDetailsOpen)setOpenComparison(fresh.some(key=>key.startsWith("shifts/")));
+      setFailureDetailsOpen(true);
+    }
+  },[branchId,reviewOperator,state.enabled,state.connected,state.localRecoveryPending,sync.management,sync.running,
+    sync.legacyRecovery?.held,sync.legacyRecovery?.code,busy,checkOpen,failureReadFailed,syncReadFailed,databaseReadFailed,
+    failures.conflictRows,cases,review,scope,failureDetailsOpen]);
+  useEffect(()=>{
+    if(mirror?.code && state.connected && branchId && reviewOperator)void refreshFailures();
+  },[mirror?.code,mirror?.table,mirror?.uploads?.count,state.connected,branchId,reviewOperator,refreshFailures]);
   if (state.localRecoveryPending) return <Card><CardHeader><CardTitle className="text-base">Previous local work needs recovery</CardTitle></CardHeader><CardContent><p role="status" className="text-sm text-muted-foreground">This terminal is using the saved online database. Previous local records and setup are preserved for recovery. Local SQL is held apart from the current registration; those records have not been marked synchronized.</p></CardContent></Card>;
   if (state.state === "disabled" || state.enabled === false) return connectionErrors?.length ?
     <Dialog open={failureDetailsOpen} onOpenChange={setFailureDetailsOpen}>
@@ -458,7 +497,8 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
           </div> : null}
           {!hasIssues && (sync.downloadPending || sync.uploadPending) ? <p className="text-xs text-muted-foreground">{syncSummary.detail}</p> : null}
           {mirror && mirror.state !== "review" ? <p role="status" className="text-xs text-muted-foreground">
-            {subject(mirror.table)} · {mirror.state === "restored" ? "Recovery verified" : mirror.state === "waiting" ? "Recovery will retry" : "Recovering missing records"}
+            {subject(mirror.table)} · {mirror.state === "restored" ? "Recovery verified" : mirror.state === "waiting" ? sync.paused ? "Recovery paused" : "Recovery will retry" : "Recovering missing records"}
+            {mirror.uploads ? ` · ${mirror.uploads.count}${mirror.uploads.more?"+":""} saved change${mirror.uploads.count===1?"":"s"}` : ""}
             {mirror.missing > 0 ? ` · ${mirror.missing} restored this pass` : ""}
           </p> : null}
           {!sync.management && pendingTotal !== 0 && branchId && reviewOperator && state.connected && dailyRead ? <DailySyncProgress key={scope} branchId={branchId} read={dailyRead} revision={dailyRevision} onFailure={setDailyFailure}/> : null}
@@ -518,7 +558,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
               </div>
             </DialogContent>
           </Dialog>
-      <Dialog open={failureDetailsOpen} onOpenChange={open=>{setFailureDetailsOpen(open);if(!open)clearEvidence();}}>
+      <Dialog open={failureDetailsOpen} onOpenChange={open=>{setFailureDetailsOpen(open);if(!open){setOpenComparison(false);clearEvidence();}}}>
         <DialogContent className="max-h-[75vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <div className="flex items-center justify-between gap-2">
@@ -529,6 +569,20 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
             <DialogDescription className="sr-only">Check what happened and what you can do next on this till.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 [overflow-wrap:anywhere]">
+            {mirror?.code==="ELOCAL_UPLOAD_PENDING" && <section className="space-y-2 rounded-xl border p-3 text-sm">
+              <h4 className="font-semibold">{subject(mirror.table)} · Saved changes</h4>
+              {retrying && <p role="status">{mirror.message}</p>}
+              {mirror.table==="authorization_log" && <p className="text-xs text-muted-foreground">Approval logs are evidence. A pending upload does not mean two versions conflict. Neither copy can be replaced here.</p>}
+              {!!waiting.length && <div className="max-h-48 overflow-y-auto">{waiting.map(row=><div key={row.reference} className="flex flex-wrap justify-between gap-1 border-t py-2 text-xs">
+                <span>Change #{row.reference} · {when(row.created_at)}</span>
+                <span>{row.kind==="unassigned"?"Missing operation ID":row.kind==="failed"?"Upload failed":"Waiting for confirmation"}</span>
+              </div>)}{mirror.uploads?.more && <p>Showing the first 100 saved changes.</p>}</div>}
+            </section>}
+            {showClosings && reviewOperator && <div className="space-y-2 rounded-xl border p-3 text-sm">
+              <p>An administrator can compare each closing and choose This PC or Cloud where allowed. Unselected records stay pending. Correct competing final amounts in Shifts.</p>
+              <LegacyShiftRecoveryReview key={scope} openRequested={openComparison && failureDetailsOpen}
+                conflicts={(failures.conflictRows ?? []).filter(row => row.entity_type === "shifts")} />
+            </div>}
             {tableDifferences.length ? <section className="space-y-2 rounded-xl border p-3 text-sm">
               <h4 className="font-semibold">Local and cloud data differ</h4>
               {tableDifferences.map(row => <p key={row.table}>{subject(row.table)} · Local {row.local} · Cloud {row.cloud}</p>)}
@@ -603,7 +657,6 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
             })}
           </section> : null}
             <div className="flex flex-wrap gap-2">
-              {showClosings ? <LegacyShiftRecoveryReview key={scope} conflicts={(failures.conflictRows ?? []).filter(row => row.entity_type === "shifts")} /> : null}
               {showHolds && state.connected && state.tradingReady ? <HeldBillRecoveryReview /> : null}
             </div>
             {hasDatabaseConnectivityError ? <Button type="button" variant="outline" onClick={() => { clearEvidence(); setFailureDetailsOpen(false); window.dispatchEvent(new CustomEvent(OPEN_LOCAL_DATABASE_SETTINGS_EVENT)); }}>Open Database Settings</Button> : null}

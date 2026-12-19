@@ -36,10 +36,19 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
       await page.route("**/*", route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
       await page.goto(url); await page.getByRole("button", { name: "Review saved closings" }).waitFor(); return page;
     };
-    const inspect = async page => { await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByRole("button", { name: /CLOSED · 11111111/ }).click(); await page.getByRole("button", { name: "This PC", exact:true }).click(); await page.getByLabel("Administrator review reason").waitFor(); };
-    for (const width of [1440, 390]) {
+    const inspect = async page => { await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByRole("button", { name: "This PC", exact:true }).click(); await page.getByLabel("Administrator review reason").waitFor(); };
+    {
+      const page=await newPage(390);
+      await page.evaluate(()=>window.fixture.set("preview",{...window.fixture.initial.preview,classification:"exact",local:window.fixture.initial.preview.cloud,canApprove:false,canAcceptCloud:false}));
+      await page.getByRole("button",{name:"Review saved closings"}).click();
+      await page.getByText(/No conflicting closings/).waitFor();
+      assert.equal(await page.getByRole("table").count(),0);
+      assert.equal(await page.getByRole("button",{name:"Save choices"}).count(),0);
+      passed++; console.log("PASS identical shifts excluded from the decision table");await page.close();
+    }
+    for (const width of [1440, 768, 390]) {
       const page = await newPage(width); await inspect(page);
-      assert.deepEqual(await page.evaluate(() => window.fixture.calls.list), [{ afterId: null, limit: 25 }]);
+      assert.deepEqual(await page.evaluate(() => window.fixture.calls.list), [{ afterId: null, limit: 10 }]);
       assert.deepEqual(await page.evaluate(() => window.fixture.calls.preview), ["11111111-1111-4111-8111-111111111111"]);
       const save = page.getByRole("button", { name: "Save 1 choice" }); assert(await save.isDisabled());
       await page.getByLabel("Administrator review reason").fill("  Reviewed original cashier closing  ");
@@ -68,7 +77,8 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
       if (kind !== "list") await inspect(page);
       await page.evaluate(kind => window.fixture.defer(kind), kind);
       if (kind === "list") await page.getByRole("button", { name: "Review saved closings" }).click();
-      if (kind === "preview") { await page.getByRole("button", { name: "Leave pending" }).click(); await page.getByRole("button",{name:"Review saved closings"}).click(); await page.getByRole("button", { name: /CLOSED · 11111111/ }).click(); }
+      if (kind === "preview") { await page.getByRole("button", { name: "Leave pending" }).click(); await page.getByRole("button",{name:"Review saved closings"}).click(); }
+      if (kind === "preview") await page.waitForFunction(()=>window.fixture.calls.preview.length===2);
       if (kind === "approve") { await page.getByLabel("Administrator review reason").fill("Reason before logout"); await page.getByRole("button", { name: "Save 1 choice" }).click(); }
       await page.evaluate(() => window.fixture.setAuth({ isAdmin: false, user: { staffId: "different-cashier" }, authUserId: null }));
       await page.getByRole("dialog").waitFor({ state: "detached" });
@@ -108,7 +118,7 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
     {
       const page = await newPage(390);
       await page.evaluate(() => window.fixture.set("preview", { ...window.fixture.initial.preview, canApprove: true, classification: "unknown-future-admission" }));
-      await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByRole("button", { name: /CLOSED · 11111111/ }).click();
+      await page.getByRole("button", { name: "Review saved closings" }).click();
       await page.getByRole("alert").filter({hasText:/response is incomplete/}).waitFor(); assert.equal(await page.getByRole("button", { name: "Save 1 choice" }).count(), 0);
       passed++; console.log("PASS unsupported approval classification is explicitly refused"); await page.close();
     }
@@ -121,7 +131,7 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
     {
       const page = await newPage(390);
       await page.evaluate(() => window.fixture.set("preview", { ...window.fixture.initial.preview, shiftId: "22222222-2222-4222-8222-222222222222" }));
-      await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByRole("button", { name: /CLOSED · 11111111/ }).click();
+      await page.getByRole("button", { name: "Review saved closings" }).click();
       await page.getByRole("alert").filter({hasText:/response is incomplete|selected shift|different shift/}).waitFor({ timeout: 3000 });
       assert.equal(await page.getByRole("button", { name: "Save 1 choice" }).count(), 0);
       passed++; console.log("PASS preview must belong to the actual selected shift"); await page.close();
