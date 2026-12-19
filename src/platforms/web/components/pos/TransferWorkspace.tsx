@@ -181,7 +181,7 @@ export function Panel({
 
 /** Every quantity a line has picked up, side by side. */
 export function LineLedger({ transfer }: { transfer: Transfer }) {
-  const { state } = usePos();
+  const { state, currentStore } = usePos();
   const showCosts = useStockTableCosts();
   const productsById = useMemo(() => new Map(state.products.map(product => [product.id, product])), [state.products]);
   const totals = useMemo(
@@ -246,7 +246,7 @@ export function LineLedger({ transfer }: { transfer: Transfer }) {
                 {shortfall === undefined ? "—" : shortfall}
               </TableCell>
               <TableCell className="numeric text-right text-muted-foreground">
-                {p ? stockAt(p, transfer.toStoreId) : 0}
+                {p ? stockAt(p, currentStore.id) : "—"}
               </TableCell>
             </TableRow>
           );

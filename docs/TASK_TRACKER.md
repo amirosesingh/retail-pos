@@ -1,3 +1,21 @@
+## 19 December 2026 — Live Beta acceptance for #611
+
+Beta 99989f7a includes the approved #614 and #615 integrations. Maintain
+the Android 8 minimum and keep installers, reservation enrollment, the
+five Production database changes and the promotion itself on hold.
+Use marked synthetic transactions through the app only. The owner
+authorized a temporary Beta-only card machine followed by deactivation
+and disposable staff for an independent transfer test followed by removal.
+Preserve receipts, stock movements, approval evidence and audit records.
+
+WH-2 and DO-2 recorded one $9 credit invoice. Cash, bank and simulated
+card receipts left zero due. The machine was deactivated. Retail sales,
+shifts, cash counts and WH-1 matched the baseline. The live warehouse
+transfer showed destination units under “On hand here”, repeated mirrored
+history and reported a generic creator. Correct these paths on Beta,
+test both transfer scopes and record the final checks in #611. No new
+migration is planned.
+
 ## 19 December 2026 — Separate Capacitor 9 Beta preparation
 
 The owner selected a separate Beta migration for #597 and #601. Pair

@@ -11,6 +11,7 @@ import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { TransferComposer } from "@/platforms/web/components/pos/TransferComposer";
 import { WorkspaceHeader } from "@/platforms/web/components/pos/TransferWorkspace";
 import { usePos } from "@/lib/pos-store";
+import { useAuth } from "@/lib/pos-auth";
 
 export const Route = createFileRoute("/requests/new")({
   head: () => ({
@@ -39,6 +40,8 @@ export const Route = createFileRoute("/requests/new")({
 
 function NewRequest() {
   const { state, currentStore, activeShift, createTransfer } = usePos();
+  const { user } = useAuth();
+  const createdBy = user?.name?.trim() || user?.staffId?.trim() || activeShift?.cashier || "Manager";
   const navigate = useNavigate();
   const { items: prefill, draft: draftId } = Route.useSearch();
   const draft = state.transfers.find(
@@ -77,7 +80,7 @@ function NewRequest() {
               toStoreId: currentStore.id,
               items,
               note,
-              createdBy: activeShift?.cashier ?? "Manager",
+              createdBy,
               draftId: draft?.id,
               saveAsDraft: true,
               needsApproval: true,
@@ -96,7 +99,7 @@ function NewRequest() {
               toStoreId: currentStore.id,
               items,
               note,
-              createdBy: activeShift?.cashier ?? "Manager",
+              createdBy,
               needsApproval: true,
               draftId: draft?.id,
             });
