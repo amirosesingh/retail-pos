@@ -1,3 +1,4 @@
+import { transferReceiptReason } from "@/lib/transfer-history-view";
 import { CountReview } from "@/platforms/web/components/pos/TransferCountReview";
 import { hideDispatch } from "@/lib/stock-register";
 import "@/platforms/web/components/pos/inventory-operations.css";
@@ -236,7 +237,7 @@ function TransferDetail() {
             )}
             {transfer.discrepancyReason && (
               <p className="mt-4 text-sm text-destructive">
-                Discrepancy: {transfer.discrepancyReason}
+                {transfer.verifiedAt ? transferReceiptReason(transfer.discrepancyReason) : transfer.discrepancyReason}
               </p>
             )}
             {(transfer.rejectedReason || transfer.cancelledReason) && (
