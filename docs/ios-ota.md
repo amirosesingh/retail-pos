@@ -12,7 +12,7 @@ A Mac/Xcode and CocoaPods are required to compile. The existing ML Kit scanner l
 
 The minimum deployment target is iOS 26, supporting the recent iOS 26 and 27 releases; see the [plugin's iOS requirements](https://capawesome.io/docs/sdks/capacitor/mlkit/barcode-scanning/). An iOS build rejects POS_MOBILE_URL so a remote website cannot replace the bundled, verified interface. Android configuration remains unchanged.
 
-Use the repository Node 22 and npm 11.4.2 toolchain, then `npm ci`.
+Use the repository Node 24.21.0 and npm 11.4.2 toolchain, then `npm ci`.
 
 - `npm run ios:build`: package the offline React interface in capacitor-shell using iOS-only adapters.
 - `npm run ios:sync`: build plus official `cap sync ios`.
