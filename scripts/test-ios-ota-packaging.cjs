@@ -8,6 +8,25 @@ const { spawnSync } = require('node:child_process');
 
 const cli = path.resolve(__dirname, '../node_modules/@capgo/cli/dist/index.js');
 
+test('the native updater and trust plugin resolve against the installed Capacitor toolchain', () => {
+  const root = path.resolve(__dirname, '..');
+  const app = path.join(root, 'ios/App');
+  const podfile = fs.readFileSync(path.join(app, 'Podfile'), 'utf8');
+  const pods = new Map(Array.from(podfile.matchAll(/^\s*pod '([^']+)', :path => '([^']+)'/gm),
+    ([, name, source]) => [name, path.resolve(app, source)]));
+  for (const name of ['Capacitor', 'RetailIosOtaTrust', 'CapgoCapacitorUpdater']) {
+    assert.ok(pods.has(name), `Missing native dependency ${name}`);
+  }
+  for (const [name, dir] of pods) {
+    assert.ok(fs.existsSync(path.join(dir, name + '.podspec')), `No installed podspec for ${name}`);
+  }
+  const major = (name) => JSON.parse(fs.readFileSync(
+    path.join(root, 'node_modules', name, 'package.json'), 'utf8')).version.split('.')[0];
+  for (const name of ['@capacitor/cli', '@capacitor/ios', '@capacitor/android', '@capgo/capacitor-updater']) {
+    assert.equal(major(name), major('@capacitor/core'), `Incompatible native major for ${name}`);
+  }
+});
+
 function fixture(run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'retail-ota-packaging-'));
   try {
