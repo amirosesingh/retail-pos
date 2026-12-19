@@ -1,3 +1,14 @@
+function layoutMessage(message: string) {
+  return message === "ResizeObserver loop completed with undelivered notifications." ||
+    message === "ResizeObserver loop limit exceeded";
+}
+
+// Only a native browser layout notice qualifies. A rejected promise,
+// thrown exception or app-dispatched event must still reach the operator.
+export function isDeferredLayoutNotice(event: ErrorEvent) {
+  return event.isTrusted && event.error == null && layoutMessage(event.message);
+}
+
 // Reference the shipped code location only. Never interpolate an exception,
 // a stack trace, user-supplied fields, a filename or a URL into a notice.
 export function uiFailureReference(source: "event" | "promise", error: unknown, event?: ErrorEvent) {
@@ -5,8 +16,7 @@ export function uiFailureReference(source: "event" | "promise", error: unknown, 
   try {
     const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
     if (event && event.error == null) {
-      if (message === "ResizeObserver loop completed with undelivered notifications." ||
-          message === "ResizeObserver loop limit exceeded") return "UI-LAYOUT";
+      if (layoutMessage(message)) return "UI-LAYOUT";
       if (message === "Script error.") return "UI-SCRIPT";
     }
     const type = error instanceof TypeError ? "TYPE" : error instanceof ReferenceError ? "REF" :

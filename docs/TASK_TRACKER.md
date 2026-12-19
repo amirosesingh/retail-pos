@@ -4,8 +4,13 @@
   existing rejection and business-error handling. Only Beta shows a short
   code for the event type and location in a compiled script. No raw error
   messages, filenames, private records or remote reporting are added.
-- [ ] Use the live reference to isolate the cause, then verify its fix on
-  the affected route. Revert this change alone to remove the reference.
+- [x] Admin on Beta 2a5609a5a observed UI-LAYOUT on Inventory twice with
+  a 958 by 854 viewport and a 663 px table pane. Chromium reproduced seven
+  layout notifications when switching the prior table between compact and
+  full layouts. Deferring resize-driven writes eliminated all seven and
+  retained the input and correct widths. 192 focused tests passed.
+- [ ] Verify deployed Inventory after merge. A scoped revert on 2a5609a5a
+  restores the prior resize and browser notification handling.
 
 ## 19 December 2026 — Fix repeated branch notification denials
 
