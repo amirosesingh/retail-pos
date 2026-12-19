@@ -1,4 +1,4 @@
-## 19 December 2026 — Windows synchronization on Beta 41c134fd6
+## 19 December 2026 — Windows synchronization and recovery (#623)
 
 The owner requested isolated tests and deferred the backup service. Keep
 this work separate from the web fixes in #619, #620, #621 and #622. No
@@ -21,18 +21,47 @@ hosted migration, terminal reassignment, data maintenance or installer.
 - [x] Test cash, card, split payments, stock recovery, refunds, corrections
   and Management reads in separate disposable Windows and Postgres contracts.
   Recheck the combined Beta branch, protected field tests and permissions.
-  1,292 tests passed across 108 focused files. The four opt-in cases also
+  1,298 tests passed across 109 focused files. The four opt-in cases also
   passed on Windows LocalDB in a separate 20-test run. The runs overlap.
   Recovery screens passed 13 review and 38 startup groups. SQL Server passed
   61 legacy recovery groups. The sandbox package uses Electron 44.9.1.
-- [ ] Complete integrated packaged two-till acceptance with separate
-  registered identities, offline sale through refund and shift closure,
-  revocation, competing edits and a cutover and handback with pending work.
+- [x] Run mixed review decisions through the installed IPC handlers and
+  permission wrapper against a disposable SQL Server. A changed second
+  closing halted both choices before write. A fresh comparison, rollback
+  and retry preserved the unselected shift and produced one queue entry
+  and one local adoption. A supervisor, a signed-out user and the wrong
+  window frame were denied. The sender and remote service were simulated.
+- [x] Two packaged worker instances with independent synthetic terminal
+  identities, SQL Server LocalDB and a loopback PostgreSQL 17 service
+  completed offline sales, closings and refunds. The first lost its reply
+  after commit and retried. The second kept its queue during revocation.
+  Switching between the prior and new workers with an open shift and a
+  pending sale preserved one bill, item, positive payment and close per
+  till. Four stock movements restored both products to their original
+  quantities. This test used disposable service and authentication fixtures.
+- [ ] Exercise the signed-in operator path in two isolated packaged windows
+  with pending work and a competing administrator decision.
   Keep closed-versus-closed PC replacements blocked pending an authorized
   central correction workflow. No direct overwrite or branch widening.
-- Rollback before rollout is a scoped revert on 41c134fd6. After deployment
+- Rollback before rollout is a scoped revert on ff8aff50f. After deployment
   preserve every queue, decision, receipt and cursor. Do not restore an
   older age-cleanup job or erase a checkpoint as part of a rollback.
+
+## 19 December 2026 — Trace the refresh warning on Beta
+
+- [x] Reproduce the catch-all alert before saving and on reload. Keep the
+  existing rejection and business-error handling. Only Beta shows a short
+  code for the event type and location in a compiled script. No raw error
+  messages, filenames, private records or remote reporting are added.
+- [x] Admin on Beta 2a5609a5a observed UI-LAYOUT on Inventory twice with
+  a 958 by 854 viewport and a 663 px table pane. Chromium reproduced seven
+  layout notifications when switching the prior table between compact and
+  full layouts. Deferring resize-driven writes eliminated all seven and
+  retained the input and correct widths. 192 focused tests passed.
+- [x] On ff8aff50f two Admin reloads at 958 by 854 stayed connected and
+  displayed no error. Search found the one archived zero-stock test row.
+  A read-only check confirmed one record. A scoped revert on 2a5609a5a
+  restores the prior resize and browser notification handling.
 
 ## 19 December 2026 — Fix repeated branch notification denials
 
@@ -43,7 +72,9 @@ hosted migration, terminal reassignment, data maintenance or installer.
   admins, machines, sign-out and delayed scope changes. Keep scoped row
   notifications, approval delivery and polling independent.
 - [x] #622 merged into Beta at 41c134fd6. All nine post-merge checks passed.
-- [ ] Verify hosted Beta after deployment. No grants, role assignments,
+- [x] Admin on hosted Beta refreshed Inventory with no branch denials in
+  the observed logs. Unassigned supervisor behavior was tested in isolation.
+  No grants, role assignments,
   schema, stored transactions or installers change. Reverting this PR on
   9a759ee0a restores the previous subscription selection only.
 
@@ -59,8 +90,9 @@ resubmit the real item. Keep all database policies and quantities intact.
   178 focused tests, lint and TypeScript passed. A disposable PostgreSQL
   test reproduced 42501, rejected a denied user, accepted a permitted
   creation and replay, and kept the product outside the other catalogue.
-- [ ] Check one owner-approved zero-stock test item through Beta Demo Shop,
-  reload and verify one matching record. No Production writes or installers.
+- [x] Added one owner-approved zero-stock test item through Beta Demo Shop.
+  Reload showed one matching archived record, confirmed by read-only SQL.
+  Inventory still held 39 units. One product POST returned 201 with no 403.
 - Roll back this PR alone to return to the prior direct-first routing.
 
 ## 19 December 2026 — Browser connection display
