@@ -17,6 +17,41 @@ beforeEach(() => {
   });
 });
 describe("bounded board hourly addition", () => {
+  it("starts authorized hourly work without waiting for the daily responses", async () => {
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    h.from.mockImplementation(() => {
+      const q = { select: () => q, in: () => q, gte: () => q, lte: () => q, eq: () => q, order: () => q,
+        range: async () => { await hold; return { data: [], error: null, count: 0 }; } };
+      return q;
+    });
+    const read = fetchBoard("2026-11-01", "2026-11-06", ["A"], { includeHourlyProfit: true });
+    try { await vi.waitFor(() => expect(h.hours).toHaveBeenCalledOnce()); }
+    finally { release(); }
+    expect((await read).hourlyRows).toHaveLength(1);
+  });
+  it("bounds every feed for 728 shops and withholds partial hourly profit", async () => {
+    const ids = Array.from({ length: 728 }, (_, i) => String(i));
+    const scopes = new Map<string, string[]>();
+    h.from.mockImplementation((table: string) => {
+      const q = { select: () => q, in: (_: string, group: string[]) => {
+        expect(group.length).toBeLessThanOrEqual(80);
+        scopes.set(table, (scopes.get(table) ?? []).concat(group));
+        return q;
+      }, gte: () => q, lte: () => q, eq: () => q, order: () => q, range: async () => ({ data: [], error: null, count: 0 }) };
+      return q;
+    });
+    h.hours.mockImplementation(async ({data})=>({ rows: data.storeIds.map((store_id:string)=>({store_id, hour:1})) }));
+    const read = () => fetchBoard("2026-11-01", "2026-11-06", ids, { includeHourlyProfit: true });
+    expect((await read()).hourlyRows?.map(row => row.store_id)).toEqual(ids);
+    expect(scopes.size).toBe(4);
+    for (const scope of scopes.values()) expect(scope).toEqual(ids);
+    expect(h.hours).toHaveBeenCalledTimes(10);
+    h.hours.mockResolvedValueOnce({rows:[{store_id:"0"}]}).mockRejectedValueOnce(new Error("Permission changed"));
+    const failed = await read();
+    expect(failed.hourlyRows).toBeUndefined();
+    expect(failed.hourlyIssue).toBe("Permission changed");
+  });
   it("does not add cost reads to ordinary or cost-denied report loads", async () => {
     await fetchBoard("2026-11-01", "2026-11-06", ["A"]);
     expect(h.hours).not.toHaveBeenCalled(); expect(h.proof).not.toHaveBeenCalled();

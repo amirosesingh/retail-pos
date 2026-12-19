@@ -53,6 +53,38 @@ export function inventoryMetrics(
   products: readonly Product[], branchId: string, scope: "active" | "home" = "active",
 ): InventoryMetrics {
   const id = canonicalBranchId(branchId);
+  const tally = inventoryTally(scope);
+  for (const product of products) {
+    if (product.archived && scope !== "home") continue;
+    tally.add(product, canonicalStockMap(product.stockByStore)[id] ?? 0);
+  }
+  return tally.finish();
+}
+
+/** One stock-map normalization per product for this render. Never share
+ * quantities across snapshots or skip per-location catalogue checks. */
+export function homeShopMetrics(
+  products: readonly Product[], stores: readonly { id: string }[], stockStoreIds: ReadonlySet<string>,
+  visibleAt: (product: Product, storeId: string) => boolean,
+): Map<string, InventoryMetrics> {
+  const shops = new Map<string, { storeId: string; tally: ReturnType<typeof inventoryTally> }>();
+  for (const store of stores) {
+    const id = canonicalBranchId(store.id);
+    if (stockStoreIds.has(id) && !shops.has(id)) shops.set(id, { storeId: store.id, tally: inventoryTally("home") });
+  }
+  if (!shops.size) return new Map();
+  for (const product of products) {
+    let stock: Record<string, number> | undefined;
+    for (const [id, shop] of shops) {
+      if (!visibleAt(product, shop.storeId)) continue;
+      stock ??= canonicalStockMap(product.stockByStore);
+      shop.tally.add(product, stock[id] ?? 0);
+    }
+  }
+  return new Map(Array.from(shops, ([id, shop]) => [id, shop.tally.finish()]));
+}
+
+function inventoryTally(scope: "active" | "home") {
   const archived = scope === "home"
     ? { products: 0, units: 0, lowStock: 0, outOfStock: 0, negativeStock: 0 }
     : undefined;
@@ -70,10 +102,8 @@ export function inventoryMetrics(
     potentialProfit: 0,
   };
 
-  for (const product of products) {
-    if (product.archived && !archived) continue;
+  function add(product: Product, quantity: number) {
     metrics.products++;
-    const quantity = canonicalStockMap(product.stockByStore)[id] ?? 0;
     if (product.category.trim()) categories.add(product.category.trim().toLowerCase());
     metrics.units += quantity;
     if (product.archived && archived) {
@@ -90,7 +120,10 @@ export function inventoryMetrics(
     if (quantity === 0) metrics.outOfStock += 1;
     if (isLowStock(quantity, product.reorderLevel)) metrics.lowStock += 1;
   }
-  metrics.categories = categories.size;
-  metrics.potentialProfit = metrics.retailValue - metrics.costValue;
-  return metrics;
+  function finish() {
+    metrics.categories = categories.size;
+    metrics.potentialProfit = metrics.retailValue - metrics.costValue;
+    return metrics;
+  }
+  return { add, finish };
 }

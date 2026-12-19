@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Sale } from "@/core/types/pos-types";
 import type { DrawerEvent } from "@/lib/drawer-events";
 
-const fixture = vi.hoisted(() => ({ inventoryOnly: false, branch: "A", terminal: null as string | null, assigned: null as string | null,
+const fixture = vi.hoisted(() => ({ local: false, inventoryOnly: false, branch: "A", terminal: null as string | null, assigned: null as string | null,
   switchStores: true, cost: true, management: false, loading: false, error: "", inventoryReady: true,
   sales: [] as Sale[], drawer: [] as DrawerEvent[], boardIds: [] as string[], lifetimeIds: [] as string[], salesIds: [] as string[] }));
 const stores = [{ id: "A", code: "A", name: "Airport", groupId: "one" },
@@ -24,15 +24,17 @@ vi.mock("@/lib/use-all-shops-lifetime", () => ({ useAllShopsLifetime: (ids: stri
 } }));
 vi.mock("@/lib/management-device", () => ({ isManagementDevice: () => fixture.management }));
 vi.mock("@/core/local-db/local-db", () => ({ localDb: () => null }));
+vi.mock("@/core/local-db/db-mode", () => ({ effectiveDatabaseMode: () => fixture.local ? "local" : "online" }));
 vi.mock("@/lib/use-sponsorship-totals", () => ({ useSponsorshipTotals: () => ({ rows: [], loading: false, error: false }) }));
 vi.mock("@/lib/drawer-events", () => ({ useDrawerEvents: () => fixture.drawer }));
 vi.mock("@/lib/ui-visibility", () => ({ useVisibility: () => ({ visible: () => true }) }));
 vi.mock("@/lib/page-data-cache", () => ({ PAGE_DATA_CACHE: {}, pageDataScope: () => ["scope"] }));
 vi.mock("@/core/activation/terminal-platform", () => ({ terminalRuntimePlatform: () => "web" }));
 vi.mock("@tanstack/react-router", () => ({ createFileRoute: () => (options: unknown) => ({ options }) }));
-vi.mock("@tanstack/react-query", () => ({ useQuery: (options: { queryKey: unknown[]; meta: { liveRefresh?: unknown } }) => {
+vi.mock("@tanstack/react-query", () => ({ useQuery: (options: { queryKey: unknown[]; networkMode: string; meta: { liveRefresh?: unknown } }) => {
   fixture.boardIds = String(options.queryKey[3]).split("|").filter(Boolean);
-  expect(options.meta.liveRefresh).toEqual({ salesHints: true, storeIds: expect.arrayContaining(fixture.boardIds) });
+  expect(options.networkMode).toBe(fixture.local ? "always" : "online");
+  expect(options.meta.liveRefresh).toEqual({ salesHints: true, storeIds: expect.arrayContaining(fixture.boardIds), ...(fixture.local && { allowOffline: true }) });
   expect((options.meta.liveRefresh as { storeIds: string[] }).storeIds).toHaveLength(fixture.boardIds.length);
   return { isLoading: fixture.loading, isFetching: false, isError: !!fixture.error, error: new Error(fixture.error), refetch: vi.fn(),
     data: fixture.loading || fixture.error ? undefined : { storeDays: [], itemDays: [], bills: [], storeNames: {}, liveStoreIds: fixture.boardIds } };
@@ -55,11 +57,18 @@ import { Route as Dashboard } from "@/routes/dashboard";
 import { Route as Board } from "@/routes/analytics";
 import { Route as AllShops } from "@/routes/all-shops";
 const render = (route: { options: { component?: unknown } }) => renderToStaticMarkup(h(route.options.component as ComponentType));
-beforeEach(() => { fixture.inventoryOnly = false; fixture.branch = "A"; fixture.terminal = null; fixture.assigned = null; fixture.switchStores = true;
+beforeEach(() => { fixture.local = false; fixture.inventoryOnly = false; fixture.branch = "A"; fixture.terminal = null; fixture.assigned = null; fixture.switchStores = true;
   fixture.cost = true; fixture.management = false; fixture.loading = false; fixture.error = "";
   fixture.inventoryReady = true; fixture.sales = []; fixture.drawer = []; });
 
 describe("dashboard page adapter scope and zero cards", () => {
+  it("can read the local Business Board while offline without widening a registered till's scope", () => {
+    fixture.local = true;
+    fixture.terminal = "A";
+    fixture.switchStores = false;
+    render(Board);
+    expect(fixture.boardIds).toEqual(["A"]);
+  });
   it("requests only the selected branch on Dashboard and keeps its graphs in place", () => {
     const html = render(Dashboard);
     expect(fixture.salesIds).toEqual(["A"]);

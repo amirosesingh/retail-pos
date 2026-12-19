@@ -97,8 +97,9 @@ function LiveBoard() {
   // In a different zone use the existing bounded custom-time reader for the
   // entire board. Never shift pre-aggregated hours across dates or DST.
   const allowDetails=allowed && !!visibleRoute?.("/receipts");
+  const localBoard = effectiveDatabaseMode() === "local";
   const deviceClock = !!user && allowDetails && showCostMargin && !posTimeZone() &&
-    effectiveTimeZone() !== "UTC" && effectiveDatabaseMode() !== "local";
+    effectiveTimeZone() !== "UTC" && !localBoard;
   const timed = deviceClock || !wholeDays(period);
   const [inspect,setInspect]=useState(false);
   const loadDetails=allowed && (timed || (allowDetails && inspect)) && storeIds.length>0;
@@ -112,8 +113,9 @@ function LiveBoard() {
     queryKey: ["analytics-board", pageDataScope(user), currentStore.id, storeIds.slice().sort().join("|"), effectiveTimeZone(), from, to, showCostMargin],
     queryFn: () => fetchBoard(from, to, storeIds, { includeHourlyProfit: showCostMargin }),
     enabled: allowed && !timed && storeIds.length > 0,
+    networkMode: localBoard ? "always" : "online",
     meta: {
-      liveRefresh: { storeIds, salesHints: true },
+      liveRefresh: { storeIds, salesHints: true, ...(localBoard && { allowOffline: true }) },
       tables: [
         "sales",
         "sale_items",

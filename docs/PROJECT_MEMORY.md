@@ -1,3 +1,9 @@
+## 20 December 2026 — Home performance
+
+Make Home swipes responsive on Windows and web without relaxing branch or
+permission checks. Verify live Beta login, search and Home separately from
+isolated timing tests. Keep deployment separate from installer publication.
+
 ## 20 December 2026 — Faster first navigation and branch reports
 
 Keep page controls available while reading the first confirmed totals. Use

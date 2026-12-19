@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Product } from "@/core/types/pos-types";
-import { inventoryMetrics, inventoryUnitMargin, isLowStock, needsCostReview, onHandUnitCost, productMargin } from "../inventory-metrics";
+import { homeShopMetrics, inventoryMetrics, inventoryUnitMargin, isLowStock, needsCostReview, onHandUnitCost, productMargin } from "../inventory-metrics";
 import { emptyUnitCostSettings, totalUnitCost, updateUnitCostRules } from "../total-unit-cost";
 
 const branch = "15a19c3f-1805-428b-8606-e82e474f0db3";
@@ -19,6 +19,22 @@ const product = (overrides: Partial<Product>): Product => ({
 });
 
 describe("inventory metrics", () => {
+  it("matches each authorized shop, with one normalization per product and no retained snapshot", () => {
+    const stock = { [branch]: 2, [branch.toUpperCase()]: -1, other: -2 };
+    let reads = 0;
+    const first = product({});
+    Object.defineProperty(first, "stockByStore", { get: () => { reads++; return stock; } });
+    const rows = [first, product({ archived: true, stockByStore: { other: 0 } })];
+    const stores = [branch, branch.toUpperCase(), "other", "denied"].map(id => ({ id }));
+    const run = () => homeShopMetrics(rows, stores, new Set([branch, "other"]), (p, id) => p === first || id === "other");
+    const map = run();
+    expect(reads).toBe(1);
+    expect([...map.keys()]).toEqual([branch, "other"]);
+    expect(map.get(branch)).toEqual(inventoryMetrics([first], branch, "home"));
+    expect(map.get("other")).toEqual(inventoryMetrics(rows, "other", "home"));
+    stock.other = 8;
+    expect(run().get("other")?.units).toBe(8);
+  });
   it("counts every scoped Home item once while retaining the active valuation basis", () => {
     const rows = [
       product({ stockByStore: { [branch]: 1.5 }, reorderLevel: 1.5 }),

@@ -21,7 +21,7 @@ import { salesReconciliation } from "@/lib/sales-reconciliation";
 import { useHomeFilters } from "@/platforms/web/components/pos/use-home-filters";
 import { HomeShortcuts } from "@/platforms/web/components/pos/HomeShortcuts";
 import { effectiveTimeZone, shiftCalendarDay, formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
-import { inventoryMetrics, isLowStock } from "@/lib/inventory-metrics";
+import { homeShopMetrics, isLowStock, type InventoryMetrics } from "@/lib/inventory-metrics";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState, type ReactNode } from "react";
 import { Download, Search } from "lucide-react";
@@ -117,15 +117,8 @@ function AllShops() {
   const categories = useMemo(() => ["all", ...Array.from(new Set(exportProducts.map(p => p.category))).sort()], [exportProducts]);
 
   const shopMetrics = useMemo(() => {
-    const result = new Map<string, ReturnType<typeof inventoryMetrics>>();
-    if (!allowed || !inventoryReady) return result;
-    for (const store of totalStores) {
-      const id = canonicalBranchId(store.id);
-      if (!stockStoreIds.has(id) || result.has(id)) continue;
-      const products = state.products.filter(product => catalogueVisibleAt(product, store.id));
-      result.set(id, inventoryMetrics(products, store.id, "home"));
-    }
-    return result;
+    if (!allowed || !inventoryReady) return new Map<string, InventoryMetrics>();
+    return homeShopMetrics(state.products, totalStores, stockStoreIds, catalogueVisibleAt);
   }, [allowed, inventoryReady, totalStores, stockStoreIds, state.products, catalogueVisibleAt]);
 
   const shifts = state.shifts;

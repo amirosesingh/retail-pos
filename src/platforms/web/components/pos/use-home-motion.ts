@@ -147,6 +147,7 @@ export function useHomeMotion(path: string, index: number, count: number) {
       t: number;
       active: boolean;
       dx: number;
+      width: number;
     } | null = null;
     let suppress = false;
     function down(e: PointerEvent) {
@@ -178,6 +179,7 @@ export function useHomeMotion(path: string, index: number, count: number) {
         t: e.timeStamp,
         active: false,
         dx: 0,
+        width: pane!.clientWidth,
       };
     }
     function move(e: PointerEvent) {
@@ -196,7 +198,7 @@ export function useHomeMotion(path: string, index: number, count: number) {
         page!.classList.add("home-dragging");
       }
       const limit =
-        pane!.clientWidth * (tabs!.children[index - Math.sign(dx)]?.tagName === "A" ? 0.36 : 0.06);
+        gesture.width * (tabs!.children[index - Math.sign(dx)]?.tagName === "A" ? 0.36 : 0.06);
       gesture.dx = Math.sign(dx) * Math.min(limit, Math.abs(dx) * 0.8);
       if (allowMotion) pane!.style.transform = translate(gesture.dx);
       e.preventDefault();
@@ -214,7 +216,7 @@ export function useHomeMotion(path: string, index: number, count: number) {
       pane!.style.transform = "";
       const dx = e.clientX - g.x,
         next = tabs!.children[index - Math.sign(dx)];
-      const threshold = e.timeStamp - g.t < 260 ? 35 : Math.min(94, pane!.clientWidth * 0.2);
+      const threshold = e.timeStamp - g.t < 260 ? 35 : Math.min(94, g.width * 0.2);
       if (
         e.type === "pointerup" &&
         next instanceof HTMLAnchorElement &&

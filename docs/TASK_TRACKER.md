@@ -1,3 +1,19 @@
+## 20 December 2026 — Home tab switching
+
+- [x] Preload only the permitted sibling routes. Keep the first verified report
+  independent of the tab animation. Limit hosted shop lists and overlap hourly
+  reads with daily aggregates. Keep local SQL reports usable offline.
+- [x] Tested from Beta 2e0b31f7b with 297 focused Vitest checks, TypeScript,
+  scoped ESLint and 24 synthetic desktop and touch switches from 360 to 1440 px.
+  The preview uses synthetic receipts and a simulated local bridge.
+  `node scripts/test-home-switch-sqlserver.cjs --run` on disposable LocalDB
+  checked 5,000 bills, refund and date boundaries, branch and cost gating.
+  The 500-bill detail step took 6.6 ms vs 16.6 ms median across seven runs
+  with matching rows. These measurements exclude UI, network and sync.
+- [ ] Verify switching, figures, search and login on deployed Beta before promotion.
+- [ ] Installed PC and physical Android timings remain separate from these checks.
+  Roll back this isolated change by reverting its merge. No schema changes.
+
 ## 20 December 2026 — Inventory navigation and faster shop reports
 
 - [x] Keep page controls visible and wait for verified totals. Start route

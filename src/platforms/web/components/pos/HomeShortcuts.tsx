@@ -66,6 +66,7 @@ export function HomeShortcuts({
             key={item.to}
             aria-label={label}
             to={item.to}
+            preload="render"
             onClick={(e) => {
               if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
               onSwitch?.(item.to);

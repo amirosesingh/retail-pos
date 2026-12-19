@@ -1935,10 +1935,13 @@ export async function loadSalesPage(
     })) as Row[]).map<Row>(row=>({...row,created_at:row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at}));
     const items: Row[] = [];
     const ids = heads.map((row) => String(row.id));
-    for (let start = 0; start < ids.length; start += 50) {
+    // Date-bounded local reports can bind the full 500-receipt page to SQL
+    // in one trip. Keep URL-sized groups for online terminals and other reads.
+    const batch = range?.from && range.to && effectiveDatabaseMode() === "local" ? 500 : 50;
+    for (let start = 0; start < ids.length; start += batch) {
       for(let offset=0;;offset+=2000){
         const page=(await routedQuery("sale_items", {
-          in: { column: "sale_id", values: ids.slice(start, start + 50) },
+          in: { column: "sale_id", values: ids.slice(start, start + batch) },
           orderBy:{column:"id",ascending:true},limit:2000,offset,
         })) as Row[];
         items.push(...page);
