@@ -102,6 +102,17 @@ existing journal ownership and verified reconnect agree. Preserve
 offline work across restarts. No operator database or installer
 changes are authorized by the isolated tests.
 
+## 19 December 2026 — Wholesale customer accounts
+
+Choose payment terms explicitly on each invoice. Never default to a customer
+preference. Track credit and payment on delivery by customer at the issuing location.
+Keep partial payments, later collections, invoice history and receipt replay.
+Do not infer account ownership from existing customer names. Keep offline
+work and inter-cluster documents independent. Verify source and admin scope,
+zero payment, deposits, collection, replay and statement totals in isolation.
+Use a separate Beta PR from 0467e3e7. Hosted migrations, shared test writes
+and Production actions each retain their separate approval requirements.
+
 ## 18 December 2026 — Inventory implementation and release
 
 Wholesale sales, outstanding invoices and later collections use a separate

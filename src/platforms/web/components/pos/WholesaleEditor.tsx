@@ -7,12 +7,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { matchesInventorySearch } from "@/lib/inventory-page-search";
 import { money } from "@/lib/pos-store";
 import {
-  applyPricing, priceEntries, unitPrice, type InvoiceDraft, type InvoiceEntry,
+  termLabels, applyPricing, priceEntries, unitPrice, type InvoiceDraft, type InvoiceEntry,
   type PriceEntry, type PriceMode, type WholesaleDocument, type WholesaleWorkspaceData,
 } from "@/lib/wholesale-documents";
 import { InventoryHeader, InventorySearch } from "./InventoryWorkspace";
 
 import { emptyTender, tenderValue } from "@/lib/wholesale-tender";
+import { Accounts } from "./WholesaleAccounts";
 import { PaymentFields } from "./WholesalePayment";
 
 function PriceField({ name, price, setPrice }: {
@@ -41,6 +42,9 @@ export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
   const [error, setError] = useState("");
   const shipment = data.shipments.find(item => item.id === initial.shipmentId);
   const linked = !!initial.shipmentId;
+  const accounts = !linked ? data.accounts : undefined;
+  const [pick, setPick] = useState(false);
+  const required = !!accounts && (!draft.terms || (draft.terms !== "now" && !draft.customerId));
   const [tender, setTender] = useState(emptyTender);
   const [paid, setPaid] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -73,10 +77,13 @@ export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
     setSelected([]);
   }
   async function issue() {
-    if (busy) return;
+    if (busy || required || pick) return;
     setBusy(true);
     try {
-      const payment = draft.mode === "wholesale" && paid ? tenderValue(tender, total ?? 0, data) : undefined;
+      const payment = draft.mode === "wholesale" && total && (paid || draft.terms === "now")
+        ? tenderValue(tender, total, data) : undefined;
+      if (draft.terms === "now" && total && payment?.amount !== total)
+        throw new Error("For a part payment, select credit or payment on delivery.");
       onIssued(await data.issue({ ...draft, payment, entries: entries.map(line => ({
         ...line, retail: products.get(line.productId)?.retail,
       })) }));
@@ -96,12 +103,34 @@ export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
       description={shipment ? shipment.reference + " · Dispatch quantities are locked" : (data.demo ? "Local demo · " : "") + "Prices apply to this invoice only"}>
       <Button variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
     </InventoryHeader>
+    {accounts && <fieldset className="stock-panel space-y-3 p-4" disabled={busy}>
+      <div className="stock-toolbar"><strong>Payment terms</strong>
+        <div className="stock-actions">
+          {(["now", "credit", "delivery"] as const).map(term => <Button key={term} aria-pressed={draft.terms === term}
+            variant={draft.terms === term ? "default" : "outline"} onClick={() => {
+              if (term === draft.terms) return;
+              change({ terms: term }); setPaid(false); setTender(emptyTender);
+              setPick(term !== "now" && !draft.customerId);
+            }}>{termLabels[term]}</Button>)}
+        </div>
+      </div>
+      <div className="stock-toolbar">
+        <p>{!draft.terms ? "Choose terms for this invoice." : draft.terms === "now" ? "Record payment in full." :
+          draft.terms === "credit" ? "Leave the balance on account. Record a deposit only if received." :
+            "Collect the balance when the customer receives the goods."}</p>
+        <Button variant="outline" onClick={() => setPick(!pick)}>{pick ? "Close search" : draft.customerId ? "Change account" : "Find or create account"}</Button>
+      </div>
+      {pick && <Accounts api={accounts} select={row => {
+        change({ customerId: row.id, customer: row.name, address: row.address }); setPick(false);
+      }} />}
+      {draft.terms && required && !pick && <p role="status">Select a customer account to track the balance.</p>}
+    </fieldset>}
     <fieldset className="stock-panel wholesale-fields p-4" disabled={busy}>
       <label>Dispatch from<select value={draft.originId} disabled={linked || entries.length > 0}
         onChange={e => change({ originId: e.target.value })}>
         {data.sources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}
       </select></label>
-      <label>{linked ? "Receiving branch" : "Customer"}<Input maxLength={180} value={draft.customer} readOnly={linked}
+      <label>{linked ? "Receiving branch" : "Customer"}<Input maxLength={180} value={draft.customer} readOnly={linked || !!draft.customerId || (!!accounts && draft.terms !== "now")}
         placeholder="Business name" onChange={e => change({ customer: e.target.value })} /></label>
       {linked && <label>Issue as<select value={draft.mode} onChange={e => {
         setPaid(false); setTender(emptyTender); change({ mode: e.target.value as InvoiceDraft["mode"] });
@@ -171,20 +200,20 @@ export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
         </Table>
       </>}
       {draft.mode === "wholesale" && total !== undefined && total > 0 && <>
-        <div className="stock-toolbar border-t">
-          <span className="font-medium">Payment</span>
+        {(!accounts || (draft.terms && draft.terms !== "now")) && <div className="stock-toolbar border-t">
+          <span className="font-medium">{accounts ? "Received today" : "Payment"}</span>
           <div className="stock-tabs">
-            <Button variant={paid ? "outline" : "default"} aria-pressed={!paid} onClick={() => setPaid(false)}>Unpaid</Button>
+            <Button variant={paid ? "outline" : "default"} aria-pressed={!paid} onClick={() => setPaid(false)}>{accounts ? "Nothing received" : "Unpaid"}</Button>
             <Button variant={paid ? "default" : "outline"} aria-pressed={paid} onClick={() => setPaid(true)}>Record payment</Button>
           </div>
-        </div>
-        {paid && <PaymentFields data={data} balance={total} value={tender} change={setTender} />}
+        </div>}
+        {(paid || draft.terms === "now") && <PaymentFields data={data} balance={total} value={tender} change={setTender} />}
       </>}
       <p role="alert" className="p-4 text-destructive empty:hidden">{invalid || error}</p>
       <div className="stock-toolbar">
         <p>{entries.length} items · {entries.reduce((sum, item) => sum + item.quantity, 0)} units</p>
         <strong className="text-lg">{draft.mode === "internal" ? "Transfer value" : "Total"} {total === undefined ? "—" : money(total / 100)}</strong>
-        <Button onClick={issue} disabled={busy || total === undefined || !draft.customer.trim()}>{data.demo ? "Create demo invoice" : "Issue invoice"}</Button>
+        <Button onClick={issue} disabled={busy || pick || required || total === undefined || !draft.customer.trim()}>{data.demo ? "Create demo invoice" : "Issue invoice"}</Button>
       </div>
     </section>
   </>;
