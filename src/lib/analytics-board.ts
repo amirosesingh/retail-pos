@@ -1,4 +1,4 @@
-import { readAllPages } from "./paged-read";
+import { homeShopGroups, readShopPages } from "./home-shop-pages";
 import { localDb } from "@/core/local-db/local-db";
 import { effectiveDatabaseMode } from "@/core/local-db/db-mode";
 /**
@@ -150,11 +150,12 @@ export function fetchBoard(from: string, to: string, storeIds?: readonly string[
 async function fetchBoardData(from: string, to: string, storeIds?: readonly string[], options: { includeHourlyProfit?: boolean } = {}): Promise<BoardData> {
   const scopeIds = storeIds === undefined ? null : [...new Set(storeIds.filter(Boolean).map(canonicalBranchId))];
   if (scopeIds && !scopeIds.length) return { storeDays: [], itemDays: [], bills: [], storeNames: {}, liveStoreIds: [] };
-  const allowed = (id: unknown) => !scopeIds || scopeIds.includes(canonicalBranchId(id));
+  const allowedIds = scopeIds && new Set(scopeIds);
+  const allowed = (id: unknown) => !allowedIds || allowedIds.has(canonicalBranchId(id));
   // Scope every cloud read before pagination. A display-only filter would still
   // download another company's private financial records.
-  const scoped = <T,>(query: T, column: string): T => scopeIds
-    ? (query as T & { in: (column: string, values: string[]) => T }).in(column, scopeIds) : query;
+  const scoped = <T,>(group: string[] | null, query: T, column: string): T => group
+    ? (query as T & { in: (column: string, values: string[]) => T }).in(column, group) : query;
   const bridge = localDb();
   if (effectiveDatabaseMode() === "local") {
     if (!bridge?.analytics) throw new Error("Local SQL analytics are unavailable. Check the terminal database connection.");
@@ -175,18 +176,19 @@ async function fetchBoardData(from: string, to: string, storeIds?: readonly stri
         hour: n(row.hour), bills: n(row.bills), revenue: n(row.revenue), cost: n(row.cost), profit: n(row.profit) })) } : {}),
     };
   }
-  const [storeRes, itemRes, billRes, directoryRes] = await Promise.all([
-    readAllPages((start,end,count) => scoped(supabase.from("v_daily_store_sales")
+  const [storeRes, itemRes, billRes, directoryRes, hourly] = await Promise.all([
+    readShopPages(scopeIds, (group,start,end,count) => scoped(group,supabase.from("v_daily_store_sales")
       .select("sale_day, sale_month, store_id, bills, revenue, cost, profit, discount, foc_value, units",{count:count ? "exact" : undefined}), "store_id")
       .gte("sale_day",from).lte("sale_day",to).order("sale_day").order("store_id").range(start,end)),
-    readAllPages((start,end,count) => scoped(supabase.from("v_daily_item_sales")
+    readShopPages(scopeIds, (group,start,end,count) => scoped(group,supabase.from("v_daily_item_sales")
       .select("sale_day, store_id, product_id, product_name, units, revenue, cost, profit, product_category",{count:count ? "exact" : undefined}), "store_id")
       .gte("sale_day",from).lte("sale_day",to).order("sale_day").order("store_id").order("product_id").order("product_name").range(start,end)),
-    readAllPages((start,end,count) => scoped(supabase.from("sales")
+    readShopPages(scopeIds, (group,start,end,count) => scoped(group,supabase.from("sales")
       .select("store_id, store_name_snapshot, created_at, total_amount, discount_amount, coupon_discount",{count:count ? "exact" : undefined}), "store_id")
       .eq("is_refunded",false).gte("created_at",new Date(reportScanStart(from)).toISOString()).lte("created_at",new Date(reportScanEnd(to)).toISOString()).order("created_at").order("id").range(start,end)),
-    readAllPages((start,end,count) => scoped(supabase.from("stores")
+    readShopPages(scopeIds, (group,start,end,count) => scoped(group,supabase.from("stores")
       .select("id,name,code,is_active",{count:count ? "exact" : undefined}), "id").order("id").range(start,end)),
+    options.includeHourlyProfit && scopeIds?.length ? readBoardHours(from, to, scopeIds) : {},
   ]);
   if ([storeRes,itemRes,billRes,directoryRes].some(result => result.capped))
     throw new BoardError([{source:"analytics",sqlFile:"supabase/schema.sql",kind:"other",detail:"This report is too large. Select a shorter date range.",advice:"Choose a smaller date range."}]);
@@ -201,19 +203,6 @@ async function fetchBoardData(from: string, to: string, storeIds?: readonly stri
     issues.push(classify("stores", "supabase/schema.sql", directoryRes.error.message));
   if (issues.length) throw new BoardError(issues);
 
-  let hourly: Pick<BoardData, "hourlyRows" | "hourlyIssue"> = {};
-  if (options.includeHourlyProfit && scopeIds?.length) {
-    try {
-      const [{ loadHourlyTrading }, { hostedFunction }, { getPosCallerAuth }] = await Promise.all([
-        import("./trading-hours.functions"), import("./hosted-function-client"), import("./pos-caller-auth"),
-      ]);
-      hourly = await hostedFunction("trading-hours.loadHourlyTrading", loadHourlyTrading)({
-        data: { ...await getPosCallerAuth(), from, to, storeIds: scopeIds },
-      }).then(result => ({ hourlyRows: result.rows }));
-    } catch (error) {
-      hourly = { hourlyIssue: error instanceof Error ? error.message : "Hourly profit could not be verified." };
-    }
-  }
   return {
     ...hourly,
     storeDays: (storeRes.data ?? []).map((r) => ({
@@ -254,6 +243,25 @@ async function fetchBoardData(from: string, to: string, storeIds?: readonly stri
       .map((row) => canonicalBranchId(row.id))
       .filter(Boolean),
   };
+}
+
+// Hourly profit is independent of the four daily feeds. Start it alongside
+// them, and never display a partial set of shops if any group fails.
+async function readBoardHours(from: string, to: string, ids: string[]): Promise<Pick<BoardData, "hourlyRows" | "hourlyIssue">> {
+  try {
+    const [{ loadHourlyTrading }, { hostedFunction }, { getPosCallerAuth }] = await Promise.all([
+      import("./trading-hours.functions"), import("./hosted-function-client"), import("./pos-caller-auth"),
+    ]);
+    const load = hostedFunction("trading-hours.loadHourlyTrading", loadHourlyTrading);
+    const hourlyRows: NonNullable<BoardData["hourlyRows"]> = [];
+    for (const storeIds of homeShopGroups(ids)) {
+      const result = await load({ data: { ...await getPosCallerAuth(), from, to, storeIds } });
+      hourlyRows.push(...result.rows);
+    }
+    return { hourlyRows };
+  } catch (error) {
+    return { hourlyIssue: error instanceof Error ? error.message : "Hourly profit could not be verified." };
+  }
 }
 
 export type ShopSlice = {
