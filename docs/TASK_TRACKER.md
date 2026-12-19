@@ -1,3 +1,19 @@
+## 19 December 2026 — Product saves through the POS server
+
+The owner reported 42501 while adding a product. Read-only Production
+checks found a rejected authenticated upsert, followed by a successful
+server write and one matching archived product with zero stock. Do not
+resubmit the real item. Keep all database policies and quantities intact.
+
+- [x] Verify that product insert/upsert uses the authorized POS server
+  first, preserving stable IDs, denials, offline replay and SQL Server saves.
+  178 focused tests, lint and TypeScript passed. A disposable PostgreSQL
+  test reproduced 42501, rejected a denied user, accepted a permitted
+  creation and replay, and kept the product outside the other catalogue.
+- [ ] Check one owner-approved zero-stock test item through Beta Demo Shop,
+  reload and verify one matching record. No Production writes or installers.
+- Roll back this PR alone to return to the prior direct-first routing.
+
 ## 19 December 2026 — Browser connection display
 
 After #619, the owner requested a single Central database status in the
@@ -10,7 +26,9 @@ background transfer workers, settings access and all saved records.
   TypeScript, lint, synthetic Chrome checks at 320/390/768/1360, offline
   and reconnect, and a simulated native bridge at 390/768/1360. These
   are UI checks, not installed-device or hosted acceptance.
-- [ ] Check the deployed follow-up. Revert this interface PR alone if
+- [x] #620 merged at 16d689745. All nine post-merge jobs passed including
+  the Beta deployment. Signed-in browser acceptance is still pending.
+  Revert this interface PR alone if
   necessary. No business storage or queue change is included.
 
 ## 19 December 2026 — Responsive POS and online status

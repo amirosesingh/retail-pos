@@ -135,7 +135,7 @@ const KEY_MISSING =
   "Your work is saved on this device and will upload automatically.";
 
 /** Relay the operation and report the outcome in plain language. */
-async function viaRelay(context: string, op: SyncOp): Promise<{ ok: boolean; error?: string }> {
+async function viaRelay(context: string, op: SyncOp): Promise<{ ok: boolean; error?: string; code?: string }> {
   const relayed = await relayOp(op);
   // The server relay cannot write without its key. Anyone signed in with a real
   // staff account still can, using their own session, so try that before giving
@@ -248,12 +248,13 @@ export async function runOpLive(context: string, op: SyncOp): Promise<void> {
   // Shift rows intentionally expose only a safe SELECT projection, while a
   // generic PostgREST upsert requires SELECT. Sign-in history is also hidden
   // from cashiers, while recording their own sign-in must still succeed.
-  // Day-end summaries
-  // also need to work for PIN sessions that have no Supabase Auth token. Both
-  // already have a branch-scoped server relay, so avoid a guaranteed 403/401
-  // direct attempt before using it.
+  // PostgREST also checks SELECT on proposed product rows for ON CONFLICT.
+  // A new ID cannot be in the existing catalogue yet. Use the same authorized
+  // server write for live saves and outbox retries, preserving the original ID.
+  const catalogueSave = op.table === "products" && (op.kind === "insert" || op.kind === "upsert");
   if (
     ((op.kind === "rpc" && op.fn === "pos_sale_commit" && (op.args._clearance || op.args._clearance_choices)) || op.table === "stores" ||
+      catalogueSave ||
       op.table === "shifts" ||
       op.table === "shift_sessions" ||
       op.table === "shift_notifications" ||
@@ -266,7 +267,7 @@ export async function runOpLive(context: string, op: SyncOp): Promise<void> {
       await broadcastSettingsChange(op.table);
       return;
     }
-    throw new Error(relayed.error ?? "The server could not save this change");
+    throw Object.assign(new Error(relayed.error ?? "The server could not save this change"), { code: relayed.code });
   }
 
   let res = await execute(op);
