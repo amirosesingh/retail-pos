@@ -135,7 +135,7 @@
     "msnodesqlv8": "5.6.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.6.2",
+    "@capacitor/cli": "^9.2.0",
     "@capgo/cli": "8.129.2",
     "@electric-sql/pglite": "0.5.10",
     "@electron/rebuild": "4.2.1",
