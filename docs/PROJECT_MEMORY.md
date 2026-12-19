@@ -1,10 +1,19 @@
+## 20 December 2026 — Faster first navigation and branch reports
+
+Keep page controls available while reading the first confirmed totals. Use
+scope-bound confirmed results during refresh and preserve permission checks,
+errors, cancellation and completeness. Only group exact branch UUIDs for
+web sales history. Keep the existing native route, report period, time zone
+and deterministic receipt order. Search indexes belong to one authorized
+product list and eligibility policy. Preserve exact scans and multiple owners.
+
 ## Beta sign-in and navigation acceptance
 
 Omit the central database row and status on web loading screens. Preserve
 normal retry, authentication and terminal connectivity behavior.
 
-The owner requested the login and data-loading changes in Beta after
-verification with live Beta records. Measure time from sign-in to a usable
+The owner approved merging each passing Beta PR, followed by verification
+with live Beta records. Measure time from sign-in to a usable
 workspace. Follow up on product search, Home totals and large branch lists.
 Avoid full-screen waits inside a confirmed session. A different user,
 location or report scope must never see the previous scope's data.

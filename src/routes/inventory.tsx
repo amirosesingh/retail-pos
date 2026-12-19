@@ -411,14 +411,15 @@ function InventoryPage() {
       if (stockFilter === "out" && branchStock !== 0) return false;
       if (stockFilter === "low" && !isLowStock(branchStock, p.reorderLevel)) return false;
       if (stockFilter === "negative" && branchStock >= 0) return false;
-      if (location && !matchLocations.some(s=>catalogueVisible(p,s.id) && stockAt(p,s.id)>0)) return false;
       if (costReviewOnly && !needsCostReview(p.cost)) return false;
+      if (!search.matches(p, sellingPrice)) return false;
+      if (location && !matchLocations.some(s=>catalogueVisible(p,s.id) && stockAt(p,s.id)>0)) return false;
       const margin = showMoney && bounds.margin.some(Boolean)
         ? inventoryUnitMargin(p,settings,sellingPrice) : null;
       const profit = showMoney && bounds.profit.some(Boolean)
         ? unitProfit(p,sellingPrice,settings) : null;
       if (showMoney && (!inRange(bounds.cost,p.cost) || !inRange(bounds.margin,margin) || !inRange(bounds.profit,profit))) return false;
-      return search.matches(p, sellingPrice);
+      return true;
     });
     return sortInventory(match,sort,{
       settings,offers:saleOffers,quantity:p=>stockAt(p,currentStore.id),

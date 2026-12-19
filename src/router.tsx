@@ -29,6 +29,8 @@ export const getRouter = () => {
     context: { queryClient },
     scrollRestoration: true,
     defaultPreload: "intent",
+    // Start the requested route chunk on focus, hover or touch.
+    defaultPreloadDelay: 0,
     defaultPreloadStaleTime: 0,
   });
 

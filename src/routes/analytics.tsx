@@ -10,6 +10,7 @@ import { useReportSales } from "@/lib/use-report-sales";
 import { useVisibility } from "@/lib/ui-visibility";
 import { timedBoard } from "@/lib/home-timed-board";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
+import { HomePending } from "@/components/shared/HomePending";
 import { dashboardPageStores } from "@/lib/dashboard-scope";
 import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
 import { comparisonShopSeries, comparisonHeaderHours } from "@/lib/shop-comparison";
@@ -306,11 +307,7 @@ function LiveBoard() {
         </HomeCards>}
 
 
-        {loading && (
-          <p role="status" className="rounded-lg border border-border p-6 text-sm text-muted-foreground">
-            Loading live figures…
-          </p>
-        )}
+        {loading && <HomePending label="Loading live figures…" refreshing={!!confirmedBoard} />}
 
             {graphFrame && <ShopComparisonCharts controls={controls} rows={graphFrame.board.storeDays} collections={graphFrame.board.bills} directory={allStores}
               home={{period,stores:allStores,receipts:allowDetails&&complete?selectedBills:undefined,

@@ -1,3 +1,17 @@
+## 20 December 2026 — Inventory navigation and faster shop reports
+
+- [x] Keep page controls visible and wait for verified totals. Start route
+  downloads on intent and warm the permitted Home and Inventory links.
+  The local demo separately retains the previous view during a page switch.
+- [x] Reuse register lookup work only inside the current branch and selling
+  policy. Skip the hidden dialog search. Keep ambiguous scans explicit.
+- [x] Keep cloud branch filters bounded, date-scoped and paginated.
+  Compare 728 synthetic shops to separate financial calculations.
+  Keep native and legacy reads scoped as before.
+- [ ] Verify the final Beta head, the live login timing and first visits to
+  Inventory, search and all three Home views. Synthetic results do not
+  establish hosted capacity for 728 concurrent terminals.
+
 ## Login and loading performance review
 
 - [x] Web loading shows only task progress. Keep connectivity checks and
@@ -26,15 +40,18 @@
   Check Windows PIN and password and web password views. The clean local
   suite passed 9,543 tests with 11 opt-in skips. TypeScript, focused lint
   and 10 isolated login scenarios passed.
-- [x] The owner requested a scoped Beta PR. Check the exact head and test
-  with live Beta data before merging. No installer or Production release.
+- [x] The owner approved live Beta verification after each passing Beta
+  merge. #631 merged at 59bfe5857 after checks on 0f49ad080, including
+  the Android sign-in change. Four additional simulated Android layouts
+  passed in the 14-scenario browser test. No installer or Production release.
 - [ ] Measure login to usable workspace and verify the deployed Beta web
   workflow. Measure cold startup, authentication, SQL and recovery time
   on the reporting PC separately.
   Keep its registration, settings and pending uploads intact.
-- [ ] Follow up with faster product lookup, stable page layouts and
-  accurate sales totals. Exercise 728 synthetic locations and distinguish
-  local timing from hosted concurrent branch traffic.
+- [x] #632 covers search, navigation and Home. In a local synthetic
+  12,000-product benchmark the median repeat query dropped from 14.17 to
+  0.77 ms. First text index build took 45.08 ms. A separate 728-location
+  fixture matched independent per-shop totals. Live checks remain above.
 
 ## 19 December 2026 — Windows approval history recovery
 

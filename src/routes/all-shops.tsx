@@ -9,11 +9,12 @@ import { fullDays, homeStores, storeGroups, withinPeriod } from "@/lib/home-trad
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
-import { comparisonSalesDays, comparisonSalesHours } from "@/lib/shop-comparison";
+import { comparisonFinancials, comparisonSalesDays, comparisonSalesHours } from "@/lib/shop-comparison";
 import { receiptAdjustmentLabel } from "@/lib/report-display";
 import { companyStoreScope } from "@/lib/company-store-scope";
 import { allShopsScope } from "@/lib/all-shops-scope";
 import { useAllShopsLifetime } from "@/lib/use-all-shops-lifetime";
+import { HomePending } from "@/components/shared/HomePending";
 import { FinancialBreakdown, FinancialInfoTip, GrossProfitInfo, SalesTotalInfo } from "@/platforms/web/components/pos/FinancialInfo";
 import { salesReconciliation } from "@/lib/sales-reconciliation";
 
@@ -100,7 +101,7 @@ function AllShops() {
   const showCostMargin = isAdmin || can("can_view_cost_margin");
   const canExport = can("can_export_reports");
   const storeIds = useMemo(() => totalStores.map((store) => store.id), [totalStores]);
-  const periodStoreIds = useMemo(() => totalStores.map(store=>store.id),[totalStores]);
+  const periodStoreIds = storeIds;
   const today = isoDay(new Date());
   const period=useMemo(()=>selectedPeriod??fullDays(shiftCalendarDay(today,-29),today),[today,selectedPeriod]);
   const {from,to}=period;
@@ -110,10 +111,10 @@ function AllShops() {
   const [lowOnly, setLowOnly] = useState(false);
   const [category, setCategory] = useState("all");
 
-  const categories = useMemo(
-    () => ["all", ...Array.from(new Set(state.products.filter(product => stockStores.some(store => catalogueVisibleAt(product,store.id))).map((p) => p.category))).sort()],
-    [state.products, stockStores, catalogueVisibleAt],
-  );
+  const exportProducts = useMemo(
+    () => allowed ? state.products.filter(product => stockStores.some(store => catalogueVisibleAt(product,store.id))) : [],
+    [allowed, state.products, stockStores, catalogueVisibleAt]);
+  const categories = useMemo(() => ["all", ...Array.from(new Set(exportProducts.map(p => p.category))).sort()], [exportProducts]);
 
   const shopMetrics = useMemo(() => {
     const result = new Map<string, ReturnType<typeof inventoryMetrics>>();
@@ -127,11 +128,19 @@ function AllShops() {
     return result;
   }, [allowed, inventoryReady, totalStores, stockStoreIds, state.products, catalogueVisibleAt]);
 
+  const shifts = state.shifts;
+  const openShifts = useMemo(() => {
+    const first = new Map<string, (typeof shifts)[number]>();
+    for (const shift of shifts) {
+      if (shift.status === "CLOSED" || shift.closedAt) continue;
+      const key = canonicalBranchId(shift.storeId);
+      if (!first.has(key)) first.set(key, shift);
+    }
+    return first;
+  }, [shifts]);
   const perStore = totalStores.map((store) => {
     const totals = lifetime.totals?.[canonicalBranchId(store.id)];
-    const shift = state.shifts.find(
-      (s) => sameBranchId(s.storeId, store.id) && s.status !== "CLOSED" && !s.closedAt,
-    );
+    const shift = openShifts.get(canonicalBranchId(store.id));
     const metrics = shopMetrics.get(canonicalBranchId(store.id));
     const stockValue = metrics?.costValue ?? 0;
     const low = metrics?.lowStock ?? 0;
@@ -186,27 +195,19 @@ function AllShops() {
   const comparisonDays = useMemo(() => comparisonSalesDays(comparisonFeed ?? [], graphFrame?.products ?? []), [comparisonFeed, graphFrame]);
 
   const comparisonHours = useMemo(() => comparisonSalesHours(comparisonFeed ?? [], graphFrame?.products ?? []), [comparisonFeed, graphFrame]);
-  const comparisonFinancial = useMemo(() => totalStores.map(store => {
-    const totals = profitOf((comparisonFeed ?? []).filter(sale => sameBranchId(sale.storeId, store.id)), graphFrame?.products ?? []);
-    return { id: store.id, name: store.name, revenue: totals.revenue, cost: totals.cogs, profit: totals.profit, marginPct: totals.marginPct };
-  }), [totalStores, comparisonFeed, graphFrame]);
+  const comparisonFinancial = useMemo(() => comparisonFinancials(totalStores, comparisonFeed ?? [], graphFrame?.products ?? []),
+    [totalStores, comparisonFeed, graphFrame?.products]);
   const profitsByShop=useMemo(()=>new Map(comparisonFinancial.map(s=>[canonicalBranchId(s.id),s.profit])),[comparisonFinancial]);
   const confirmedShops = useConfirmedPresentation(stores.length > 0 ? JSON.stringify([pageDataScope(user), storeIds, today, showMoney, showCostMargin]) : null,
     perStore, inventoryReady && (!showMoney || (!lifetime.loading && !lifetime.error && !!lifetime.totals)));
 
-  const rows = state.products.filter((p) => {
-    if (!stockStores.some((s2) => catalogueVisibleAt(p, s2.id))) return false;
-    if (category !== "all" && p.category !== category) return false;
-    if (
-      query &&
-      !`${p.name} ${p.sku} ${p.barcode} ${p.category}`.toLowerCase().includes(query.toLowerCase())
-    )
-      return false;
-    if (lowOnly && !stockStores.some((s) => catalogueVisibleAt(p, s.id) && isLowStock(stockAt(p, s.id), p.reorderLevel))) return false;
-    return true;
-  });
-
   function exportCsv() {
+    const needle = query.toLowerCase();
+    const rows = exportProducts.filter((p) => {
+      if (category !== "all" && p.category !== category) return false;
+      if (needle && !`${p.name} ${p.sku} ${p.barcode} ${p.category}`.toLowerCase().includes(needle)) return false;
+      return !lowOnly || stockStores.some(s => catalogueVisibleAt(p, s.id) && isLowStock(stockAt(p, s.id), p.reorderLevel));
+    });
     downloadReport("all-shops-stock", [
       ["Product", "SKU", "Category", ...stockStores.map((store) => store.name), "Total"],
       ...rows.map((product) => {
@@ -290,14 +291,10 @@ function AllShops() {
             Could not refresh trading data: {history.error}
           </p>
         )}
-        {showMoney && (history.loading || history.refreshing) && (
-          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-            {history.loading ? "Loading sales for the selected dates…" : "Updating sales…"}
-          </p>
-        )}
+        {showMoney && (history.loading || history.refreshing || lifetime.loading) &&
+          <HomePending label="Updating sales and shop totals" refreshing={!!confirmedLive || !!confirmedShops} />}
         {history.error && confirmedLive && <p role="status" className="text-xs text-muted-foreground">Showing last confirmed period summary; the refresh did not complete.</p>}
         {lifetime.error && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Could not refresh shop totals: {lifetime.error}</p>}
-        {lifetime.loading && <p role="status" className="text-sm text-muted-foreground">Loading shop totals to date…</p>}
         {!stores.length && (
           <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
             No active branches are available to this account.

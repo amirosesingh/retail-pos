@@ -49,6 +49,7 @@ import {
 import { hydrateTerminalConfig, readTerminalConfig } from "@/core/activation/terminal-tokens";
 import { isOperationalTable } from "@/lib/pos-auth-route";
 import { keyset, nextCursor, PAGE_SIZE, type Cursor, type Page } from "@/lib/keyset";
+import { canGroupReportStores } from "@/lib/report-sales-groups";
 import { MAX_ROWS, readAllPages, type PagedRead } from "@/lib/paged-read";
 import { canonicalBranchId, canonicalStockMap } from "@/lib/branch-id";
 import { loadCashierToken, readCredentials } from "@/lib/pos-credentials";
@@ -1958,9 +1959,26 @@ export async function loadSalesPage(
       source:"local",
     };
   }
+  return cloudSalesPage(storeId, cursor, limit, range);
+}
+
+/** Only date-bounded multi-shop reports use this reader. It cannot drop a
+ * branch predicate, accept a partial scope or change a till's local route. */
+export async function loadCloudReportSalesPage(
+  ids: string[], cursor: Cursor, range: { from: string; to: string },
+) {
+  if (!canGroupReportStores(ids) || !range.from || !range.to || localDb()?.query)
+    throw new Error("Cannot confirm the selected report locations.");
+  return cloudSalesPage(ids, cursor, 500, range);
+}
+
+async function cloudSalesPage(
+  storeId: string | string[], cursor: Cursor, limit: number, range: Parameters<typeof loadSalesPage>[3],
+): Promise<Page<Sale> & { source: "cloud" }> {
   const query = () => {
     let q = supabase.from("sales").select(saleColumns());
-    if (storeId) q = q.eq("store_id", storeId) as typeof q;
+    if (Array.isArray(storeId)) q = q.in("store_id", storeId) as typeof q;
+    else if (storeId) q = q.eq("store_id", storeId) as typeof q;
     if (range?.exact) q = q.eq(range.exact.field, range.exact.value) as typeof q;
     if (range?.shiftId) q = q.eq("shift_id",range.shiftId) as typeof q;
     if (range?.from) q = q.gte("created_at", range.from) as typeof q;
@@ -1978,6 +1996,12 @@ export async function loadSalesPage(
     throw new Error(err.message);
   }
   const rows = ((res as { data?: Row[] | null }).data ?? []) as Row[];
+  if (Array.isArray(storeId)) {
+    const allowed = new Set(storeId.map(canonicalBranchId));
+    if (!Array.isArray((res as { data?: unknown }).data) ||
+        rows.some(row => !allowed.has(canonicalBranchId(row.store_id))))
+      throw new Error("The sales page did not match the selected locations.");
+  }
   return {
     rows: rows.map(rowToSale),
     cursor: nextCursor(rows, "created_at", limit),
