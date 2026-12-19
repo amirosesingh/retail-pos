@@ -73,6 +73,7 @@ function EditHistoryReport() {
   const valid = !!from && !!to && from <= to;
   const history = useQuery({
     queryKey: ["report-edit-history", pageDataScope(user), from, to, zone],
+    meta: { tables: ["system_audit_logs"] },
     enabled: allowed && valid,
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
@@ -165,7 +166,7 @@ function EditHistoryReport() {
         {limited && !loading && !error && <p role="status" className="text-sm text-muted-foreground">
           Showing the latest 500 changes in this period. Narrow the dates to see earlier changes or export.
         </p>}
-        {!valid ? <p role="status">Choose a valid date range.</p> : loading ? (
+        {!valid ? <p role="status">Choose a valid date range.</p> : loading && !history.data ? (
           <p className="text-sm text-muted-foreground">Loading the edit history…</p>
         ) : error ? (
           <p className="text-sm text-destructive">{error}</p>

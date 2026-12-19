@@ -75,17 +75,25 @@ export async function listSecurityFindings(includeResolved = false): Promise<Sec
   return ((data ?? []) as Row[]).map(map);
 }
 
-/** Count of findings still needing attention — drives the header bell. */
-export async function countOpenFindings(): Promise<number> {
-  if (!hasCentralAuthSession()) return 0;
+export const SECURITY_FINDINGS_CHANGED = "pos:security-findings-changed";
+
+/** The navbar only needs a count. An unavailable read is not an all-clear. */
+export async function countOpenFindings(): Promise<number | null> {
+  if (!hasCentralAuthSession()) return null;
   const client = await authenticatedExternalClientSnapshot();
-  if (!client) return 0;
-  const { count, error } = await client
-    .from("security_findings")
-    .select("id", { count: "exact", head: true })
-    .eq("status", "open");
-  if (error) return 0;
-  return count ?? 0;
+  if (!client) return null;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+  try {
+    const { count, error } = await client
+      .from("security_findings")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "open")
+      .abortSignal(controller.signal);
+    return error ? null : count;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function setFindingStatus(id: string, status: FindingStatus, by: string) {
@@ -98,6 +106,7 @@ export async function setFindingStatus(id: string, status: FindingStatus, by: st
     _by: by,
   });
   if (error) throw new Error(error.message);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(SECURITY_FINDINGS_CHANGED));
 }
 
 /** Run the database posture audit immediately (admins only). */
@@ -107,6 +116,7 @@ export async function runSecuritySelfCheck(): Promise<{ new: number; resolved: n
   if (!client) throw new Error("The administrator session is still being restored.");
   const { data, error } = await client.rpc("security_selfcheck");
   if (error) throw new Error(error.message);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(SECURITY_FINDINGS_CHANGED));
   const out = (data ?? {}) as Record<string, number>;
   return { new: Number(out["new"] ?? 0), resolved: Number(out["resolved"] ?? 0) };
 }

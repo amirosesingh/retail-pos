@@ -1007,9 +1007,12 @@ export function startSyncEngine() {
   let liveHasStaffSession = hasStaffSession();
   const syncWakeChannels = createSyncWakeChannels(supabaseExternal,
     table => {
-      // Online screens need database-originated settings hints too, including
-      // changes made outside this browser. Private channels carry table names only.
-      if (desktopBridge || (LIVE_SETTINGS_TABLES as readonly string[]).includes(table))
+      // Private hints contain a table name only. Online readers without a row
+      // subscription still need to refresh after other clients commit. Keep
+      // the existing targeted row path for large catalogues and transactions.
+      const hasRowListener = (ORGANIZATION_LIVE_TABLES as readonly string[]).includes(table) ||
+        BRANCH_LIVE_TABLES.some(source => source.table === table);
+      if (desktopBridge || !hasRowListener || (LIVE_SETTINGS_TABLES as readonly string[]).includes(table))
         queueLiveChange({reason:`database-trigger:${table}`,table,storeId:activeBranchId()});
     },
     () => { if (desktopBridge) wake(); announceSettingsChange("realtime:subscribed"); },

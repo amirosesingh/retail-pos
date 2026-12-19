@@ -1,3 +1,28 @@
+## 19 December 2026 — Responsive POS and online status
+
+The owner requested a separate Beta PR for all completed shared interface
+changes, superseding the earlier decision to wait for Windows sync. Check
+the ordinary online data sources, permissions and unavailable states. Never
+include preview data. Preserve the current Windows engine, queued work,
+database settings and operator choices. No schema changes or publication.
+
+- [x] Verify responsive defaults and saved Appearance choices, Inventory
+  value alignment, swipe, search, exports and cashier restrictions.
+- [ ] Check Settings categories, navigation, mobile and desktop status,
+  security checks, database connection check and refreshing online views.
+- [ ] Verify exact-head checks and deployed Beta with the real online reader.
+- [ ] Keep the Windows synchronization work together in a follow-up. This
+  includes local SQL setup and permanent history, date progress, verification,
+  recovery and decision workflows. Verify isolated tills and backups first.
+
+Local evidence against Beta `d0c722c0e` on Windows, 19 December. The
+Inventory workflow (`node scripts/test-inventory-workspace.cjs`) passed
+320, 390, 800 and 1440 with synthetic records and role changes. Focused
+Vitest covered sizing, status and settings. A read-only Beta check identified
+the branch catalogue and stock totals to compare again after deployment.
+No demo records or test bridges ship with the application. Revert just this
+PR to roll back the interface. Preserve all database profiles and queues.
+
 ## 19 December 2026 — Historical count wording in #611
 
 Both live Beta quantity reviews were resolved. The receipt-time text on

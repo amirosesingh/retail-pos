@@ -135,10 +135,17 @@ export function computeUiScale(width: number, height: number): number {
   return Number(clamp(Math.min(byWidth, byHeight), 0.85, 1.35).toFixed(3));
 }
 
-/** Phone browsers and packaged phones use denser text; saved multipliers still apply. */
-export function computeUiTextSize(width: number, textScale: number, terminal = false, mobile = false): number {
-  const base = (!terminal || mobile) && width < 768 ? 14 : 16;
-  return Math.round(base * textScale);
+/** Preserve the existing Appearance calculation for custom text or manual scaling. */
+export function computeUiTextSize(width: number, textScale: number, terminal = false, mobile = false, mode: UiScalePrefs["mode"] = "auto"): number {
+  if (mode === "manual" || textScale !== 1) {
+    const base = (!terminal || mobile) && width < 768 ? 14 : 16;
+    return Math.round(base * textScale);
+  }
+  // Smoothly move from compact phones to the reference till, then allow
+  // modest growth on large displays. Do not shrink short landscape windows.
+  const size = width < 768 ? 14.5 + (width - 320) / 448 : 15.5 + (width - 768) / 1024;
+  const desktop = width > 1280 ? 16 + (width - 1280) / 640 : size;
+  return Number(clamp(desktop, 14.5, 18).toFixed(3));
 }
 
 /** Applies the effective scale + density to the document root. */
@@ -167,11 +174,14 @@ export function useUiScale(): number {
     document.documentElement.style.setProperty("--pos-text-scale", String(textScale));
     // Text size drives the root font size, so headings, tables, dialogs and
     // menus all resize together — not just the scaled register shell.
-    document.documentElement.style.fontSize = `${computeUiTextSize(viewportWidth, textScale, terminal, usesMobileTypography())}px`;
+    const textSize = computeUiTextSize(viewportWidth, textScale, terminal, usesMobileTypography(), mode);
+    // Percentages respect the browser's preferred text size in automatic mode.
+    document.documentElement.style.fontSize = mode === "auto" && textScale === 1
+      ? `${(textSize / 16) * 100}%` : `${textSize}px`;
     document.documentElement.classList.toggle("pos-phone-web", phoneWeb);
     document.documentElement.classList.toggle("pos-compact", density === "compact");
     return () => { document.documentElement.classList.remove("pos-phone-web"); };
-  }, [scale, textScale, density, viewportWidth, terminal, phoneWeb]);
+  }, [mode, scale, textScale, density, viewportWidth, terminal, phoneWeb]);
 
   return scale;
 }

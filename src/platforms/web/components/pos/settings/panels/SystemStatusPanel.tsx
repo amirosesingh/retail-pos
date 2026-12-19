@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { useSystemIntegration } from "../../status/use-system-integration";
 import { usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import { MEMBER_FLAG, REDEEM_FLAG, setPublicFlag, usePublicFlags } from "@/lib/public-flags";
@@ -18,11 +19,9 @@ import {
   clearHealthErrors,
   listHealthErrors,
   overallState,
-  runDiagnostics,
   retryQuarantined,
   STATE_LABEL,
   type HealthError,
-  type ServiceCheck,
   type ServiceState,
 } from "@/lib/system-health";
 
@@ -45,11 +44,13 @@ function DomainSwitch({
   label,
   hint,
   flagKey,
+  canEdit,
   enabled,
 }: {
   label: string;
   hint: string;
   flagKey: string;
+  canEdit: boolean;
   enabled: boolean;
 }) {
   const [saving, setSaving] = useState(false);
@@ -57,12 +58,12 @@ function DomainSwitch({
     <div className="flex items-start justify-between gap-3 rounded-md border border-border px-3 py-2">
       <div>
         <p className="text-sm font-medium">{label}</p>
-        <p className="text-[11px] text-muted-foreground">{hint}</p>
+        <p className="text-xs text-muted-foreground">{hint}</p>
       </div>
       <Switch
         aria-label={label}
         checked={enabled}
-        disabled={saving}
+        disabled={saving || !canEdit}
         onCheckedChange={(v) => {
           setSaving(true);
           void setPublicFlag(flagKey, v)
@@ -80,8 +81,7 @@ export function SystemStatusPanel() {
   const { isAdmin, can } = useAuth();
   const canEditDomains = !settingsScopeLoading && (isAdmin || (can("can_access_pos_settings") && !!scopeIds.BRANCH && !settingsScope.locks.publicDomains));
   const integrations = state.settings.integrations;
-  const [checks, setChecks] = useState<ServiceCheck[]>([]);
-  const [busy, setBusy] = useState(false);
+  const { checks, busy, refresh: diagnose } = useSystemIntegration();
   const [errors, setErrors] = useState<HealthError[]>([]);
   const [showErrors, setShowErrors] = useState(false);
   const [domainsOpen, setDomainsOpen] = useState(false);
@@ -90,35 +90,22 @@ export function SystemStatusPanel() {
   const [cacheUsage, setCacheUsage] = useState<{ totalBytes: number; cacheBytes: number; diagnosticBytes: number } | null>(null);
   const [memberDomain, setMemberDomain] = useState(integrations.memberDomain);
   const [redeemDomain, setRedeemDomain] = useState(integrations.redeemDomain);
-  const { flags } = usePublicFlags();
+  const { flags, ready: flagsReady } = usePublicFlags();
 
   useEffect(() => {
+    if (domainsOpen) return;
     setMemberDomain(integrations.memberDomain);
     setRedeemDomain(integrations.redeemDomain);
-  }, [integrations.memberDomain, integrations.redeemDomain]);
+  }, [domainsOpen, integrations.memberDomain, integrations.redeemDomain]);
 
   const refresh = () => setErrors(listHealthErrors());
 
-  const diagnose = () => {
-    setBusy(true);
-    void runDiagnostics([
-      ...(flags.member ? [{ url: integrations.memberDomain, label: "Member domain" }] : []),
-      ...(flags.redeem ? [{ url: integrations.redeemDomain, label: "Redeem domain" }] : []),
-    ])
-      .then((r) => {
-        setChecks(r);
-        refresh();
-      })
-      .catch((error: unknown) => notifyError(error, "System health checks could not finish"))
-      .finally(() => setBusy(false));
-  };
+  useEffect(() => { setErrors(listHealthErrors()); }, [checks]);
 
   useEffect(() => {
-    diagnose();
     void window.pos?.cacheStatus?.().then((result) => {
       if (result.ok) setCacheUsage(result);
     }).catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const overall = busy && !checks.length ? "checking" : overallState(checks);
@@ -184,33 +171,33 @@ Switching one off keeps its unavailable page at the same address. The POS stays 
         <div className="flex items-center gap-2">
           <Activity className="size-4 text-primary" />
           <h2 className="text-sm font-semibold">Status dashboard</h2>
-          <span className="ml-auto text-xs text-muted-foreground">{STATE_LABEL[overall]}</span>
+          <span className="ml-auto text-xs text-muted-foreground" role="status">{STATE_LABEL[overall]}</span>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {checks.map((c) => (
-            <div key={c.id} className="rounded-md border border-border px-3 py-2">
+            <div key={c.id} className="min-w-0 break-words rounded-md border border-border px-3 py-2">
               <div className="flex items-center gap-2">
-                <span className={cn("size-2 rounded-full", dot[c.state])} />
+                <span className={cn("size-2 rounded-full", c.disabled ? "bg-muted-foreground/50" : dot[c.state])} />
                 <p className="text-sm font-medium">{c.label}</p>
                 {c.latency != null && (
-                  <span className="numeric ml-auto text-[11px] text-muted-foreground">
+                  <span className="numeric ml-auto text-xs text-muted-foreground">
                     {c.latency} ms
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">{c.detail}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{c.detail}</p>
               {c.url && (
                 <a
                   href={c.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="mt-1 inline-block text-[11px] text-primary underline"
+                  className="mt-1 inline-block text-xs text-primary underline"
                 >
                   Open page
                 </a>
               )}
               {c.url && c.state === "down" && (
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   Fix: connect this domain in Project settings → Domains, add the CNAME and TXT
                   records it shows at your DNS provider, then wait for verification.
                 </p>
@@ -226,7 +213,7 @@ Switching one off keeps its unavailable page at the same address. The POS stays 
           {busy ? "Testing services…" : "Run diagnostics / test connection"}
         </Button>
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-2">
-          <div className="mr-auto text-[11px] text-muted-foreground">
+          <div className="mr-auto text-xs text-muted-foreground">
             {cacheUsage
               ? `Electron profile ${formatBytes(cacheUsage.totalBytes)} · disposable cache ${formatBytes(cacheUsage.cacheBytes)} · diagnostics ${formatBytes(cacheUsage.diagnosticBytes)}`
               : "Browser cache size is managed by the browser; Electron cache size is unavailable here."}
@@ -254,7 +241,7 @@ Switching one off keeps its unavailable page at the same address. The POS stays 
           {showErrors && (
             <div className="max-h-64 space-y-2 overflow-auto rounded-md border border-border bg-card p-3">
               {errors.map((e) => (
-                <div key={e.id} className="text-[11px]">
+                <div key={e.id} className="text-xs">
                   <p className="font-mono">
                     {posDisplayDateTime(new Date(e.at))} · {e.service} · {e.code}
                   </p>
@@ -262,7 +249,7 @@ Switching one off keeps its unavailable page at the same address. The POS stays 
                 </div>
               ))}
               {!errors.length && (
-                <p className="text-[11px] text-muted-foreground">No errors recorded.</p>
+                <p className="text-xs text-muted-foreground">No errors recorded.</p>
               )}
               {errors.length > 0 && (
                 <Button
@@ -288,20 +275,22 @@ Switching one off keeps its unavailable page at the same address. The POS stays 
             <DialogTitle>Subdomains &amp; API configuration</DialogTitle>
             <DialogDescription>Manage public membership and voucher domains independently of the POS.</DialogDescription>
           </DialogHeader>
-        <div className="grid gap-2 sm:grid-cols-2">
+        {flagsReady ? <div className="grid gap-2 sm:grid-cols-2">
           <DomainSwitch
+            canEdit={canEditDomains}
             label="Member signup subdomain"
             hint="Controls public member signup. The POS stays on its current address."
             flagKey={MEMBER_FLAG}
             enabled={flags.member}
           />
           <DomainSwitch
+            canEdit={canEditDomains}
             label="Voucher redemption subdomain"
             hint="Controls public claim and voucher pages, independently of membership and the POS."
             flagKey={REDEEM_FLAG}
             enabled={flags.redeem}
           />
-        </div>
+        </div> : <p className="text-sm text-muted-foreground" role="status">Waiting for domain settings…</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground">Member domain</Label>
@@ -320,7 +309,7 @@ Switching one off keeps its unavailable page at the same address. The POS stays 
             <ClipboardCopy className="size-4" /> Copy webhook & DNS instructions
           </Button>
         </div>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Database key status:{" "}
           {checks.find((c) => c.id === "database")?.state === "ok"
             ? "valid and accepted"
@@ -334,7 +323,7 @@ Switching one off keeps its unavailable page at the same address. The POS stays 
           <DialogHeader>
             <DialogTitle>Webhook & DNS instructions</DialogTitle>
           </DialogHeader>
-          <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-surface-2 p-3 text-[11px]">
+          <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-surface-2 p-3 text-xs">
             {dnsInstructions}
           </pre>
           <Button

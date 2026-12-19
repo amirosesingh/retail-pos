@@ -1,6 +1,6 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { ChevronLeft, Info, Search, X } from "lucide-react";
 import { SettingsLink, SettingsShell } from "@/platforms/web/components/pos/settings/SettingsShell";
 import {
   matchSettings,
@@ -8,6 +8,7 @@ import {
   searchOf,
   useSettingsNav,
 } from "@/platforms/web/components/pos/settings/use-settings-nav";
+import { DetailTip } from "@/components/ui/detail-tip";
 import { Input } from "@/components/ui/input";
 import {
   settingsCard,
@@ -68,22 +69,25 @@ export const Route = createFileRoute("/settings/")({
   component: SettingsHome,
 });
 
-function Row({ c }: { c: SettingsCard }) {
+function SettingsTile({ card }: { card: SettingsCard }) {
   return (
-    <div data-settings-category={c.category} className="flex items-center gap-1 rounded-lg border border-border bg-card pr-2 transition-colors hover:border-primary/60">
+    <div className="flex min-w-0 items-center rounded-xl border border-border/80 bg-card pr-1.5 shadow-xs transition-colors hover:border-primary/50 focus-within:border-primary/50">
       <SettingsLink
-        card={c}
-        className="settings-menu-link flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        card={card}
+        className="flex min-w-0 flex-1 items-center gap-3 self-stretch rounded-xl p-3 text-sm font-medium leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <c.icon className="size-5 shrink-0 text-primary" />
-        <span className="min-w-0 flex-1">
-          <span className="block break-words text-sm font-medium leading-tight">{c.label}</span>
-          <span className="mt-0.5 block break-words text-sm leading-relaxed text-muted-foreground">
-            {c.blurb}
-          </span>
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[color-mix(in_oklab,var(--settings-accent)_10%,transparent)]">
+          <card.icon className="size-5" aria-hidden />
         </span>
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 break-words">{card.label}</span>
       </SettingsLink>
+      <DetailTip
+        label={`About ${card.label}`}
+        detail={card.blurb}
+        className="grid size-10 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Info className="size-4.5 text-muted-foreground!" aria-hidden />
+      </DetailTip>
     </div>
   );
 }
@@ -92,132 +96,73 @@ function SettingsHome() {
   const navigate = useNavigate({ from: "/settings/" });
   const { cat } = Route.useSearch();
   const { cards, categories } = useSettingsNav();
-  const allowed = cards.length > 0;
-
   const [query, setQuery] = useState("");
   const term = query.trim();
-  const results = matchSettings(cards, term);
-
-  const activeCat = cat && categories.some((g) => g.id === cat) ? cat : undefined;
-  const category = categories.find((g) => g.id === activeCat);
+  const results = term ? matchSettings(cards, term) : cards;
+  const category = categories.find((group) => group.id === cat);
+  const groups = categories.flatMap((group) => {
+    if (!term && category && group !== category) return [];
+    const matches = group.label.toLowerCase().includes(term.toLowerCase()) ? cards : results;
+    const items = matches.filter((card) => card.category === group.id);
+    return items.length ? [{ group, items }] : [];
+  });
 
   return (
     <SettingsShell home>
       <div className="pos-page-container">
-        {/* Compact sticky header: title, description and search stay reachable. */}
-        <header className="sticky top-0 z-20 -mx-4 space-y-2 border-b border-border bg-background/95 px-4 pb-3 pt-3 backdrop-blur sm:-mx-6 sm:px-6">
-          <div className="flex items-start gap-3">
-            {activeCat && (
-              <button type="button" aria-label="Back to Settings" title="Back to Settings"
-                onClick={() => void navigate({ search: {}, replace: false })}
-                className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <ChevronLeft className="size-4" aria-hidden="true" />
-              </button>
-            )}
-            <div className="min-w-0">
-              <h1 className="truncate text-xl font-semibold sm:text-2xl">
-                {category ? category.label : "Settings"}
-              </h1>
-              <p className="text-sm leading-relaxed text-muted-foreground page-description">
-                {category
-                  ? category.blurb
-                  : "Everything this till can be configured to do, grouped by area."}
-              </p>
-            </div>
-          </div>
-
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search settings — tax, printer, sync…"
-              aria-label="Search settings"
-              className="h-9 pl-9 pr-9"
-            />
-            {term && (
+        <header className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2">
+            {category && (
               <button
                 type="button"
-                aria-label="Clear search"
-                onClick={() => setQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label="Back to Settings"
+                onClick={() => void navigate({ search: {} })}
+                className="grid size-10 shrink-0 place-items-center rounded-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <X className="size-4" />
+                <ChevronLeft className="size-5" aria-hidden />
               </button>
             )}
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {category && !term ? category.label : "Settings"}
+            </h1>
           </div>
-        </header>
-
-        {!allowed ? (
-          <p className="text-sm text-muted-foreground">
-            No settings are available with your current permissions.
-          </p>
-        ) : term ? (
-          <section className="settings-menu-grid grid grid-cols-1 gap-2 sm:grid-cols-2 xl:block xl:space-y-2" aria-label="Search results">
-            {results.length ? (
-              results.map((c) => (
-                <SettingsLink
-                  key={c.id}
-                  card={c}
-                  className="settings-menu-link flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/60"
-                >
-                  <c.icon className="size-5 shrink-0 text-primary" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block break-words text-sm font-medium">{c.label}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">
-                      Settings → {categories.find((g) => g.id === c.category)?.label}
-                    </span>
-                  </span>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                </SettingsLink>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Nothing matches “{query}”. Try a shorter word.
-              </p>
-            )}
-          </section>
-        ) : category ? (
-          <section className="settings-menu-grid grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3" aria-label={category.label}>
-            {cards
-              .filter((c) => c.category === category.id)
-              .map((c) => (
-                <Row key={c.id} c={c} />
-              ))}
-          </section>
-        ) : (
-          <>
-            <div className="settings-menu-grid grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 xl:grid-cols-3">
-              {categories.map((g) => (
+          {cards.length > 0 && (
+            <div className="relative w-full sm:w-80">
+              <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search settings"
+                aria-label="Search settings"
+                className="h-10 rounded-xl pl-9 pr-10"
+              />
+              {query && (
                 <button
-                  key={g.id}
-                  data-settings-category={g.id}
                   type="button"
-                  onClick={() => void navigate({ search: { cat: g.id }, replace: false })}
-                  className="settings-menu-category group flex min-w-0 w-full flex-col gap-4 rounded-2xl border border-border bg-card p-5 text-left transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-sm"
+                  aria-label="Clear search"
+                  onClick={() => setQuery("")}
+                  className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-xl text-muted-foreground hover:text-foreground"
                 >
-                  <span className="flex w-full items-start gap-3">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-primary/20">
-                      <g.icon className="size-5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-base font-semibold">{g.label}</span>
-                      <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-                        {g.blurb}
-                      </span>
-                    </span>
-                    <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-                  </span>
-                  <span className="mt-auto block w-full border-t border-border/60 pt-3 text-xs leading-relaxed text-muted-foreground">
-                    {cards
-                      .filter((card) => card.category === g.id)
-                      .map((card) => card.label)
-                      .join(" · ")}
-                  </span>
+                  <X className="size-4" aria-hidden />
                 </button>
-              ))}
+              )}
             </div>
-          </>
+          )}
+        </header>
+        {groups.map(({ group, items }) => (
+          <section key={group.id} data-settings-category={group.id} aria-label={group.label}>
+            {(!category || term) && (
+              <h2 className="mb-3 text-base font-semibold tracking-tight">{group.label}</h2>
+            )}
+            <div className="settings-menu-grid grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 xl:grid-cols-3 2xl:grid-cols-4">
+              {items.map((card) => <SettingsTile key={card.id} card={card} />)}
+            </div>
+          </section>
+        ))}
+        {!groups.length && (
+          <p role="status" className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">
+            {cards.length ? "No settings match your search." : "No settings are available with your current permissions."}
+          </p>
         )}
       </div>
     </SettingsShell>

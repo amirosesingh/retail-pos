@@ -2,7 +2,7 @@ import { matchesInventorySearch } from "@/lib/inventory-page-search";
 import { InventoryHeader, InventorySearch, StockMetrics } from "@/platforms/web/components/pos/InventoryWorkspace";
 import { notifyError } from "@/lib/notify";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
-import { subscribeDataChange } from "@/lib/sync-engine";
+import { subscribePageDataRefresh } from "@/lib/page-data-refresh";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, Trash2, Truck, CircleCheck, CirclePause } from "lucide-react";
@@ -63,17 +63,27 @@ function Suppliers() {
   const { can, isAdmin } = useAuth();
   const allowed = isAdmin || can("can_receive_purchase_order");
   const [columnTools, setColumnTools] = useState<HTMLDivElement | null>(null);
-  const [list, setList] = useState<Supplier[]>(cachedSuppliers());
+  const [list, setList] = useState<Supplier[]>(() => allowed ? cachedSuppliers() : []);
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<Supplier | null>(null);
 
   useEffect(() => {
+    if (!allowed) {
+      setList([]);
+      setDraft(null);
+      return;
+    }
     let active = true;
-    const reload = () => { void loadSuppliers().then(list => { if (active) setList(list); }).catch(cause => { if (active) notifyError(cause, "Loading suppliers"); }); };
-    reload();
-    const off = subscribeDataChange(change => { if (change.table === "suppliers") reload(); });
+    const off = subscribePageDataRefresh(async () => {
+      try {
+        const next = await loadSuppliers();
+        if (active) setList(next);
+      } catch (cause) {
+        if (active) notifyError(cause, "Loading suppliers");
+      }
+    }, ["suppliers"], { initial: true, allowOffline: true });
     return () => { active = false; off(); };
-  }, []);
+  }, [allowed]);
 
   const rows = useMemo(
     () =>

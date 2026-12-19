@@ -1,5 +1,5 @@
 import { SwipeRow } from "./SwipeRow";
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Banknote, Boxes, ChartNoAxesCombined, Layers } from "lucide-react";
 import {
   Dialog,
@@ -51,17 +51,17 @@ export function InventoryOverview({
     open: () => void,
     children: ReactNode,
   ) => (
-    <section className="inv-stat">
+    <section className="inv-stat" style={{ "--amount-chars": Math.max(1, amount.length) } as CSSProperties}>
       <button onClick={open} type="button" className="text-left">
         <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
           {icon}
           {title}
         </span>
-        <b className="block pt-1 text-lg font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere] xl:text-2xl">
+        <b className="font-semibold tracking-tight tabular-nums">
           {amount}
         </b>
       </button>
-      <div className="mt-auto flex flex-wrap items-center gap-x-3 pt-1 text-xs text-muted-foreground">
+      <div className="inv-stat-details text-xs text-muted-foreground">
         {children}
       </div>
     </section>
@@ -74,7 +74,7 @@ export function InventoryOverview({
         select(action);
       }}
     >
-      {title} <strong>{total(n)}</strong>
+      <span>{title}</span> <strong>{total(n)}</strong>
     </button>
   );
   return (
@@ -111,7 +111,7 @@ export function InventoryOverview({
               () => setDetails("value"),
               <>
                 <button onClick={() => setDetails("value")}>
-                  Purchase <strong>{value(metrics.costValue)}</strong>
+                  <span>Purchase</span> <strong>{value(metrics.costValue)}</strong>
                 </button>
                 {review > 0 && link("review", "Review", review, "text-warning")}
               </>,
@@ -122,7 +122,7 @@ export function InventoryOverview({
               value(metrics.retailValue),
               () => setDetails("value"),
               <button onClick={() => setDetails("value")}>
-                Est. profit <strong>{value(profit)}</strong> · {margin}
+                <span>Est. profit</span> <strong>{value(profit)} <span className="font-medium text-muted-foreground">· {margin}</span></strong>
               </button>,
             )}
           </>

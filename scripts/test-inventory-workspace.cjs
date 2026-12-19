@@ -184,7 +184,12 @@ async function exercise(browser, assets, width, height) {
   await page.addScriptTag({ content: assets.js });
   const rows = page.locator("table.inventory-products tbody tr");
   const button = (name) => page.getByRole("button", { name, exact: typeof name === "string" });
-  const click = async (name) => button(name).click();
+  const click = async (name) => {
+    // Wide selections can move the column header controls behind the toggle even on desktop.
+    if ((/^Search .* column$/.test(String(name)) || String(name).includes("Sort ")) &&
+        await button("Column tools").isVisible()) await button("Column tools").click();
+    await button(name).click();
+  };
   const pickField = async (name) => {
     await click(/^Search in /);
     await page.getByRole("menuitem", { name, exact: true }).click();
@@ -223,12 +228,21 @@ async function exercise(browser, assets, width, height) {
     await fits();
     const row = await page.locator(".inventory-overview").evaluate((rail) => ({
       tops: [...rail.children].map((card) => card.offsetTop),
+      dimensions: [...rail.children].map(card => {
+        const amount = card.querySelector("b");
+        const details = card.querySelector(".inv-stat-details");
+        return [card.offsetWidth, card.offsetHeight, amount.getBoundingClientRect().top, details.getBoundingClientRect().top];
+      }),
       overflow: rail.scrollWidth > rail.clientWidth,
       layout: getComputedStyle(rail).overflowX,
       scrollbar: getComputedStyle(rail).scrollbarWidth,
       indicator: !rail.parentElement.querySelector(".pos-swipe-track").hidden,
     }));
     assert.equal(new Set(row.tops).size, 1, "Summary cards share one row");
+    for (let i = 0; i < 4; i++) {
+      const values = row.dimensions.map(box => box[i]);
+      assert(Math.max(...values) - Math.min(...values) <= 1, "Card dimensions and value rows align");
+    }
     assert.equal(row.layout, "auto");
     assert.equal(row.scrollbar, "none");
     assert.equal(row.indicator, row.overflow);
@@ -269,26 +283,37 @@ async function exercise(browser, assets, width, height) {
     }
     await expect(page.locator("th").getByText("Purchase Cost", { exact: true })).toHaveCount(0);
     await click("View");
-    await page.getByRole("menuitem", { name: "Show all columns", exact: true }).click();
-    await expect(page.getByRole("menu")).toHaveCount(0);
+    const picker = page.getByRole("dialog", { name: "Visible columns" });
+    await expect(picker).toBeVisible();
+    await click("Show all");
+    await expect(picker.getByRole("checkbox", { name: "Purchase Cost", exact: true })).toBeChecked();
+    await click("Done");
+    await expect(picker).toHaveCount(0);
     await expect(page.locator("th").getByText("Purchase Cost", { exact: true })).toHaveCount(1);
     if (width < 920) {
       const table = page.locator("table.inventory-products");
       await expect(table).toHaveAttribute("data-mobile-cards", "false");
-      await expect(table.locator("thead")).toBeVisible();
-      assert(await table.evaluate(t => {
+      await expect.poll(() => table.evaluate(t => {
         const region = t.closest(".responsive-table-region");
-        return region.scrollWidth > region.clientWidth && getComputedStyle(t.querySelector("tbody tr")).display === "table-row";
-      }), "Narrow Inventory should scroll inside its table");
+        return region.scrollWidth <= region.clientWidth + 1 && getComputedStyle(t.querySelector("tbody tr")).display === "grid";
+      })).toBe(true);
+      await click("Column tools");
+      await expect(table.locator("thead")).toBeVisible();
+      await click("Hide column tools");
       await click("View");
-      await page.getByRole("menuitemcheckbox", {name:"Responsive cards"}).click();
-      await page.keyboard.press("Escape");
+      await click("Cards on mobile");
+      const category = picker.getByRole("checkbox", { name: "Category", exact: true });
+      await category.click();
+      await expect(category).not.toBeChecked();
+      await click("Done");
       await expect(table).toHaveAttribute("data-mobile-cards", "true");
-      await click("More details for Trail runner");
-      await expect(rows.first()).toContainText("Clothing");
-      await expect(rows.first().getByText("Clothing")).toBeVisible();
-      await click("Less details for Trail runner");
       await expect(rows.first().getByText("Clothing")).toBeHidden();
+      await click("View");
+      await category.click();
+      await expect(category).toBeChecked();
+      await click("Done");
+      await expect(rows.first().getByText("Clothing")).toBeVisible();
+      await fits();
       await page.getByRole("checkbox", { name: "Select page" }).click();
       await expect(page.getByRole("checkbox", { name: "Select Trail runner" })).toBeChecked();
       await page.getByRole("checkbox", { name: "Select page" }).click();
