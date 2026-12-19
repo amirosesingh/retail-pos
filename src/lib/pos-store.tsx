@@ -26,7 +26,7 @@ import { stockRequestFulfilmentId } from "./stock-request-identity";
 import { staffSettingsTarget } from "./settings-edit-policy";
 import { isCompanyIdentityPath } from "./company-identity";
 import { readBranding, writeBranding } from "./branding";
-import { canSelectLocation, selectedLocation, verifyTerminalLocation } from "@/core/api/location-directory";
+import { assignedWebLocation, canSelectLocation, hasAssignedLocation, selectedLocation, stateForLocation, verifyTerminalLocation } from "@/core/api/location-directory";
 import { documentOrigin } from "./document-origin";
 import { SettingsWriteQueue, settingsWriteGroup } from "./settings-write-queue";
 import {
@@ -614,8 +614,10 @@ function applySalesSnapshot(
   });
 }
 
+const ASSIGNED_LOCATION_UNAVAILABLE = "Your assigned branch is unavailable. Check its status with an administrator.";
+
 export function PosProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<PosState>(emptyState);
+  const [storedState, setState] = useState<PosState>(emptyState);
   const [ready, setReady] = useState(false);
   // Loading, ready, stalled or failed — never "the clock ran out, call it ready".
   const [loadPhase, setLoadPhase] = useState<LoadPhase>("loading");
@@ -642,6 +644,10 @@ export function PosProvider({ children }: { children: ReactNode }) {
     retryBootstrap();
   }, [retryBootstrap]);
   const { authUserId, terminalUser, user, can, isAdmin, canSwitchStores, ready: authReady } = useAuth();
+  // The shell can mount before the location directory. Pin the first read,
+  // shift, and visible workspace together, including on a shared browser.
+  const assignment = assignedWebLocation(platformName(), canSwitchStores, user?.storeId);
+  const state = useMemo(() => stateForLocation(storedState, assignment), [storedState, assignment]);
   const canReadTransfers = transferReadAllowed(can);
   // Nothing is fetched from the cloud until a cashier or supervisor session
   // exists — visitors never receive catalogue, member or sales data.
@@ -868,6 +874,11 @@ export function PosProvider({ children }: { children: ReactNode }) {
         )
           throw directory.error;
         const cloud = directory?.ok ? { ...loaded, stores: directory.stores } : loaded;
+        if (!hasAssignedLocation(cloud.stores ?? [], assignment)) {
+          const error = new Error(ASSIGNED_LOCATION_UNAVAILABLE);
+          setLocationLoadError(error.message);
+          throw error;
+        }
         fullSnapshotApplied = true;
         setState((s) => attempt.current() ? applyCloud(s, cloud, pendingSalesRef.current) : s);
         setSnapshotIdentity((current) => attempt.current() ? readIdentity ?? null : current);
@@ -922,7 +933,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       attempt.cancel();
       window.clearTimeout(watchdog);
     };
-  }, [signedIn, authReady, readsReady, readIdentity, bootstrapBranch, reloadTick, requiresCloudReauthentication]);
+  }, [signedIn, authReady, readsReady, readIdentity, bootstrapBranch, assignment, reloadTick, requiresCloudReauthentication]);
 
   // A brief outage may never change the retained "online" category. A fresh
   // successful heartbeat can therefore recover a transient failed bootstrap
@@ -1103,7 +1114,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     const id = activeBranchId(state.currentStoreId);
     if (!id) return;
     const match = state.stores.find((s) => s.id === id);
-    if (!match) return;
+    if (!match || (assignment && (match.active === false || match.archivedAt))) return;
     bindTerminalBranch(match.id, match.name);
     void import("@/core/local-db/local-db")
       .then(({ readBranch, writeBranch }) => {
@@ -1114,7 +1125,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       .catch(() => {
         /* branch mirroring is best-effort */
       });
-  }, [state.stores, state.currentStoreId]);
+  }, [state.stores, state.currentStoreId, assignment]);
 
   // Publish the branch's sync switches to the outbox drainer and the region
   // clock to every formatter, so both follow the saved settings.
@@ -1244,6 +1255,12 @@ export function PosProvider({ children }: { children: ReactNode }) {
   // A registered till trades in its own branch — pin the view to it as soon as
   // that branch exists in the directory, before any shift read runs.
   useEffect(() => {
+    // Keep functional state updates aligned as well. Do not persist a web
+    // assignment until the active location has actually been found above.
+    if (assignment) {
+      setState(s => stateForLocation(s, assignment));
+      return;
+    }
     // Persist the terminal's branch first, so every later read has one source.
     bindTerminalBranch();
     const bound = activeBranchId(null);
@@ -1252,7 +1269,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     // till knows its own branch, and waiting for the store list is what left
     // the register on "No branch yet".
     setState((s) => (s.currentStoreId === bound ? s : { ...s, currentStoreId: bound }));
-  }, [state.stores, signedIn]);
+  }, [state.stores, signedIn, assignment]);
 
   // Online shells keep the current snapshot while targeted change hints apply.
   // Reconnect or a stale foreground snapshot gets a bounded primary refresh;
@@ -4545,11 +4562,13 @@ export function PosProvider({ children }: { children: ReactNode }) {
     [scope],
   );
 
+  const missingAssignedLocation = loadPhase === "ready" && readIdentity === snapshotIdentity &&
+    signedIn && !hasAssignedLocation(state.stores, assignment);
   const value: Ctx = {
-    ready: dataSnapshotReady(ready, signedIn, readIdentity, snapshotIdentity),
-    loadPhase,
+    ready: !missingAssignedLocation && dataSnapshotReady(ready, signedIn, readIdentity, snapshotIdentity),
+    loadPhase: missingAssignedLocation ? "failed" : loadPhase,
     storesLoaded,
-    locationLoadError,
+    locationLoadError: missingAssignedLocation ? ASSIGNED_LOCATION_UNAVAILABLE : locationLoadError,
     retryLoad,
     state: effectiveState,
     settingsScope: scope,

@@ -1,3 +1,14 @@
+## 19 December 2026 — Assigned branch on first web sign-in
+
+During the authorized #611 test, the disposable warehouse sender was
+assigned to Synthetic beta store A, but the initial web workspace showed
+Beta Demo Shop and a shift lock until reload. Fix this on Beta before
+finishing the transfer checks. Require the assigned branch on the first
+load, after a saved selection and on retry. Never show a different branch
+when the assignment is unavailable. Preserve existing admin switching,
+registered device scope, permission checks and audit history. No schema,
+staff policy, Production or installer changes. Baseline is #616 (6e85adbe).
+
 ## 19 December 2026 — Live Beta acceptance for #611
 
 Beta 99989f7a includes the approved #614 and #615 integrations. Maintain
