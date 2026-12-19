@@ -565,6 +565,7 @@ class PullWorker {
   }
   async run({ branchId, batchSize = 500, skipMembership = false, onProgress = () => {}, onWork, extendedHandback = false }, enrollment = null) {
     if (!branchId) throw new Error("A branch is required for synchronization.");
+    const assertScope = this.cloud.captureSyncScope?.(branchId);
     // A single legacy settings/audit row can approach 2 MiB. Keep downloads at
     // the database's byte-safe minimum even when a caller asks for a larger
     // upload batch through the coordinator's shared options object.
@@ -590,6 +591,7 @@ class PullWorker {
       let prepared,history,cashCoverage;
       const page = await readPage(async limit => {
         prepared=null;history=null;cashCoverage=null;
+        assertScope?.();
         const downloaded=await this.cloud.pullBatch({ branchId, cursor: checkpoint?.committed_cursor ?? null, limit });
         if (typeof downloaded.continuation === "boolean" && (downloaded.count || downloaded.continuation)) {
           let previous = Number(checkpoint?.committed_cursor ?? 0);
@@ -612,6 +614,7 @@ class PullWorker {
         return downloaded;
       },batchSize);
       const batch = page.batch;
+      assertScope?.();
       batchSize=Math.min(100,page.nextLimit);
       if (!batch.count) break;
       if (!Number.isFinite(Number(batch.cursor)) || Number(batch.cursor) <= Number(checkpoint?.committed_cursor ?? 0))
@@ -663,14 +666,17 @@ class PullWorker {
         // Do not introduce a history→business lock order in mixed feed pages.
         merged+=await history.apply(transaction);
         await history.assert(transaction);
+        assertScope?.();
         if (this.checkpoints.commitFeedPage)
           await this.checkpoints.commitFeedPage(branchId,checkpoint?.committed_cursor,batch.cursor,transaction);
         else await this.checkpoints.save(branchId, "__feed__", "pull", { committed_cursor: batch.cursor }, transaction);
         if (cashCoverage || applicable !== batch) this.cloud.assertRequestContext(groupedSource, false);
+        assertScope?.();
         await transaction.commit();
       } catch (error) {
         await Promise.resolve(transaction.rollback()).catch(() => undefined);
         if (error?.code === "ESYNC_APPLY_CONFLICT" && this.conflicts?.record) {
+          assertScope?.();
           // The page is rolled back, but keep its actionable conflict outside
           // that transaction. Repeated retries reuse the repository's stable ID.
           const conflictTransaction = new sql.Transaction(this.connectionManager.pool);
@@ -679,6 +685,7 @@ class PullWorker {
             for (const item of error.outcomes ?? []) if (item.status === "conflict")
               await this.conflicts.record(conflictTransaction, { entityType: error.table, entityId: item.entityId,
                 branchId, localVersion: item.localVersion, remoteVersion: item.remoteVersion, reason: item.reason });
+            assertScope?.();
             await conflictTransaction.commit();
           } catch (recordError) { await Promise.resolve(conflictTransaction.rollback()).catch(() => undefined); throw recordError; }
         }

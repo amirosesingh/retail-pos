@@ -119,7 +119,7 @@ createRoot(document.getElementById('root')).render(<App/>);
       await readOnly.getByRole("button", { name: "Review saved closings", exact: true }).click();
       await readOnly.getByText(/Saving a recovery decision requires the approved recovery metadata upgrade/).waitFor();
       await readOnly.getByRole("button", { name: /CLOSED · 00000000/ }).click();
-      const comparison = readOnly.getByLabel("Closing comparison", { exact: true });
+      const comparison = readOnly.getByLabel("Closing comparison", { exact: true }).getByRole("table");
       await comparison.getByRole("columnheader", { name: "Local SQL Server", exact: true }).waitFor();
       await comparison.getByRole("columnheader", { name: "Cloud", exact: true }).waitFor();
       await comparison.getByText("2026-10-31T20:00:00.1234567Z", { exact: true }).waitFor();

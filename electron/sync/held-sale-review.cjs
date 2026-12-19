@@ -691,7 +691,7 @@ class HeldSaleReview {
 
   async assertBusinessSchema(tx, context, guid) {
     const manifest = this.loadPackage();
-    const rows = (await this.query(tx, manifest.probe.text)).recordset;
+    const rows = (await this.query(tx, manifest.readProbe ?? manifest.probe.text)).recordset;
     const row = rows?.[0];
     if (
       rows?.length !== 1 ||

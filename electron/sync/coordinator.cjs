@@ -31,6 +31,17 @@ class SyncCoordinator {
   }
   snapshot() { return { ...this.status, running:this.running, paused:this.paused }; }
   unresolved() { return this.unresolvedFailures??=new Map(); }
+  reportMirrorRecovery({branchId,table,state,message}) {
+    // Replace the original gap only for the corresponding upload. Keep
+    // unrelated denials, download failures and deferred scopes visible.
+    for(const [key,failure] of this.unresolved()){
+      if(failure.code!=="ECHANGEGAP" || failure.credentialsInvalid || failure.direction!=="push" ||
+        failure.branchId!==String(branchId) || failure.table!==table)continue;
+      if(state==="restored")this.unresolved().delete(key);
+      else if(message)failure.error=message;
+    }
+    this.publishFailureStatus(branchId);
+  }
   publishFailureStatus(branchId) {
     const failures=[...this.unresolved().values()].filter(failure=>failure.branchId===String(branchId??""));
     const history=(this.historyHolds??=new Map()).get(String(branchId??''))??null;
@@ -49,7 +60,7 @@ class SyncCoordinator {
     // Bound entries by actual work scope, never an arbitrary error message.
     const key=JSON.stringify([branchId,direction,includeActivity,skipMembership,domain]),previous=this.unresolved().get(key);
     const denied=!authorHold(error)&&(status===401||status===403||code==="HTTP_401"||code==="HTTP_403");
-    this.unresolved().set(key,{branchId,direction,includeActivity,skipMembership,domain,table,error:message,credentialsInvalid:Boolean(previous?.credentialsInvalid||denied)});
+    this.unresolved().set(key,{branchId,direction,includeActivity,skipMembership,domain,table,code,error:message,credentialsInvalid:Boolean(previous?.credentialsInvalid||denied)});
     this.publishFailureStatus(branchId);
     return message;
   }
@@ -230,6 +241,11 @@ class SyncCoordinator {
   async runOnce(options = {}) {
     this.running=true;
     if (options.branchId) {
+      if (this.heldCheckBranch !== options.branchId) {
+        this.heldCheckBranch=options.branchId;
+        this.heldCheckDue=0;
+        delete this.status.heldStatusRecovery;
+      }
       if (this.status.storeSettingsEditUpload?.branchId !== options.branchId) delete this.status.storeSettingsEditUpload;
       if (this.status.groupedSettingsPilot?.branchId !== options.branchId) delete this.status.groupedSettingsPilot;
     }
@@ -241,7 +257,10 @@ class SyncCoordinator {
         tables:tables.filter(name=>/^[a-z][a-z0-9_]{0,100}$/.test(name))} : null;
       this.publish(this.snapshot());
     };
+    let ticketChanges=false;
     const workerOptions = { ...options, onWork, onProgress: progress => {
+      if(progress.direction==="pull" && String(progress.table).split(/,\s*/).some(name=>
+        ["sales","sale_items","payment_transactions","bookings","booking_payments","held_orders"].includes(name)))ticketChanges=true;
       const field = progress.direction === "push" ? "pushed" : "merged";
       this.status[field] += Number(progress.completed) || 0;
       this.status.currentTable = progress.table;
@@ -312,6 +331,19 @@ class SyncCoordinator {
       }
       this.status.pushed=Number(pushed.pushed??this.status.pushed); this.status.merged=Number(pulled.merged??this.status.merged);
       if (pushError) { failedDirection="push"; throw pushError; }
+      // A web sale can finish a ticket while this till is offline, even
+      // without a shift gap. Recheck after committed ticket dependencies,
+      // on manual retry and periodically for missed wake-ups. Main checks
+      // for active tickets locally before requesting any cloud evidence.
+      if(this.recoverHeldStatuses && options.branchId && !options.pushOnly && !options.final &&
+        !this.paused && (ticketChanges || options.retryReviewHolds || Date.now()>=this.heldCheckDue)){
+        try {
+          this.status.heldStatusRecovery=await this.recoverHeldStatuses({branchId:options.branchId,requireExactHold:true});
+        }catch{
+          this.status.heldStatusRecovery={updated:0,reviewRequired:0,deferred:true,code:"EHELD_STATUS_RETRY"};
+        }
+        this.heldCheckDue=Date.now()+300000;
+      }
       if (this.downloadStockHistory && options.branchId && !options.final && !options.pushOnly && !this.paused) {
         // All network requests run outside the trading lane. The lease only
         // protects the local SQL Server stock-report metadata installation.

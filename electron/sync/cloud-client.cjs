@@ -229,6 +229,27 @@ class CloudClient {
       personProof: governance ? { ...(this.authorizationProof ?? {}) } : {} };
     return { ...source, fingerprint: createHash("sha256").update(JSON.stringify(source)).digest("hex"), pool: this.connectionManager?.pool ?? null };
   }
+  // Bind a unit of work to the actual registration, not a branch remembered
+  // by a page or an earlier session. Never keep this closure across retries.
+  captureSyncScope(branchId, { upload = false } = {}) {
+    const source = this.requestContext(false);
+    const registered = require("../verified-activation.cjs").binding(source.terminal);
+    const branch = recordId(branchId);
+    const authorized = () => {
+      if (!registered?.id || registered.platform !== "pc" || !branch) return false;
+      if (registered.mode === "operations") return registered.branchId === branch &&
+        (!source.project?.branchId || recordId(source.project.branchId) === branch);
+      // A Management registration needs its current server-issued directory.
+      const directory = managementHistoryScopes.get(this);
+      return !upload && !!source.pool && directory?.pool === source.pool &&
+        directory.fingerprint === source.fingerprint && directory.branches.includes(branch);
+    };
+    if (!authorized()) throw Object.assign(new Error("Synchronization needs a current registration for this branch."), {code:"EACTIVATION_BINDING"});
+    return () => {
+      this.assertRequestContext(source, false);
+      if (!authorized()) throw requestContextChanged();
+    };
+  }
   assertRequestContext(source, governance, payload) {
     const current = this.requestContext(governance);
     if (current.pool !== source.pool || current.fingerprint !== source.fingerprint) {

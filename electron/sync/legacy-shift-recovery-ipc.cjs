@@ -38,7 +38,7 @@ function installLegacyShiftRecoveryIpc({ ipcMain, service, session, isPosSender,
     return service.list({ afterId: input.afterId == null ? null : guard.uuid(input.afterId, { name: "shift cursor" }), limit: input.limit ?? 25,
       ...(input.shiftIds ? { shiftIds: input.shiftIds.map(value => guard.uuid(value, { name: "shift id" })) } : {}) });
   });
-  register(CHANNELS.preview, value => service.preview(guard.uuid(value, { name: "shift id" })));
+  register(CHANNELS.preview, value => service.preview(guard.uuid(value, { name: "shift id" }), {differencesOnly:true}));
   register(CHANNELS.saveReviews, async value => {
     const input = guard.plainObject(value, { name: "closing decisions" });
     if (Object.keys(input).some(key => key !== "decisions" && key !== "reason")) throw new guard.BadArg("Unexpected decision field.");

@@ -3,6 +3,7 @@ const {createHash}=require("node:crypto");
 const {refreshTable}=require("../jobs/bootstrap.cjs");
 const {verifyTables}=require("./verifier.cjs");
 const {assertLegacyApply}=require("./grouped-settings-handoff.cjs");
+const {tagBootstrapDiagnostic}=require("../diagnostics.cjs");
 
 function hold(table,code,message) {
   throw Object.assign(new Error(message),{table:table.sqlServerTable,code});
@@ -39,6 +40,22 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity) {
     lifecycle.assertReconciliationIdentity(identity,branchId,historyDays);
     if(lifecycle.syncCoordinator.paused || lifecycle.jobManager?.paused)
       hold(table,"ESYNC_PAUSED","Recovery paused. Saved work is retained.");
+  };
+  // An ordinary push already ran. Avoid fetching a single snapshot page if
+  // this table still has journal owners. This advisory read never authorizes
+  // an apply or a checkpoint. The locked guards below remain mandatory.
+  const inspectUploads=async()=>{
+    const {recordset}=await connectionManager.pool.request().input("entity",name).input("branch",branchId)
+      .query(`SELECT TOP (101) CASE WHEN aggregate_id IS NULL THEN 'unassigned'
+          WHEN last_error IS NOT NULL THEN 'failed' ELSE 'queued' END AS kind
+        FROM dbo.sync_change_journal
+        WHERE branch_id IN (@branch,N'global') AND entity_type=@entity AND acknowledged_at IS NULL
+        ORDER BY change_id;`);
+    check();
+    if(!recordset.length)return null;
+    const review=recordset.some(row=>row.kind==="unassigned");
+    const failed=recordset.some(row=>row.kind==="failed");
+    return {count:Math.min(100,recordset.length),more:recordset.length>100,review,failed};
   };
   const version=await connectionManager.pool.request().query("SELECT CHANGE_TRACKING_CURRENT_VERSION() current_version;");
   const baseline=Number(version.recordset?.[0]?.current_version);
@@ -79,15 +96,15 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity) {
       hold(table,"ELOCAL_UPLOAD_PENDING","Recovery is waiting for pending local changes to be confirmed.");
     check();
   };
-  const publish = (state,missing) => {
+  const publish = (state,missing,details={}) => {
     const coordinator=lifecycle.syncCoordinator;
     if (!coordinator.status || !coordinator.snapshot) return;
-    coordinator.status.mirrorRecovery={branchId,table:name,state,missing};
+    coordinator.status.mirrorRecovery={branchId,table:name,state,missing,...details};
+    coordinator.reportMirrorRecovery?.(coordinator.status.mirrorRecovery);
     coordinator.publish?.(coordinator.snapshot());
   };
   let missing=0;
   check();
-  publish("recovering",0);
   const seen=new Set(cursor?[cursor]:[]);
   const progress={
     cursor, beforeDownload:check, beforeApply:guard, selectMissing:missingRows,
@@ -106,16 +123,21 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity) {
       publish("recovering",missing);
     }
   };
+  let preflight;
   try {
+  preflight=await inspectUploads();
+  if(preflight)hold(table,"ELOCAL_UPLOAD_PENDING","Recovery is waiting for pending local changes to be confirmed.");
+  publish("recovering",0);
   const refreshed=await refreshTable({registry,reader,cloud,connectionManager,branchId,historyDays,
     tableName:table.cloudTable,diagnosticOrigin:"gap_recovery",onActivity,progress});
   check();
   const report=await verifyTables({connectionManager,registry,cloud,branchId,historyDays,
     tableNames:[table.cloudTable],assertSource:check,maxPages:10000,maxRows:5000000});
-  if (!report.verified || report.tables.length!==1)
-    hold(table,"ESYNC_GAP_REVIEW","Local and central records differ after recovery. Both versions are retained for review.");
   await reader.serializableTransaction(async transaction=>{
     await guard(transaction);
+    // A write racing the comparison is pending work, not a user conflict.
+    if (!report.verified || report.tables.length!==1)
+      hold(table,"ESYNC_GAP_REVIEW","Local and central records differ after recovery. Both versions are retained for review.");
     if(table.cloudTable==="pos_store_settings")await assertLegacyApply(transaction,branchId);
     await checkpoints.advanceRecovery(branchId,name,floor,transaction);
     check();
@@ -127,7 +149,27 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity) {
     if(connectionManager.pool===identity.pool) {
       try {
         lifecycle.assertReconciliationIdentity(identity,branchId,historyDays);
-        publish(error.code==="ESYNC_GAP_REVIEW" ? "review":"waiting",missing);
+        if(error.code==="ELOCAL_UPLOAD_PENDING"){
+          const uploads=preflight ?? await inspectUploads();
+          check();
+          const title=name==="authorization_log"?"Approval history":name.replaceAll("_"," ");
+          error.message=title+" · "+(uploads?.review
+            ? "Missing operation ID. The original upload must be verified. No records were replaced."
+            : "Waiting for upload confirmation. Recovery will retry automatically. Saved changes are protected.");
+          tagBootstrapDiagnostic(error,{table:table.cloudTable,origin:"gap_recovery",phase:"local_apply"});
+          // Only a newly arrived write is eligible for one immediate retry.
+          // A deferred or failed upload must wait for the normal backoff.
+          if(!preflight && uploads && !uploads.failed && !uploads.review)
+            Object.defineProperty(error,"recheckMirror",{value:check});
+          publish("waiting",missing,{code:error.code,message:error.message,uploads});
+        }else{
+          if(error.code==="ESYNC_GAP_REVIEW"){
+            error.message=name.replaceAll("_"," ")+" · Local and central records differ after recovery. Both versions are retained for review.";
+            tagBootstrapDiagnostic(error,{table:table.cloudTable,origin:"gap_recovery",phase:"local_apply"});
+          }
+          publish(error.code==="ESYNC_GAP_REVIEW" ? "review":"waiting",missing,
+            error.code==="ESYNC_GAP_REVIEW"?{code:error.code,message:error.message}:{});
+        }
       } catch { /* Never publish a result for a replaced connection. */ }
     }
     throw error;

@@ -42,6 +42,8 @@ async function main(){try{
  await pool.request().batch(`CREATE TABLE dbo.products(${Object.entries(types).map(([name,[type]])=>'['+name+'] '+type+(name==='id'?' NOT NULL PRIMARY KEY':' NULL')).join(',')});ALTER TABLE dbo.products ENABLE CHANGE_TRACKING;
  CREATE TABLE dbo.sync_change_journal(change_id bigint IDENTITY PRIMARY KEY,entity_type nvarchar(128) NOT NULL,entity_id nvarchar(128) NOT NULL,operation nvarchar(10) NOT NULL,branch_id nvarchar(128) NOT NULL,entity_version bigint NOT NULL,aggregate_id uniqueidentifier NULL,acknowledged_at datetimeoffset(7) NULL,retry_count int NOT NULL DEFAULT(0),last_error nvarchar(1000) NULL,created_at datetimeoffset(7) NOT NULL DEFAULT SYSDATETIMEOFFSET());
  CREATE TABLE dbo.sync_checkpoints(organization_id nvarchar(128) NOT NULL,branch_id nvarchar(128) NOT NULL,entity_type nvarchar(128) NOT NULL,direction nvarchar(8) NOT NULL,committed_cursor nvarchar(512) NULL,change_tracking_version bigint NULL,acknowledged_at datetimeoffset(7) NULL,updated_at datetimeoffset(7) NOT NULL DEFAULT SYSDATETIMEOFFSET(),PRIMARY KEY(organization_id,branch_id,entity_type,direction));
+ CREATE TABLE dbo.local_operation_receipts(operation_id uniqueidentifier NOT NULL PRIMARY KEY, operation_type nvarchar(40) NOT NULL, entity_id nvarchar(128) NOT NULL,
+  note nvarchar(400) NULL, committed_at datetimeoffset(7) NOT NULL DEFAULT SYSDATETIMEOFFSET());
  CREATE TABLE dbo.sales(id uniqueidentifier PRIMARY KEY,bill_number nvarchar(128),store_id nvarchar(128),total_amount decimal(18,4));
  CREATE TABLE dbo.stock_delta_applied(movement_id uniqueidentifier PRIMARY KEY,product_id uniqueidentifier,store_id nvarchar(128),delta int,applied_at datetimeoffset(7));
  CREATE TABLE dbo.fixture_product_writes(statement_count int NOT NULL,changed_rows int NOT NULL);INSERT dbo.fixture_product_writes VALUES(0,0);
@@ -103,7 +105,10 @@ async function main(){try{
  const noUploadBefore=requests.length;const pushResult=await push.run({branchId:branch,batchSize:100});assert.equal(pushResult.pushed,0);assert.equal(requests.length,noUploadBefore);assert.deepEqual((await snapshot()).journal,[]);
  assert.equal((await reader.pendingSummary(branch)).pending,0);assert.equal((await reader.pendingSummary(branch)).failed,0);
  pass('same-value feed replay makes no extra product changes, sales, deductions, journal entries or actual upload requests');
- const beforeDenied=await snapshot();await assert.rejects(pull.run({branchId:foreign,skipMembership:true}),error=>error.code==='SYNC_BRANCH_FORBIDDEN'&&error.status===403);
+ const beforeDenied=await snapshot(), beforeRequests=requests.length;
+ await assert.rejects(pull.run({branchId:foreign,skipMembership:true}),{code:'EACTIVATION_BINDING'});
+ assert.equal(requests.length,beforeRequests);
+ await assert.rejects(client.pullBatch({branchId:foreign,cursor:9,limit:100}),error=>error.code==='SYNC_BRANCH_FORBIDDEN'&&error.status===403);
  assert.deepEqual(await snapshot(),beforeDenied);assert.equal(await cursor(),9);
  await client.request({sqlServerPull:{organizationId:'default',branchId:branch,cursor:9,limit:100},terminalToken:foreign,deviceBindingProof:'UNTRUSTED-OVERRIDE'});
  assert.equal(requests.at(-1).terminalToken,terminal);assert.equal(requests.at(-1).deviceBindingProof,'SYNTHETIC-SEALED-PROOF');

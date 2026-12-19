@@ -35,7 +35,7 @@ function fixture(prefix = 0, approved = true) {
       const connection = await new Promise(resolve => this.parent.acquire(this, (_error, value) => resolve(value)));
       try {
         trace.push({ sql, inputs: { ...this.inputs } }); await intercept(sql, this.inputs);
-        if (sql === manifest.probe.text) return { recordset: [probe()] };
+        if (sql === manifest.probe.text || sql === manifest.readProbe) return { recordset: [probe()] };
         if (sql === manifest.installer.text) { state = 3; return { recordset: [] }; }
         if (sql.startsWith("SELECT DB_ID(@configuredDatabase)")) return {recordset:[target]};
         if (sql.includes("InstanceDefaultBackupPath")) return { recordset: [{ backup_directory: "D:\\TrustedSQLBackup\\" }] };

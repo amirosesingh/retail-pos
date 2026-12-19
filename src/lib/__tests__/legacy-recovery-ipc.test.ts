@@ -47,6 +47,7 @@ describe("installed legacy recovery IPC and existing privilege wrapper", () => {
     expect(await f.call(CHANNELS.list, {})).toMatchObject({ ok: true, available: true });
     expect(f.service.list).toHaveBeenCalledExactlyOnceWith({ afterId: null, limit: 25 });
     expect(await f.call(CHANNELS.preview, shift)).toMatchObject({ ok: true, canApprove: false });
+    expect(f.service.preview).toHaveBeenCalledWith(shift, {differencesOnly:true});
     const input = { captureKey: "a".repeat(64), recoveryId: shift, reason: "Reviewed saved closing" };
     expect(await f.call(CHANNELS.approve, input)).toEqual({ ok: true, state: "PENDING" });
     expect(f.service.approve).toHaveBeenCalledExactlyOnceWith(input);

@@ -51,6 +51,7 @@ async function snapshotPage({cloud,connectionManager,table,branchId,historyDays,
 async function refreshTable({registry,cloud,connectionManager,branchId,historyDays=90,tableName,rowFilter=()=>true,reader,diagnosticOrigin="refresh",progress=null,recovery=null,onActivity=()=>{}}){
   const table=(registry.tables??[]).find(candidate=>candidate.cloudTable===tableName);
   if(!table)return{completed:0,skipped:true};
+  const assertScope=cloud.captureSyncScope?.(branchId);
   let completed=progress?.completed??0;let cursor=progress?.cursor??null;let size=100;
   let diagnosticPhase="download";
   const historyPolicyRun=table.cloudTable==='change_history'?createHistoryPolicyRun({cloud,connectionManager,branchId}):null;
@@ -59,7 +60,9 @@ async function refreshTable({registry,cloud,connectionManager,branchId,historyDa
     recovery?.assertScope?.();
     diagnosticPhase="download";
     reportActivity(onActivity,{phase:"downloading",table:table.cloudTable,processedRows:completed});
+    assertScope?.();
     const page=await snapshotPage({cloud,connectionManager,table,branchId,historyDays,cursor,size,rowFilter,recovery,historyPolicyRun});const batch=page.batch;size=page.nextLimit;
+    assertScope?.();
     if(progress?.selectMissing)size=Math.min(size,100);
     if(progress?.selectMissing && (!Array.isArray(batch.rows)||batch.cursor!=null&&!batch.rows.length))
       throw Object.assign(new Error("The recovery snapshot page was incomplete."),{code:"ESYNC_GAP_INCOMPLETE",table:table.cloudTable});
@@ -79,6 +82,7 @@ async function refreshTable({registry,cloud,connectionManager,branchId,historyDa
       const nextCompleted=completed+result.applied+graphCount;
       await progress?.save?.(transaction,{cursor:nextCursor,completed:nextCompleted});
       recovery?.assertScope?.();
+      assertScope?.();
       await transaction.commit();completed=nextCompleted;cursor=nextCursor;
       recovery?.committed(transaction);
       reportActivity(onActivity,{phase:"applying",table:table.cloudTable,processedRows:completed});
@@ -89,6 +93,7 @@ async function refreshTable({registry,cloud,connectionManager,branchId,historyDa
   return{completed};
 }
 async function runBootstrap({registry,cloud,connectionManager,checkpoints,branchId,historyDays=90,context,reader,onActivity=()=>{}}){
+  const assertScope=cloud.captureSyncScope?.(branchId);
   let completed=Number(context.job.completed_rows??0);
   const startIndex=Math.max(0,Number(context.job.dependency_index??0));
   const tables=[...registry.tables].sort((a,b)=>a.dependencyOrder-b.dependencyOrder||a.cloudTable.localeCompare(b.cloudTable));
@@ -98,15 +103,18 @@ async function runBootstrap({registry,cloud,connectionManager,checkpoints,branch
     if(table.cloudTable==='change_history')historyPolicyRun??=createHistoryPolicyRun({cloud,connectionManager,branchId});
     let diagnosticPhase="local_apply";
     try{
+    assertScope?.();
     await context.checkpoint({status:"running",phase:"bootstrap",current_table:table.sqlServerTable,dependency_index:index,last_committed_cursor:cursor,estimated_total_rows:context.job.estimated_total_rows??null});
     const baselineResult=checkpoints ? await connectionManager.pool.request().query("SELECT CHANGE_TRACKING_CURRENT_VERSION() current_version;") : null;
     const baseline=Number(baselineResult?.recordset?.[0]?.current_version??0);
     let size=100;
     do{
       await context.waitWhilePaused();
+      assertScope?.();
       diagnosticPhase="download";
       reportActivity(onActivity,{phase:"downloading",table:table.cloudTable,processedRows:completed});
       const page=await snapshotPage({cloud,connectionManager,table,branchId,historyDays,cursor,size,historyPolicyRun});const batch=page.batch;size=page.nextLimit;
+      assertScope?.();
       diagnosticPhase="local_apply";
       reportActivity(onActivity,{phase:"applying",table:table.cloudTable,processedRows:completed});
       const rows=batch.rows??[];
@@ -121,6 +129,7 @@ async function runBootstrap({registry,cloud,connectionManager,checkpoints,branch
         // Settings must keep the handoff lock through the final CT baseline.
         if (checkpoints && table.cloudTable === "pos_store_settings" && !cursor)
           await checkpoints.save(branchId, table.sqlServerTable, "push", { change_tracking_version: baseline }, transaction);
+        assertScope?.();
         await transaction.commit();
         reportActivity(onActivity,{phase:"applying",table:table.cloudTable,processedRows:completed});
       }catch(error){await Promise.resolve(transaction.rollback()).catch(()=>undefined);throw error;}
@@ -128,7 +137,9 @@ async function runBootstrap({registry,cloud,connectionManager,checkpoints,branch
     }while(cursor);
     // An audit download proves membership only, never that retained local
     // history changes were uploaded. Preserve that table's existing push proof.
+    assertScope?.();
     if(checkpoints&&table.cloudTable!=='change_history'&&table.cloudTable!=="pos_store_settings")await checkpoints.save(branchId,table.sqlServerTable,"push",{change_tracking_version:baseline});
+    assertScope?.();
     await context.checkpoint({dependency_index:index+1,last_committed_cursor:null});
     }catch(error){throw tagBootstrapDiagnostic(error,{table:table.cloudTable,phase:diagnosticPhase,origin:"job"});}
   }

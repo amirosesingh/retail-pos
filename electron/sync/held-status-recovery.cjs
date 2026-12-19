@@ -405,6 +405,7 @@ class HeldStatusRecovery {
     sourceKey,
     expectedDatabaseGuid,
     expectedDatabaseName,
+    requireExactHold = false,
   }) {
     if (
       typeof assertCurrent !== "function" ||
@@ -518,7 +519,7 @@ class HeldStatusRecovery {
       // metadata reads; a swapped trigger cannot become a newly trusted witness.
       const manifest = this.loadPackage();
       bound();
-      const proof = (await request().query(manifest.probe.text)).recordset;
+      const proof = (await request().query(manifest.readProbe ?? manifest.probe.text)).recordset;
       bound();
       if (
         proof?.length !== 1 ||
@@ -605,7 +606,7 @@ class HeldStatusRecovery {
           );
         }
         let oversized = false;
-        const remote = normalizeResponse(response, {
+        const candidates = normalizeResponse(response, {
           branchId,
           terminalId,
           tickets,
@@ -614,10 +615,18 @@ class HeldStatusRecovery {
           },
         });
         bound();
+        // Routine web reconciliation needs the exact completed ticket,
+        // not merely a sale with the same branch, shift and bill number.
+        const remote = requireExactHold ? candidates.filter(row=>row.proofFrom==="held") : candidates;
+        // The endpoint only returns final tickets. An active ticket which is
+        // absent from this response is neither a conflict nor a completion.
+        const unresolved = (requireExactHold && !oversized ? candidates.length : rows.length) - remote.length;
+        if (!remote.length && !unresolved)
+          return { updated: 0, reviewRequired: 0, deferred: false, code: null };
         if (!remote.length)
           return {
             updated: 0,
-            reviewRequired: rows.length,
+            reviewRequired: unresolved,
             deferred: true,
             code: oversized ? "EHELD_STATUS_OVERSIZED" : "EHELD_STATUS_REVIEW",
           };
@@ -625,7 +634,7 @@ class HeldStatusRecovery {
         const transaction = new sql.Transaction(parent);
         await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
         let updated = 0,
-          reviewRequired = rows.length - remote.length,
+          reviewRequired = unresolved,
           code = oversized ? "EHELD_STATUS_OVERSIZED" : null;
         const blocked = (value) => {
           reviewRequired++;

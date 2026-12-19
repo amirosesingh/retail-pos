@@ -244,7 +244,7 @@ class LegacyShiftRecoveryService {
       card:text(row.counted_card),digital:text(row.counted_digital),by:text(row.counted_by_name),reason:text(row.reason),
     })).sort((a,b)=>Date.parse(b.at??"")-Date.parse(a.at??"")).slice(0,50);
   }
-  async preview(shiftId) {
+  async preview(shiftId, {differencesOnly=false}={}) {
     this.invalidateCapability();
     shiftId = id(shiftId); const capture = this.capture(true);
     // Check local identity and database before contacting the cloud, release
@@ -271,13 +271,17 @@ class LegacyShiftRecoveryService {
       const comparison = { shiftId, financialVerification: "UNVERIFIED_HISTORICAL",
         history:{local:this.previousCounts(localTables),cloud:this.previousCounts(exact.tables)},
         local: this.summary(local[0]), cloud: this.summary(remote[0]) };
+      // The conflict table checks a bounded page before displaying it.
+      // Matching shifts need neither a decision nor a new evidence capture.
       if (mode === "read-only") {
         const { kind } = classifyRetainedShiftGraph({ registry: this.registry, branchId: scope.branchId,
           shiftId, localTables, cloudTables: exact.tables });
         return Object.freeze({ ...comparison, readOnly: true, captureKey: null, classification: kind,
           canApprove: false, canAcceptCloud: false });
       }
-      const evidence = await this.evidenceStore.capture(tx, { scope, shiftId, jobId: randomUUID(), localGraphText, cloudGraphText });
+      const evidence = await this.evidenceStore.capture(tx, { scope, shiftId, jobId: randomUUID(), localGraphText, cloudGraphText, skipExact: differencesOnly });
+      if (differencesOnly && evidence.classification === "exact") return Object.freeze({ ...comparison, readOnly: true,
+        captureKey: null, classification: "exact", canApprove: false, canAcceptCloud: false });
       const canAcceptCloud = this.adopter ? await this.adoptionAvailable(tx) && evidence.classification !== "legacy-local-closing-needs-review" && await this.convergence(tx, scope, { available: true, shiftId }) === 0 : false;
       return Object.freeze({ ...comparison, captureKey: evidence.captureKey, classification: evidence.classification,
         canApprove: evidence.classification === "legacy-local-closing-needs-review", canAcceptCloud });

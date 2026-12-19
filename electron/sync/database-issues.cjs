@@ -2,7 +2,7 @@
 
 // One unavailable reader must not erase the other diagnostics. Keep the view
 // read-only: listing a conflict is not an acknowledgement of the operation.
-async function databaseIssues({ diagnostics, jobs, reader, manager, branchId, current }) {
+async function databaseIssues({ diagnostics, jobs, reader, manager, branchId, current, mirror }) {
   const unavailable = [];
   async function read(name, fn) {
     try { return await fn(); }
@@ -28,7 +28,24 @@ async function databaseIssues({ diagnostics, jobs, reader, manager, branchId, cu
     return result.recordset;
   }) : [];
   if (changed()) return stale;
+  // Report queue references only. No audit contents, signed evidence or
+  // record payloads are exposed through the synchronization status channel.
+  const hold=mirror?.();
+  let waiting;
+  if(branchId && hold?.branchId===branchId && hold.code==="ELOCAL_UPLOAD_PENDING" && hold.table){
+    const entries=await read("saved changes",async()=>{
+      const result=await pool.request().input("branch",branchId).input("entity",hold.table).query(`
+        SELECT TOP (100) CONVERT(varchar(20),change_id) AS reference,created_at,
+          CASE WHEN aggregate_id IS NULL THEN 'unassigned'
+               WHEN last_error IS NOT NULL THEN 'failed' ELSE 'queued' END AS kind
+        FROM dbo.sync_change_journal WHERE branch_id IN (@branch,N'global')
+          AND entity_type=@entity AND acknowledged_at IS NULL ORDER BY change_id;`);
+      return result.recordset;
+    });
+    if(changed())return stale;
+    if(mirror()===hold)waiting={branchId,table:hold.table,entries};
+  }
   return {databaseErrors, failures:failures.filter(row=>!row.branch_id || row.branch_id===branchId || row.branch_id==="global"),
-    businessBatches, conflictRows, conflicts:Number(conflictRows[0]?.total??0), unavailable};
+    businessBatches, conflictRows, conflicts:Number(conflictRows[0]?.total??0), unavailable,...(waiting?{waiting}:{})};
 }
 module.exports = { databaseIssues };

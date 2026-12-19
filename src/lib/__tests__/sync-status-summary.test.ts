@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { browserSyncSummary, isNativeDatabaseSnapshot, nativeSyncSummary, type NativeSyncSnapshot } from "../sync-status-summary";
+import { browserSyncSummary, heldTicketIssue, isNativeDatabaseSnapshot, nativeSyncSummary, type NativeSyncSnapshot } from "../sync-status-summary";
 import { readBrowserOutboxStatus } from "../browser-sync-outbox";
 const boundary = vi.hoisted(() => ({ cloud: vi.fn(), write: vi.fn() }));
 vi.mock("@/integrations/supabase/external-client", () => ({ supabaseExternal: { from: boundary.cloud, channel: boundary.cloud } }));
@@ -11,6 +11,14 @@ import { checkDatabase, checkSync } from "../system-health";
 
 beforeEach(() => { vi.clearAllMocks(); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it("surfaces a held-ticket mismatch without reporting an ordinary open ticket as a failure",()=>{
+  const state={enabled:true,connected:true,tradingReady:true};
+  const summary=(deferred:boolean)=>nativeSyncSummary({pending:0,heldStatusRecovery:{
+    deferred,reviewRequired:deferred?1:0,code:deferred?"EHELD_STATUS_PARENT_REVIEW":null}},state);
+  expect(summary(true).label).toBe("Held bills pending");
+  expect(summary(false).label).not.toBe("Held bills pending");
+});
 
 const native = (patch: NativeSyncSnapshot = {}): NativeSyncSnapshot => ({
   pending: 0, failed: 0, conflicts: 0, running: false, paused: false,
@@ -314,6 +322,7 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
     },
     useRef(initial: unknown) { const index = cursor++; return values[index] ??= { current: initial }; },
     useCallback(callback: unknown) { cursor++; return callback; },
+    useMemo(factory:()=>unknown) { return factory(); },
     useEffect(effect: () => void) { const index = cursor++; if (!(index in values)) { values[index] = true; effects.push(effect); } },
   };
   let databaseCallback: ((next: unknown) => void) | undefined;
@@ -334,7 +343,7 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
       if (name === "react") return react;
       if (name === "react/jsx-runtime") return { jsx: (type: unknown, props: Element["props"]) => ({ type, props }), jsxs: (type: unknown, props: Element["props"]) => ({ type, props }) };
       if (name === "@/lib/sync-subject") return { subject: String };
-      if (name === "@/lib/sync-status-summary") return { nativeSyncSummary, isNativeDatabaseSnapshot };
+      if (name === "@/lib/sync-status-summary") return { nativeSyncSummary, heldTicketIssue, isNativeDatabaseSnapshot };
       if (name === "@/lib/branch-id") return { sameBranchId: (left: unknown, right: unknown) => left === right };
       if (name === "@/lib/time-zone") return { formatDateTime: String };
       if (name === "@/core/activation/terminal-tokens") return { mirrorTerminalConfigToDesktop: async () => undefined };
