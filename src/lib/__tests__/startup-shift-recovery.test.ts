@@ -17,7 +17,7 @@ const local = { status: "OPEN", openedAt, closedAt: null, updatedAt: openedAt, r
 const cloud = { ...local, status: "CLOSED", closedAt, updatedAt: closedAt, rowVersion: "4", countedCash: "123.45" };
 const comparison = { shiftId, classification: "unverified-difference-needs-review", local, cloud };
 const savedShifts = { available: true, items: [{ shiftId, status: local.status, openedAt, closedAt: null }], nextAfterId: null };
-const openShiftLabel = `${openedAt}OPEN · ${shiftId.slice(0, 8)}`;
+const openShiftLabel = "Compare";
 type Element = { type: string | ((props: Record<string, unknown>) => Element); props: Record<string, unknown> };
 type Owner = { index: number; effects: number; slots: unknown[]; deps: Array<unknown[] | undefined>; cleanups: Array<unknown> };
 
@@ -239,7 +239,7 @@ describe("held startup review with actual native POS identity admission", () => 
     const html = await f.render();
     expect(html).toContain("Local SQL Server"); expect(html).toContain("Cloud");
     expect(html).toContain(openedAt); expect(html).toContain(closedAt);
-    expect(html).toContain("<dt>Record version</dt><dd>1</dd>"); expect(html).toContain("<dt>Record version</dt><dd>4</dd>");
+    expect(html).toMatch(/Record version[\s\S]*?<td[^>]*>1<\/td>\s*<td[^>]*>4<\/td>/);
     expect(html).not.toContain("Save reviewed recovery"); expect(html).not.toContain("Use reviewed cloud closing locally");
     expect(f.preview).toHaveBeenCalledExactlyOnceWith(shiftId);
     expect(f.approve).not.toHaveBeenCalled(); expect(f.acceptCloud).not.toHaveBeenCalled(); expect(f.navigate).not.toHaveBeenCalled();
@@ -259,6 +259,10 @@ describe("held startup review with actual native POS identity admission", () => 
     f.preview.mockResolvedValue({ ...comparison, captureKey: "a".repeat(64), canApprove: false, canAcceptCloud: true });
     await f.login(); await f.render(); await f.click("Review saved closings"); await f.render(); await f.click(openShiftLabel);
     const html = await f.render();
-    expect(html).toContain("Use reviewed cloud closing locally"); expect(html).not.toContain("Read-only comparison");
+    expect(html).toContain("This PC");
+    expect(html).toContain("Save choices");
+    expect(f.canClick("Save choices")).toBe(false);
+    expect(html).not.toContain("Read-only comparison");
+    expect(f.approve).not.toHaveBeenCalled(); expect(f.acceptCloud).not.toHaveBeenCalled();
   });
 });

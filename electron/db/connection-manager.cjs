@@ -58,6 +58,27 @@ class ConnectionManager {
     if (previous && previous !== pool) await previous.close().catch(() => undefined);
     return pool;
   }
+  // Validate a private candidate. No application reader or writer can reach
+  // its pool until the full schema and write probe both succeed.
+  async validateStartup(profile, validate, current) {
+    const candidate = new ConnectionManager({driver:this.driver});
+    try {
+      const pool = await candidate.open(profile);
+      const result = await validate({temporary: async (target, database, work) => {
+        if (profile !== target || database !== profile.database) throw new Error("Unexpected validation target.");
+        return work(pool);
+      }}, profile);
+      if (!current() || this.pool) return {ok:false, ready:false, status:"changed", code:"ECURRENT_LOCAL_CONTEXT"};
+      if (result.ok && result.ready && candidate.isConnected()) {
+        this.pool = pool;
+        this.profile = candidate.profile;
+        candidate.pool = null;
+      }
+      return result;
+    } finally {
+      await candidate.close().catch(() => undefined);
+    }
+  }
   isConnected() {
     const pool = this.pool;
     if (!pool || pool.__posConnectionFaulted) return false;

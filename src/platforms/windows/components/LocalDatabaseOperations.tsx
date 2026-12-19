@@ -1,3 +1,6 @@
+import { ArrowDownToLine, ArrowUpFromLine, RefreshCw, ShieldCheck, AlertCircle, History, ChevronUp } from "lucide-react";
+import { DailySyncProgress, type DailyReport } from "./DailySyncProgress";
+import { subject } from "@/lib/sync-subject";
 import { Table } from "@/components/ui/table";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -40,12 +43,14 @@ const uploadLabels: Record<StoreSettingsEditUpload["status"], string> = {
   PAUSED: "Paused",
   UNAVAILABLE: "Pilot connection unavailable",
 };
-type SyncState = { phase?: string; running?: boolean; paused?: boolean; pending?: number; failed?: number; conflicts?: number; membershipDeferred?: boolean; membershipMirrored?: number; lastPushAt?: string | null; lastPullAt?: string | null; lastComparedAt?: string | null; lastVerifiedAt?: string | null; tables?: TableStatus[]; pushed?: number; merged?: number; currentTable?: string | null; lastError?: string | null; queuedTables?: { table: string; pending: number; failed: number; error?: string | null }[]; recentTables?: { table: string; direction: "push" | "pull"; rows: number; at: string }[]; groupedSettingsPilot?: GroupedSettingsPilot | null; storeSettingsEditUpload?: StoreSettingsEditUpload | null };
+type SyncState = { management?: boolean; legacyRecovery?: { held?:boolean }; mirrorRecovery?: {
+  branchId:string; table:string; missing:number; state:"recovering"|"restored"|"review"|"waiting";
+} | null; activeWork?:{direction:"push"|"pull";tables:string[];count:number;branchId:string}|null; historyRecovery?: {branchId?: string; pending?: boolean; nextRetryAt?:string|null; completedRows?:number}; pendingUnavailable?: boolean; downloadPending?:boolean; uploadPending?:boolean; phase?: string; running?: boolean; paused?: boolean; pending?: number; failed?: number; conflicts?: number; membershipDeferred?: boolean; membershipMirrored?: number; lastPushAt?: string | null; lastPullAt?: string | null; lastComparedAt?: string | null; lastVerifiedAt?: string | null; tables?: TableStatus[]; pushed?: number; merged?: number; currentTable?: string | null; lastError?: string | null; queuedTables?: { table: string; pending: number; failed: number; error?: string | null }[]; recentTables?: { table: string; direction: "push" | "pull"; rows: number; at: string }[]; groupedSettingsPilot?: GroupedSettingsPilot | null; storeSettingsEditUpload?: StoreSettingsEditUpload | null };
 type FailureRow = { job_id?: string; job_type?: string; status?: string; phase?: string; current_table?: string | null; error_code?: string | null; error_message?: string | null; updated_at?: string | null };
-type ConflictRow = { conflict_id?: string; entity_type?: string; entity_id?: string; reason?: string; created_at?: string | null };
+type ConflictRow = { local_version?: string | number | null; remote_version?: string | number | null; conflict_id?: string; entity_type?: string; entity_id?: string; reason?: string; created_at?: string | null };
 type DatabaseErrorRow = { id?: string; occurred_at?: string; event?: string; category?: string; stage?: string | null; state?: string | null; code?: string | null; message?: string | null; occurrences?: number };
 type BusinessBatchRow = { aggregate_id?: string; entity_type?: string; attempts?: number; error?: string; created_at?: string | null; last_attempt_at?: string | null; rows?: number };
-type Failures = { databaseErrors?: DatabaseErrorRow[]; failures?: FailureRow[]; businessBatches?: BusinessBatchRow[]; conflictRows?: ConflictRow[]; conflicts?: number };
+type Failures = { unavailable?: string[]; databaseErrors?: DatabaseErrorRow[]; failures?: FailureRow[]; businessBatches?: BusinessBatchRow[]; conflictRows?: ConflictRow[]; conflicts?: number };
 type Result = Record<string, unknown>;
 type DatabaseApi = {
   getState(): Promise<DatabaseState>; health(): Promise<Result>; schemaStatus(): Promise<Result>;
@@ -55,6 +60,7 @@ type DatabaseApi = {
 };
 type JobsApi = { getActive(): Promise<DatabaseJob | null>; subscribe(cb: (job: DatabaseJob | null) => void): () => void };
 type SyncApi = {
+  getDailyProgress?(before:string|null): Promise<DailyReport>;
   getStatus(): Promise<SyncState>; getFailures(): Promise<Failures>; runNow(options: Result): Promise<Result>;
   getRecoveryEvidence?(input: { batchId: string; kind: RecoveryEvidenceKind }): Promise<SavedRecoveryEvidence | { ok: false; error: string }>;
   pause(): Promise<Result>; resume(): Promise<Result>; reconcile(options: Result): Promise<Result>;
@@ -102,10 +108,24 @@ const receiptLabels = {
 };
 const proofLabels = { saved: "Saved on this till", missing: "Missing on this till", partial: "Missing for some rows" };
 type VerificationCase = { batchId: string; kind: RecoveryEvidenceKind };
-type EvidenceCheck = { scope: string; entry: VerificationCase; state: "checking" }
-  | { scope: string; entry: VerificationCase; state: "unavailable" }
-  | { scope: string; entry: VerificationCase; state: "checked"; data: SavedRecoveryEvidence };
-
+type EvidenceRow = VerificationCase & { savedAt?:string|null; reviewReason?:keyof typeof financialReview|null };
+type EvidenceCheck = { scope:string; entry:EvidenceRow } & (
+  {state:"checking"|"unavailable"} | {state:"checked";data:SavedRecoveryEvidence}
+);
+const evidenceKey = (row:VerificationCase) => row.kind + "/" + row.batchId;
+function evidenceAdvice(data: SavedRecoveryEvidence) {
+  if (data.kind==="stock" && data.receipt==="stock")
+    return { title:"Matching stock receipt found", detail:"The saved receipt matches this movement and no rows are queued. Do not enter the movement again.", confirmed:true };
+  if (data.kind==="sale")
+    return { title:"Sale needs a receipt check", detail:"Compare the original bill, items and payments in Bills & History. A financial history receipt alone cannot confirm the complete sale." };
+  if (data.kind==="shift")
+    return { title:"Review the shift opening", detail:"Check the original opening and its linked sales. Keep the shift pending until the opening and sales agree." };
+  if (data.originalProof!=="saved")
+    return { title:"Original proof incomplete", detail:"Leave pending. Ask an administrator to check the stock document on the original till. Do not post it again." };
+  if (data.queuedRows>0)
+    return { title:"Waiting for a receipt", detail:"Keep this till online. If the automatic retry stalls, use Sync now and check again." };
+  return { title:"Acceptance unconfirmed", detail:"The queue is empty but the matching receipt is missing. Keep the movement for administrator review. Do not post it again." };
+}
 function verificationCase(row: BusinessBatchRow): VerificationCase | null {
   if (!row.aggregate_id || !uuid.test(row.aggregate_id)) return null;
   const batchId = row.aggregate_id.toLowerCase();
@@ -139,7 +159,7 @@ function DatabaseErrorDetail({ failure }: { failure: DatabaseErrorRow }) {
   </div>;
 }
 
-export function LocalDatabaseOperations({ branchId, reviewOperator }: { branchId?: string; reviewOperator?: string } = {}) {
+export function LocalDatabaseOperations({ branchId, reviewOperator, connectionErrors }: { branchId?: string; reviewOperator?: string; connectionErrors?: string[] } = {}) {
   const [state, setState] = useState<DatabaseState>({});
   const [health, setHealth] = useState<Result>({});
   const [schema, setSchema] = useState<Result>({});
@@ -147,6 +167,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator }: { branchId
   const [sync, setSync] = useState<SyncState & { lastProgressAt?: string; startedAt?: string }>({});
   const [syncReadFailed, setSyncReadFailed] = useState(false);
   const [databaseReadFailed, setDatabaseReadFailed] = useState(false);
+  const [dailyRevision,setDailyRevision]=useState(0);
   const syncReadSequence = useRef(0);
   const databaseReadSequence = useRef(0);
   const failureReadSequence = useRef(0);
@@ -170,22 +191,31 @@ export function LocalDatabaseOperations({ branchId, reviewOperator }: { branchId
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failureDetailsOpen, setFailureDetailsOpen] = useState(false);
-  const [comparisonOpen, setComparisonOpen] = useState(false);
-  const [evidenceCheck, setEvidenceCheck] = useState<EvidenceCheck | null>(null);
+  useEffect(() => { if (connectionErrors?.length) setFailureDetailsOpen(true); }, [connectionErrors]);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const [deep, setDeep] = useState(false);
+  const [dailyFailure, setDailyFailure] = useState<string | null>(null);
+  const [failureReadFailed, setFailureReadFailed] = useState(false);
+  const [checks,setChecks]=useState<Record<string,EvidenceCheck>>({});
+  const reviewInFlight=useRef(0);
   const scope = JSON.stringify([branchId, reviewOperator, state.profile?.id, state.profile?.host,
     state.profile?.instanceName, state.profile?.port, state.profile?.database, state.connected]);
-  const currentCheck = evidenceCheck?.scope === scope ? evidenceCheck : null;
-  useEffect(() => { reviewReadSequence.current++; setEvidenceCheck(null); }, [scope]);
-
+  const clearEvidence=useCallback(()=>{
+    reviewReadSequence.current++;
+    reviewInFlight.current=0;
+    setChecks({});
+  },[]);
+  useEffect(()=>{clearEvidence();},[scope,clearEvidence]);
   const refreshFailures = useCallback(async () => {
+    setDailyRevision(value=>value+1);
     const request = ++failureReadSequence.current;
     const read = shell().sync?.getFailures;
     if (!read) return;
     try {
       const current = await read();
-      if (request === failureReadSequence.current) setFailures(current ?? {});
+      if (request === failureReadSequence.current) { setFailures(current ?? {}); setFailureReadFailed(!current); }
     } catch {
-      if (request === failureReadSequence.current) setFailures({});
+      if (request === failureReadSequence.current) setFailureReadFailed(true);
     }
   }, []);
 
@@ -201,8 +231,10 @@ export function LocalDatabaseOperations({ branchId, reviewOperator }: { branchId
       if (requests[0].status === "fulfilled" && isNativeDatabaseSnapshot(requests[0].value)) applyDatabase(requests[0].value as DatabaseState);
       else setDatabaseReadFailed(true);
     }
-    if (requests[1].status === "fulfilled" && requests[1].value) setHealth(requests[1].value as Result);
-    if (requests[2].status === "fulfilled" && requests[2].value) setSchema(requests[2].value as Result);
+    if (syncRequest === syncReadSequence.current) {
+      setHealth(requests[1].status === "fulfilled" && requests[1].value ? requests[1].value as Result : { ok: false });
+      setSchema(requests[2].status === "fulfilled" && requests[2].value ? requests[2].value as Result : { ok: false });
+    }
     if (requests[3].status === "fulfilled") setJob((requests[3].value as DatabaseJob | null | undefined) ?? null);
     if (syncRequest === syncReadSequence.current) {
       if (requests[4].status === "fulfilled" && requests[4].value) applySync(requests[4].value as SyncState);
@@ -223,22 +255,29 @@ export function LocalDatabaseOperations({ branchId, reviewOperator }: { branchId
     return () => { invalidateStatusReads(); unsubscribe.forEach((stop) => stop()); };
   }, [refresh, applySync, applyDatabase, invalidateStatusReads, refreshFailures]);
 
-  const verifySavedRecord = async (entry: VerificationCase) => {
+  const verifySavedRecords = async (entries:EvidenceRow[]) => {
     const read = shell().sync?.getRecoveryEvidence;
-    if (!read || !state.connected || !branchId || !reviewOperator) return;
+    if (!read || !state.connected || !branchId || !reviewOperator || reviewInFlight.current) return;
     const request = ++reviewReadSequence.current;
-    setEvidenceCheck({ scope, entry, state: "checking" });
+    reviewInFlight.current = request;
     try {
-      const result = await read(entry);
-      if (request !== reviewReadSequence.current) return;
-      setEvidenceCheck(validEvidence(result, entry, branchId)
-        ? { scope, entry, state: "checked", data: result }
-        : { scope, entry, state: "unavailable" });
-    } catch {
-      if (request === reviewReadSequence.current) setEvidenceCheck({ scope, entry, state: "unavailable" });
+      // Main permits one bounded read at a time. Each result belongs only to
+      // the selected operation, regardless of which row is currently visible.
+      for (const entry of entries) {
+        if (request !== reviewReadSequence.current) break;
+        const key = evidenceKey(entry);
+        setChecks(old=>({...old,[key]:{scope,entry,state:"checking"}}));
+        const result = await Promise.resolve().then(()=>read({batchId:entry.batchId,kind:entry.kind})).catch(()=>({ok:false as const}));
+        if (request !== reviewReadSequence.current) break;
+        const checked:EvidenceCheck = validEvidence(result,entry,branchId)
+          ? {scope,entry,state:"checked",data:result}
+          : {scope,entry,state:"unavailable"};
+        setChecks(old=>({...old,[key]:checked}));
+      }
+    } finally {
+      if (reviewInFlight.current===request) reviewInFlight.current=0;
     }
   };
-
   const run = async (success: string, work: () => Promise<Result>) => {
     if (busy) return;
     setBusy(true); setError(null); setMessage(null);
@@ -254,34 +293,48 @@ export function LocalDatabaseOperations({ branchId, reviewOperator }: { branchId
       const download = synced.groupedSettingsPilot;
       const settingsPending = Boolean(branchId && ((upload && sameBranchId(branchId, upload.branchId) && upload.status !== "EMPTY") ||
         (download && sameBranchId(branchId, download.branchId) && !["CAUGHT_UP", "HANDED_BACK"].includes(download.status))));
-      const pending = historyPending || stockHistoryPending || settingsPending;
+      const outstanding = synced.pendingUnavailable || synced.downloadPending || synced.uploadPending ||
+        synced.failed || synced.conflicts || synced.pending || synced.lastError || synced.membershipDeferred ||
+        synced.historyRecovery?.pending || result.allUploaded === false;
+      const pending = Boolean(historyPending || stockHistoryPending || settingsPending || outstanding || differences);
       const status = historyPending ? "Protected history is still pending."
         : stockHistoryPending ? "Stock history still needs verification."
-        : settingsPending ? "Store settings synchronization is still pending." : success;
-      setMessage({ text: differences ? `${status} ${differences} difference${differences === 1 ? " remains" : "s remain"}.` : status, pending });
+        : settingsPending ? "Store settings synchronization is still pending."
+        : outstanding ? "Some changes are still waiting for confirmation." : success;
+      if (!Array.isArray(result.differences)) setMessage({ text: differences ? `${status} ${differences} difference${differences === 1 ? " remains" : "s remain"}.` : status, pending });
       await refresh();
     } catch (cause) {
       const failure = cause instanceof Error ? cause.message : String(cause);
       const reason = financialReviewReason(failure);
       setError(reason ? `${financialReview[reason].title}. ${financialReview[reason].message}` : failure);
-      if (reason) await refresh();
+      setCheckOpen(false);
+      setFailureDetailsOpen(true);
+      await refresh();
     } finally { setBusy(false); }
   };
 
   const jobFailureCount = failures.failures?.length ?? 0;
   const failureCount = jobFailureCount + (failures.databaseErrors?.length ?? 0) + (failures.businessBatches?.length ?? 0) + (failures.conflictRows?.length ?? 0);
-  const activeErrorCount = Number(sync.failed ?? 0) + (sync.lastError ? 1 : 0) + (state.connected === false ? 1 : 0);
   const hasDatabaseConnectivityError = state.connected === false || (Boolean(sync.lastError) && isDatabaseConnectivityFailure({ error_message: sync.lastError }));
   const review = financialReviewReason(sync.lastError);
   const canReviewEvidence = Boolean(branchId && reviewOperator && shell().sync?.getRecoveryEvidence);
-  const cases = canReviewEvidence ? (failures.businessBatches ?? []).flatMap(row => {
-    const entry = verificationCase(row);
-    return entry ? [{ ...entry, reviewReason: financialReviewReason(row.error), savedAt: row.created_at }] : [];
-  }) : [];
+  const cases:EvidenceRow[] = [];
+  const listedKeys = new Set<string>();
+  if (canReviewEvidence) for (const row of failures.businessBatches ?? []) {
+    const entry=verificationCase(row);
+    if (!entry || listedKeys.has(evidenceKey(entry))) continue;
+    listedKeys.add(evidenceKey(entry));
+    cases.push({...entry, reviewReason:financialReviewReason(row.error), savedAt:row.created_at});
+  }
+  const scopedChecks = Object.values(checks).filter(check=>check.scope===scope);
+  const checking = scopedChecks.some(check=>check.state==="checking");
+  const evidenceRows = [...cases,...scopedChecks.filter(check=>!listedKeys.has(evidenceKey(check.entry))).map(check=>check.entry)];
   const databaseErrors = failures.databaseErrors ?? [];
-  const conflictCount = Number(failures.conflicts ?? failures.conflictRows?.length ?? sync.conflicts ?? 0);
-  const tableDifferences = (sync.tables ?? []).filter((table) => table.status === "DIFFERENT");
-  const activeTable = sync.running ? sync.currentTable : null;
+
+  const conflictCount = Math.max(Number(failures.conflicts ?? 0),failures.conflictRows?.length ?? 0,Number(sync.conflicts ?? 0));
+  const tableDifferences = (sync.management ? [] : sync.tables ?? []).filter((table) => table.status === "DIFFERENT");
+  const work = (sync.management || branchId && sameBranchId(branchId,sync.activeWork?.branchId)) && sync.running ? sync.activeWork : null;
+  const activeTable = work?.tables.join(", ") ?? null;
   const groupedSettings = branchId && sameBranchId(sync.groupedSettingsPilot?.branchId, branchId)
     ? sync.groupedSettingsPilot : null;
   const settingsUpload = branchId && sameBranchId(sync.storeSettingsEditUpload?.branchId, branchId)
@@ -290,108 +343,251 @@ export function LocalDatabaseOperations({ branchId, reviewOperator }: { branchId
     storeSettingsEditUpload: settingsUpload }, state, syncReadFailed || databaseReadFailed);
   const queuedTables = (sync.queuedTables ?? []).filter((row) =>
     (row.pending > 0 || row.failed > 0) && row.table !== activeTable);
-  const direction = sync.phase === "pulling" ? "Download" : sync.phase === "pushing" ? "Upload" : "Processing";
+  const dailyRead = shell().sync?.getDailyProgress;
+  const history = branchId && sameBranchId(sync.historyRecovery?.branchId,branchId) ? sync.historyRecovery : null;
+  const mirror = !sync.management && branchId && sameBranchId(branchId,sync.mirrorRecovery?.branchId) ? sync.mirrorRecovery : null;
+  const showClosings = !sync.management && Boolean(sync.legacyRecovery?.held || cases.some(item => item.kind === "shift") ||
+    review && financialReview[review].kind === "shift" || tableDifferences.some(row=>row.table==="shifts") ||
+    failures.conflictRows?.some(row=>row.entity_type==="shifts") || /shift|closing/i.test(sync.lastError ?? ""));
+  const showHolds = !sync.management && Boolean(tableDifferences.some(row=>row.table==="held_orders") ||
+    failures.conflictRows?.some(row=>row.entity_type==="held_orders") || /held.bill|held_order|hold recovery/i.test(sync.lastError ?? ""));
+  const currentErrors = Array.from(new Set([
+    error,
+    sync.legacyRecovery?.held && !sync.lastError ? "A shift closing needs review. Compare the saved values before continuing." : null,
+    ...(connectionErrors ?? []),
+    mirror?.state === "review" ? `${subject(mirror.table)} still differs after checking both copies. Saved versions have been preserved.` : null,
+    sync.lastError && !(review && cases.some(entry => entry.reviewReason === review)) ? review
+      ? `${financialReview[review].title}. ${financialReview[review].message}` : sync.lastError : null,
+    databaseReadFailed ? "Local database status could not be read. Refresh to check again." : null,
+    syncReadFailed || sync.pendingUnavailable ? "Synchronization status could not be read. Refresh to check again." : null,
+    state.connected === false ? "Local SQL Server is disconnected. Check the connection settings on this till." : null,
+    state.connected && health.ok === false ? "The SQL Server health check failed. Check the connection settings." : null,
+    state.connected && (schema.ok === false || schema.ready === false) ? "Database preparation is incomplete. Check the schema before using this till." : null,
+    !sync.management && (sync.pending || sync.failed || sync.pendingUnavailable) && state.connected && dailyFailure ? "Could not load pending dates. Refresh to retry." : null,
+    failureReadFailed ? "Could not refresh the error history. Previously loaded entries may be out of date." : null,
+    ...(failures.unavailable ?? []).map(name => `Could not read ${name}. Refresh to retry.`),
+    job?.error_message ?? job?.errorMessage,
+    sync.membershipDeferred ? "Membership synchronization is waiting for the membership service." : null,
+    history?.pending && history.nextRetryAt ? `Missing history is waiting for recovery. Next retry ${when(history.nextRetryAt)}.` : null,
+    ...(sync.queuedTables ?? []).filter(row => row.failed && row.error && !financialReviewReason(row.error) &&
+      !failures.businessBatches?.some(batch => batch.error === row.error)).map(row => `${subject(row.table)} · ${row.error}`),
+    sync.failed && !failures.businessBatches?.length && !sync.queuedTables?.some(row => row.failed && row.error)
+      ? `${sync.failed} failed upload(s). Check the connection and use Sync now to retry.` : null,
+    conflictCount && !failures.conflictRows?.length ? `${conflictCount} unresolved conflict(s) need review.` : null,
+  ].filter((item): item is string => Boolean(item))));
+  const settingsIssue = Boolean(groupedSettings && ["REVIEW_REQUIRED","UNAVAILABLE","REFUSED","RETRY"].includes(groupedSettings.status) || settingsUpload && ["REVIEW_REQUIRED","AWAITING_OPERATOR","UNAVAILABLE","RETRY"].includes(settingsUpload.status));
+  const hasIssues = Boolean(sync.legacyRecovery?.held || settingsIssue || currentErrors.length || sync.failed || conflictCount || failures.businessBatches?.length ||
+    failures.conflictRows?.length || tableDifferences.length);
+  const direction = work?.direction === "pull" ? "Download" : "Upload";
+  const dailyAvailable = Boolean(!sync.management && branchId && reviewOperator && state.connected && dailyRead);
+  const pendingTotal = sync.pendingUnavailable || syncSummary.pending===null ? null : syncSummary.pending+Number(sync.failed??0);
   if (state.localRecoveryPending) return <Card><CardHeader><CardTitle className="text-base">Previous local work needs recovery</CardTitle></CardHeader><CardContent><p role="status" className="text-sm text-muted-foreground">This terminal is using the saved online database. Previous local records and setup are preserved for recovery. Local SQL is held apart from the current registration; those records have not been marked synchronized.</p></CardContent></Card>;
-  if (state.state === "disabled" || state.enabled === false) return null;
+  if (state.state === "disabled" || state.enabled === false) return connectionErrors?.length ?
+    <Dialog open={failureDetailsOpen} onOpenChange={setFailureDetailsOpen}>
+      <Button size="sm" variant="outline" onClick={()=>setFailureDetailsOpen(true)}>Database errors</Button>
+      <DialogContent><DialogHeader><DialogTitle>Database errors</DialogTitle>
+        <DialogDescription>Central connection check</DialogDescription></DialogHeader>
+        {connectionErrors.map(text=><p className="text-sm" key={text}>{text}</p>)}
+      </DialogContent>
+    </Dialog> : null;
   return (
     <div className="space-y-3">
       <DatabaseHealthCard state={state} health={health} schema={schema}>
         <section className="space-y-3 border-t border-border pt-4" aria-label="Database jobs and synchronization">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-            <h3 className="font-semibold text-foreground">Saving to central database</h3>
-            <span role="status" className={syncSummary.state === "degraded" ? "text-destructive" : "text-muted-foreground"}>{syncSummary.label}</span>
-            <span className="text-muted-foreground">{syncSummary.pending === null ? "Pending count not confirmed" : `${syncSummary.pending.toLocaleString()} journal changes pending`}</span>
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <h3 className="flex items-center gap-2 font-semibold"><RefreshCw className={work?"size-4 animate-spin text-primary motion-reduce:animate-none":"size-4 text-primary"}/>Synchronization</h3>
+              <span role="status" className={syncSummary.state === "degraded" ? "text-xs font-medium text-amber-700 dark:text-amber-300" : "text-xs text-muted-foreground"}>{hasIssues && syncSummary.state !== "degraded" ? "Needs attention" : sync.running && !work ? "Checking for changes" : syncSummary.label}</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy || !state.connected || sync.running || !!sync.paused} onClick={() => run("Synchronization completed.", async () => { await mirrorTerminalConfigToDesktop(); return shell().sync!.runNow({ batchSize: 500 }); })}>Sync now</Button>
+            {!sync.paused ? <Button size="sm" variant="outline" disabled={busy} onClick={() => run("Synchronization paused.", () => shell().sync!.pause())}>Pause</Button>
+            : <Button size="sm" variant="outline" disabled={busy} onClick={() => run("Synchronization resumed.", () => shell().sync!.resume())}>Resume</Button>}
+            </div>
+          </header>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button size="sm" type="button" variant="outline"
+              className={hasIssues ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300" : ""}
+              onClick={()=>{setFailureDetailsOpen(true);void refreshFailures();}}>
+              {hasIssues ? <AlertCircle/> : <History/>}Database errors
+              {hasIssues ? <span className="border-l border-current/20 pl-2 text-xs">Review</span> : null}
+            </Button>
+            {sync.management ? <span className="text-xs text-muted-foreground">All authorized locations · Download only</span> :
+              <Button type="button" size="sm" variant="ghost" onClick={()=>setCheckOpen(true)}><ShieldCheck/>Check data</Button>}
           </div>
-          <div className="overflow-x-auto rounded-md border"><Table tableId="platforms/windows/components/LocalDatabaseOperations.native#1" clientDataControls={false} className="w-full text-left text-xs"><thead className="bg-muted/40"><tr><th className="px-3 py-2">Table</th><th className="px-3 py-2">Activity</th><th className="px-3 py-2">Rows</th><th className="px-3 py-2">Updated</th></tr></thead><tbody>
+          {job && !job.error_message && !job.errorMessage && !["completed","failed","cancelled"].includes(job.status ?? "") ?
+            <DatabaseJobProgress job={job}/> : null}
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            <div className="rounded-xl bg-muted/45 p-3">
+              <div className="text-xs text-muted-foreground">Pending</div>
+              <p className="mt-1 text-xl font-semibold tabular-nums">{pendingTotal?.toLocaleString()??"—"}</p>
+            </div>
+            <div className="rounded-xl bg-primary/5 p-3">
+              <div className="text-xs text-muted-foreground">Syncing now</div>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-primary">{work ? work.count.toLocaleString() : "0"}</p>
+            </div>
+          </div>
+          {work ? <div className="flex items-start gap-2 rounded-lg border border-primary/20 p-3 text-sm [overflow-wrap:anywhere]">
+            {work.direction==="push"?<ArrowUpFromLine className="size-4 shrink-0 text-primary"/>:<ArrowDownToLine className="size-4 shrink-0 text-primary"/>}
+            <span>{work.direction==="push"?"Sending":"Receiving"} {work.tables.map(subject).join(", ")}</span>
+          </div>:null}
+          {history?.pending ? <div role="status" className="rounded-lg bg-primary/5 p-3 text-xs leading-relaxed">
+            <strong>Checking missing history</strong>
+            {history.nextRetryAt ? <p>Next retry {when(history.nextRetryAt)}</p> : null}
+          </div> : null}
+          {!hasIssues && (sync.downloadPending || sync.uploadPending) ? <p className="text-xs text-muted-foreground">{syncSummary.detail}</p> : null}
+          {mirror && mirror.state !== "review" ? <p role="status" className="text-xs text-muted-foreground">
+            {subject(mirror.table)} · {mirror.state === "restored" ? "Recovery verified" : mirror.state === "waiting" ? "Recovery will retry" : "Recovering missing records"}
+            {mirror.missing > 0 ? ` · ${mirror.missing} restored this pass` : ""}
+          </p> : null}
+          {!sync.management && pendingTotal !== 0 && branchId && reviewOperator && state.connected && dailyRead ? <DailySyncProgress key={scope} branchId={branchId} read={dailyRead} revision={dailyRevision} onFailure={setDailyFailure}/> : null}
+          {!sync.management && !dailyAvailable && (activeTable || queuedTables.length || syncSummary.pending===null || syncSummary.pending) ? <details className="rounded-xl border" open={!!activeTable}>
+            <summary className="cursor-pointer p-3 text-xs font-medium">{syncSummary.pending===null ? "Upload count unconfirmed" : `${syncSummary.pending.toLocaleString()} queued · ${Number(sync.failed??0).toLocaleString()} failed`}{activeTable ? " · "+direction+" in progress" : ""}</summary>
+          <div className="overflow-x-auto border-t"><Table tableId="platforms/windows/components/LocalDatabaseOperations.native#1" clientDataControls={false} className="w-full text-left text-xs"><thead className="bg-muted/40"><tr><th className="px-3 py-2">Table</th><th className="px-3 py-2">Activity</th><th className="px-3 py-2">Rows</th><th className="px-3 py-2">Updated</th></tr></thead><tbody>
             {activeTable ? <tr className="border-t"><td className="px-3 py-2 font-medium">{activeTable}</td><td className="px-3 py-2">{direction} now</td><td className="px-3 py-2">—</td><td className="px-3 py-2">{when(sync.lastProgressAt ?? sync.startedAt)}</td></tr> : null}
-            {queuedTables.slice(0, 5).map((row) => <tr key={row.table} className="border-t"><td className="px-3 py-2">{row.table}</td><td className="px-3 py-2">{row.failed ? "Needs attention" : "Queued to upload"}</td><td className="px-3 py-2">{row.pending}</td><td className="px-3 py-2">—</td></tr>)}
+            {queuedTables.map((row) => <tr key={row.table} className="border-t"><td className="px-3 py-2">{row.table}</td><td className="px-3 py-2">{row.failed ? "Needs attention" : "Queued to upload"}</td><td className="px-3 py-2">{row.pending}</td><td className="px-3 py-2">—</td></tr>)}
           </tbody></Table>
             {!activeTable && !queuedTables.length ? <p className="px-3 py-2 text-xs text-muted-foreground">{syncReadFailed || databaseReadFailed ? "Table upload status could not be confirmed." : "No journaled table uploads are listed."}</p> : null}
-            {queuedTables.length > 5 ? <p className="border-t px-3 py-2 text-xs text-muted-foreground">+{queuedTables.length - 5} more pending tables in More settings</p> : null}
+
           </div>
-          {canReviewEvidence && (cases.length || currentCheck) ? <section className="space-y-2 rounded-md border p-3 text-sm" aria-label="Needs verification">
-            <h4 className="font-semibold">Needs verification</h4>
-            {cases.map(entry => <div key={entry.batchId} className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="font-medium">{evidenceLabels[entry.kind].label}</p>
-                <p className="text-xs text-muted-foreground">{entry.reviewReason ? financialReview[entry.reviewReason].message : evidenceLabels[entry.kind].reason} {entry.savedAt ? `Saved ${when(entry.savedAt)}.` : ""}</p>
+          </details> : null}
+          <Dialog open={checkOpen} onOpenChange={setCheckOpen}>
+            <DialogContent className="max-h-[85dvh] max-w-xl gap-4 overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>Check data</DialogTitle>
+                <DialogDescription>Compare this till with the central database. Running a check does not change records.</DialogDescription>
+              </DialogHeader>
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+                {["Row counts","Record contents"].map((title,index) =>
+                  <Button key={title} type="button" size="sm" variant="ghost" disabled={busy}
+                    aria-pressed={deep === !!index} className="h-auto whitespace-normal rounded-lg py-2 aria-pressed:bg-card aria-pressed:shadow-sm"
+                    onClick={()=>setDeep(!!index)}>{title}</Button>)}
               </div>
-              <Button type="button" size="sm" variant="outline" disabled={!state.connected || currentCheck?.state === "checking"}
-                onClick={() => verifySavedRecord({ batchId: entry.batchId, kind: entry.kind })}>Verify saved record</Button>
-            </div>)}
-            {currentCheck ? <div className="space-y-2 border-t pt-2">
-              {currentCheck.state === "checking" ? <p role="status" className="text-xs">Checking saved evidence…</p> : currentCheck.state === "unavailable"
-                ? <p role="status" className="text-xs">Evidence could not be confirmed for this saved batch.</p>
-                : <>
-                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                    <dt>{evidenceLabels[currentCheck.entry.kind].label} reference</dt><dd className="break-all font-mono">{currentCheck.data.reference}</dd>
-                    <dt>Saved in local SQL Server</dt><dd>{when(currentCheck.data.savedAt)}</dd>
-                    <dt>Journal rows still queued</dt><dd>{currentCheck.data.queuedRows} of {currentCheck.data.savedRows}</dd>
-                    <dt>Original proof</dt><dd>{proofLabels[currentCheck.data.originalProof]}</dd>
-                    <dt>Central acceptance evidence</dt>
-                    <dd>{currentCheck.data.receipt ? receiptLabels[currentCheck.data.receipt] : "No matching acceptance receipt saved on this till"}</dd>
-                  </dl>
-                  <p className="text-xs text-muted-foreground">This check reads the evidence saved on this till. Use Sync now in More settings to retry with the central database.</p>
-                </>}
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" variant="outline" disabled={!state.connected || currentCheck.state === "checking"}
-                  onClick={() => verifySavedRecord(currentCheck.entry)}>Check again</Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => { reviewReadSequence.current++; setEvidenceCheck(null); }}>Close evidence</Button>
-              </div>
-            </div> : null}
-          </section> : null}
-          {sync.lastError && !(review && cases.some(entry => entry.reviewReason === review)) ? <p role="alert" className="text-xs text-destructive">{review
-            ? `${financialReview[review].title}. ${financialReview[review].message}` : sync.lastError}</p> : null}
-          {syncReadFailed ? <p role="alert" className="text-xs text-destructive">Synchronization status could not be read. Refresh to check again; no data was changed.</p> : null}
-          {databaseReadFailed ? <p role="alert" className="text-xs text-destructive">Local database status could not be read. Refresh to check again; no data was changed.</p> : null}
-          <details className="group rounded-md border border-border">
-            <summary className="cursor-pointer px-3 py-2 text-xs font-medium">More settings</summary>
-            <div className="space-y-4 border-t border-border p-3">
-          <DatabaseJobProgress job={job} />
-          {groupedSettings ? <p role="status" className="text-xs text-muted-foreground">
-            <span>Store settings download</span> · {groupedSettingsLabels[groupedSettings.status]}
-            {groupedSettings.position ? ` · Saved position ${groupedSettings.position.seq}` : ""}
-          </p> : null}
-          {settingsUpload ? <p role="status" className="text-xs text-muted-foreground">
-            <span>Store settings upload</span> · {uploadLabels[settingsUpload.status]}
-          </p> : null}
-          {sync.membershipDeferred ? <p role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">Membership directory synchronization is waiting for the membership service. Check the separate POS upload and download status for other data.</p> : null}
-          <p className="text-xs text-muted-foreground">Last upload {when(sync.lastPushAt)} · Last download {when(sync.lastPullAt)} · {activeErrorCount} current errors · {conflictCount} conflicts</p>
-          <div className="flex flex-wrap gap-2 [&>button]:h-8 [&>button]:px-3 [&>button]:text-xs">
-            {failureCount || activeErrorCount ? <Button type="button" variant={activeErrorCount ? "destructive" : "outline"} onClick={() => setFailureDetailsOpen(true)}>{activeErrorCount ? `Errors (${activeErrorCount})` : "Past errors"}</Button> : null}
-            {hasDatabaseConnectivityError ? <Button type="button" variant="outline" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_LOCAL_DATABASE_SETTINGS_EVENT))}>Open Database Settings</Button> : null}
-            <Button disabled={busy || !state.connected || sync.running} onClick={() => run("Synchronization completed.", async () => { await mirrorTerminalConfigToDesktop(); return shell().sync!.runNow({ batchSize: 500 }); })}>Sync now</Button>
-            <Button variant="outline" disabled={busy || !!sync.paused} onClick={() => run("Synchronization paused.", () => shell().sync!.pause())}>Pause</Button>
-            <Button variant="outline" disabled={busy || !sync.paused} onClick={() => run("Synchronization resumed.", () => shell().sync!.resume())}>Resume</Button>
-            <Button variant="outline" disabled={busy || !state.connected} onClick={() => run("Count comparison completed. Open Results to review.", async () => { await mirrorTerminalConfigToDesktop(); return shell().sync!.reconcile({}); })}>Compare counts</Button>
-            <Button variant="outline" disabled={busy || !state.connected} onClick={() => run("Full data verification completed. Open Results to review.", async () => { await mirrorTerminalConfigToDesktop(); return shell().sync!.reconcile({ deep: true }); })}>Verify data</Button>
-            <Button variant="outline" disabled={busy || !state.connected || !tableDifferences.length} onClick={() => run("Targeted repair completed.", async () => { await mirrorTerminalConfigToDesktop(); return shell().sync!.reconcile({ repair: true, tables: tableDifferences.map((table) => table.table) }); })}>Repair differences</Button>
-            <Button variant="ghost" disabled={busy} onClick={() => void refresh()}>Refresh</Button>
-            <LegacyShiftRecoveryReview />
-            {state.connected && state.tradingReady ? <HeldBillRecoveryReview /> : null}
-          </div>
-          <details open={comparisonOpen} onToggle={(event) => setComparisonOpen(event.currentTarget.open)} className="rounded-md border">
-            <summary className="cursor-pointer px-3 py-2 text-xs font-medium">Results · last compared {when(sync.lastComparedAt)}</summary>
-            <div className="max-h-72 overflow-auto">
-              {(sync.tables ?? []).map((table) => (
-                <div key={table.table} className="grid grid-cols-[minmax(10rem,1fr)_auto_auto_auto] gap-3 border-b px-3 py-2 text-xs last:border-b-0">
-                  <span className="font-medium">{table.table}</span>
-                  <span title="Local SQL Server rows">Local {table.local}</span>
-                  <span title="Supabase rows">Cloud {table.cloud}</span>
-                  <span className={table.status === "DIFFERENT" ? "text-destructive" : table.status === "VERIFIED" && table.verified ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>
-                    {table.status === "DIFFERENT" ? "Differences found" : table.status === "VERIFIED" && table.verified ? "Data verified" : "Counts match · data not verified"}
-                  </span>
+              <p className="text-sm text-muted-foreground">{deep ?
+                "Compare the saved values too. This can take longer on a large database." :
+                "Find tables with missing or extra rows. Equal counts can still hide different values."}</p>
+              <Button disabled={busy || !state.connected || sync.running} onClick={() => run("Check completed.", async () => {
+                await mirrorTerminalConfigToDesktop();
+                return shell().sync!.reconcile(deep ? { deep: true } : {});
+              })}>{busy ? "Checking…" : "Run check"}</Button>
+              {sync.tables?.length ? <section className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <h4 className="text-sm font-semibold">Last results</h4>
+                  <span className="text-xs text-muted-foreground">{when(sync.lastComparedAt)}</span>
                 </div>
-              ))}
-              {!sync.tables?.length ? <p className="p-3 text-xs text-muted-foreground">Use Compare counts or Verify data to check synchronized tables.</p> : null}
-            </div>
-          </details>
-          {queuedTables.length > 5 ? <p className="text-xs text-muted-foreground">Pending: {queuedTables.slice(5).map((row) => `${row.table} (${row.pending})`).join(" · ")}</p> : null}
-      <Dialog open={failureDetailsOpen} onOpenChange={setFailureDetailsOpen}>
+                <p className="text-sm">{tableDifferences.length ?
+                  `${tableDifferences.length} of ${sync.tables.length} tables need review` :
+                  sync.tables.every(row => row.verified && row.status === "VERIFIED")
+                    ? `Contents verified for ${sync.tables.length} tables` : `Counts match for ${sync.tables.length} tables`}</p>
+                <div className="max-h-60 overflow-y-auto rounded-lg border">
+                  {[...sync.tables].sort((a,b)=>Number(b.status==="DIFFERENT")-Number(a.status==="DIFFERENT")).map(table =>
+                    <div key={table.table} className="flex flex-wrap justify-between gap-2 border-b p-3 text-xs last:border-b-0 [overflow-wrap:anywhere]">
+                      <div className="min-w-0"><p className="font-medium">{subject(table.table)}</p>
+                        <span className="text-muted-foreground">Local {table.local} · Cloud {table.cloud}</span>
+                      </div>
+                      <span className={table.status === "DIFFERENT" ? "text-destructive" : table.status === "VERIFIED" && table.verified ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>
+                        {table.status === "DIFFERENT" ? "Differences found" : table.status === "VERIFIED" && table.verified ? "Data verified" : "Counts match · data not verified"}
+                      </span>
+                    </div>)}
+                </div>
+                {tableDifferences.length ? <Button type="button" variant="outline" onClick={() => {setCheckOpen(false); setFailureDetailsOpen(true);}}>Review differences</Button> : null}
+              </section> : null}
+              <div className="space-y-1 text-xs text-muted-foreground">
+                <p>Last upload {when(sync.lastPushAt)}</p><p>Last download {when(sync.lastPullAt)}</p>
+              </div>
+            </DialogContent>
+          </Dialog>
+      <Dialog open={failureDetailsOpen} onOpenChange={open=>{setFailureDetailsOpen(open);if(!open)clearEvidence();}}>
         <DialogContent className="max-h-[75vh] max-w-2xl overflow-y-auto">
-          <DialogHeader><DialogTitle>Database errors</DialogTitle><DialogDescription>Connection, validation, migration, synchronization, and conflict details recorded by this PC. Credentials are never included.</DialogDescription></DialogHeader>
-          <div className="space-y-3">
-            {hasDatabaseConnectivityError ? <Button type="button" variant="outline" onClick={() => { setFailureDetailsOpen(false); window.dispatchEvent(new CustomEvent(OPEN_LOCAL_DATABASE_SETTINGS_EVENT)); }}>Open Database Settings</Button> : null}
+          <DialogHeader>
+            <div className="flex items-center justify-between gap-2">
+              <DialogTitle>Database errors</DialogTitle>
+              <Button type="button" variant="ghost" size="icon" aria-label="Refresh errors" title="Refresh errors" disabled={checking}
+                onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/></Button>
+            </div>
+            <DialogDescription className="sr-only">Check what happened and what you can do next on this till.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 [overflow-wrap:anywhere]">
+            {tableDifferences.length ? <section className="space-y-2 rounded-xl border p-3 text-sm">
+              <h4 className="font-semibold">Local and cloud data differ</h4>
+              {tableDifferences.map(row => <p key={row.table}>{subject(row.table)} · Local {row.local} · Cloud {row.cloud}</p>)}
+              <p className="text-xs text-muted-foreground">Retry synchronization before any repair. Review protected sales, shifts and held bills separately.</p>
+              <Button size="sm" variant="outline" disabled={busy || !state.connected || !!sync.running || !!sync.paused}
+                onClick={() => run("Targeted repair completed.", async () => { await mirrorTerminalConfigToDesktop(); return shell().sync!.reconcile({ repair: true, tables: tableDifferences.map(row => row.table) }); })}>Recover missing records</Button>
+            </section> : null}
+            {settingsIssue && groupedSettings ? <p className="text-sm"><span>Store settings download</span> · {groupedSettingsLabels[groupedSettings.status]}</p> : null}
+            {settingsIssue && settingsUpload ? <p className="text-sm"><span>Store settings upload</span> · {uploadLabels[settingsUpload.status]}</p> : null}
+            {currentErrors.map(item=>{
+              const diagnostic=databaseErrors.find(row=>row.message===item);
+              return <div key={item} role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm">
+                <p className="font-medium text-destructive">{item}</p>
+                {diagnostic ? <p className="mt-1 text-xs text-muted-foreground">{[diagnostic.stage,diagnostic.code,diagnostic.occurred_at && when(diagnostic.occurred_at)].filter(Boolean).join(" · ")}</p> : null}
+                {isDatabaseConnectivityFailure({error_message:item}) && !sync.paused ? <p className="mt-1 text-xs">Reconnect and use Sync now to retry. Saved work stays on this till.</p> : null}
+              </div>;
+            })}
+          {canReviewEvidence && evidenceRows.length ? <section className="space-y-2 text-sm" aria-label="Needs verification">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-semibold">Needs verification</h4>
+              {cases.length>1 && <Button type="button" size="sm" variant="outline" disabled={!state.connected || checking}
+                onClick={()=>verifySavedRecords(cases)}>Verify all</Button>}
+            </div>
+            <p className="text-xs text-muted-foreground">Checks the records and receipts saved on this till. No stock or money moves.</p>
+            {evidenceRows.map(entry => {
+              const key=evidenceKey(entry), check=checks[key]?.scope===scope ? checks[key] : undefined;
+              const data=check?.state==="checked"?check.data:null;
+              const advice=data?evidenceAdvice(data):null;
+              const listed=listedKeys.has(key);
+              const saved=entry.savedAt ?? data?.savedAt;
+              return <article key={key} className="space-y-2 rounded-xl border p-3 [overflow-wrap:anywhere]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h5 className="font-medium">{evidenceLabels[entry.kind].label} · {entry.batchId.slice(0,8)}</h5>
+                    {saved && <p className="text-xs text-muted-foreground">{when(saved)}</p>}
+                  </div>
+                  <div className="flex items-center">
+                    <Button type="button" size="sm" className="px-2 text-xs" variant="outline" disabled={!state.connected || checking}
+                      onClick={()=>verifySavedRecords([entry])}>{check?.state==="checking"?"Checking…":check?"Check again":"Verify saved record"}</Button>
+                    {check && <Button type="button" size="icon" variant="ghost" aria-label="Hide" title="Hide this result" disabled={checking} onClick={()=>setChecks(old=>{
+                      const next={...old};delete next[key];return next;
+                    })}><ChevronUp aria-hidden="true" className="size-4"/></Button>}
+                  </div>
+                </div>
+                {!listed && <p className="text-xs text-muted-foreground">Last check · This record is no longer in the current error list.</p>}
+                {!check && <p className="text-xs text-muted-foreground">{entry.reviewReason ? financialReview[entry.reviewReason].message : evidenceLabels[entry.kind].reason}</p>}
+                {check?.state==="checking" && <p role="status" className="text-xs">Checking saved evidence…</p>}
+                {check?.state==="unavailable" && <div role="status" className="space-y-1 rounded-lg bg-muted/60 p-2 text-xs">
+                  <p className="font-medium">Evidence could not be confirmed for this saved batch.</p>
+                  <p>Check the SQL connection on the original till and try again. If it stays unavailable, give the batch reference to an administrator. Keep the original record.</p>
+                  <p className="font-mono">{entry.batchId}</p>
+                </div>}
+                {data && advice && <div className="space-y-2 text-xs">
+                  <div role="status" className={advice.confirmed?"rounded-lg bg-emerald-500/10 p-2":"rounded-lg bg-amber-500/10 p-2"}>
+                    <p className="font-semibold">{advice.title}</p><p className="mt-1">{advice.detail}</p>
+                  </div>
+                  <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-1.5">
+                    <dt className="text-muted-foreground">Original proof</dt><dd>{proofLabels[data.originalProof]}</dd>
+                    <dt className="text-muted-foreground">Still queued</dt><dd>{data.queuedRows} of {data.savedRows} {data.savedRows===1?"row":"rows"}</dd>
+                    <dt className="text-muted-foreground">Saved receipt</dt><dd>{data.receipt ? receiptLabels[data.receipt] : "No matching acceptance receipt saved on this till"}</dd>
+                  </dl>
+                  <details>
+                    <summary className="cursor-pointer font-medium text-primary">Record references</summary>
+                    <dl className="mt-1 grid gap-1 text-muted-foreground">
+                      <dt>{evidenceLabels[data.kind].label} reference</dt><dd className="font-mono">{data.reference}</dd>
+                      <dt>Saved batch</dt><dd className="font-mono">{entry.batchId}</dd>
+                      <dt>Saved in local SQL Server</dt><dd>{when(data.savedAt)}</dd>
+                    </dl>
+                  </details>
+                </div>}
+              </article>;
+            })}
+          </section> : null}
+            <div className="flex flex-wrap gap-2">
+              {showClosings ? <LegacyShiftRecoveryReview key={scope} conflicts={(failures.conflictRows ?? []).filter(row => row.entity_type === "shifts")} /> : null}
+              {showHolds && state.connected && state.tradingReady ? <HeldBillRecoveryReview /> : null}
+            </div>
+            {hasDatabaseConnectivityError ? <Button type="button" variant="outline" onClick={() => { clearEvidence(); setFailureDetailsOpen(false); window.dispatchEvent(new CustomEvent(OPEN_LOCAL_DATABASE_SETTINGS_EVENT)); }}>Open Database Settings</Button> : null}
+            {databaseErrors.some(row=>!currentErrors.includes(row.message??"")) || failures.failures?.length ?
+              <h4 className="border-t pt-3 text-xs font-semibold text-muted-foreground">Recorded errors</h4> : null}
             {(Object.keys(financialReview) as (keyof typeof financialReview)[]).map(reason => {
               const stages = databaseErrors.filter(failure => financialReviewReason(failure.message) === reason);
               if (!stages.length) return null;
@@ -402,23 +598,34 @@ export function LocalDatabaseOperations({ branchId, reviewOperator }: { branchId
                   <DatabaseErrorDetail key={failure.id ?? index} failure={failure} />)}</div>
               </details>;
             })}
-            {databaseErrors.map((failure, index) => financialReviewReason(failure.message) ? null :
+            {databaseErrors.map((failure, index) => financialReviewReason(failure.message) || currentErrors.includes(failure.message ?? "") ? null :
               <DatabaseErrorDetail key={failure.id ?? index} failure={failure} />)}
             {(failures.failures ?? []).map((failure, index) => <div key={failure.job_id ?? index} className="rounded-md border p-3 text-sm"><div className="font-medium">{label(failure.job_type ?? "Database job")} · {label(failure.status)}</div><div className="mt-1 text-destructive">{failure.error_message || "No error message was recorded."}</div><div className="mt-1 text-xs text-muted-foreground">{[failure.error_code, failure.current_table, failure.updated_at ? when(failure.updated_at) : null].filter(Boolean).join(" · ")}</div></div>)}
-            {(failures.businessBatches ?? []).map((failure, index) => <div key={failure.aggregate_id ?? index} className="rounded-md border p-3 text-sm"><div className="font-medium">Synchronization batch · {failure.entity_type ?? "transaction"}</div><div className="mt-1 text-destructive">{failure.error || "The local transaction has not synchronized."}</div><div className="mt-1 text-xs text-muted-foreground">{[`Attempts ${Number(failure.attempts ?? 0)}`, failure.rows ? `${failure.rows} row(s)` : null, failure.last_attempt_at ? when(failure.last_attempt_at) : null].filter(Boolean).join(" · ")}</div></div>)}
-            {(failures.conflictRows ?? []).map((conflict, index) => <div key={conflict.conflict_id ?? index} className="rounded-md border p-3 text-sm"><div className="font-medium">Conflict · {conflict.entity_type ?? "record"}</div><div className="mt-1">{conflict.reason ?? "Local and cloud changes require review."}</div><div className="mt-1 break-all text-xs text-muted-foreground">{conflict.entity_id}</div></div>)}
-            {!failureCount ? <p className="text-sm text-muted-foreground">No stored database errors are available. Refresh after the next operation.</p> : null}
+            {(failures.businessBatches ?? []).map((failure, index) => cases.some(entry => entry.batchId===failure.aggregate_id?.toLowerCase()) ? null : <div key={failure.aggregate_id ?? index} className="rounded-md border p-3 text-sm"><div className="font-medium">Synchronization batch · {failure.entity_type ?? "transaction"}</div><div className="mt-1 text-destructive">{failure.error || "The local transaction has not synchronized."}</div><div className="mt-1 text-xs text-muted-foreground">{[`Attempts ${Number(failure.attempts ?? 0)}`, failure.rows ? `${failure.rows} row(s)` : null, failure.last_attempt_at ? when(failure.last_attempt_at) : null].filter(Boolean).join(" · ")}</div></div>)}
+            {(failures.conflictRows ?? []).map((conflict,index)=>showClosings && reviewOperator && conflict.entity_type==="shifts" && conflict.entity_id && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(conflict.entity_id) ?
+              <details key={conflict.conflict_id ?? index} className="rounded-lg border px-3 py-2 text-xs">
+                <summary className="cursor-pointer">Shift {conflict.entity_id.slice(0,8)} · {when(conflict.created_at)}</summary>
+                <p className="mt-2">{conflict.reason || "The two copies do not agree."}</p>
+                <p>This PC {conflict.local_version ?? "—"} · Cloud {conflict.remote_version ?? "—"}</p>
+              </details> : <section key={conflict.conflict_id ?? index} className="space-y-2 rounded-xl border p-3 text-sm">
+              <h4 className="font-semibold">{subject(conflict.entity_type ?? "record")} · Conflicting records</h4>
+              <p>{conflict.reason || "The two copies do not agree."}</p>
+              <p className="text-xs text-muted-foreground">{conflict.entity_id} · {when(conflict.created_at)}</p>
+              <dl className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-lg bg-muted p-2"><dt>Local version</dt><dd>{conflict.local_version ?? "Unavailable"}</dd></div>
+                <div className="rounded-lg bg-muted p-2"><dt>Cloud version</dt><dd>{conflict.remote_version ?? "Unavailable"}</dd></div>
+              </dl>
+              <p className="text-xs text-muted-foreground">Both copies are retained. Check the original record before making a correction. A later version alone does not settle a conflict.</p>
+            </section>)}
+            {!failureCount && !hasIssues ? <p className="text-sm text-muted-foreground">No database errors recorded.</p> : null}
           </div>
         </DialogContent>
       </Dialog>
-            </div>
-          </details>
         </section>
       </DatabaseHealthCard>
       {message ? <p className={message.pending ? "rounded-md bg-muted p-3 text-xs text-muted-foreground" : "rounded-md bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-400"} role="status">{message.text}</p> : null}
-      {error ? <p className="rounded-md bg-destructive/10 p-3 text-xs text-destructive" role="alert">{error}</p> : null}
-      <Card>
-        <CardHeader><CardTitle className="text-base">Backup and recovery</CardTitle></CardHeader>
+      <details className="rounded-xl border bg-card">
+        <summary className="cursor-pointer px-5 py-4 text-sm font-medium">Backup and recovery</summary>
         <CardContent className="space-y-3">
           <Input aria-label="SQL Server backup file" placeholder="C:\\Backups\\POS_LOCAL.bak" value={file} onChange={(event) => setFile(event.target.value)} />
           <p className="text-xs text-muted-foreground">Enter a path that the SQL Server service account can read and write.</p>
@@ -427,7 +634,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator }: { branchId
             <Button variant="destructive" disabled={busy || !file.trim()} onClick={() => run("Backup restored and database revalidated.", () => shell().database!.restore(file.trim()))}>Restore backup</Button>
           </div>
         </CardContent>
-      </Card>
+      </details>
     </div>
   );
 }

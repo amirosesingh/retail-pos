@@ -1,3 +1,39 @@
+## 19 December 2026 — Windows synchronization on Beta 41c134fd6
+
+The owner requested isolated tests and deferred the backup service. Keep
+this work separate from the web fixes in #619, #620, #621 and #622. No
+hosted migration, terminal reassignment, data maintenance or installer.
+
+- [x] Report journal dates, pending changes and actual active transfers.
+  Consolidate errors. Show multiple guarded decisions for saved closings
+  and read-only evidence checks without acknowledging business records.
+- [x] Reuse SQL readiness results for the current connection. Keep schema
+  tools on step six, save on the final step and retire age-based cleanup.
+  The disposable wizard verified 78 tables and 24 upgrades, repeat install
+  and preservation of sample receipts and audit data from 2000.
+- [x] Exercise lost replies, restart, rollback, expired Change Tracking,
+  resume at row 100, divergent retained rows and idle cycles on two separate
+  Windows LocalDB instances and a disposable Postgres service adapter. For
+  the unit fixture, one new row uploaded once. Six idle polls returned no
+  business rows. A separate 25,000-product fixture verified three quiet
+  passes across 60 eligible tables with no individual changed-ID calls or
+  cursor updates. These timings and results are specific to this fixture.
+- [x] Test cash, card, split payments, stock recovery, refunds, corrections
+  and Management reads in separate disposable Windows and Postgres contracts.
+  Recheck the combined Beta branch, protected field tests and permissions.
+  1,292 tests passed across 108 focused files. The four opt-in cases also
+  passed on Windows LocalDB in a separate 20-test run. The runs overlap.
+  Recovery screens passed 13 review and 38 startup groups. SQL Server passed
+  61 legacy recovery groups. The sandbox package uses Electron 44.9.1.
+- [ ] Complete integrated packaged two-till acceptance with separate
+  registered identities, offline sale through refund and shift closure,
+  revocation, competing edits and a cutover and handback with pending work.
+  Keep closed-versus-closed PC replacements blocked pending an authorized
+  central correction workflow. No direct overwrite or branch widening.
+- Rollback before rollout is a scoped revert on 41c134fd6. After deployment
+  preserve every queue, decision, receipt and cursor. Do not restore an
+  older age-cleanup job or erase a checkpoint as part of a rollback.
+
 ## 19 December 2026 — Fix repeated branch notification denials
 
 - [x] Read-only investigation found repeated Realtime denials for an active
@@ -6,6 +42,7 @@
 - [x] Test private topics for assigned staff, unassigned supervisors,
   admins, machines, sign-out and delayed scope changes. Keep scoped row
   notifications, approval delivery and polling independent.
+- [x] #622 merged into Beta at 41c134fd6. All nine post-merge checks passed.
 - [ ] Verify hosted Beta after deployment. No grants, role assignments,
   schema, stored transactions or installers change. Reverting this PR on
   9a759ee0a restores the previous subscription selection only.

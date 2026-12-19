@@ -58,7 +58,8 @@ function createSecureConfig({ app, safeStorage, configStore, recoveryLocal = nul
       trustServerCertificate: next.trustServerCertificate,
       connectionTimeoutMs: next.connectionTimeoutMs,
       requestTimeoutMs: next.requestTimeoutMs,
-      retentionDays: next.retentionDays ?? 90,
+      // Legacy setting identifies the download scope only. 7300 means all history.
+      retentionDays: next.retentionDays ?? 7300,
     };
     const result = configStore.set(PROFILE_KEY, redacted);
     if (result?.ok === false) throw new Error(result.error || "Could not save database profile.");

@@ -1,6 +1,7 @@
 import { usePos } from "@/lib/pos-store";
 
 import { CloudConnectionPanel } from "@/platforms/web/components/pos/settings/panels/CloudConnectionPanel";
+import { useState } from "react";
 import { useSystemStatus } from "@/lib/system-status";
 import { isWindowsShell } from "@/platform-config/features";
 import { useAuth } from "@/lib/pos-auth";
@@ -24,8 +25,9 @@ export function DatabaseConnectionSettings() {
   const reviewOperator = user?.staffId ?? authUserId ?? undefined;
 
   const windows = isWindowsShell() && mayManageLocal;
+  const [connectionErrors, setConnectionErrors] = useState<string[]>([]);
   const connections = <>
-    <CloudConnectionPanel presentation="dialog" />
+    {windows ? <CloudConnectionPanel presentation="dialog" onCheckErrors={setConnectionErrors} /> : <CloudConnectionPanel presentation="dialog" />}
     {windows && <LocalDatabaseWizard />}
   </>;
 
@@ -45,7 +47,7 @@ export function DatabaseConnectionSettings() {
       </div>
 
       {windows ? <>
-        <LocalDatabaseOperations key={JSON.stringify([currentStore.id, reviewOperator])} branchId={currentStore.id} reviewOperator={reviewOperator} />
+        <LocalDatabaseOperations key={JSON.stringify([currentStore.id, reviewOperator])} branchId={currentStore.id} reviewOperator={reviewOperator} connectionErrors={connectionErrors} />
         <details className="rounded-xl border bg-card">
           <summary className="cursor-pointer px-5 py-4 text-sm font-medium">Connection settings and tests</summary>
           <div className="space-y-3 border-t p-3">{connections}</div>

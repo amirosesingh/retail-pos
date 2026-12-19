@@ -332,6 +332,7 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
     exports, window: { pos: api }, require: (name: string) => {
       if (name === "react") return react;
       if (name === "react/jsx-runtime") return { jsx: (type: unknown, props: Element["props"]) => ({ type, props }), jsxs: (type: unknown, props: Element["props"]) => ({ type, props }) };
+      if (name === "@/lib/sync-subject") return { subject: String };
       if (name === "@/lib/sync-status-summary") return { nativeSyncSummary, isNativeDatabaseSnapshot };
       if (name === "@/lib/branch-id") return { sameBranchId: (left: unknown, right: unknown) => left === right };
       if (name === "@/lib/time-zone") return { formatDateTime: String };
@@ -494,6 +495,31 @@ describe("actual local panel database freshness", () => {
     expect(panel.findText(panel.render(), "Stock movement acceptance saved")).toBeDefined();
     panel.emitDatabase({ ...ready, connected: false });
     expect(panel.findText(panel.render(), "Stock movement acceptance saved")).toBeUndefined();
+  });
+
+  it("checks each listed operation once, in order, keeping receipts separate from missing proof and sale metadata", async () => {
+    const ids=[1,2,3,4].map(n=>String(n).repeat(8)+"-1111-4111-8111-111111111111");
+    const batches=ids.map((aggregate_id,i)=>({aggregate_id,entity_type:i===2?"sales":"stock_history_movements",
+      error:i===2?"FIN62_SALE_BIRTH_ALREADY_EXISTS":"ESTOCK_HISTORY_AUTHOR_REQUIRED"}));
+    let active=0,peak=0;
+    const evidence=vi.fn(async (arg:unknown)=>{
+      const {kind,batchId}=arg as {kind:string;batchId:string};
+      active++; peak=Math.max(active,peak);await Promise.resolve(); active--;
+      if(batchId===ids[0])throw Error("Connection lost");
+      return {ok:true,batchId,kind,branchId:"branch-a",reference:batchId,savedAt:"2026-12-18T00:00:00Z",
+        savedRows:1,queuedRows:batchId===ids[3]?1:0,originalProof:"saved",
+        receipt:kind==="sale"?"financial-metadata":batchId===ids[1]?"stock":null};
+    });
+    const panel=panelHarness(ready,undefined,{branchId:"branch-a",reviewOperator:"admin",evidence,
+      failures:{businessBatches:[...batches,batches[0]]}});
+    await panel.settle();
+    const check=panel.findText(panel.render(),"Verify all")!;
+    await Promise.all([check.props.onClick!(),check.props.onClick!()]);
+    expect(peak).toBe(1);expect(evidence.mock.calls.map(call=>(call[0] as {batchId:string}).batchId)).toEqual(ids);
+    for(const text of ["Evidence could not be confirmed for this saved batch.","Matching stock receipt found",
+      "Sale needs a receipt check","Waiting for a receipt","Financial history receipt saved. Complete sale acceptance remains unconfirmed."])
+      expect(panel.findText(panel.render(),text)).toBeDefined();
+    expect(panel.runNow).not.toHaveBeenCalled();
   });
 
   it("does not restore a stale connected snapshot after a newer disconnect event", async () => {

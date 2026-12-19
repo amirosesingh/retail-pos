@@ -129,12 +129,14 @@ contextBridge.exposeInMainWorld("pos", {
     resume: () => invoke("sync:resume"),
     getFailures: () => invoke("sync:get-failures"),
     getRecoveryEvidence: (request) => invoke("sync:recovery-evidence", request),
+    getDailyProgress: (before) => invoke("sync:daily-progress", before ?? null),
     reconcile: (options) => invoke("sync:reconcile", options),
     legacyRecovery: {
       list: (options) => invoke("sync:legacy-recovery-list", options),
       preview: (shiftId) => invoke("sync:legacy-recovery-preview", shiftId),
       approve: (value) => invoke("sync:legacy-recovery-approve", value),
       acceptCloud: (value) => invoke("sync:legacy-recovery-accept-cloud", value),
+      saveReviews: (value) => invoke("sync:legacy-recovery-save-reviews", value),
     },
     heldRecovery: {
       list: (options) => invoke("sync:held-sale-review-list", options),

@@ -24,6 +24,7 @@ const BUSINESS_WRITE_CHANNELS = new Set([
   "business:shift-close-start", "business:shift-close-count", "business:shift-recount",
   "business:shift-variance-approve", "receipts:refund", "receipts:recover-refund-approval",
   "sync:legacy-recovery-preview", "sync:legacy-recovery-approve", "sync:legacy-recovery-accept-cloud",
+  "sync:legacy-recovery-save-reviews",
   "sync:held-sale-review-resolve",
 ]);
 module.exports={WriteBarrier,BUSINESS_WRITE_CHANNELS};

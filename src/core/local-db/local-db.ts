@@ -331,6 +331,10 @@ export type SavedRecoveryEvidence = {
 
 export type LocalSyncStatus = {
   activeWork?: { direction: "push" | "pull"; tables: string[]; count: number; branchId: string } | null;
+  management?: boolean;
+  pendingUnavailable?: boolean;
+  downloadPending?: boolean;
+  uploadPending?: boolean;
   connected: boolean;
   tradingReady?: boolean;
   durability?: { ok: boolean; code?: string | null; error?: string; rolledBack?: boolean };
@@ -535,6 +539,11 @@ export type PosBridge = {
     pause?: () => Promise<LocalSyncStatus>;
     resume?: () => Promise<LocalSyncStatus>;
     getFailures?: () => Promise<Record<string, unknown>>;
+    getDailyProgress?: (before: string | null) => Promise<
+      { ok:false; code:string } | { ok:true; branchId:string; older:boolean; rows:{
+        day:string; pending:number; failed:number; items:{table:string; pending:number; failed:number}[];
+      }[] }
+    >;
     getRecoveryEvidence?: (input: { batchId: string; kind: RecoveryEvidenceKind }) =>
       Promise<SavedRecoveryEvidence | { ok: false; code: string; error: string }>;
     reconcile?: (options?: Record<string, unknown>) => Promise<Record<string, unknown>>;

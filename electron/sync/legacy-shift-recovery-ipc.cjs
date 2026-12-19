@@ -1,6 +1,6 @@
 "use strict";
 const guard = require("../ipc-guard.cjs");
-const CHANNELS = Object.freeze({ list: "sync:legacy-recovery-list", preview: "sync:legacy-recovery-preview", approve: "sync:legacy-recovery-approve", acceptCloud: "sync:legacy-recovery-accept-cloud" });
+const CHANNELS = Object.freeze({ list: "sync:legacy-recovery-list", preview: "sync:legacy-recovery-preview", approve: "sync:legacy-recovery-approve", acceptCloud: "sync:legacy-recovery-accept-cloud", saveReviews: "sync:legacy-recovery-save-reviews" });
 
 function installLegacyShiftRecoveryIpc({ ipcMain, service, session, isPosSender, onAdoptCommitted = () => {} }) {
   const register = (channel, work) => ipcMain.handle(channel, async (event, value) => {
@@ -10,6 +10,9 @@ function installLegacyShiftRecoveryIpc({ ipcMain, service, session, isPosSender,
     try { return await guard.guarded(async () => ({ ok: true, ...await work(value) })); }
     catch (error) {
       const holds = {
+        ELEGACY_RECOVERY_LOCAL_CHANGED: "A saved shift changed on this PC. Compare it again before saving.",
+        ELEGACY_RECOVERY_REVIEW_REQUIRED: "A closing no longer supports this choice. Compare the records again.",
+        ELEGACY_RECOVERY_ALREADY_QUEUED: "A closing is already queued. Check its synchronization before another review.",
         ELOCAL_UPLOAD_PENDING: "This shift still has saved work waiting to upload. Keep it pending and retry the comparison after synchronization.",
         ELOCAL_CT_PENDING: "This shift has local changes whose upload has not been confirmed. Its saved records remain intact.",
         EREVIEWED_SOURCE_CHANGED: "The saved local shift changed after this comparison. Open a fresh comparison before making a decision.",
@@ -17,7 +20,8 @@ function installLegacyShiftRecoveryIpc({ ipcMain, service, session, isPosSender,
         ELEGACY_RECOVERY_CONVERGENCE_PENDING: "An accepted recovery for this shift is still being applied locally. Let its normal recovery finish before making another decision.",
         EREVIEWED_FINANCIAL_PROTECTED: "This shift uses protected financial history. Its existing synchronization path must complete before recovery can proceed.",
       };
-      if (Object.hasOwn(holds, error?.code)) return { ok: false, code: error.code, error: holds[error.code] };
+      if (Object.hasOwn(holds, error?.code)) return { ok: false, code: error.code, error: holds[error.code],
+        ...(channel === CHANNELS.saveReviews && Number.isInteger(error.reviewIndex) ? { reviewIndex: error.reviewIndex } : {}) };
       const code = typeof error?.code === "string" && /^(?:ELEGACY_RECOVERY_|ESYNC_SHIFT_AUTHOR_|SYNC_BRANCH_FORBIDDEN)/.test(error.code) ? error.code : "ELEGACY_RECOVERY_PENDING";
       return { ok: false, code, error: "Saved closing recovery could not complete. Existing records remain intact; review the connection or required upgrade." };
     }
@@ -28,10 +32,35 @@ function installLegacyShiftRecoveryIpc({ ipcMain, service, session, isPosSender,
     return input;
   };
   register(CHANNELS.list, value => {
-    const input = object(value, ["afterId", "limit"]);
-    return service.list({ afterId: input.afterId == null ? null : guard.uuid(input.afterId, { name: "shift cursor" }), limit: input.limit ?? 25 });
+    const input = object(value, ["afterId", "limit", "shiftIds"]);
+    if (input.shiftIds !== undefined && (!Array.isArray(input.shiftIds) || !input.shiftIds.length || input.shiftIds.length > 100))
+      throw new guard.BadArg("Invalid saved shift selection.");
+    return service.list({ afterId: input.afterId == null ? null : guard.uuid(input.afterId, { name: "shift cursor" }), limit: input.limit ?? 25,
+      ...(input.shiftIds ? { shiftIds: input.shiftIds.map(value => guard.uuid(value, { name: "shift id" })) } : {}) });
   });
   register(CHANNELS.preview, value => service.preview(guard.uuid(value, { name: "shift id" })));
+  register(CHANNELS.saveReviews, async value => {
+    const input = guard.plainObject(value, { name: "closing decisions" });
+    if (Object.keys(input).some(key => key !== "decisions" && key !== "reason")) throw new guard.BadArg("Unexpected decision field.");
+    const reason = guard.text(input.reason, { name: "review reason", max: 400 }).trim();
+    if (reason.length < 3 || !Array.isArray(input.decisions) || !input.decisions.length || input.decisions.length > 10)
+      throw new guard.BadArg("Choose between one and ten shifts and provide a review reason.");
+    const decisions = Array.from(input.decisions, entry => {
+      const row = object(entry, ["shiftId", "captureKey", "decisionId", "choice"]);
+      if (row.choice !== "pc" && row.choice !== "cloud") throw new guard.BadArg("Choose a closing for each shift.");
+      return {
+        shiftId: guard.uuid(row.shiftId, { name: "shift id" }).toLowerCase(),
+        captureKey: guard.text(row.captureKey, { name: "review reference", max: 64, pattern: /^[a-f0-9]{64}$/ }),
+        decisionId: guard.uuid(row.decisionId, { name: "decision reference" }).toLowerCase(),
+        choice: row.choice,
+      };
+    });
+    for (const field of ["shiftId", "captureKey", "decisionId"])
+      if (new Set(decisions.map(row => row[field])).size !== decisions.length) throw new guard.BadArg("Duplicate shift decision.");
+    const result = await service.saveReviews({ decisions, reason });
+    try { onAdoptCommitted(); } catch { /* Normal recovery will retry after the local commit. */ }
+    return result;
+  });
   register(CHANNELS.approve, value => {
     const input = object(value, ["captureKey", "recoveryId", "reason"]);
     return service.approve({ captureKey: guard.text(input.captureKey, { name: "review reference", max: 64, pattern: /^[a-f0-9]{64}$/ }),

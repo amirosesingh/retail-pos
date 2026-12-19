@@ -26,7 +26,7 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
   const { popupRuntimeAliases } = await import(pathToFileURL(path.join(root, "scripts/popup-runtime-aliases.mjs")).href);
   let server, browser; let passed = 0;
   try {
-    server = await createServer({ configFile: false, root, cacheDir: path.join(directory, ".vite"), plugins: [react(), tailwind()],
+    server = await createServer({ configFile: false, root, envDir:false, optimizeDeps:{entries:[".tmp/legacy-recovery-ui/main.tsx"]}, cacheDir: path.join(directory, ".vite"), plugins: [react(), tailwind()],
       resolve: { alias: [{ find: /^@\/lib\/pos-auth$/, replacement: path.join(directory, "auth.ts") }, ...popupRuntimeAliases(), { find: "@", replacement: path.join(root, "src") }] },
       server: { host: "127.0.0.1", port: 0, fs: { allow: [root, fs.realpathSync(path.join(root, "node_modules"))] } }, logLevel: "error" });
     await server.listen(); const origin = `http://127.0.0.1:${server.httpServer.address().port}`, url = origin + "/.tmp/legacy-recovery-ui/index.html";
@@ -36,12 +36,12 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
       await page.route("**/*", route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
       await page.goto(url); await page.getByRole("button", { name: "Review saved closings" }).waitFor(); return page;
     };
-    const inspect = async page => { await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByRole("button", { name: /CLOSED · 11111111/ }).click(); await page.getByLabel("Administrator review reason").waitFor(); };
+    const inspect = async page => { await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByRole("button", { name: /CLOSED · 11111111/ }).click(); await page.getByRole("button", { name: "This PC", exact:true }).click(); await page.getByLabel("Administrator review reason").waitFor(); };
     for (const width of [1440, 390]) {
       const page = await newPage(width); await inspect(page);
       assert.deepEqual(await page.evaluate(() => window.fixture.calls.list), [{ afterId: null, limit: 25 }]);
       assert.deepEqual(await page.evaluate(() => window.fixture.calls.preview), ["11111111-1111-4111-8111-111111111111"]);
-      const save = page.getByRole("button", { name: "Save reviewed recovery" }); assert(await save.isDisabled());
+      const save = page.getByRole("button", { name: "Save 1 choice" }); assert(await save.isDisabled());
       await page.getByLabel("Administrator review reason").fill("  Reviewed original cashier closing  ");
       await page.evaluate(() => window.fixture.defer("approve")); await save.dblclick({ force: true });
       await page.waitForTimeout(30); assert.equal(await page.evaluate(() => window.fixture.calls.approve.length), 1);
@@ -58,8 +58,8 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
     {
       const page = await newPage(1440); await inspect(page); await page.getByLabel("Administrator review reason").fill("Review retry reason");
       await page.evaluate(() => window.fixture.set("approve", { ok: false, error: "Temporary connection failure" }));
-      await page.getByRole("button", { name: "Save reviewed recovery" }).click(); await page.getByRole("alert").getByText("Temporary connection failure").waitFor();
-      await page.evaluate(() => window.fixture.set("approve", { ok: true, state: "PENDING" })); await page.getByRole("button", { name: "Save reviewed recovery" }).click();
+      await page.getByRole("button", { name: "Save 1 choice" }).click(); await page.getByRole("alert").filter({hasText:"Temporary connection failure"}).waitFor();
+      await page.evaluate(() => window.fixture.set("approve", { ok: true, state: "PENDING" })); await page.getByRole("button", { name: "Retry save" }).click();
       await page.getByText(/Cloud acceptance is not yet confirmed/).waitFor(); const args = await page.evaluate(() => window.fixture.calls.approve); assert.equal(args.length, 2); assert.deepEqual(args[0], args[1]);
       passed++; console.log("PASS retry retains identical frozen recoverykey and explicit pending result"); await page.close();
     }
@@ -68,8 +68,8 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
       if (kind !== "list") await inspect(page);
       await page.evaluate(kind => window.fixture.defer(kind), kind);
       if (kind === "list") await page.getByRole("button", { name: "Review saved closings" }).click();
-      if (kind === "preview") { await page.getByRole("button", { name: /CLOSED · 11111111/ }).click(); }
-      if (kind === "approve") { await page.getByLabel("Administrator review reason").fill("Reason before logout"); await page.getByRole("button", { name: "Save reviewed recovery" }).click(); }
+      if (kind === "preview") { await page.getByRole("button", { name: "Leave pending" }).click(); await page.getByRole("button",{name:"Review saved closings"}).click(); await page.getByRole("button", { name: /CLOSED · 11111111/ }).click(); }
+      if (kind === "approve") { await page.getByLabel("Administrator review reason").fill("Reason before logout"); await page.getByRole("button", { name: "Save 1 choice" }).click(); }
       await page.evaluate(() => window.fixture.setAuth({ isAdmin: false, user: { staffId: "different-cashier" }, authUserId: null }));
       await page.getByRole("dialog").waitFor({ state: "detached" });
       await page.evaluate(kind => window.fixture.resolve(kind), kind); await page.waitForTimeout(40);
@@ -80,7 +80,7 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
       const page = await newPage(390);
       await page.evaluate(() => window.fixture.set("list", { ok: true, available: false, items: [] }));
       await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByText(/needs the reviewed recovery metadata upgrade/).waitFor();
-      assert.equal(await page.getByRole("button", { name: "Save reviewed recovery" }).count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Save 1 choice" }).count(), 0);
       passed++; console.log("PASS missing metadata upgrade is explicit and never enables approval"); await page.close();
     }
     // A previously reviewed preview must not survive a now-unavailable schema.
@@ -89,7 +89,7 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
       await page.keyboard.press("Escape"); await page.getByRole("dialog").waitFor({ state: "detached" });
       await page.evaluate(() => window.fixture.set("list", { ok: true, available: false, items: [] }));
       await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByText(/needs the reviewed recovery metadata upgrade/).waitFor();
-      assert.equal(await page.getByRole("button", { name: "Save reviewed recovery" }).count(), 0, "A stale approvable preview cannot coexist with missing schema");
+      assert.equal(await page.getByRole("button", { name: "Save 1 choice" }).count(), 0, "A stale approvable preview cannot coexist with missing schema");
       passed++; console.log("PASS reopening unavailable schema clears stale approvable preview"); await page.close();
     }
     {
@@ -101,29 +101,29 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
     }
     {
       const page = await newPage(390); await page.evaluate(() => window.fixture.set("list", { ok: true, available: true }));
-      await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByRole("alert").getByText(/response is incomplete/).waitFor();
-      assert.equal(await page.getByRole("dialog").count(), 1); assert.equal(await page.getByRole("button", { name: "Save reviewed recovery" }).count(), 0);
+      await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByRole("alert").filter({hasText:/response is incomplete/}).waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 1); assert.equal(await page.getByRole("button", { name: "Save 1 choice" }).count(), 0);
       passed++; console.log("PASS malformed unknown list response remains readable without crashing settings"); await page.close();
     }
     {
       const page = await newPage(390);
       await page.evaluate(() => window.fixture.set("preview", { ...window.fixture.initial.preview, canApprove: true, classification: "unknown-future-admission" }));
       await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByRole("button", { name: /CLOSED · 11111111/ }).click();
-      await page.getByRole("alert").getByText(/response is incomplete/).waitFor(); assert.equal(await page.getByRole("button", { name: "Save reviewed recovery" }).count(), 0);
+      await page.getByRole("alert").filter({hasText:/response is incomplete/}).waitFor(); assert.equal(await page.getByRole("button", { name: "Save 1 choice" }).count(), 0);
       passed++; console.log("PASS unsupported approval classification is explicitly refused"); await page.close();
     }
     {
       const page = await newPage(390); await inspect(page); await page.getByLabel("Administrator review reason").fill("Review unknown local state");
-      await page.evaluate(() => window.fixture.set("approve", { ok: true, state: "ACCEPTED" })); await page.getByRole("button", { name: "Save reviewed recovery" }).click();
-      await page.getByRole("alert").getByText(/saved recovery state was not confirmed/).waitFor(); assert.equal(await page.getByText(/Cloud acceptance is not yet confirmed/).count(), 0);
+      await page.evaluate(() => window.fixture.set("approve", { ok: true, state: "ACCEPTED" })); await page.getByRole("button", { name: "Save 1 choice" }).click();
+      await page.getByRole("alert").filter({hasText:/Save unconfirmed/}).waitFor(); assert.equal(await page.getByText(/Cloud acceptance is not yet confirmed/).count(), 0);
       passed++; console.log("PASS unknown local save result is not mistaken for cloud acceptance"); await page.close();
     }
     {
       const page = await newPage(390);
       await page.evaluate(() => window.fixture.set("preview", { ...window.fixture.initial.preview, shiftId: "22222222-2222-4222-8222-222222222222" }));
       await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByRole("button", { name: /CLOSED · 11111111/ }).click();
-      await page.getByRole("alert").getByText(/response is incomplete|selected shift|different shift/).waitFor({ timeout: 3000 });
-      assert.equal(await page.getByRole("button", { name: "Save reviewed recovery" }).count(), 0);
+      await page.getByRole("alert").filter({hasText:/response is incomplete|selected shift|different shift/}).waitFor({ timeout: 3000 });
+      assert.equal(await page.getByRole("button", { name: "Save 1 choice" }).count(), 0);
       passed++; console.log("PASS preview must belong to the actual selected shift"); await page.close();
     }
     console.log(`PASS ${passed} isolated headless React recovery UI groups; no operator data or external network`);

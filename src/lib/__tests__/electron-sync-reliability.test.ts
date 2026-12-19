@@ -169,9 +169,13 @@ describe("shared database reliability", () => {
     expect(scope.enforcePermissions).toBe(true);
     expect(scope.memberAccrual.get("m1")).toEqual({ points: 2, spent: 20 });
   });
-  it("marks retention as local cleanup instead of an outbound business deletion", () => {
-    const sql = readFileSync("electron/jobs/retention.cjs", "utf8");
-    expect(sql).toContain("WITH CHANGE_TRACKING_CONTEXT (0x4C4F43414C) DELETE");
+  it("never opens SQL to expire history, including old partial cleanup jobs", async () => {
+    const {runRetention} = require("../../../electron/jobs/retention.cjs");
+    const sql = vi.fn(()=>{throw new Error("Unexpected history cleanup");});
+    for (const days of [30,90,180,365,730,7300,undefined]) {
+      expect(await runRetention({connectionManager:{sql},days,context:{job:{dependency_index:2}}})).toEqual({skipped:true,deleted:0});
+    }
+    expect(sql).not.toHaveBeenCalled();
   });
   it("keeps concurrent work separate and clears failed progress", async () => {
     const one = beginDataTask("One");

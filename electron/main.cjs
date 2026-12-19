@@ -168,7 +168,7 @@ const syncCoordinator = new SyncCoordinator({
   uploadStoreSettingsEdit: () => storeSettingsEdits.upload(),
   observeStockFrontier: options => stockHistory.observe(options),
   downloadStockHistory: options => stockHistory.download(options),
-  publish: (state) => { for (const win of BrowserWindow.getAllWindows()) win.webContents.send("sync:state",legacyRecoveryRuntime.status(state)); },
+  publish: (state) => { for (const win of BrowserWindow.getAllWindows()) win.webContents.send("sync:state",{...legacyRecoveryRuntime.status(state),management:isManagementDevice()}); },
 });
 const { cashSenderEnrollment, createCashCheckoutRuntime } = require("./sync/cash-checkout-runtime.cjs");
 const configuredCashSender = cashSenderEnrollment(process.env);
@@ -726,7 +726,13 @@ const AUTO_SYNC_OK_MS = ACTIVITY_INTERVAL_MS;
 const AUTO_SYNC_RETRY_MS = 60_000;
 const AUTO_VERIFY_MS = 15 * 60_000;
 const SHUTDOWN_SYNC_TIMEOUT_MS = 120_000;
-const automaticSyncScheduler = require("./sync/scheduler.cjs").createSyncScheduler(runAutomaticSync);
+const automaticSyncScheduler = require("./sync/scheduler.cjs").createSyncScheduler(async () => {
+  try { await runAutomaticSync(); }
+  catch (error) {
+    scheduleAutomaticSync(AUTO_SYNC_RETRY_MS);
+    recordFault("sync.automatic", error);
+  }
+});
 const historyCadence = new (require('./sync/history-cadence.cjs').HistoryCadence)();
 let automaticSyncQueued = false;
 let lastAutomaticVerification = 0;
@@ -845,7 +851,7 @@ async function runAutomaticSync() {
     }catch(error){historyPending=true;historyCadence.historyFailure();recordFault('sync.history-recovery',error);}
   }
   if(result.ok){
-    if(historyPending||localDataLifecycle.historyPending(localBranchId()))
+    if(historyPending||result.pendingUnavailable||result.uploadPending||result.downloadPending||result.failed||result.conflicts||localDataLifecycle.historyPending(localBranchId()))
       diagnostics.logConnection("synchronization.automatic.pending", { category:"synchronization", stage:"automatic", state:"history_recovery" });
     else diagnostics.logConnection("synchronization.automatic.succeeded", { category:"synchronization", stage:"automatic", state:"ready" });
   }
@@ -2980,7 +2986,7 @@ function registerIpc() {
   });
   ipcMain.handle("jobs:get-active", async () => databaseManager.isConnected() ? jobRepository.active() : null);
   ipcMain.handle("jobs:get-history", async (_e, limit) => databaseManager.isConnected() ? jobRepository.history(Number(limit)||50) : []);
-  ipcMain.handle("sync:get-status", async () => legacyRecoveryRuntime.status(await syncCoordinator.refresh(localBranchId())));
+  ipcMain.handle("sync:get-status", async () => ({...legacyRecoveryRuntime.status(await syncCoordinator.refresh(localBranchId())),management:isManagementDevice()}));
   require("./sync/legacy-shift-recovery-ipc.cjs").installLegacyShiftRecoveryIpc({
     ipcMain,service:legacyShiftRecovery,session:adminSession,
     // Reuse the existing coordinator/lifecycle retry. It creates fresh gap
@@ -3007,6 +3013,13 @@ function registerIpc() {
 
   ipcMain.handle("sync:run-now", (_e, options) => guard.guarded(async()=>{
     const input=guard.options(options,{name:"sync options"});
+    if(isManagementDevice()){
+      return observedDatabaseOperation("synchronization","manual",async()=>{
+        managementReplica.resetRetry();
+        const result=await managementReplica.run();
+        return {...result,historyPending:!!result.history?.pending};
+      });
+    }
     const branchId=localBranchId();
     if(!branchId)throw Object.assign(new Error("The terminal branch is not configured."),{code:"EBRANCH"});
     return observedDatabaseOperation("synchronization","manual",async()=>{
@@ -3032,8 +3045,12 @@ function registerIpc() {
     return refreshPinApprovalActivity();
   });
   ipcMain.handle("sync:pause", () => syncCoordinator.pause());
-  ipcMain.handle("sync:resume", () => syncCoordinator.resume());
-  require("./sync/recovery-evidence.cjs").installRecoveryEvidenceIpc({
+  ipcMain.handle("sync:resume", () => {
+    const status=syncCoordinator.resume();
+    scheduleAutomaticSync(250);
+    return status;
+  });
+  const syncReadContext = {
     ipcMain, manager: databaseManager, session: adminSession,
     isPosSender: event => event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame,
     canCheck: () => {
@@ -3045,8 +3062,18 @@ function registerIpc() {
       if (terminal?.platform !== "pc" || terminal.mode !== "operations") return null;
       return { branchId: authorizedLocalBranch(), terminalId: terminal.id, fingerprint: syncCloud.requestContext().fingerprint };
     },
+  };
+  require("./sync/recovery-evidence.cjs").installRecoveryEvidenceIpc(syncReadContext);
+  require("./sync/daily-progress.cjs").installDailyProgress(syncReadContext);
+  ipcMain.handle("sync:get-failures", async event => {
+    const epoch=adminSession.epoch(), management=isManagementDevice(), branchId=management?null:authorizedLocalBranch();
+    const current=()=>syncReadContext.isPosSender(event) && adminSession.epoch()===epoch &&
+      adminSession.hasPosAuthority() && (adminSession.hasLevel("admin")||adminSession.hasPermission("can_manage_sync_backup")) &&
+      management===isManagementDevice() && (management || !!branchId && branchId===authorizedLocalBranch());
+    return require("./sync/database-issues.cjs").databaseIssues({
+      diagnostics,jobs:jobRepository,reader:changeReader,manager:databaseManager,branchId,current,
+    });
   });
-  ipcMain.handle("sync:get-failures", async () => ({ databaseErrors:diagnostics.databaseErrors(100), failures:databaseManager.isConnected()?await jobRepository.failures():[], businessBatches:databaseManager.isConnected()?await changeReader.failedAggregates(localBranchId()):[], conflictRows:databaseManager.isConnected()?await conflictRepository.unresolved():[], conflicts:databaseManager.isConnected()?await conflictRepository.count():0 }));
   ipcMain.handle("sync:reconcile", (_e, options) => guard.guarded(async()=>{try{const input=guard.options(options,{name:"reconciliation options"});const branchId=localBranchId();if(!branchId)throw Object.assign(new Error("A branch is required for reconciliation."),{code:"EBRANCH"});const historyDays=Number(databaseConfig.profile()?.retentionDays)||90;if(input.deep===true){const report=await localDataLifecycle.verify(branchId,historyDays,Array.isArray(input.tables)?input.tables:[]);return{ok:true,verified:report.verified,differences:report.tables.filter(table=>!table.verified),verification:report.tables,lastVerifiedAt:report.verifiedAt};}const differences=input.repair===true?await localDataLifecycle.repair(branchId,historyDays,Array.isArray(input.tables)?input.tables:[]):await localDataLifecycle.reconcile(branchId,historyDays);const historyPending=localDataLifecycle.historyPending(branchId);return{ok:true,matched:differences.length===0&&!historyPending,differences,...(historyPending?{historyPending}:{}),verification:syncCoordinator.snapshot().tables,lastComparedAt:syncCoordinator.snapshot().lastComparedAt};}catch(error){return{ok:false,code:error?.code??"ERECONCILE",error:String(error?.message??error)};}}));
   ipcMain.handle("telemetry:presence", (_e, value) => guard.guarded(() => {
     const input = guard.options(value, { name: "telemetry presence", max: 3 });

@@ -414,8 +414,8 @@ describe("SQL Server checkpoints 7 through 12", () => {
     const second = coordinator.runNow({ branchId: "B2" });
     releasePush();
     await Promise.all([first, second]);
-    expect(push).toHaveBeenNthCalledWith(1, { branchId: "B1", onProgress: expect.any(Function) });
-    expect(push).toHaveBeenNthCalledWith(2, { branchId: "B2", onProgress: expect.any(Function) });
+    expect(push).toHaveBeenNthCalledWith(1, { branchId: "B1", onProgress: expect.any(Function), onWork: expect.any(Function) });
+    expect(push).toHaveBeenNthCalledWith(2, { branchId: "B2", onProgress: expect.any(Function), onWork: expect.any(Function) });
   });
 
   it("names the rejected table when cloud branch validation fails", async () => {
@@ -477,7 +477,7 @@ describe("SQL Server checkpoints 7 through 12", () => {
       code: "ESYNC_PENDING",
       pending: 1,
     });
-    expect(push).toHaveBeenCalledWith({ branchId: "B1", batchSize: 100, final: true, pushOnly: true, includeActivity: true, onProgress: expect.any(Function) });
+    expect(push).toHaveBeenCalledWith({ branchId: "B1", batchSize: 100, final: true, pushOnly: true, includeActivity: true, onProgress: expect.any(Function), onWork: expect.any(Function) });
   });
 
   it("keeps an unacknowledged local row and retains the cloud page for retry", async () => {
@@ -521,7 +521,7 @@ describe("SQL Server checkpoints 7 through 12", () => {
     expect(repository.checkpoint).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ last_committed_cursor: "1000000" }), null);
   });
 
-  it("contains resumable branch bootstrap and protected retention", () => {
+  it("contains resumable branch bootstrap without automatic business history deletion", () => {
     const bootstrap = readFileSync("electron/jobs/bootstrap.cjs", "utf8");
     const retention = readFileSync("electron/jobs/retention.cjs", "utf8");
     const schema = readFileSync("supabase/schema.sql", "utf8");
@@ -529,10 +529,8 @@ describe("SQL Server checkpoints 7 through 12", () => {
     expect(schema).toContain("p_history_days>=7300");
     expect(bootstrap).toContain("last_committed_cursor");
     expect(bootstrap).toContain("transaction.commit");
-    expect(retention).toContain("acknowledged_at IS NULL");
-    expect(retention).toContain("status='unresolved'");
-    expect(retention).toContain("payment.status NOT IN ('completed','settled','paid')");
-    expect(retention).toContain("shift.closed_at IS NULL");
+    expect(retention).not.toMatch(/\b(DELETE|TRUNCATE|DROP)\b/i);
+    expect(readFileSync("electron/jobs/lifecycle.cjs","utf8")).not.toContain("await this.retain(branchId,historyDays);");
   });
 
   it("resumes branch bootstrap from its committed table and page cursor", async () => {
@@ -678,19 +676,23 @@ describe("SQL Server checkpoints 7 through 12", () => {
 
   it("repairs every expired table checkpoint with scoped refreshes before continuing", async () => {
     class Transaction {
+      request() { return {
+        input() { return this; },
+        query: async (text: string) => ({ recordset: text.includes("AS minimum") ? [{ minimum: 0, pending: 0 }] : [] }),
+      }; }
       begin = vi.fn();
       commit = vi.fn();
       rollback = vi.fn();
     }
     const couponTable = {
       cloudTable: "coupon_campaigns", sqlServerTable: "coupon_campaigns", dependencyOrder: 0,
-      columns: [{ cloudColumn: "id", primaryKey: true }],
+      columns: [{ cloudColumn: "id", sqlServerColumn: "id", primaryKey: true }],
     };
     const drawerTable = {
       cloudTable: "drawer_events", sqlServerTable: "drawer_events", dependencyOrder: 1,
-      columns: [{ cloudColumn: "id", primaryKey: true }],
+      columns: [{ cloudColumn: "id", sqlServerColumn: "id", primaryKey: true }],
     };
-    const checkpoints = { save: vi.fn() };
+    const checkpoints = { get: vi.fn(async () => null), save: vi.fn(), advanceRecovery: vi.fn() };
     const cloud = {
       bootstrapPage: vi.fn(async ({ table }: { table: string }) => ({
         rows: table === "coupon_campaigns"
@@ -713,7 +715,15 @@ describe("SQL Server checkpoints 7 through 12", () => {
     const lifecycle = new (await import("../../../electron/jobs/lifecycle.cjs")).LocalDataLifecycle({
       connectionManager: {
         sql: () => ({ Transaction, ISOLATION_LEVEL: { SERIALIZABLE: 4 } }),
-        pool: { request: () => ({ query: vi.fn().mockResolvedValue({ recordset: [{ current_version: 1223 }] }) }) },
+        pool: { request: () => ({
+          input() { return this; },
+          query: async (text: string) => ({ recordset: text.includes("current_version")
+            ? [{ current_version: 1223 }] : [{ id: text.includes("[coupon_campaigns]") ? "C1" : "D1" }] }),
+        }) },
+      },
+      reader: {
+        unacknowledged: async () => new Set(),
+        serializableTransaction: (work: (tx: Transaction) => unknown) => work(new Transaction()),
       },
       databaseService: { transition: vi.fn(), markReady: vi.fn() },
       jobManager: {},
@@ -734,8 +744,10 @@ describe("SQL Server checkpoints 7 through 12", () => {
     expect(cloud.applyLocalBatch).toHaveBeenCalledWith(expect.any(Transaction), couponTable, expect.objectContaining({
       rows: [expect.objectContaining({ row_data: { id: "C1", row_version: 2 } })],
     }));
-    expect(checkpoints.save).toHaveBeenCalledWith("B1", "coupon_campaigns", "push", { change_tracking_version: 1223 });
-    expect(checkpoints.save).toHaveBeenCalledWith("B1", "drawer_events", "push", { change_tracking_version: 1223 });
+    expect(checkpoints.save).toHaveBeenCalledWith("B1", expect.stringMatching(/^mirror\//), "recover", expect.objectContaining({ change_tracking_version: 1223 }), expect.any(Transaction));
+    for (const name of ["coupon_campaigns", "drawer_events"]) {
+      expect(checkpoints.advanceRecovery).toHaveBeenCalledWith("B1", name, 1223, expect.any(Transaction));
+    }
     expect(pushWorker.run).toHaveBeenCalledTimes(3);
     expect(lifecycle.bootstrap).not.toHaveBeenCalled();
   });

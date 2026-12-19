@@ -209,16 +209,19 @@ class LegacyShiftRecoveryService {
         ![0, 1].includes(result.recordset[0].recovery_absent)) fail("ELEGACY_RECOVERY_SCHEMA");
     return result.recordset[0].recovery_absent === 1 ? "read-only" : null;
   }
-  async list({ afterId = null, limit = 25 } = {}) {
+  async list({ afterId = null, limit = 25, shiftIds = null } = {}) {
     this.invalidateCapability();
     const capture = this.capture(true); limitOf(limit); if (afterId !== null) id(afterId);
+    if (shiftIds !== null && (!Array.isArray(shiftIds) || !shiftIds.length || shiftIds.length > 100)) fail();
+    const selected = shiftIds === null ? null : JSON.stringify(shiftIds.map(id));
     return this.atomic(capture, async (tx, scope) => {
       const mode = await this.reviewMode(tx);
       if (!mode) return Object.freeze({ available: false, reason: "UPGRADE_REQUIRED", items: [] });
       const result = await this.query(tx, `SELECT TOP(@limit) CONVERT(varchar(36),id) id,status,state,
         CONVERT(nvarchar(40),opened_at,127) opened_at,CONVERT(nvarchar(40),closed_at,127) closed_at
-        FROM dbo.shifts WITH(UPDLOCK,HOLDLOCK) WHERE store_id=@branch AND terminal_id=@terminal AND (@after IS NULL OR id>@after) ORDER BY id;`,
-      { limit, branch: scope.branchId, terminal: scope.terminalId, after: afterId });
+        FROM dbo.shifts WITH(UPDLOCK,HOLDLOCK) WHERE store_id=@branch AND terminal_id=@terminal AND (@after IS NULL OR id>@after)
+        AND (@selected IS NULL OR id IN (SELECT CONVERT(uniqueidentifier,[value]) FROM OPENJSON(@selected))) ORDER BY id;`,
+      { limit, branch: scope.branchId, terminal: scope.terminalId, after: afterId, selected });
       const rows = Array.from(result.recordset ?? []); if (rows.length > limit) fail();
       const items = rows.map(row => Object.freeze({ shiftId: id(row.id), status: row.status, state: row.state, openedAt: row.opened_at, closedAt: row.closed_at }));
       return Object.freeze({ available: true, ...(mode === "read-only" ? { readOnly: true } : {}),
@@ -232,6 +235,14 @@ class LegacyShiftRecoveryService {
       expectedCash: text("expected_cash"), expectedCard: text("expected_card"), expectedDigital: text("expected_digital"),
       ...(Object.hasOwn(parent, "updated_at") ? { updatedAt: text("updated_at") } : {}),
       ...(Object.hasOwn(parent, "row_version") ? { rowVersion: text("row_version") } : {}) });
+  }
+  previousCounts(tables) {
+    const rows=tables.find(part=>part.table==="shift_cash_counts")?.rows??[];
+    const text=value=>typeof value==="string"?value:isExactNumber(value)?stringifyExactJson(value):null;
+    return rows.map(row=>({
+      kind:text(row.kind)??"Saved count",at:text(row.created_at),cash:text(row.counted_cash),
+      card:text(row.counted_card),digital:text(row.counted_digital),by:text(row.counted_by_name),reason:text(row.reason),
+    })).sort((a,b)=>Date.parse(b.at??"")-Date.parse(a.at??"")).slice(0,50);
   }
   async preview(shiftId) {
     this.invalidateCapability();
@@ -258,6 +269,7 @@ class LegacyShiftRecoveryService {
       const local = localTables.find(part => part.table === "shifts")?.rows, remote = exact.tables.find(part => part.table === "shifts")?.rows;
       if (local?.length !== 1 || remote?.length !== 1) fail();
       const comparison = { shiftId, financialVerification: "UNVERIFIED_HISTORICAL",
+        history:{local:this.previousCounts(localTables),cloud:this.previousCounts(exact.tables)},
         local: this.summary(local[0]), cloud: this.summary(remote[0]) };
       if (mode === "read-only") {
         const { kind } = classifyRetainedShiftGraph({ registry: this.registry, branchId: scope.branchId,
@@ -270,6 +282,79 @@ class LegacyShiftRecoveryService {
       return Object.freeze({ ...comparison, captureKey: evidence.captureKey, classification: evidence.classification,
         canApprove: evidence.classification === "legacy-local-closing-needs-review", canAcceptCloud });
     });
+  }
+  // All local decisions share a single commit. Network reads run outside SQL
+  // locks. The existing signed outbox still owns subsequent cloud acceptance.
+  async saveReviews({ decisions, reason }) {
+    this.invalidateCapability();
+    const capture = this.capture(true);
+    if (!this.adopter || !Array.isArray(decisions) || !decisions.length || decisions.length > 10 ||
+        typeof reason !== "string" || reason.trim().length < 3 || reason.length > 400) fail();
+    const rows = Array.from(decisions, row => {
+      if (!HASH.test(row?.captureKey) || !["pc", "cloud"].includes(row.choice)) fail();
+      return { shiftId: id(row.shiftId), decisionId: id(row.decisionId), captureKey: row.captureKey, choice: row.choice };
+    });
+    for (const key of ["shiftId", "captureKey", "decisionId"])
+      if (new Set(rows.map(row => row[key])).size !== rows.length) fail();
+    let index = 0;
+    let saved;
+    try {
+      saved = await this.atomic(capture, async (tx, scope) => {
+        if (await this.reviewMode(tx) !== "full") fail("ELEGACY_RECOVERY_UPGRADE_REQUIRED");
+        const witnesses = [];
+        for (const row of rows) {
+          const evidence = await this.evidenceStore.load(tx, scope, row.captureKey);
+          if (!evidence || id(evidence.shiftId) !== row.shiftId ||
+              (row.choice === "pc") !== (evidence.classification === "legacy-local-closing-needs-review"))
+            fail("ELEGACY_RECOVERY_REVIEW_REQUIRED");
+          this.outbox.assertOwnedGraphs(scope, evidence.localGraphText, evidence.cloudGraphText);
+          witnesses.push(evidence.cloudGraphText);
+          index++;
+        }
+        return { scope, witnesses };
+      });
+      const graphs = [];
+      for (index = 0; index < rows.length; index++) {
+        const { shiftId } = rows[index];
+        this.assertCurrent(capture);
+        const graph = await this.cloud.shiftGraph({ branchId: saved.scope.branchId, shiftId });
+        this.assertCurrent(capture);
+        const exact = exactGraph(graph, saved.scope.branchId, shiftId);
+        if (!exact || stringifyExactJson(exact.tables) !== saved.witnesses[index]) fail("ELEGACY_RECOVERY_REVIEW_CHANGED");
+        graphs.push(graph);
+      }
+      const reviewer = await this.authority.prepare(capture.approval);
+      this.assertCurrent(capture);
+      const plans = rows.map((row, i) => row.choice === "cloud" ?
+        this.adopter.prepareAdmin({ scope: saved.scope, reviewer, graph: graphs[i], reason }) : null);
+      const results = await this.atomic(capture, async (tx, scope) => {
+        if (await this.reviewMode(tx) !== "full") fail("ELEGACY_RECOVERY_UPGRADE_REQUIRED");
+        const committed = [];
+        for (index = 0; index < rows.length; index++) {
+          const { shiftId, decisionId, choice, captureKey } = rows[index];
+          this.assertCurrent(capture);
+          this.authority.assertPrepared(reviewer);
+          if (await this.convergence(tx, scope, { available: true, shiftId })) fail("ELEGACY_RECOVERY_CONVERGENCE_PENDING");
+          if (choice === "pc") {
+            const event = await this.outbox.create(tx, { scope, captureKey, recoveryId: decisionId, reason, reviewer });
+            if (id(event.recoveryId) !== decisionId || id(event.shiftId) !== shiftId) fail();
+          } else {
+            const result = await this.adopter.apply(tx, { scope, plan: plans[index], captureKey, decisionId });
+            if (id(result.decisionId) !== decisionId) fail();
+          }
+          committed.push({ shiftId, decisionId, state: choice === "pc" ? "PENDING" : "ADOPTED" });
+        }
+        this.authority.assertPrepared(reviewer);
+        return committed;
+      });
+      for (const { shiftId, decisionId, state } of results) {
+        if (state === "ADOPTED") this.rememberReview(shiftId, decisionId, reviewer, capture);
+      }
+      return { results, checkpointAdvanced: false, downloadRecoveryComplete: false };
+    } catch (error) {
+      if (index < rows.length && error instanceof Error && Object.isExtensible(error)) error.reviewIndex = index;
+      throw error;
+    }
   }
   async approve({ captureKey, recoveryId, reason }) {
     this.invalidateCapability();
@@ -306,11 +391,14 @@ class LegacyShiftRecoveryService {
       if (await this.convergence(tx, scope, { available: true, shiftId: saved.shiftId })) fail("ELEGACY_RECOVERY_CONVERGENCE_PENDING");
       return this.adopter.apply(tx, { scope, plan, captureKey, decisionId });
     });
+    this.rememberReview(saved.shiftId, result.decisionId, reviewer, capture);
+    return Object.freeze({ state: "ADOPTED", decisionId: result.decisionId, checkpointAdvanced: false, downloadRecoveryComplete: false });
+  }
+  rememberReview(shiftId, decisionId, reviewer, capture) {
     // A new process/session must make a new explicit review. Never restore this
     // authority from a SQL decision row or renderer state.
     if (this.reviewedDecisions.size >= 2000) this.reviewedDecisions.delete(this.reviewedDecisions.keys().next().value);
-    this.reviewedDecisions.set(saved.shiftId, { decisionId: result.decisionId, reviewer, capture });
-    return Object.freeze({ state: "ADOPTED", decisionId: result.decisionId, checkpointAdvanced: false, downloadRecoveryComplete: false });
+    this.reviewedDecisions.set(shiftId, { decisionId, reviewer, capture });
   }
   async normalizeAccepted(capture, event, witness, {priorDecisionId=null,graph=null}={}) {
     const response = graph??await this.cloud.shiftGraph({ branchId: capture.context.branchId, shiftId: event.shiftId }); this.assertCurrent(capture);

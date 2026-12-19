@@ -671,6 +671,36 @@ async function main() {
         assert.equal(String((await checkpoints.get(branchId, tableName, "push")).change_tracking_version), captured);
       }
     });
+    await test("mixed same-day review rolls back together, replays once and leaves the unselected shift unchanged",async()=>{
+      const pc = await runtimeSeed(), cloud = await runtimeSeed(), skipped = await runtimeSeed();
+      const open = toCloud(pc.localGraphText).map(part => ({ ...part, rows: part.table === "shifts" ?
+        [{ ...part.rows[0], status: "OPEN", state: "ACTIVE", closed_at: null }] : [] }));
+      const accepted = toCloud(cloud.localGraphText);
+      accepted[0].rows[0].note = "Existing central correction";
+      runtimeGraphs.set(pc.id,open); runtimeGraphs.set(cloud.id,accepted);
+      const reported = await runtimeService.list({shiftIds:[pc.id,cloud.id]});
+      assert.deepEqual(new Set(reported.items.map(item=>item.shiftId)),new Set([pc.id,cloud.id]));
+      const localPreview = await runtimeService.preview(pc.id), cloudPreview = await runtimeService.preview(cloud.id);
+      const selected = {reason:"Checked two original closing slips",decisions:[
+        {shiftId:pc.id,decisionId:crypto.randomUUID(),captureKey:localPreview.captureKey,choice:"pc"},
+        {shiftId:cloud.id,decisionId:crypto.randomUUID(),captureKey:cloudPreview.captureKey,choice:"cloud"},
+      ]};
+      const count = async ()=>(await pool.request().input("pc",pc.id).input("cloud",cloud.id).query(
+        "SELECT (SELECT COUNT(*) FROM dbo.pos_sync_shift_legacy_recoveries WHERE shift_id=@pc) queued,(SELECT COUNT(*) FROM dbo.pos_shift_recovery_adoptions WHERE shift_id=@cloud) adopted;")).recordset[0];
+      const before=await checkpointState(), calls=recoveryNetworkCalls;
+      crashAfterAck=true;
+      await assert.rejects(runtimeService.saveReviews(selected),error=>error.code==="ELEGACY_RECOVERY_FIXTURE_CRASH" && error.reviewIndex===1);
+      assert.deepEqual(await count(),{queued:0,adopted:0});
+      assert.equal(await graph(cloud.id),cloud.localGraphText);
+      const saved=await runtimeService.saveReviews(selected);
+      assert.deepEqual(saved.results.map(row=>row.state),["PENDING","ADOPTED"]);
+      assert.deepEqual(await runtimeService.saveReviews(selected),saved);
+      assert.deepEqual(await count(),{queued:1,adopted:1});
+      assert.equal(await graph(skipped.id),skipped.localGraphText);
+      assert.equal(await graph(pc.id),pc.localGraphText);
+      assert.equal(JSON.parse(await graph(cloud.id))[0].rows[0].note,"Existing central correction");
+      assert.deepEqual(await checkpointState(),before);assert.equal(recoveryNetworkCalls,calls);
+    });
     await test("a later unattributed deletion stays held instead of inheriting reviewed coverage",async()=>{
       const unknown=crypto.randomUUID();await pool.request().input('id',unknown).input('branch',branchId).query("INSERT dbo.shifts(id,store_id,status,state,row_version) VALUES(@id,@branch,'OPEN','ACTIVE',1);DELETE dbo.shifts WHERE id=@id;");
       const incoming=await runtimeCloud.shiftGraph({shiftId:gapReview.id}),before=await checkpointState();
