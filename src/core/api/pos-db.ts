@@ -215,6 +215,7 @@ export function applyScopedProductPrices(
     if (candidate.priority >= (selected.get(productId)?.priority ?? -1))
       selected.set(productId, candidate);
   }
+  if (!selected.size) return products;
   return products.map((product) => {
     const value = selected.get(recordId(product.id))?.value;
     if (!value) return product;
@@ -1390,18 +1391,15 @@ async function loadCompleteProductCatalogue(client: typeof supabase, showProgres
   try { return await readProductCatalogue(client, task.report); } finally { task.finish(); }
 }
 async function readProductCatalogue(client: typeof supabase, report: (completed: number, total: number | null) => void): Promise<PagedRead<Row>> {
-  // Prevent a full renderer allocation when the ordinary workspace cannot
-  // contain this catalogue. Inventory can still read the exact database total.
-  const size = await client.from("products").select("id", { head: true, count: "exact" }).is("deleted_at", null);
-  if (!size.error && size.count !== null && size.count > MAX_ROWS)
-    return { data: null, error: null, total: size.count, capped: true };
+  // Request the capacity check with the first bounded page. Do not introduce
+  // a separate round trip before the first products can be displayed.
   const readProjection = createProductProjectionReader(`${productReadColumns()},${VERIFIED_RECEIVING_CATALOGUE}`);
   return readCataloguePages<Row>(async (afterId, limit) => {
     if (!hasStaffSession()) {
       return { data: null, error: { message: "The verified staff session ended while loading the catalogue." } };
     }
     return readProjection(async columns => {
-      let query = client.from("products").select(columns)
+      let query = client.from("products").select(columns, afterId ? {} : { count: "exact" })
         .is("deleted_at", null).order("id", { ascending: true }).limit(limit);
       if (afterId) query = query.gt("id", afterId);
       return await query;
@@ -1558,9 +1556,9 @@ export async function loadCloudState(
   const activeStore = stores.ok ? stores.stores.find((store) => store.id === storeId) : undefined;
   return {
     products: applyScopedProductPrices(
-      [...new Map((products.data ?? []).map((row) => [String(row.id), row])).values()].map(
-        rowToProduct,
-      ),
+      // readCataloguePages has already verified strictly increasing IDs
+      // across every page. Avoid another catalogue-sized map and two arrays.
+      (products.data ?? []).map(rowToProduct),
       (priceOverrides.data ?? []) as Row[],
       { branchId: storeId, terminalId: terminal?.tokenId, clusterId: activeStore?.groupId },
     ),

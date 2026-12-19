@@ -2,10 +2,11 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-vi.mock("@/core/activation/connection-health",()=>({connectivity:()=>"online",lastHealth:()=>null,subscribeConnectivity:()=>()=>{}}));
-vi.mock("@/lib/sync-status",()=>({syncState:()=>({phase:"idle"}),subscribeSyncState:()=>()=>{}}));
-vi.mock("@/lib/live-mode",()=>({isOnlineOnly:()=>true}));
-vi.mock("@/platforms/web/components/pos/status/SystemStatus",()=>({CloudStateIcon:()=>null}));
+const platform = vi.hoisted(() => ({ terminal: false, local: false, health: null as null | { cloud: boolean; local: boolean } }));
+vi.mock("@/platform-config/platform", () => ({ isTerminalApp: () => platform.terminal }));
+vi.mock("@/core/activation/connection-health",()=>({connectivity:()=>"online",lastHealth:()=>platform.health,subscribeConnectivity:()=>()=>{},subscribeHealth:()=>()=>{}}));
+vi.mock("@/lib/live-mode",()=>({isOnlineOnly:()=>!platform.local}));
+vi.mock("@/components/shared/EmergencyAccessLink",()=>({EmergencyAccessLink:()=>"Emergency access"}));
 import { TillLoader } from "@/components/shared/TillLoader";
 import { retainUnchangedFields } from "../live-state";
 describe("quiet POS updates",()=>{
@@ -18,7 +19,39 @@ describe("quiet POS updates",()=>{
   it("keeps exactly one original progress indicator on the startup screen",()=>{
     const html=renderToStaticMarkup(h(TillLoader));
     expect(html.match(/role="progressbar"/g)).toHaveLength(1);
-    expect(html).toContain("w-1/2 animate-pulse");
+    expect(html).toContain("till-progress");
+    expect(html).not.toContain("aria-valuenow");
+    expect(html).not.toContain("Central database");
+    expect(html).not.toContain("Connected");
+    expect(html).not.toContain("Local SQL Server");
+  });
+  it("preserves the verified connection state for native terminals", () => {
+    platform.terminal = true;
+    platform.health = { cloud: true, local: false };
+    try {
+      const html = renderToStaticMarkup(h(TillLoader));
+      expect(html).toContain("Central database");
+      expect(html).toContain("Connected");
+      expect(html).not.toContain("Local SQL Server");
+    } finally { platform.terminal = false; platform.health = null; }
+  });
+  it("shows separate verified results for Windows without treating an unknown as a failure", () => {
+    platform.terminal = platform.local = true;
+    try {
+      const pending = renderToStaticMarkup(h(TillLoader));
+      expect(pending.match(/Checking…/g)).toHaveLength(2);
+      expect(pending.match(/till-connecting/g)).toHaveLength(2);
+      expect(pending).not.toMatch(/Connected|Disconnected|Emergency access/);
+      for (const cloud of [false, true]) for (const local of [false, true]) {
+        platform.health = { cloud, local };
+        const html = renderToStaticMarkup(h(TillLoader));
+        expect(html.replace(/<[^>]+>/g, "")).not.toMatch(/Central database|Local SQL Server|Connected|Disconnected/);
+        expect(html.match(/role="img"/g)).toHaveLength(2);
+        expect(html.match(/Connected|Disconnected/g)).toEqual([cloud,local].map(ok => ok ? "Connected" : "Disconnected"));
+        expect(html.match(/text-(?:emerald|red)-700/g)).toEqual([cloud,local].map(ok => ok ? "text-emerald-700" : "text-red-700"));
+        expect(html.includes("Emergency access")).toBe(!local);
+      }
+    } finally { platform.terminal = platform.local = false; platform.health = null; }
   });
   it("keeps controlled startup blocked without fake progress or retry",()=>{
     const html=renderToStaticMarkup(h(TillLoader,{startup:{active:false,message:"Recovery needs attention",notice:"Saved records are intact"}}));
