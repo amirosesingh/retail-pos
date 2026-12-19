@@ -1,3 +1,18 @@
+## 19 December 2026 — Inventory and wholesale Production preparation
+
+Prepare the Beta to main draft for #606 through #609 only. Resolve the
+generated SQL Server headers on a separate Beta branch. Preserve the
+v1.4.99 release metadata from main 42784113 and the migration 025 contents
+from Beta 49c9de80. Compare both SQL scripts, verify the upgrade packages
+and run CI before integrating the reconciliation into Beta.
+
+Beta deployment 49c9de80 passed all nine merge checks. The hosted relay
+denied an unregistered request. All 14 original table fingerprints matched.
+The Production read found none of the three hosted migrations. Record
+the exact files, release checks and remaining acceptance in the promotion
+PR. No Production application, migration, operator PC, enrollment or
+installer change is authorized. Keep reservations off.
+
 ## 18 December 2026 — Beta stock protection on every issue path
 
 Owner approved extending stock controls in a separate Beta change. Reserve
