@@ -10,6 +10,19 @@ and rollout gates are resolved. Leave iPhone builds and installer
 publication paused. Do not add this migration to a Production release as
 a side effect of preparing it. Production remains on hold.
 
+## 19 December 2026 — Test dependency upgrades against the combined Inventory release
+
+Review Dependabot #597–#601 against current Beta. Exercise install, web,
+Android generation, desktop renderer and affected packaging paths before
+integrating compatible updates. Preserve the original PR commits, keep
+unverified upgrades separate and never override peer dependency checks.
+Validate both receiving scopes, counts, quantity review and customer
+accounts with the updated dependencies. Keep #611 and its five Production
+database files on hold. Do not enroll reservations or publish installers.
+Use isolated testing first. Any hosted workflow must use approved synthetic
+Beta records through the application. Keep release approval and test
+evidence distinct.
+
 ## 19 December 2026 — Inventory and wholesale Production preparation
 
 Prepare the Beta to main draft for #606 through #609 only. Resolve the
