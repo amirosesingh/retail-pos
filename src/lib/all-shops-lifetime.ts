@@ -1,5 +1,5 @@
 import { supabaseExternal } from "@/integrations/supabase/external-client";
-import { readAllPages } from "./paged-read";
+import { readShopPages } from "./home-shop-pages";
 import { canonicalBranchId } from "./branch-id";
 import { r2 } from "@/core/types/pos-types";
 import { readManagementReport } from "./management-report-client";
@@ -17,12 +17,13 @@ export async function loadAllShopsLifetime(storeIds: readonly string[], through:
   let rows:DailyRow[];
   if(replica) rows=(replica.storeTotals ?? []) as unknown as DailyRow[];
   else {
-    const cloud=await readAllPages<DailyRow>(async(start,end,count)=>{
+    const cloud=await readShopPages<DailyRow>(ids, async(group,start,end,count)=>{
+      if (!group?.length) throw new Error("The lifetime report requires a shop.");
       const options={count:count ? "exact" as const : undefined};
       const query=includeProfit
         ? supabaseExternal.from("v_daily_store_sales").select("store_id,sale_day,revenue,bills,profit",options)
         : supabaseExternal.from("v_daily_store_sales").select("store_id,sale_day,revenue,bills",options);
-      return await query.in("store_id",ids).lte("sale_day",through).order("sale_day").order("store_id").range(start,end);
+      return await query.in("store_id",group).lte("sale_day",through).order("sale_day").order("store_id").range(start,end);
     });
     if(cloud.error || cloud.capped) throw new Error(cloud.error?.message ?? "Lifetime shop totals are incomplete.");
     rows=cloud.data ?? [];

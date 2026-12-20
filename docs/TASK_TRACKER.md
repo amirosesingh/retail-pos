@@ -1,3 +1,91 @@
+## 20 December 2026 — Member and Redeem status in Chrome
+
+- [x] Reproduced six blocked homepage reads in Beta. The separate deprecated
+  storage call belongs to Cloudflare's challenge script. Keep it enabled.
+  The owner approved a separate Beta fix before preparing the promotion.
+- [x] Probe only enabled public services in the correct release channel.
+  Require a verified, credential-free response. Keep unrelated browser
+  protections, public routes, business data and configured domains intact.
+- [x] From Beta 419506ab7, TypeScript, focused ESLint, 140 Vitest cases,
+  18 Node checks and an isolated Chrome check against a local Worker
+  response passed. A provider fixture covered 16 combinations of channel,
+  enabled services and readiness. Invalid replies and timeouts stay visible.
+- [ ] Verify deployed Beta before promotion. Track results in the PR.
+  Revert this change alone to roll back. No SQL or installer change.
+
+## 20 December 2026 — Home tab switching
+
+- [x] Preload only the permitted sibling routes. Keep the first verified report
+  independent of the tab animation. Limit hosted shop lists and overlap hourly
+  reads with daily aggregates. Keep local SQL reports usable offline.
+- [x] Tested from Beta 2e0b31f7b with 297 focused Vitest checks, TypeScript,
+  scoped ESLint and 24 synthetic desktop and touch switches from 360 to 1440 px.
+  The preview uses synthetic receipts and a simulated local bridge.
+  `node scripts/test-home-switch-sqlserver.cjs --run` on disposable LocalDB
+  checked 5,000 bills, refund and date boundaries, branch and cost gating.
+  The 500-bill detail step took 6.6 ms vs 16.6 ms median across seven runs
+  with matching rows. These measurements exclude UI, network and sync.
+- [x] Beta 419506ab7 passed the live checks in Chrome. A fresh sign-in took
+  3.535 s to the workspace and 3.795 s to the charts. Four tab clicks and
+  four swipes passed. Stock and sales matched read-only aggregates.
+- [ ] Installed PC and physical Android timings remain separate from these checks.
+  Roll back this isolated change by reverting its merge. No schema changes.
+
+## 20 December 2026 — Inventory navigation and faster shop reports
+
+- [x] Keep page controls visible and wait for verified totals. Start route
+  downloads on intent and warm the permitted Home and Inventory links.
+  The local demo separately retains the previous view during a page switch.
+- [x] Reuse register lookup work only inside the current branch and selling
+  policy. Skip the hidden dialog search. Keep ambiguous scans explicit.
+- [x] Keep cloud branch filters bounded, date-scoped and paginated.
+  Compare 728 synthetic shops to separate financial calculations.
+  Keep native and legacy reads scoped as before.
+- [x] Beta 419506ab7 passed sign-in, Inventory and all three Home views.
+  Name and barcode results changed in 253–285 ms. Synthetic results do not
+  establish hosted capacity for 728 concurrent terminals.
+
+## Login and loading performance review
+
+- [x] Web loading shows only task progress. Keep connectivity checks and
+  native terminal diagnostics independent from this presentation choice.
+- [x] Use a single smooth expanding and contracting ring while signing in
+  and opening the workspace. Respect reduced motion and blocked states.
+- [x] Center compact, icon-only indicators below a divider on native
+  startup. Reflect each connection separately and omit disabled SQL.
+  Keep text equivalents for assistive technology and a reduced-motion mode.
+- [x] Omit Android's extra saved-password picker above the username.
+  Preserve normal system autofill and the existing iOS password flow.
+
+- [x] Compare Beta 9180c5d19 with the v1.4.102 Windows reader. Replace
+  the startup active and archived stock counts with a bounded, branch-filtered
+  capacity check. Keep exact Inventory totals and pagination safety.
+  Batch settings, offers and shifts without changing their filters. Fetch
+  the cloud count with the first product page and retain the final probe.
+- [x] Run isolated LocalDB catalogue tests through one million products and
+  the workspace settings test with empty sets, optional tables and multiple
+  scopes. In an alternating local comparison, all 18 snapshots matched with
+  2,300 products and 500 recent receipts including lines and tenders.
+  Median after warm-up was 129.5 ms before and 119.5 ms after across eight
+  timed reads per version. The fixture excluded network, sign-in and UI time.
+- [x] Open an interactive local demo of sign-in, loading and arrival.
+  Keep demo accounts and simulated timing outside deployable builds.
+  Check Windows PIN and password and web password views. The clean local
+  suite passed 9,543 tests with 11 opt-in skips. TypeScript, focused lint
+  and 10 isolated login scenarios passed.
+- [x] The owner approved live Beta verification after each passing Beta
+  merge. #631 merged at 59bfe5857 after checks on 0f49ad080, including
+  the Android sign-in change. Four additional simulated Android layouts
+  passed in the 14-scenario browser test. No installer or Production release.
+- [x] Verified deployed Beta web with one timed login as recorded above.
+- [ ] Measure cold startup, authentication, SQL and recovery time
+  on the reporting PC separately.
+  Keep its registration, settings and pending uploads intact.
+- [x] #632 covers search, navigation and Home. In a local synthetic
+  12,000-product benchmark the median repeat query dropped from 14.17 to
+  0.77 ms. First text index build took 45.08 ms. A separate 728-location
+  fixture matched independent per-shop totals. Live checks remain above.
+
 ## 19 December 2026 — Windows approval history recovery
 
 - [x] Recheck the current terminal, branch and token before accepting sync
@@ -39,9 +127,10 @@
   path remains available. The isolated dependency and three-product
   fixtures cover child-first pages, local and relay denial, in-flight
   registration changes and retaining a pending edit on replay.
-- [ ] Check the final head of Beta PR #629 and verify Beta integration.
-  Confirm the actual queue on the reporting PC after a separately approved
-  Windows release. No live repair, schema change or installer requested here.
+- [x] Beta #629 and Production #630 shipped in v1.4.102. The downloaded
+  Windows build passed isolated pending-work recovery with two SQL tills.
+- [ ] Confirm recovery of the actual queue on the reporting PC after
+  the owner updates it. No live repair or schema change in this review.
 
 ## 19 December 2026 — Windows database status during sync
 

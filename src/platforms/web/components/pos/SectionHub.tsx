@@ -54,6 +54,7 @@ export function SectionHub({ groupId, section }: { groupId: string; section?: "w
               >
                 <Link
                   to={item.to}
+                  preload={item.to === "/inventory" ? "render" : "intent"}
                   hash={item.hash}
                   search={item.section ? { section: item.section } : {}}
                   className="section-hub-link flex min-w-0 flex-1 items-start gap-3 rounded-xl p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

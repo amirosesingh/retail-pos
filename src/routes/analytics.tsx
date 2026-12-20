@@ -10,6 +10,7 @@ import { useReportSales } from "@/lib/use-report-sales";
 import { useVisibility } from "@/lib/ui-visibility";
 import { timedBoard } from "@/lib/home-timed-board";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
+import { HomePending } from "@/components/shared/HomePending";
 import { dashboardPageStores } from "@/lib/dashboard-scope";
 import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
 import { comparisonShopSeries, comparisonHeaderHours } from "@/lib/shop-comparison";
@@ -96,8 +97,9 @@ function LiveBoard() {
   // In a different zone use the existing bounded custom-time reader for the
   // entire board. Never shift pre-aggregated hours across dates or DST.
   const allowDetails=allowed && !!visibleRoute?.("/receipts");
+  const localBoard = effectiveDatabaseMode() === "local";
   const deviceClock = !!user && allowDetails && showCostMargin && !posTimeZone() &&
-    effectiveTimeZone() !== "UTC" && effectiveDatabaseMode() !== "local";
+    effectiveTimeZone() !== "UTC" && !localBoard;
   const timed = deviceClock || !wholeDays(period);
   const [inspect,setInspect]=useState(false);
   const loadDetails=allowed && (timed || (allowDetails && inspect)) && storeIds.length>0;
@@ -111,8 +113,9 @@ function LiveBoard() {
     queryKey: ["analytics-board", pageDataScope(user), currentStore.id, storeIds.slice().sort().join("|"), effectiveTimeZone(), from, to, showCostMargin],
     queryFn: () => fetchBoard(from, to, storeIds, { includeHourlyProfit: showCostMargin }),
     enabled: allowed && !timed && storeIds.length > 0,
+    networkMode: localBoard ? "always" : "online",
     meta: {
-      liveRefresh: { storeIds, salesHints: true },
+      liveRefresh: { storeIds, salesHints: true, ...(localBoard && { allowOffline: true }) },
       tables: [
         "sales",
         "sale_items",
@@ -306,11 +309,7 @@ function LiveBoard() {
         </HomeCards>}
 
 
-        {loading && (
-          <p role="status" className="rounded-lg border border-border p-6 text-sm text-muted-foreground">
-            Loading live figures…
-          </p>
-        )}
+        {loading && <HomePending label="Loading live figures…" refreshing={!!confirmedBoard} />}
 
             {graphFrame && <ShopComparisonCharts controls={controls} rows={graphFrame.board.storeDays} collections={graphFrame.board.bills} directory={allStores}
               home={{period,stores:allStores,receipts:allowDetails&&complete?selectedBills:undefined,

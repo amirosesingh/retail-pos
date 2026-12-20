@@ -104,8 +104,8 @@ export function lineProfit(line: CartLine, products: Product[] = []): number {
 }
 
 /** Roll a set of bills up into revenue, COGS, profit and margin. */
-export function profitOf(sales: Sale[], products: Product[] = []): ProfitTotals {
-  const byId = indexProducts(products);
+export function profitOf(sales: Sale[], products: Product[] | ProductLookup = []): ProfitTotals {
+  const byId = Array.isArray(products) ? indexProducts(products) : products;
   let revenue = 0;
   let cogs = 0;
   for (const sale of sales) {

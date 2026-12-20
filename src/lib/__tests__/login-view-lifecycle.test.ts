@@ -47,7 +47,7 @@ function fixture(platform: "android" | "ios" | "electron" | "web" = "android") {
   const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props: props ?? {} });
   const registry: Record<string, unknown> = {
     react, "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" }, "@/lib/login-view": { createLoginView },
-    "@/platform-config/platform": { isNative: () => platform === "android" || platform === "ios", isTerminalApp: () => platform !== "web" },
+    "@/platform-config/platform": { isAndroid: () => platform === "android", isNative: () => platform === "android" || platform === "ios", isTerminalApp: () => platform !== "web" },
     "@/lib/branding": { useBranding: () => ({ company: "Fixture" }), isDesktop: () => platform === "electron" },
     "@/platform-config/password-manager": { get hasNativePasswordManager() { return state.nativePasswordManager; }, offerSaveLogin, requestSavedLogin: async () => null },
     "@/lib/pos-auth": { useAuth: () => ({ ready: state.ready, user: state.user, isAdmin: false, canSwitchStores: false, terminalStoreId: "a", authUserId: state.user ? "verified-person" : null, can: () => false, login }) },

@@ -4,7 +4,7 @@ import { createCatalogueVisibility } from "../branch-policy";
 import { defaultSettings } from "../pos-seed";
 import type { Product, Store } from "@/core/types/pos-types";
 
-describe("count-free product catalogue", () => {
+describe("bounded product catalogue", () => {
   it.each([100, 500])("retains all 600 archived owned products across catalogue pages of %i", async pageSize => {
     const products = Array.from({ length: 2169 }, (_, i): Product => ({
       id: String(i).padStart(6, "0"), name: "Item", sku: `SKU-${i}`, barcode: `code-${i}`,
@@ -78,6 +78,32 @@ describe("count-free product catalogue", () => {
       : { data: null, error: { message: "session ended" } }, () => {}, { pageSize: 1, maxRows: 1 });
     expect(result.data).toBeNull();
     expect(result.error?.message).toBe("session ended");
+  });
+
+  it("rejects a known oversize catalogue with just one bounded page", async () => {
+    let calls = 0;
+    const result = await readCataloguePages(async (after, limit) => {
+      calls++;
+      expect([after, limit]).toEqual(["", 2]);
+      return { data: [{ id: "a" }, { id: "b" }], count: 4, error: null };
+    }, () => { throw new Error("Oversize rows must not be published"); }, { maxRows: 3, pageSize: 2 });
+    expect(calls).toBe(1);
+    expect(result).toEqual({ data: null, error: null, total: 4, capped: true });
+  });
+
+  it("requires the final probe even after an exact count and catches later changes", async () => {
+    const result = await readCataloguePages(async after => ({
+      data: [{ id: after ? "b" : "a" }], count: after ? null : 1, error: null,
+    }), () => {}, { maxRows: 1 });
+    expect(result.capped).toBe(true);
+  });
+
+  it("rejects duplicate product IDs within a single page before mapping prices", async () => {
+    const result = await readCataloguePages(async () => ({
+      data: [{ id: "one" }, { id: "one" }], count: 2, error: null,
+    }), () => {});
+    expect(result.data).toBeNull();
+    expect(result.error?.message).toContain("cursor");
   });
 
   it("rejects a non-advancing cursor instead of looping", async () => {

@@ -1,6 +1,7 @@
 import { ApprovalTokenButton } from "@/platform-config/approval-token";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Loader2, Lock, ReceiptText } from "lucide-react";
+import { Lock, ReceiptText } from "lucide-react";
+import { StartupRing } from "@/components/shared/StartupRing";
 import { Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/pos-auth";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useBranding } from "@/lib/branding";
-import { isTerminalApp } from "@/platform-config/platform";
+import { isAndroid, isTerminalApp } from "@/platform-config/platform";
 import { CashierPinLogin } from "@/platforms/web/components/auth/CashierPinLogin";
 import { isExternalEmail, usernameFromAddress } from "@/lib/internal-domains";
 import { failureFromAuthError, isConfigurationFailure, loginFailureMessage, type LoginFailure } from "@/lib/login-failure";
@@ -39,19 +40,19 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
   const [routed, setRouted] = useState(false);
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-6">
-      <div className="w-full max-w-sm space-y-5 rounded-lg border border-border bg-card p-6">
+    <div data-android={terminal && isAndroid() || undefined} className="till-entry flex min-h-dvh items-center justify-center px-3 py-5 sm:px-6">
+      <div className="w-full min-w-0 max-w-md space-y-5 rounded-3xl border border-border/75 bg-card p-4 text-card-foreground shadow-lg shadow-foreground/5 sm:p-7">
         <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <ReceiptText className="size-5" />
+          <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground">
+            <ReceiptText className="size-6" aria-hidden />
           </div>
-          <div>
-            <p className="font-semibold leading-tight">{brand.company}</p>
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{brand.company}</h1>
             <p className="text-xs text-muted-foreground">
               {terminal ? "Terminal sign in" : "Back office sign in"}
             </p>
           </div>
-          <Lock className="ml-auto size-4 text-muted-foreground" />
+          <Lock aria-hidden className="ml-auto size-4 shrink-0 text-muted-foreground" />
         </div>
 
         <ApprovalTokenButton />
@@ -63,9 +64,9 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
           }}
         >
           {terminal && (
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="cashier" disabled={busy}>Sign in with PIN</TabsTrigger>
-              <TabsTrigger value="admin" disabled={busy}>Supervisor / Admin</TabsTrigger>
+            <TabsList className="grid h-auto w-full grid-cols-2 rounded-xl p-1">
+              <TabsTrigger className="min-h-10 whitespace-normal rounded-lg px-1 text-xs sm:text-sm" value="cashier" disabled={busy}>Sign in with PIN</TabsTrigger>
+              <TabsTrigger className="min-h-10 whitespace-normal rounded-lg px-1 text-xs sm:text-sm" value="admin" disabled={busy}>Supervisor / Admin</TabsTrigger>
             </TabsList>
           )}
 
@@ -127,7 +128,7 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
 
               }}
             >
-              {hasNativePasswordManager && (
+              {terminal && hasNativePasswordManager && !isAndroid() && (
                 <Button type="button" variant="outline" className="w-full" disabled={busy}
                   onClick={() => {
                     void requestSavedLogin().then((saved) => {
@@ -144,6 +145,7 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
                 <Label htmlFor="email">Email or username</Label>
                 <Input
                   id="email"
+                  className="h-11 rounded-xl"
                   ref={usernameField}
                   name="username"
                   type="text"
@@ -159,6 +161,7 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
                 <Label htmlFor="password">Password</Label>
                 <Input
                   id="password"
+                  className="h-11 rounded-xl"
                   ref={passwordField}
                   name="password"
                   type="password"
@@ -188,8 +191,8 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
                 </div>
               )}
 
-              <Button type="submit" className="w-full" disabled={busy}>
-                {busy && <Loader2 className="size-4 animate-spin" />}
+              <Button type="submit" className="h-11 w-full rounded-xl" disabled={busy}>
+                {busy && <StartupRing className="size-4" />}
                 Sign in
               </Button>
               <p className="text-[11px] leading-relaxed text-muted-foreground">

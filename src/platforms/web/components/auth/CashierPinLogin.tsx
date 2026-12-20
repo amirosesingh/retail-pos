@@ -7,7 +7,8 @@ import { connectivity, subscribeConnectivity } from "@/core/activation/connectio
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, ChevronDown, Delete, Loader2, MapPin, ShieldAlert, UserRound } from "lucide-react";
+import { ArrowLeft, ChevronDown, Delete, MapPin, ShieldAlert, UserRound } from "lucide-react";
+import { StartupRing } from "@/components/shared/StartupRing";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -265,21 +266,18 @@ export function CashierPinLogin({
     };
     return (
       <div className="space-y-4 pt-4">
-        <div className="flex items-start gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-0">
-            <p className="text-sm font-medium">Who is signing in?</p>
-            <p className="text-[11px] text-muted-foreground">
-              Tap your name to continue to the keypad.
-            </p>
+            <p className="text-base font-semibold tracking-tight">Who is signing in?</p>
           </div>
-          <Badge variant="outline" className="ml-auto shrink-0 gap-1 text-[10px]">
-            <MapPin className="size-3" />
-            {branchLabel}
+          <Badge variant="outline" className="max-w-full gap-1 rounded-full px-2 py-1 text-xs font-medium text-muted-foreground sm:ml-auto">
+            <MapPin className="size-3 shrink-0" />
+            <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{branchLabel}</span>
           </Badge>
         </div>
         {loading ? (
           <div className="flex justify-center py-8">
-            <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            <StartupRing className="size-5 text-primary" />
           </div>
         ) : staff?.length ? (
           <div className="space-y-2">
@@ -295,15 +293,17 @@ export function CashierPinLogin({
                   setPin("");
                   setError("");
                 }}
-                className="flex flex-col items-start gap-1 rounded-md border border-border bg-surface-2 p-3 text-left transition-colors hover:bg-accent"
+                className="flex min-w-0 flex-col items-start gap-0.5 rounded-2xl border border-border bg-background p-3 text-left transition-colors hover:border-primary/50 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary sm:px-4"
               >
-                <UserRound className="size-4 text-muted-foreground" />
-                <span className="w-full truncate text-sm font-medium">
+                <span aria-hidden className="mb-1 grid size-8 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                  {(s.fullName || s.username).trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase()}
+                </span>
+                <span className="w-full text-sm font-semibold [overflow-wrap:anywhere]">
                   {s.fullName || s.username}
                 </span>
-                <Badge variant="outline" className="text-[10px] capitalize">
+                <span className="max-w-full text-xs capitalize text-muted-foreground [overflow-wrap:anywhere]">
                   {s.roleSlug.replace(/-/g, " ")}
-                </Badge>
+                </span>
               </button>
             ))}
           </div>
@@ -408,8 +408,9 @@ export function CashierPinLogin({
       <Collapsible open={keypadExpanded} onOpenChange={setKeypadExpanded} className="space-y-3">
       <div className="flex justify-center">
         <CollapsibleTrigger asChild>
-          <Button type="button" variant="outline" size="icon" className="size-9 shrink-0 rounded-full" disabled={busy}
+          <Button type="button" variant="outline" size="sm" className="min-h-10 rounded-full px-4" disabled={busy}
             aria-label={keypadExpanded ? "Hide PIN keypad" : "Show PIN keypad"}>
+            {keypadExpanded ? "Hide keypad" : "Show keypad"}
             <ChevronDown aria-hidden className={`size-4 transition-transform motion-reduce:transition-none ${keypadExpanded ? "rotate-180" : ""}`} />
           </Button>
         </CollapsibleTrigger>
@@ -511,7 +512,7 @@ export function CashierPinLogin({
 
       {busy && (
         <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Signing in…
+          <StartupRing className="size-4" /> Signing in…
         </p>
       )}
       {error && <p className="text-center text-sm text-destructive">{error}</p>}

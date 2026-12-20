@@ -53,7 +53,7 @@ async function main() {
     `);
     const repo = new OperationsRepository({ pool: fixture, sql: () => sql }, registry);
     let prior = 0;
-    for (const count of [100_000, 200_000, 1_000_000]) {
+    for (const count of [2_300, 100_000, 200_000, 500_000, 1_000_000]) {
       await fixture.request().input("from", prior + 1).input("to", count).query(`
         INSERT dbo.products(id,owner_store_id,stock_by_store)
         SELECT CONVERT(uniqueidentifier,CONVERT(binary(16),value)),
@@ -66,6 +66,13 @@ async function main() {
         { branchId: "A", total: count, active: count / 2, archived: count / 2 });
       console.log(count.toLocaleString("en-US") + " exact SQL Server products in " +
         Math.round(performance.now() - startedAt) + " ms");
+      const probeStarted = performance.now();
+      if (count > 500_000) {
+        await assert.rejects(repo.checkCatalogueCapacity("A"), { code: "ESNAPSHOT_LIMIT" });
+      } else {
+        await repo.checkCatalogueCapacity("A");
+      }
+      console.log("Workspace size check in " + Math.round(performance.now() - probeStarted) + " ms");
       prior = count;
     }
     assert.deepEqual(await repo.inventoryCatalogueTotals("Warehouse"),
@@ -73,6 +80,9 @@ async function main() {
     assert.deepEqual(await repo.inventoryCatalogueTotals("B"), { branchId: "B", total: 1, active: 1, archived: 0 });
     assert.deepEqual(await repo.inventoryCatalogueTotals("New"), { branchId: "New", total: 0, active: 0, archived: 0 });
     await assert.rejects(repo.snapshot("A"), { code: "ESNAPSHOT_LIMIT", table: "products" });
+    await repo.checkCatalogueCapacity("B");
+    await repo.checkCatalogueCapacity("New");
+    await assert.rejects(repo.checkCatalogueCapacity("Unknown"), /catalogue location/);
   } finally {
     await fixture?.close().catch(() => undefined);
     if (created) await admin.request().batch("ALTER DATABASE [" + database + "] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [" + database + "];");

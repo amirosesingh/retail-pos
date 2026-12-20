@@ -49,6 +49,7 @@ import {
 import { hydrateTerminalConfig, readTerminalConfig } from "@/core/activation/terminal-tokens";
 import { isOperationalTable } from "@/lib/pos-auth-route";
 import { keyset, nextCursor, PAGE_SIZE, type Cursor, type Page } from "@/lib/keyset";
+import { canGroupReportStores } from "@/lib/report-sales-groups";
 import { MAX_ROWS, readAllPages, type PagedRead } from "@/lib/paged-read";
 import { canonicalBranchId, canonicalStockMap } from "@/lib/branch-id";
 import { loadCashierToken, readCredentials } from "@/lib/pos-credentials";
@@ -215,6 +216,7 @@ export function applyScopedProductPrices(
     if (candidate.priority >= (selected.get(productId)?.priority ?? -1))
       selected.set(productId, candidate);
   }
+  if (!selected.size) return products;
   return products.map((product) => {
     const value = selected.get(recordId(product.id))?.value;
     if (!value) return product;
@@ -1390,18 +1392,15 @@ async function loadCompleteProductCatalogue(client: typeof supabase, showProgres
   try { return await readProductCatalogue(client, task.report); } finally { task.finish(); }
 }
 async function readProductCatalogue(client: typeof supabase, report: (completed: number, total: number | null) => void): Promise<PagedRead<Row>> {
-  // Prevent a full renderer allocation when the ordinary workspace cannot
-  // contain this catalogue. Inventory can still read the exact database total.
-  const size = await client.from("products").select("id", { head: true, count: "exact" }).is("deleted_at", null);
-  if (!size.error && size.count !== null && size.count > MAX_ROWS)
-    return { data: null, error: null, total: size.count, capped: true };
+  // Request the capacity check with the first bounded page. Do not introduce
+  // a separate round trip before the first products can be displayed.
   const readProjection = createProductProjectionReader(`${productReadColumns()},${VERIFIED_RECEIVING_CATALOGUE}`);
   return readCataloguePages<Row>(async (afterId, limit) => {
     if (!hasStaffSession()) {
       return { data: null, error: { message: "The verified staff session ended while loading the catalogue." } };
     }
     return readProjection(async columns => {
-      let query = client.from("products").select(columns)
+      let query = client.from("products").select(columns, afterId ? {} : { count: "exact" })
         .is("deleted_at", null).order("id", { ascending: true }).limit(limit);
       if (afterId) query = query.gt("id", afterId);
       return await query;
@@ -1558,9 +1557,9 @@ export async function loadCloudState(
   const activeStore = stores.ok ? stores.stores.find((store) => store.id === storeId) : undefined;
   return {
     products: applyScopedProductPrices(
-      [...new Map((products.data ?? []).map((row) => [String(row.id), row])).values()].map(
-        rowToProduct,
-      ),
+      // readCataloguePages has already verified strictly increasing IDs
+      // across every page. Avoid another catalogue-sized map and two arrays.
+      (products.data ?? []).map(rowToProduct),
       (priceOverrides.data ?? []) as Row[],
       { branchId: storeId, terminalId: terminal?.tokenId, clusterId: activeStore?.groupId },
     ),
@@ -1936,10 +1935,13 @@ export async function loadSalesPage(
     })) as Row[]).map<Row>(row=>({...row,created_at:row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at}));
     const items: Row[] = [];
     const ids = heads.map((row) => String(row.id));
-    for (let start = 0; start < ids.length; start += 50) {
+    // Date-bounded local reports can bind the full 500-receipt page to SQL
+    // in one trip. Keep URL-sized groups for online terminals and other reads.
+    const batch = range?.from && range.to && effectiveDatabaseMode() === "local" ? 500 : 50;
+    for (let start = 0; start < ids.length; start += batch) {
       for(let offset=0;;offset+=2000){
         const page=(await routedQuery("sale_items", {
-          in: { column: "sale_id", values: ids.slice(start, start + 50) },
+          in: { column: "sale_id", values: ids.slice(start, start + batch) },
           orderBy:{column:"id",ascending:true},limit:2000,offset,
         })) as Row[];
         items.push(...page);
@@ -1960,9 +1962,26 @@ export async function loadSalesPage(
       source:"local",
     };
   }
+  return cloudSalesPage(storeId, cursor, limit, range);
+}
+
+/** Only date-bounded multi-shop reports use this reader. It cannot drop a
+ * branch predicate, accept a partial scope or change a till's local route. */
+export async function loadCloudReportSalesPage(
+  ids: string[], cursor: Cursor, range: { from: string; to: string },
+) {
+  if (!canGroupReportStores(ids) || !range.from || !range.to || localDb()?.query)
+    throw new Error("Cannot confirm the selected report locations.");
+  return cloudSalesPage(ids, cursor, 500, range);
+}
+
+async function cloudSalesPage(
+  storeId: string | string[], cursor: Cursor, limit: number, range: Parameters<typeof loadSalesPage>[3],
+): Promise<Page<Sale> & { source: "cloud" }> {
   const query = () => {
     let q = supabase.from("sales").select(saleColumns());
-    if (storeId) q = q.eq("store_id", storeId) as typeof q;
+    if (Array.isArray(storeId)) q = q.in("store_id", storeId) as typeof q;
+    else if (storeId) q = q.eq("store_id", storeId) as typeof q;
     if (range?.exact) q = q.eq(range.exact.field, range.exact.value) as typeof q;
     if (range?.shiftId) q = q.eq("shift_id",range.shiftId) as typeof q;
     if (range?.from) q = q.gte("created_at", range.from) as typeof q;
@@ -1980,6 +1999,12 @@ export async function loadSalesPage(
     throw new Error(err.message);
   }
   const rows = ((res as { data?: Row[] | null }).data ?? []) as Row[];
+  if (Array.isArray(storeId)) {
+    const allowed = new Set(storeId.map(canonicalBranchId));
+    if (!Array.isArray((res as { data?: unknown }).data) ||
+        rows.some(row => !allowed.has(canonicalBranchId(row.store_id))))
+      throw new Error("The sales page did not match the selected locations.");
+  }
   return {
     rows: rows.map(rowToSale),
     cursor: nextCursor(rows, "created_at", limit),

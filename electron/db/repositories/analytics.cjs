@@ -16,7 +16,9 @@ async function readAnalytics(connectionManager, branchId, from, to, timeZone = "
     .input("days", JSON.stringify(days)).query(`
       SELECT day sale_day,LEFT(day,7) sale_month,CAST(start_at AS datetime2) start_at,CAST(end_at AS datetime2) end_at
       INTO #days FROM OPENJSON(@days) WITH(day varchar(10) '$.day',start_at datetimeoffset '$.start',end_at datetimeoffset '$.end');
-      SELECT s.*,d.sale_day,d.sale_month INTO #bills FROM dbo.sales s JOIN #days d
+      SELECT s.id,s.store_id,s.store_name_snapshot,s.created_at,s.total_amount,s.tax_amount,
+        s.rounding_adjustment,s.discount_amount,s.coupon_discount,d.sale_day,d.sale_month
+        INTO #bills FROM dbo.sales s JOIN #days d
         ON s.created_at>=d.start_at AND s.created_at<d.end_at
         WHERE s.store_id=@branch AND COALESCE(s.is_refunded,0)=0;
       ;WITH raw AS (

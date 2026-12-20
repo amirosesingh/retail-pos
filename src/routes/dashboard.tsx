@@ -13,6 +13,7 @@ import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useReportSales } from "@/lib/use-report-sales";
+import { HomePending } from "@/components/shared/HomePending";
 import { dashboardDailyTrading } from "@/lib/dashboard-trading";
 import { dashboardPageStores } from "@/lib/dashboard-scope";
 import { terminalRuntimePlatform } from "@/core/activation/terminal-platform";
@@ -228,8 +229,8 @@ function Dashboard() {
         {reportError && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Report incomplete: {reportError}</p>}
         {reportError && confirmedActivity && (confirmedActivity.cashiers.length > 0 || confirmedActivity.splitSales.length > 0) && <p role="status" className="text-xs text-muted-foreground">Showing last confirmed activity; the sales refresh did not complete.</p>}
         {(reportError || (includeSponsorship && sponsorship.error)) && confirmedCards && <p role="status" className="text-xs text-muted-foreground">Showing last confirmed summary; the refresh did not complete.</p>}
-        {reportLoading && <p role="status" className="text-sm text-muted-foreground">Loading the complete sales history for these shops…</p>}
-        {includeSponsorship && sponsorship.loading && <p role="status" className="text-sm text-muted-foreground">Sponsorship values are loading; the combined summary is not complete yet.</p>}
+        {(reportLoading || (includeSponsorship && sponsorship.loading)) &&
+          <HomePending label={reportLoading ? "Loading the complete sales history for these shops…" : "Sponsorship values are loading. The combined summary is incomplete."} refreshing={!!confirmedCards} />}
         {includeSponsorship && sponsorship.error && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Sponsorship totals could not be loaded. Sales collections remain separate.</p>}
         <DisplayElement name="dashboard.revenueSummary">{!!confirmedCards?.length && <HomeCards label="Revenue summary" key={JSON.stringify([pageDataScope(user),storeIds,today])}
           detail={title=>!reportLoading&&!reportError&&(title==="Sales collected today"||title==="Bills") ?
@@ -248,7 +249,9 @@ function Dashboard() {
           {includeSponsorship && !wholeDays(period) && <p className="mb-2 text-xs text-muted-foreground">Sponsorship is reported by full day. These times show collections only.</p>}
           {periodReport.error && periodReport.error !== reportError && <p role="alert" className="text-sm text-destructive">{periodReport.error}</p>}
           {chartSponsorship && chartSponsors.error && <p role="alert">Sponsorship report unavailable.</p>}
-          {!confirmedCharts && <p role="status" className="mb-3 text-sm text-muted-foreground">{periodReport.error || chartSponsors.error ? "Graphs could not be refreshed for these dates." : "Loading graphs for the selected dates…"}</p>}
+          {!confirmedCharts && (periodReport.error || chartSponsors.error
+            ? <p role="status" className="mb-3 text-sm text-muted-foreground">Graphs could not be refreshed for these dates.</p>
+            : <HomePending label="Updating graphs for the selected dates" refreshing={!!chartFrame} />)}
           {chartFrame && <ShopComparisonCharts rows={chartFrame.days} directory={reportStores} collections={chartFrame.dailySales}
             home={{period,stores:reportStores,receipts:confirmedCharts?.dailySales}}
             selectedIds={storeIds} childrenFirst showToolbar={false} controls={controls} showProfit={showCostMargin} scopeLabel={scopeLabel} range={chartFrame.range} requestedRange={{from:revenueFrom,to:revenueTo}}

@@ -612,6 +612,31 @@ class OperationsRepository {
         active < 0 || total < active) throw new Error("SQL Server did not confirm the catalogue totals.");
     return { branchId, total, active, archived: total - active };
   }
+  // Only the workspace limit matters on login. Inventory still calculates
+  // exact stock totals on demand. Use the same branch scope as the page read.
+  async checkCatalogueCapacity(branchId) {
+    const predicate = rendererReadBranchPredicate(this.registry, this.tables.get("products"), "source");
+    if (!predicate) throw new Error("The catalogue scope is unavailable.");
+    const result = await this.pool().request()
+      .input("branch", branchId)
+      .input("probe", MAX_SNAPSHOT_ROWS + 1)
+      .query(`
+        IF NOT EXISTS(SELECT 1 FROM dbo.stores WHERE id=@branch)
+          THROW 51001, 'The catalogue location is not present in this local database.', 1;
+        SELECT @branch AS branchId, COUNT_BIG(*) AS total
+        FROM (
+          SELECT TOP (@probe) 1 AS present FROM dbo.products source
+          WHERE source.deleted_at IS NULL AND (${predicate})
+        ) eligible;
+      `);
+    const row = result.recordset?.[0];
+    const total = Number(row?.total);
+    if (row?.branchId !== branchId || row?.total == null || !Number.isSafeInteger(total) || total < 0)
+      throw new Error("SQL Server did not confirm the catalogue size.");
+    if (total > MAX_SNAPSHOT_ROWS)
+      throw Object.assign(new Error("Use Inventory to view the exact database catalogue totals. The full terminal snapshot exceeds the workspace limit."),
+        { code: "ESNAPSHOT_LIMIT", table: "products" });
+  }
   async snapshotRows(name, branchId = null, onProgress = () => {}) {
     const table = this.tables.get(name);
     if (!table) return [];
@@ -814,11 +839,7 @@ class OperationsRepository {
     const names = options.salesOnly ? [] : ["products", "members", "stores", "promotions", "membership_tiers"];
     const output = {};
     if (!options.salesOnly && branchId && this.tables.has("products")) {
-      const totals = await this.inventoryCatalogueTotals(branchId);
-      if (totals.total > MAX_SNAPSHOT_ROWS) {
-        throw Object.assign(new Error("Use Inventory to view the exact database catalogue totals. The full terminal snapshot exceeds the workspace limit."),
-          { code: "ESNAPSHOT_LIMIT", table: "products" });
-      }
+      await this.checkCatalogueCapacity(branchId);
     }
     for (const name of names) {
       if (!this.tables.has(name)) continue;
@@ -850,7 +871,7 @@ class OperationsRepository {
         const candidate = { priority: priority[String(row.scope ?? "").toLowerCase()] ?? -1, value };
         if (candidate.priority >= (byProduct.get(productId)?.priority ?? -1)) byProduct.set(productId, candidate);
       }
-      output.products = output.products.map((product) => {
+      if (byProduct.size) output.products = output.products.map((product) => {
         const override = byProduct.get(String(product.id))?.value;
         if (!override) return product;
         return {
@@ -860,31 +881,7 @@ class OperationsRepository {
         };
       });
     }
-    if (!options.salesOnly && this.tables.has("pos_settings")) {
-      const result = await this.pool().request().query("SELECT TOP (1) * FROM dbo.pos_settings ORDER BY id;");
-      output.settings = result.recordset?.[0]
-        ? toRendererRow(this.tables.get("pos_settings"), result.recordset[0]) : null;
-    }
-    if (!options.salesOnly && this.tables.has("settings_scoped")) {
-      const table = this.tables.get("settings_scoped");
-      const scope = settingsScopePredicate(table);
-      const result = await this.pool().request()
-        .input("branch", String(branchId ?? ""))
-        .input("terminal", String(terminalId ?? ""))
-        .query(`SELECT TOP (200) * FROM dbo.settings_scoped source WHERE [key] LIKE N'pos_field:%' AND [scope]=N'GLOBAL' AND [scope_id]=N'' AND ${scope} ORDER BY [key];`);
-      const campaigns = await this.pool().request()
-        .input("branch", String(branchId ?? "")).input("terminal", String(terminalId ?? ""))
-        .query(`SELECT [scope],scope_id,[key],[value] FROM dbo.settings_scoped source WHERE [key] IN (N'clearance_campaigns_v1',N'clearance_campaigns_up_to_v1',N'clearance_campaigns_item_limits_v1') AND ${scope};`);
-      output.clearanceBuckets = (campaigns.recordset ?? []).map(row => toRendererRow(table,row));
-      output.settingFields = (result.recordset ?? []).map((row) =>
-        toRendererRow(table, row));
-    }
-    if (!options.salesOnly && this.tables.has("shifts")) {
-      const result = branchId
-        ? await this.pool().request().input("branch", String(branchId)).query("SELECT TOP (2000) * FROM dbo.shifts WHERE store_id=@branch ORDER BY [id];")
-        : { recordset: [] };
-      output.shifts = result.recordset ?? [];
-    }
+    if (!options.salesOnly) Object.assign(output, await this.workspaceSettings(branchId, terminalId));
     if (this.tables.has("sales")) {
       if (!branchId) {
         output.sales = [];
@@ -950,6 +947,46 @@ class OperationsRepository {
       }
     }
     return { ok: true, ...output };
+  }
+
+  // One driver round trip. Keep every original SELECT, limit and scope,
+  // including installations where only a subset of tables is registered.
+  async workspaceSettings(branchId, terminalId) {
+    const settings = this.tables.get("pos_settings");
+    const scoped = this.tables.get("settings_scoped");
+    const shifts = this.tables.has("shifts");
+    const output = {};
+    const statements = [];
+    if (settings) statements.push("SELECT TOP (1) * FROM dbo.pos_settings ORDER BY id;");
+    if (scoped) {
+      const scope = settingsScopePredicate(scoped);
+      if (!scope) throw new Error("The settings scope is unavailable.");
+      statements.push(
+        `SELECT TOP (200) * FROM dbo.settings_scoped source WHERE [key] LIKE N'pos_field:%' AND [scope]=N'GLOBAL' AND [scope_id]=N'' AND ${scope} ORDER BY [key];`,
+        `SELECT [scope],scope_id,[key],[value] FROM dbo.settings_scoped source WHERE [key] IN (N'clearance_campaigns_v1',N'clearance_campaigns_up_to_v1',N'clearance_campaigns_item_limits_v1') AND ${scope};`,
+      );
+    }
+    if (shifts && branchId) statements.push("SELECT TOP (2000) * FROM dbo.shifts WHERE store_id=@branch ORDER BY [id];");
+    if (shifts && !branchId) output.shifts = [];
+    if (!statements.length) return output;
+    const result = await this.pool().request()
+      .input("branch", String(branchId ?? ""))
+      .input("terminal", String(terminalId ?? ""))
+      .query(statements.join("\n"));
+    const sets = result.recordsets ?? [result.recordset];
+    if (sets.length !== statements.length || !sets.every(Array.isArray))
+      throw new Error("SQL Server returned incomplete workspace settings.");
+    let next = 0;
+    if (settings) {
+      const row = sets[next++][0];
+      output.settings = row ? toRendererRow(settings, row) : null;
+    }
+    if (scoped) {
+      output.settingFields = sets[next++].map(row => toRendererRow(scoped, row));
+      output.clearanceBuckets = sets[next++].map(row => toRendererRow(scoped, row));
+    }
+    if (shifts && branchId) output.shifts = sets[next];
+    return output;
   }
 }
 

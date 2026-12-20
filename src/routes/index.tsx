@@ -158,7 +158,7 @@ import { TerminalWorkspaceHome } from "@/platforms/web/components/pos/TerminalWo
 import { SellingShortcuts } from "@/platforms/web/components/pos/SellingShortcuts";
 import { CardMachineSelect } from "@/platforms/web/components/pos/CardMachineSelect";
 import { shouldOpenRegister } from "@/lib/terminal-workspace";
-import { searchSellingProducts, sellingCodeMatches } from "@/lib/register/product-search";
+import { createSellingLookup, sellingCodeMatches } from "@/lib/register/product-search";
 import { frequentRecentProducts } from "@/lib/standard-pos";
 
 export const Route = createFileRoute("/")({
@@ -896,6 +896,8 @@ function Register() {
     [state.products, catalogueVisible, state.currentStoreId],
   );
   const deferredProductQuery = useDeferredValue(query);
+  const lookup = useMemo(() => createSellingLookup(visibleProducts, includeAutoZeroStock),
+    [visibleProducts, includeAutoZeroStock]);
   const recommendedProducts = useMemo(
     () => frequentRecentProducts(visibleProducts, state.sales, currentStore.id, 8),
     [visibleProducts, state.sales, currentStore.id],
@@ -903,10 +905,11 @@ function Register() {
   const [lookupLimit, setLookupLimit] = useState(20);
   useEffect(() => setLookupLimit(20), [deferredProductQuery, state.currentStoreId]);
   const allLookupProducts = useMemo(() => {
+    if (catalogOpen) return [];
     const needle = deferredProductQuery.trim();
     if (!needle) return recommendedProducts;
-    return searchSellingProducts(visibleProducts, needle, "all", includeAutoZeroStock);
-  }, [deferredProductQuery, recommendedProducts, visibleProducts, includeAutoZeroStock]);
+    return lookup.search(needle);
+  }, [catalogOpen, deferredProductQuery, recommendedProducts, lookup]);
   const standardLookupProducts = allLookupProducts.slice(0, lookupLimit);
 
   const member = useMemo(
@@ -1300,7 +1303,7 @@ function Register() {
       setOpenShiftOpen(true);
       return;
     }
-    const matches = sellingCodeMatches(visibleProducts, code, includeAutoZeroStock);
+    const matches = lookup.scan(code);
     if (matches.length > 1) {
       toast.error(`Barcode “${code}” belongs to more than one product. Select the correct item and correct the duplicate code in Inventory.`);
       setQuery(code);
@@ -2978,7 +2981,7 @@ function Register() {
               query={query}
               onQueryChange={setQuery}
               products={visibleProducts}
-              includeAutoZeroStock={includeAutoZeroStock}
+              search={lookup.search}
               storeId={currentStore.id}
               unknownCode={unknownCode}
               canCreateProduct={can("can_add_new_product")}

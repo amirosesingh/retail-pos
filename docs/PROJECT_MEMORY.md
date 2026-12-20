@@ -1,3 +1,44 @@
+## 20 December 2026 — Public service diagnostics
+
+The owner approved fixing Chrome's blocked Member and Redeem checks in a
+separate Beta PR before the Production draft. Use release-specific hosts,
+send no credentials and verify availability without requesting customer
+pages. Keep operator settings, customer workflows and Cloudflare security
+unchanged. A public host response proves reachability only.
+
+## 20 December 2026 — Home performance
+
+Make Home swipes responsive on Windows and web without relaxing branch or
+permission checks. Verify live Beta login, search and Home separately from
+isolated timing tests. Keep deployment separate from installer publication.
+
+## 20 December 2026 — Faster first navigation and branch reports
+
+Keep page controls available while reading the first confirmed totals. Use
+scope-bound confirmed results during refresh and preserve permission checks,
+errors, cancellation and completeness. Only group exact branch UUIDs for
+web sales history. Keep the existing native route, report period, time zone
+and deterministic receipt order. Search indexes belong to one authorized
+product list and eligibility policy. Preserve exact scans and multiple owners.
+
+## Beta sign-in and navigation acceptance
+
+Omit the central database row and status on web loading screens. Preserve
+normal retry, authentication and terminal connectivity behavior.
+
+The owner approved merging each passing Beta PR, followed by verification
+with live Beta records. Measure time from sign-in to a usable
+workspace. Follow up on product search, Home totals and large branch lists.
+Avoid full-screen waits inside a confirmed session. A different user,
+location or report scope must never see the previous scope's data.
+
+## Login and loading preview
+
+The owner wants to review login, loading and arrival together with demo
+records while improving data loading time. Preserve local SQL readiness,
+registered scope, staff authorization and durable pending work. Keep the
+preview isolated from operator accounts, live databases and releases.
+
 ## 19 December 2026 — Expired Windows change history and pending uploads
 
 The registered location and current terminal credentials must still match

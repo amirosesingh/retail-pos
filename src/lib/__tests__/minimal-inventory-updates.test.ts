@@ -64,7 +64,10 @@ describe("minimal inventory and native update controls", () => {
     expect(source).toContain('stockFilter === "low" && !isLowStock');
     expect(source).toContain('stockFilter === "out" && branchStock !== 0');
     expect(source).toContain('disabled={!canPrice || branchPriceOnly}');
-    for (const path of ["src/routes/all-shops.tsx", "src/routes/dashboard.tsx", "src/platforms/web/components/pos/TerminalWorkspaceHome.tsx"]) {
+    const shops = readFileSync("src/routes/all-shops.tsx", "utf8");
+    expect(shops).toContain("if (!allowed || !inventoryReady)");
+    expect(shops).toContain("homeShopMetrics(state.products, totalStores, stockStoreIds, catalogueVisibleAt)");
+    for (const path of ["src/routes/dashboard.tsx", "src/platforms/web/components/pos/TerminalWorkspaceHome.tsx"]) {
       expect(readFileSync(path, "utf8")).toContain("inventoryMetrics(");
     }
   });
