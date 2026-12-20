@@ -1,3 +1,5 @@
+import { releasePublicHosts } from "./release-public-hosts";
+
 /**
  * Browser security headers for the hosted application.
  *
@@ -6,10 +8,10 @@
  * origin, and browser connections are limited to the app and its configured
  * Supabase projects and the deployment-owned public membership sites.
  */
-const PUBLIC_APP_CONNECTION_ORIGINS = [
-  "https://member.luckycharmsdnbhd.com",
-  "https://redeem.luckycharmsdnbhd.com",
-];
+const PUBLIC_APP_CONNECTION_ORIGINS = Object.values(releasePublicHosts({
+  member: "member.luckycharmsdnbhd.com",
+  redeem: "redeem.luckycharmsdnbhd.com",
+})).map(host => `https://${host}`);
 
 export function contentSecurityPolicy(supabaseUrls?: string | string[]): string {
   const connections = new Set([

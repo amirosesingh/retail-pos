@@ -1,3 +1,11 @@
+## 20 December 2026 — Public service diagnostics
+
+The owner approved fixing Chrome's blocked Member and Redeem checks in a
+separate Beta PR before the Production draft. Use release-specific hosts,
+send no credentials and verify availability without requesting customer
+pages. Keep operator settings, customer workflows and Cloudflare security
+unchanged. A public host response proves reachability only.
+
 ## 20 December 2026 — Home performance
 
 Make Home swipes responsive on Windows and web without relaxing branch or

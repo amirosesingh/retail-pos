@@ -1,3 +1,18 @@
+## 20 December 2026 — Member and Redeem status in Chrome
+
+- [x] Reproduced six blocked homepage reads in Beta. The separate deprecated
+  storage call belongs to Cloudflare's challenge script. Keep it enabled.
+  The owner approved a separate Beta fix before preparing the promotion.
+- [x] Probe only enabled public services in the correct release channel.
+  Require a verified, credential-free response. Keep unrelated browser
+  protections, public routes, business data and configured domains intact.
+- [x] From Beta 419506ab7, TypeScript, focused ESLint, 140 Vitest cases,
+  18 Node checks and an isolated Chrome check against a local Worker
+  response passed. A provider fixture covered 16 combinations of channel,
+  enabled services and readiness. Invalid replies and timeouts stay visible.
+- [ ] Verify deployed Beta before promotion. Track results in the PR.
+  Revert this change alone to roll back. No SQL or installer change.
+
 ## 20 December 2026 — Home tab switching
 
 - [x] Preload only the permitted sibling routes. Keep the first verified report
@@ -10,7 +25,9 @@
   checked 5,000 bills, refund and date boundaries, branch and cost gating.
   The 500-bill detail step took 6.6 ms vs 16.6 ms median across seven runs
   with matching rows. These measurements exclude UI, network and sync.
-- [ ] Verify switching, figures, search and login on deployed Beta before promotion.
+- [x] Beta 419506ab7 passed the live checks in Chrome. A fresh sign-in took
+  3.535 s to the workspace and 3.795 s to the charts. Four tab clicks and
+  four swipes passed. Stock and sales matched read-only aggregates.
 - [ ] Installed PC and physical Android timings remain separate from these checks.
   Roll back this isolated change by reverting its merge. No schema changes.
 
@@ -24,8 +41,8 @@
 - [x] Keep cloud branch filters bounded, date-scoped and paginated.
   Compare 728 synthetic shops to separate financial calculations.
   Keep native and legacy reads scoped as before.
-- [ ] Verify the final Beta head, the live login timing and first visits to
-  Inventory, search and all three Home views. Synthetic results do not
+- [x] Beta 419506ab7 passed sign-in, Inventory and all three Home views.
+  Name and barcode results changed in 253–285 ms. Synthetic results do not
   establish hosted capacity for 728 concurrent terminals.
 
 ## Login and loading performance review
@@ -60,8 +77,8 @@
   merge. #631 merged at 59bfe5857 after checks on 0f49ad080, including
   the Android sign-in change. Four additional simulated Android layouts
   passed in the 14-scenario browser test. No installer or Production release.
-- [ ] Measure login to usable workspace and verify the deployed Beta web
-  workflow. Measure cold startup, authentication, SQL and recovery time
+- [x] Verified deployed Beta web with one timed login as recorded above.
+- [ ] Measure cold startup, authentication, SQL and recovery time
   on the reporting PC separately.
   Keep its registration, settings and pending uploads intact.
 - [x] #632 covers search, navigation and Home. In a local synthetic

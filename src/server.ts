@@ -5,6 +5,7 @@ import { renderErrorPage } from "./lib/error-page";
 import { setRuntimeEnv, supabaseConfig } from "./lib/external-supabase-config";
 import { withWebSecurityHeaders } from "./lib/web-security-headers";
 import { appleAppAssociation } from "./lib/apple-app-association";
+import { DOMAIN_HEALTH_HEADER, DOMAIN_HEALTH_PATH, DOMAIN_HEALTH_VALUE } from "./lib/release-public-hosts";
 import { corsPreflight, withCors } from "./lib/public-cors";
 import { withRelayRequest } from "./core/api/relay-request-context.server";
 
@@ -73,6 +74,22 @@ export default {
       // the Request to the SSR entry without its second argument.
       const bindings = env ?? (globalThis as typeof globalThis & { __env__?: unknown }).__env__;
       setRuntimeEnv(bindings);
+      // Only this empty, public response is readable across origins. No
+      // customer page, operator configuration, session or database query.
+      if (new URL(request.url).pathname === DOMAIN_HEALTH_PATH) {
+        if (request.method !== "HEAD") {
+          return secure(new Response(null, { status: 405, headers: { Allow: "HEAD" } }));
+        }
+        return secure(new Response(null, {
+          status: 204,
+          headers: {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Expose-Headers": DOMAIN_HEALTH_HEADER,
+            [DOMAIN_HEALTH_HEADER]: DOMAIN_HEALTH_VALUE,
+            "Cache-Control": "no-store",
+          },
+        }));
+      }
       const association = appleAppAssociation(request, bindings);
       if (association) return secure(association);
       // This credential-verified endpoint does not need the application's UI
