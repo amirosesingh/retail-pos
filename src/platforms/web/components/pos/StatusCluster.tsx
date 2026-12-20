@@ -46,6 +46,7 @@ import { createRefreshQueue } from "@/lib/background-refresh";
 import { subscribeDataChange } from "@/lib/sync-engine";
 import { SystemStatusBadge } from "@/platforms/web/components/pos/status/SystemStatus";
 import { loadPublicFlags, usePublicFlags } from "@/lib/public-flags";
+import { releasePublicHosts } from "@/lib/release-public-hosts";
 
 const DOT: Record<ServiceState, string> = {
   ok: "bg-success",
@@ -129,7 +130,10 @@ export function SystemIntegrationProvider({ children }: { children: ReactNode })
   const canOpenSystem = cards.some(card => card.id === "system");
   const session = useSyncExternalStore(subscribeCentralAuthSession, hasCentralAuthSession, () => false);
   const readAlerts = isAdmin && session && cards.some(card => card.id === "security-alerts");
-  const { memberDomain, redeemDomain } = state.settings.integrations;
+  const { member: memberDomain, redeem: redeemDomain } = releasePublicHosts({
+    member: state.settings.integrations.memberDomain,
+    redeem: state.settings.integrations.redeemDomain,
+  });
   const { flags: { member, redeem }, ready } = usePublicFlags();
   const [project, setProject] = useState(0);
   useEffect(() => subscribeExternalClientReset(() => setProject(value => value + 1)), []);

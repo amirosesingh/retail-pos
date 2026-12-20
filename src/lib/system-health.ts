@@ -7,6 +7,7 @@ import { readBusinessValue, writeBusinessValue } from "./business-storage";
 import { supabaseExternal } from "@/integrations/supabase/external-client";
 import { retryQuarantined } from "@/lib/sync-outbox";
 import { readBrowserOutboxStatus } from "./browser-sync-outbox";
+import { DOMAIN_HEALTH_HEADER, DOMAIN_HEALTH_PATH, DOMAIN_HEALTH_VALUE } from "./release-public-hosts";
 import { browserSyncSummary, isNativeDatabaseSnapshot, nativeSyncSummary, type NativeDatabaseSnapshot, type NativeSyncSnapshot } from "./sync-status-summary";
 
 export type ServiceId = "database" | "realtime" | "sync" | (string & {});
@@ -181,7 +182,15 @@ export async function checkDomain(input: string, label: string): Promise<Service
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
   try {
-    await fetch(parsed.url, { mode: "no-cors", cache: "no-store", signal: controller.signal });
+    const response = await fetch(parsed.url + DOMAIN_HEALTH_PATH, {
+      method: "HEAD", mode: "cors", credentials: "omit", referrerPolicy: "no-referrer",
+      cache: "no-store", redirect: "error", signal: controller.signal,
+    });
+    if (response.status !== 204 || response.headers.get(DOMAIN_HEALTH_HEADER) !== DOMAIN_HEALTH_VALUE) {
+      const detail = `${parsed.host} returned an unexpected service response (HTTP ${response.status}).`;
+      recordError(base.id, "DOMAIN_UNVERIFIED", detail);
+      return { ...base, url: parsed.url, state: "degraded", detail, latency: Date.now() - started };
+    }
     return {
       ...base,
       url: parsed.url,
@@ -190,8 +199,10 @@ export async function checkDomain(input: string, label: string): Promise<Service
       latency: Date.now() - started,
     };
   } catch {
-    const detail = `${parsed.host} did not respond — check the domain is connected and its DNS records are live.`;
-    recordError(base.id, "DOMAIN_UNREACHABLE", detail);
+    const detail = controller.signal.aborted
+      ? `The connection check for ${parsed.host} timed out.`
+      : `Could not verify ${parsed.host}. Check the connection and domain settings.`;
+    recordError(base.id, controller.signal.aborted ? "DOMAIN_TIMEOUT" : "DOMAIN_UNREACHABLE", detail);
     return {
       ...base,
       url: parsed.url,
