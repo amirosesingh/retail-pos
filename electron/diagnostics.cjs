@@ -205,7 +205,8 @@ function databaseErrors(limit = 100) {
     // A single mirror hold is also observed by the SQL state transition
     // and the enclosing sync action. Keep raw events on disk, but let only
     // a completed bootstrap retire the one actionable hold in this view.
-    const mirrorHold = ["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW"].includes(detail?.code) &&
+    if(detail?.code==="ESYNC_PAUSED" && (category==="synchronization" || detail.bootstrapOrigin==="gap_recovery"))continue;
+    const mirrorHold = ["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN"].includes(detail?.code) &&
       ["database.state","synchronization.bootstrap.failed","synchronization.automatic.failed","synchronization.manual.failed"].includes(event) &&
       detail?.bootstrapOrigin==="gap_recovery" && detail.table;
     const signature = mirrorHold ? JSON.stringify(["mirror",detail.table,detail.code,detail.message]) :
@@ -222,6 +223,7 @@ function databaseErrors(limit = 100) {
       code: detail?.code ?? null,
       message: detail?.message ?? "The database operation did not complete.",
       occurrences: Number(previous?.occurrences ?? 0) + 1,
+      ...(mirrorHold?{table:detail.table,bootstrapOrigin:"gap_recovery"}:{}),
       ...sqlErrorDiagnostic(detail),
       ...Object.fromEntries(Object.entries(TRANSPORT_FIELDS).flatMap(([key, values]) => values.has(ownValue(detail, key)) ? [[key, ownValue(detail, key)]] : [])),
     });

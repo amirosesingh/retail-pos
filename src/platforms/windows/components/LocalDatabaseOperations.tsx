@@ -1,4 +1,5 @@
 import { ArrowDownToLine, ArrowUpFromLine, RefreshCw, ShieldCheck, AlertCircle, History, ChevronUp } from "lucide-react";
+import { RecoveryProgress, type RecoveryRun } from "./RecoveryProgress";
 import { DailySyncProgress, type DailyReport } from "./DailySyncProgress";
 import { subject } from "@/lib/sync-subject";
 import { Table } from "@/components/ui/table";
@@ -43,9 +44,9 @@ const uploadLabels: Record<StoreSettingsEditUpload["status"], string> = {
   PAUSED: "Paused",
   UNAVAILABLE: "Pilot connection unavailable",
 };
-type SyncState = { workRevision?:number; datedWork?:boolean; management?: boolean; heldStatusRecovery?:NativeSyncSnapshot["heldStatusRecovery"]; legacyRecovery?: { held?:boolean; code?:string }; mirrorRecovery?: {
+type SyncState = { recoveryRun?:RecoveryRun; workRevision?:number; datedWork?:boolean; management?: boolean; heldStatusRecovery?:NativeSyncSnapshot["heldStatusRecovery"]; legacyRecovery?: { held?:boolean; code?:string }; mirrorRecovery?: {
   message?:string; code?:string; uploads?: { count:number; more:boolean; review:boolean; failed:boolean } | null;
-  branchId:string; table:string; missing:number; state:"recovering"|"restored"|"review"|"waiting";
+  branchId:string; table:string; missing:number; state:"recovering"|"restored"|"review"|"waiting"|"paused";
 } | null; activeWork?:{direction:"push"|"pull";tables:string[];count:number;branchId:string}|null; historyRecovery?: {branchId?: string; pending?: boolean; nextRetryAt?:string|null; completedRows?:number}; pendingUnavailable?: boolean; downloadPending?:boolean; uploadPending?:boolean; phase?: string; running?: boolean; paused?: boolean; pending?: number; failed?: number; conflicts?: number; membershipDeferred?: boolean; membershipMirrored?: number; lastPushAt?: string | null; lastPullAt?: string | null; lastComparedAt?: string | null; lastVerifiedAt?: string | null; tables?: TableStatus[]; pushed?: number; merged?: number; currentTable?: string | null; lastError?: string | null; queuedTables?: { table: string; pending: number; failed: number; error?: string | null }[]; recentTables?: { table: string; direction: "push" | "pull"; rows: number; at: string }[]; groupedSettingsPilot?: GroupedSettingsPilot | null; storeSettingsEditUpload?: StoreSettingsEditUpload | null };
 type FailureRow = { job_id?: string; job_type?: string; status?: string; phase?: string; current_table?: string | null; error_code?: string | null; error_message?: string | null; updated_at?: string | null };
 type ConflictRow = { local_version?: string | number | null; remote_version?: string | number | null; conflict_id?: string; entity_type?: string; entity_id?: string; reason?: string; created_at?: string | null };
@@ -218,6 +219,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
   const [message, setMessage] = useState<{ text: string; pending: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [toggling,setToggling]=useState(false);
   const [failureDetailsOpen, setFailureDetailsOpen] = useState(false);
   const [openComparison,setOpenComparison]=useState(false);
   useEffect(() => { if (connectionErrors?.length) setFailureDetailsOpen(true); }, [connectionErrors]);
@@ -272,8 +274,9 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
     let wasRunning = false;
     const updateSync = (next: SyncState) => {
       applySync(next);
-      if (wasRunning && next.running === false) void refreshFailures();
-      wasRunning = next.running === true;
+      const running=!!(next.running || next.recoveryRun?.running);
+      if (wasRunning && !running) void refreshFailures();
+      wasRunning = running;
     };
     const unsubscribe = [api.database?.subscribe?.(next => { void applyDatabase(next); }), api.jobs?.subscribe?.(setJob), api.sync?.subscribe?.(updateSync)].filter(Boolean) as Array<() => void>;
     return () => { invalidateStatusReads(); unsubscribe.forEach((stop) => stop()); };
@@ -302,11 +305,31 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
       if (reviewInFlight.current===request) reviewInFlight.current=0;
     }
   };
+  // A manual check can be awaiting a whole recovery pass. Pause must
+  // remain available while that IPC call is pending.
+  const togglePause=async()=>{
+    if(toggling)return;
+    setToggling(true);
+    setMessage(null);
+    try{
+      const api=shell().sync!;
+      const result=await (sync.paused?api.resume():api.pause());
+      if(result.ok===false)throw Error(String(result.error ?? "Unable to change synchronization state."));
+      await refresh();
+    }catch(cause){
+      setError(cause instanceof Error?cause.message:"Unable to change synchronization state.");
+      setFailureDetailsOpen(true);
+    }finally{setToggling(false);}
+  };
   const run = async (success: string, work: () => Promise<Result>) => {
     if (busy) return;
     setBusy(true); setError(null); setMessage(null);
     try {
       const result = await work();
+      if(result.recoveryPending===true){
+        await refresh();
+        return;
+      }
       if (result.ok === false) throw new Error(String(result.error ?? "The operation did not complete."));
       const differences = Array.isArray(result.differences) ? result.differences.length : 0;
       const historyPending = result.historyPending === true || result.historyHoldOnly === true;
@@ -366,7 +389,9 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
   const settingsUpload = branchId && sameBranchId(sync.storeSettingsEditUpload?.branchId, branchId)
     ? sync.storeSettingsEditUpload : null;
   const mirror = !sync.management && branchId && sameBranchId(branchId,sync.mirrorRecovery?.branchId) ? sync.mirrorRecovery : null;
-  const syncSummary = nativeSyncSummary({ ...sync, mirrorRecovery:mirror, groupedSettingsPilot: groupedSettings,
+  const recovery = !sync.management && state.connected && branchId && sameBranchId(branchId,sync.recoveryRun?.branchId) &&
+    sync.recoveryRun?.phase!=="complete" ? sync.recoveryRun : undefined;
+  const syncSummary = nativeSyncSummary({ ...sync, recoveryRun:recovery, mirrorRecovery:mirror, groupedSettingsPilot: groupedSettings,
     storeSettingsEditUpload: settingsUpload }, state, syncReadFailed || databaseReadFailed);
   const queuedTables = (sync.queuedTables ?? []).filter((row) =>
     (row.pending > 0 || row.failed > 0) && row.table !== activeTable);
@@ -457,14 +482,18 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <h3 className="flex items-center gap-2 font-semibold"><RefreshCw className={work?"size-4 animate-spin text-primary motion-reduce:animate-none":"size-4 text-primary"}/>Synchronization</h3>
-              <span role="status" className={syncSummary.state === "degraded" ? "text-xs font-medium text-amber-700 dark:text-amber-300" : "text-xs text-muted-foreground"}>{hasIssues && syncSummary.state !== "degraded" ? "Needs attention" : sync.running && !work ? "Checking for changes" : syncSummary.label}</span>
+              <span role="status" className={syncSummary.state === "degraded" ? "text-xs font-medium text-amber-700 dark:text-amber-300" : "text-xs text-muted-foreground"}>{hasIssues && !recovery?.running && syncSummary.state !== "degraded" ? "Needs attention" : sync.running && !work && !recovery ? "Checking for changes" : syncSummary.label}</span>
             </div>
             <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy || !state.connected || sync.running || !!sync.paused} onClick={() => run("Synchronization completed.", async () => { await mirrorTerminalConfigToDesktop(); return shell().sync!.runNow({ batchSize: 500 }); })}>Sync now</Button>
-            {!sync.paused ? <Button size="sm" variant="outline" disabled={busy} onClick={() => run("Synchronization paused.", () => shell().sync!.pause())}>Pause</Button>
-            : <Button size="sm" variant="outline" disabled={busy} onClick={() => run("Synchronization resumed.", () => shell().sync!.resume())}>Resume</Button>}
+              {!recovery?.running && !sync.paused && <Button size="sm" disabled={busy || !state.connected || sync.running || toggling}
+                onClick={() => run("Synchronization completed.", async () => { await mirrorTerminalConfigToDesktop(); return shell().sync!.runNow({ batchSize: 500 }); })}>
+                {recovery?"Retry recovery":"Sync now"}
+              </Button>}
+              <Button size="sm" variant="outline" disabled={toggling || (busy && !recovery?.running && !sync.paused)}
+                onClick={togglePause}>{sync.paused?"Resume":recovery?"Pause sync":"Pause"}</Button>
             </div>
           </header>
+          {recovery && <RecoveryProgress key={scope} run={recovery} paused={!!sync.paused}/>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Button size="sm" type="button" variant="outline"
               className={hasIssues ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300" : ""}
@@ -483,8 +512,9 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
               <p className="mt-1 text-xl font-semibold tabular-nums">{pendingTotal?.toLocaleString()??"—"}</p>
             </div>
             <div className="rounded-xl bg-primary/5 p-3">
-              <div className="text-xs text-muted-foreground">Syncing now</div>
-              <p className="mt-1 text-xl font-semibold tabular-nums text-primary">{work ? work.count.toLocaleString() : "0"}</p>
+              <div className="text-xs text-muted-foreground">{recovery?.running && !work ? "Recovery" : "Syncing now"}</div>
+              {recovery?.running && !work ? <p className="mt-1 text-sm font-semibold text-primary [overflow-wrap:anywhere]">{sync.paused?"Pausing":recovery.table?subject(recovery.table):"Checking"}</p>
+                : <p className="mt-1 text-xl font-semibold tabular-nums text-primary">{work ? work.count.toLocaleString() : "0"}</p>}
             </div>
           </div>
           {work && !(sync.datedWork && dailyAvailable) ? <div className="flex items-start gap-2 rounded-lg border border-primary/20 p-3 text-sm [overflow-wrap:anywhere]">
@@ -496,8 +526,8 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
             {history.nextRetryAt ? <p>Next retry {when(history.nextRetryAt)}</p> : null}
           </div> : null}
           {!hasIssues && (sync.downloadPending || sync.uploadPending) ? <p className="text-xs text-muted-foreground">{syncSummary.detail}</p> : null}
-          {mirror && mirror.state !== "review" ? <p role="status" className="text-xs text-muted-foreground">
-            {subject(mirror.table)} · {mirror.state === "restored" ? "Recovery verified" : mirror.state === "waiting" ? sync.paused ? "Recovery paused" : "Recovery will retry" : "Recovering missing records"}
+          {!recovery && mirror && mirror.state !== "review" ? <p role="status" className="text-xs text-muted-foreground">
+            {subject(mirror.table)} · {mirror.state === "restored" ? "Recovery verified" : mirror.state === "waiting" || mirror.state==="paused" ? sync.paused ? "Recovery paused" : "Recovery will retry" : "Recovering missing records"}
             {mirror.uploads ? ` · ${mirror.uploads.count}${mirror.uploads.more?"+":""} saved change${mirror.uploads.count===1?"":"s"}` : ""}
             {mirror.missing > 0 ? ` · ${mirror.missing} restored this pass` : ""}
           </p> : null}

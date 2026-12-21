@@ -5,6 +5,7 @@ import { sameBranchId } from "./branch-id";
 export type NativeSyncSnapshot = {
   heldStatusRecovery?: {reviewRequired?:number; deferred?:boolean; code?:string|null};
   mirrorRecovery?: unknown;
+  recoveryRun?: {branchId:string;running:boolean;phase:string;holds:{code:string}[]};
   activeWork?: unknown;
   pendingUnavailable?: boolean;
   uploadPending?: boolean;
@@ -91,6 +92,17 @@ export function nativeSyncSummary(
   const failed = count(snapshot.failed);
   const conflicts = count(snapshot.conflicts);
   const error = typeof snapshot.lastError === "string" ? snapshot.lastError.trim() : "";
+  const recovery=snapshot.recoveryRun;
+  if(!disabled && database.connected && !readFailed && !failed && !conflicts && !error && !snapshot.pendingUnavailable &&
+      recovery && (!database.detail?.branchId || sameBranchId(recovery.branchId,database.detail.branchId))){
+    if(snapshot.paused)return {state:"degraded",label:"Paused",detail:"Synchronization and recovery are paused. Saved progress is retained.",pending};
+    if(recovery.running)return {state:"checking",label:"Recovering records",detail:"Verifying the records on this till against the registered branch.",pending};
+    if(recovery.phase==="blocked")return {state:"degraded",label:"Recovery blocked",detail:"Check Database errors for the affected table.",pending};
+    if(recovery.phase==="held" && recovery.holds.some(h=>h.code!=="ELOCAL_UPLOAD_PENDING"))
+      return {state:"degraded",label:"Recovery needs review",detail:"Unverified records are protected. See Database errors.",pending};
+    if(["waiting","paused"].includes(recovery.phase))
+      return {state:"checking",label:"Recovery pending",detail:"Waiting to continue from saved progress.",pending};
+  }
   const mirror = snapshot.mirrorRecovery as { state?: string; message?: string; code?: string; uploads?: {failed?: boolean;review?:boolean} } | undefined;
   if (!disabled && database.connected === true && !snapshot.paused && !snapshot.pendingUnavailable &&
       !failed && !conflicts && mirror?.message && (!error || error === mirror.message)) {

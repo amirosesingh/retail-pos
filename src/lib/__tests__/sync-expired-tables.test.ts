@@ -71,3 +71,47 @@ it("uses the payment date across midnight and never invents a date",()=>{
   expect(calendar("Asia/Brunei")("2026-02-30")).toBe("");
   expect(calendar("America/New_York")("2021-10-02")).toBe("2021-10-02");
 });
+
+
+it("stops on a foreign incoming page even when another table is ready",async()=>{
+  const {assertIncoming}=require("../../../electron/sync/recovery-page.cjs");
+  const sales=tables.find((t:Table)=>t.cloudTable==="sales");
+  const coordinator={status:{}};
+  const recoverChangeTrackingGap=vi.fn(async()=>assertIncoming(sales,[{id:"test",store_id:"other"}],"A"));
+  await expect(recoverGroup({syncCoordinator:coordinator,recoverChangeTrackingGap},"A",7300,
+    [sales,tables.find((t:Table)=>t.cloudTable==="authorization_log")],vi.fn(),vi.fn()))
+    .rejects.toMatchObject({code:"SYNC_BRANCH_FORBIDDEN",table:"sales"});
+  expect(recoverChangeTrackingGap).toHaveBeenCalledOnce();
+  expect(coordinator.status).toMatchObject({recoveryRun:{phase:"blocked",verified:0,running:false}});
+  expect(JSON.stringify(coordinator.status)).not.toContain("other");
+});
+
+it("reserves verification credit until a whole group commits and respects pause",async()=>{
+  const plan=order(tables.filter((t:Table)=>["purchase_orders","purchase_order_items"].includes(t.cloudTable)));
+  const syncCoordinator={status:{},paused:false};
+  const commit=vi.fn(),publish=vi.fn();
+  const recoverChangeTrackingGap=vi.fn(async(_b:string,_d:number,name:string,report:(v:object)=>void,
+    _guard:()=>void,stage:(entry:object)=>void)=>{
+    report({table:name,phase:"applying",pages:1,rows:2,restored:1,raw:"secret"});
+    stage({commit,publish});
+    if(name==="purchase_order_items")syncCoordinator.paused=true;
+  });
+  const reader={serializableTransaction:vi.fn()};
+  await expect(recoverGroup({syncCoordinator,reader,recoverChangeTrackingGap},"A",7300,plan,vi.fn(),vi.fn()))
+    .rejects.toMatchObject({code:"ESYNC_PAUSED"});
+  expect(reader.serializableTransaction).not.toHaveBeenCalled();
+  expect(commit).not.toHaveBeenCalled();
+  expect(publish).not.toHaveBeenCalled();
+  expect(syncCoordinator.status).toMatchObject({recoveryRun:{phase:"paused",running:false,verified:0,rows:2,restored:1}});
+  expect(JSON.stringify(syncCoordinator.status)).not.toContain("secret");
+});
+
+it("does not show the previous branch after a scope change",async()=>{
+  const syncCoordinator={status:{mirrorRecovery:{branchId:"A"}}};
+  let current=true;
+  const check=()=>{if(!current)throw Object.assign(Error("Switched"),{code:"ERECONCILE_SCOPE"});};
+  const recoverChangeTrackingGap=vi.fn(async()=>{current=false;});
+  await expect(recoverGroup({syncCoordinator,recoverChangeTrackingGap},"A",7300,
+    tables.filter((t:Table)=>t.cloudTable==="products"),vi.fn(),check)).rejects.toMatchObject({code:"ERECONCILE_SCOPE"});
+  expect(syncCoordinator.status).toEqual({});
+});

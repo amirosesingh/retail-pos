@@ -75,12 +75,79 @@ async function expiredTables(lifecycle,branchId,check){
   return order(tables.filter(t=>names.has(t.sqlServerTable)));
 }
 
+const {isRetainedHold}=require("./recovery-page.cjs");
+const {reportActivity}=require("../db/startup-activity.cjs");
+const {tagBootstrapDiagnostic}=require("../diagnostics.cjs");
 async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
+  if(!tables.length)return;
+  const coordinator=lifecycle.syncCoordinator;
+  // Only allowlisted metadata crosses IPC. The scope guard and row payloads
+  // never leave Main. Count staged tables only after the shared commit.
+  let progress={branchId,total:tables.length,verified:0,position:0,holds:[],phase:"checking",running:true};
+  const update=patch=>{
+    progress={...progress,...patch};
+    if(!coordinator.status)return;
+    coordinator.status.recoveryRun=progress;
+    coordinator.publishFailureStatus?.(branchId);
+    try{coordinator.publish?.(coordinator.snapshot());}catch{/* A detached view cannot interrupt recovery. */}
+  };
+  const activity=value=>{
+    reportActivity(onActivity,value);
+    if(value.table===progress.table && ["applying","downloading","checking"].includes(value.phase)){
+      const {phase,rows,pages,restored}=value;
+      if(phase!==progress.phase || Number.isSafeInteger(pages))
+        update({phase,...(Number.isSafeInteger(pages)?{rows,pages,restored}:{})});
+    }
+  };
+  const guard=(table,phase="local_apply")=>{
+    check();
+    if(coordinator.paused||lifecycle.jobManager?.paused)
+      throw tagBootstrapDiagnostic(Object.assign(Error("Recovery paused. Saved work is retained."),{code:"ESYNC_PAUSED",table}),
+        {table,origin:"gap_recovery",phase});
+  };
+  const start=(table,position)=>{
+    guard(table,"download");
+    update({table,position,phase:"downloading",rows:0,pages:0,restored:0});
+  };
+  const verified=(count=1)=>update({verified:progress.verified+count});
+  const hold=(table,error)=>{
+    const code=error.code;
+    const reason=isRetainedHold(error)?"Local branch or parent needs verification":
+      code==="ELOCAL_UPLOAD_PENDING"?"Waiting for saved uploads":
+      code==="ESYNC_GAP_REVIEW"?"Local and central records differ":"Saved shift needs verification";
+    update({holds:[...progress.holds,{table,code,reason}]});
+  };
+  try{
+    check();
+    await sweep(lifecycle,branchId,days,tables,activity,check,{start,verified,hold,guard});
+    check();
+    update({phase:"complete",running:false});
+  }catch(error){
+    try{check();}catch(scope){
+      if(coordinator.status){
+        delete coordinator.status.recoveryRun;
+        delete coordinator.status.mirrorRecovery;
+        try{coordinator.publish?.(coordinator.snapshot());}catch{/* The view may already be closed. */}
+      }
+      throw scope;
+    }
+    if(error.code==="ESYNC_PAUSED" && coordinator.status?.mirrorRecovery?.state==="recovering")
+      coordinator.status.mirrorRecovery={...coordinator.status.mirrorRecovery,state:"paused",code:error.code};
+    const paused=error.code==="ESYNC_PAUSED";
+    const review=progress.holds.some(h=>h.table===error.table && h.code===error.code);
+    const stopped=error.code==="SYNC_BRANCH_FORBIDDEN"||[401,403].includes(error.status)||
+      ["HTTP_401","HTTP_403","EBRANCH","ESYNC_REQUEST_CONTEXT_CHANGED"].includes(error.code);
+    update({running:false,phase:paused?"paused":review?"held":stopped?"blocked":"waiting"});
+    throw error;
+  }
+}
+
+async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
   const coordinator=lifecycle.syncCoordinator;
   const blocked=new Set();
   const pending=new Map();
   let firstHold=null,firstStatus=null;
-  for(const table of tables){
+  for(const [index,table] of tables.entries()){
     check();
     if(!eligible(table))throw Object.assign(Error("Unregistered table recovery."),{code:"ESCHEMA_REGISTRY"});
     const name=table.sqlServerTable;
@@ -88,13 +155,17 @@ async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
       blocked.add(name);
       continue;
     }
+    report.start(name,index+1);
     try{
       const group=groupFor(name);
       const stage=group ? receipt=>{
         if(!pending.has(group))pending.set(group,[]);
         pending.get(group).push(receipt);
       } : undefined;
-      await lifecycle.recoverChangeTrackingGap(branchId,days,name,onActivity,check,stage);
+      const source=route(table)==="shift"?()=>report.guard(name):check;
+      await lifecycle.recoverChangeTrackingGap(branchId,days,name,onActivity,source,stage);
+      check();
+      if(!group)report.verified();
     }catch(error){
       check();
       const shift=route(table)==="shift" && shifts.includes(error.table);
@@ -103,6 +174,7 @@ async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
       if((error.table!==name && !shift) ||
           !(["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW"].includes(error.code) ||
             shift && error.code==="ELOCAL_PENDING_UNVERIFIED"))throw error;
+      report.hold(error.table,error);
       if(shift)for(const member of shifts)blocked.add(member);
       for(const member of groupFor(name)??[])blocked.add(member);
       blocked.add(name);
@@ -118,12 +190,15 @@ async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
   for(const [group,receipts] of pending){
     if(group.some(name=>blocked.has(name)))continue;
     check();
+    const guard=()=>report.guard(group[0]);
+    guard();
     await lifecycle.reader.serializableTransaction(async transaction=>{
       for(const receipt of receipts)await receipt.commit(transaction);
-      check();
+      guard();
     });
     check();
     for(const receipt of receipts)receipt.publish();
+    report.verified(receipts.length);
   }
   if(firstHold){
     if(firstStatus?.table===firstHold.table && firstStatus.branchId===branchId &&

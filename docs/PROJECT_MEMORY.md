@@ -1,3 +1,12 @@
+## 21 December 2026 — Recovery controls
+
+The owner wants automatic Windows recovery with live table and record
+progress, a clear pause/resume action and separate review for genuine
+conflicts. Reuse the existing coordinator and committed page cursors.
+Keep independent work moving when a table is held. Never bypass actual
+scope denials, change registration, replace uncertain records or assume a
+historical error describes the current connection.
+
 ## 21 December 2026 — Remaining synchronization work
 
 After #636 the owner requested automatic recovery for the remaining
