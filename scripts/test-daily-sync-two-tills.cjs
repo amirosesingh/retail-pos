@@ -46,9 +46,9 @@ async function main(){
     async function put(conn,row){
       await conn.query("INSERT INTO entries(id,body) values ($1,$2) ON CONFLICT(id) DO NOTHING",[row.id,JSON.stringify(row)]);
     }
-    function bind(till,name="uom_units"){
+    function bind(till,name="uom_units",others=[]){
       const {manager:connectionManager}=till;
-      const registry={tables:till.registry.tables.filter(t=>t.cloudTable===name)};
+      const registry={tables:till.registry.tables.filter(t=>t.cloudTable===name||others.includes(t.cloudTable))};
       const reader=new ChangeReader(connectionManager,registry);
       const checkpoints=new CheckpointRepository(connectionManager);
       const cloud=new CloudClient({connectionManager,configStore:{get:()=>"https://fixture.invalid"},
@@ -93,7 +93,7 @@ async function main(){
         days:()=>readDays(connectionManager.pool.request(),branchId)});
     }
     for(const slot of [1,2]){
-      const till=await createLocal(branchId,{extraTables:[name,"authorization_log"],packagedSql});
+      const till=await createLocal(branchId,{extraTables:[name,"authorization_log","audit_logs","system_audit_logs"],packagedSql});
       tills.push(till);
       Object.assign(till,{registration:randomUUID(),pages:[]});
       await till.manager.pool.request().batch("ALTER TABLE dbo.sync_change_journal ADD created_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET();");
@@ -278,6 +278,112 @@ async function main(){
     assert.equal((await b.recover()).verified,true);
     for(const till of tills)assert.equal((await sql(till,"SELECT id FROM dbo.authorization_log")).length,1);
     console.log("An approval committed during download was uploaded once and verified on two tills. Other queued work stayed untouched.");
+    await db.exec("ALTER TABLE entries RENAME TO approvals; CREATE TABLE entries(seq serial primary key,id uuid unique,body jsonb not null)");
+    const entry=i=>({id:randomUUID(),user_name:"Fixture",action_category:"Test",action_name:"Example "+i,
+      target_module:"Test",details:{fixture:i},created_at:"2021-12-03T10:20:30.000Z",store_id:branchId});
+    await db.transaction(async tx=>{for(let i=1;i<=121;i++)await put(tx,entry(i));});
+    const bindAudit=till=>{
+      bind(till,"audit_logs");
+      const snapshot=till.cloud.bootstrapPage;
+      till.cloud.bootstrapPage=async input=>{
+        // The hosted reader filters older events on legacy 90-day profiles.
+        if(input.historyDays<7300)return {rows:[],cursor:null};
+        if(input.limit>100)throw Object.assign(new Error("Large JSON page"),{code:"EOVERSIZED"});
+        return snapshot(input);
+      };
+    };
+    for(const till of tills){
+      bindAudit(till);resetTraffic(till);till.pages=[];
+      await till.checkpoints.save(branchId,"audit_logs","push",{change_tracking_version:1});
+      await till.manager.pool.request().batch("ALTER TABLE dbo.audit_logs DISABLE CHANGE_TRACKING; ALTER TABLE dbo.audit_logs ENABLE CHANGE_TRACKING;");
+      await assert.rejects(till.reader.changedIds(till.table,1),{code:"ECHANGEGAP"});
+    }
+    const wrong=entry(122),readA=a.cloud.bootstrapPage;
+    a.cloud.bootstrapPage=async()=>({rows:[{...wrong,store_id:"another"}],cursor:null});
+    await assert.rejects(a.recover(),{code:"ESYNC_LOG_SCOPE"});
+    assert.equal((await sql(a,"SELECT id FROM dbo.audit_logs")).length,0);
+    assert.equal(Number((await a.checkpoints.get(branchId,"audit_logs","push")).change_tracking_version),1);
+    a.cloud.bootstrapPage=readA;
+    a.interrupt=true;
+    await assert.rejects(a.recover(),/Snapshot interrupted/);
+    assert.equal((await sql(a,"SELECT id FROM dbo.audit_logs")).length,100);
+    await a.restart();bindAudit(a);a.interrupt=false;a.pages=[];
+    await a.lifecycle.pushWithGapRecovery(branchId,90);
+    assert.equal(a.pages[0],"100");
+    await b.lifecycle.pushWithGapRecovery(branchId,90);
+    const expected=(await db.query("SELECT body FROM entries")).rows.map(row=>row.body);
+    for(const till of tills){
+      const logs=await sql(till,"SELECT * FROM dbo.audit_logs");
+      assert.equal(logs.length,121);
+      assert.equal(signatureRows(till.table,logs),signatureRows(till.table,expected));
+      resetTraffic(till);
+      assert.equal((await till.sync({pushOnly:true})).ok,true);
+      assert.equal(till.traffic.uploaded,0);assert.equal(till.traffic.snapshots,0);
+    }
+    console.log("Two full audit histories verified after expiry, foreign row refusal, interrupted download, restart and idle retry.");
+    await db.exec("ALTER TABLE entries RENAME TO audits; ALTER TABLE approvals RENAME TO entries");
+    const activity="activity_events",system="system_audit_logs";
+    const event={id:randomUUID(),client_event_id:randomUUID(),store_id:branchId,title:"Order",event_type:"transfer_sent",
+      severity:"info",message:"Fixture",whatsapp_status:"skipped",
+      created_at:"2026-10-01T01:00:00.000Z",amount:7.25,meta:{example:true},cleared_by:["one","two"]};
+    const nextApproval={id:randomUUID(),action_key:"discount_over_limit",store_id:branchId,outcome:"approved",
+      mode_used:"pin",detail:{test:true},created_at:"2026-12-18T03:52:11.000Z"};
+    await put(db,nextApproval);
+    const approvals=(await db.query("SELECT body FROM entries")).rows.map(r=>r.body);
+    const snapshot={
+      [activity]:[event],[audit]:approvals,[system]:[{id:randomUUID(),store_id:branchId,action_type:"Example"}],
+      audit_logs:[...expected,entry(123)]
+    };
+    const bindLogs=till=>{
+      bind(till,activity,[system,audit,"audit_logs"]);
+      till.cloud.bootstrapPage=async({table,branchId:branch,limit,cursor})=>{
+        assert.equal(branch,branchId);
+        const all=snapshot[table],start=Number(cursor??0),end=start+limit;
+        return {rows:structuredClone(all.slice(start,end)),cursor:end<all.length?String(end):null};
+      };
+    };
+    for(const till of tills){
+      bindLogs(till);
+      await till.insert(activity,{...event,cleared_by:till===a?["one"]:["local-only"]});
+      for(const table of Object.keys(snapshot)){
+        await till.checkpoints.save(branchId,table,"push",{change_tracking_version:1});
+        await till.manager.pool.request().batch("ALTER TABLE dbo.["+table+"] DISABLE CHANGE_TRACKING; ALTER TABLE dbo.["+table+"] ENABLE CHANGE_TRACKING;");
+      }
+    }
+    assert.equal((await a.sync({pushOnly:true})).code,"ECHANGEGAP");
+    const originalRead=a.cloud.bootstrapPage;
+    const oldProof=a.bindingProof;
+    a.cloud.bootstrapPage=async input=>{
+      const result=await originalRead(input);
+      a.bindingProof="b".repeat(64);
+      return result;
+    };
+    await assert.rejects(a.lifecycle.pushWithGapRecovery(branchId,90),error=>
+      ["ERECONCILE_SCOPE","ESYNC_REQUEST_CONTEXT_CHANGED"].includes(error.code));
+    assert.equal((await sql(a,"SELECT cleared_by FROM dbo.activity_events"))[0].cleared_by,'["one"]');
+    for(const table of Object.keys(snapshot))
+      assert.equal(Number((await a.checkpoints.get(branchId,table,"push")).change_tracking_version),1);
+    a.bindingProof=oldProof;
+    a.cloud.bootstrapPage=originalRead;
+    const fixed=await a.lifecycle.pushWithGapRecovery(branchId,90);
+    assert.deepEqual(fixed.recovered.sort(),Object.keys(snapshot).sort());
+    assert.equal((await sql(a,"SELECT cleared_by FROM dbo.activity_events"))[0].cleared_by,JSON.stringify(event.cleared_by));
+    assert.equal(a.syncCoordinator.snapshot().lastError,null);
+    await a.restart();bindLogs(a);
+    assert.deepEqual((await a.lifecycle.pushWithGapRecovery(branchId,90)).recovered,[]);
+    await assert.rejects(b.lifecycle.pushWithGapRecovery(branchId,90),{code:"ESYNC_GAP_REVIEW",table:activity});
+    assert.equal((await sql(b,"SELECT cleared_by FROM dbo.activity_events"))[0].cleared_by,'["local-only"]');
+    assert.equal(Number((await b.checkpoints.get(branchId,activity,"push")).change_tracking_version),1);
+    for(const till of tills){
+      for(const table of [audit,"audit_logs",system]){
+        const rows=await sql(till,"SELECT * FROM dbo.["+table+"]");
+        const registered=till.registry.tables.find(t=>t.cloudTable===table);
+        assert.equal(signatureRows(registered,rows),signatureRows(registered,snapshot[table]));
+        assert.ok(Number((await till.checkpoints.get(branchId,table,"push")).change_tracking_version)>1);
+      }
+    }
+    console.log("Concurrent gaps recovered independently. Verified notification acknowledgements adopted, local-only evidence kept, no repeated work after restart.");
+    bind(b,audit);
     await queueApproval(b,true);
     resetTraffic(b);
     await b.checkpoints.save(branchId,audit,"push",{change_tracking_version:1});

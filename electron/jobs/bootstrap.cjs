@@ -7,10 +7,12 @@ const {createHistoryPolicyRun}=require('../sync/history-read-scope.cjs');
 const { assertLegacyApply } = require("../sync/grouped-settings-handoff.cjs");
 const SHIFT_GRAPH_TABLES = new Set(["shifts", "shift_cash_counts", "shift_reconciliations",
   "shift_close_events", "shift_notifications", "shift_variance_alerts"]);
-async function applySnapshot(cloud, transaction, table, rows, reader, branchId, selectMissing) {
+async function applySnapshot(cloud, transaction, table, rows, reader, branchId, selectMissing, connectionManager) {
   if (table.cloudTable === "pos_store_settings") await assertLegacyApply(transaction, branchId);
   const changes = rows.map(row => ({entity_id:keyFor(table,row),row_data:row,tombstone:false}));
   if (!changes.length) return {applied:0,alreadyMatching:0};
+  if(table.cloudTable==="sale_items")
+    await require("../sync/sale-item-download-scope.cjs").assertSaleItemDownloadScope({transaction,connectionManager,changes,branchId});
   const protectedGraph = SHIFT_GRAPH_TABLES.has(table.cloudTable);
   if (protectedGraph && !reader) throw Object.assign(new Error("The local closing-change guard is required before a snapshot can advance."), {code:"ELOCAL_PENDING_UNVERIFIED",table:table.cloudTable});
   const pending = new Set([...(reader ? await reader.unacknowledged(table, changes.map(change=>change.entity_id), transaction, {branchId,changes}) : [])].map(canonicalEntityKey));
@@ -48,7 +50,7 @@ async function snapshotPage({cloud,connectionManager,table,branchId,historyDays,
   },size,{table:table.cloudTable});
   return{...page,prepared,selected,historyPrepared};
 }
-async function refreshTable({registry,cloud,connectionManager,branchId,historyDays=90,tableName,rowFilter=()=>true,reader,diagnosticOrigin="refresh",progress=null,recovery=null,onActivity=()=>{}}){
+async function refreshTable({registry,cloud,connectionManager,branchId,historyDays=90,tableName,rowFilter=()=>true,reader,diagnosticOrigin="refresh",progress=null,recovery=null,onActivity=()=>{},coordinator}){
   const table=(registry.tables??[]).find(candidate=>candidate.cloudTable===tableName);
   if(!table)return{completed:0,skipped:true};
   const assertScope=cloud.captureSyncScope?.(branchId);
@@ -70,13 +72,15 @@ async function refreshTable({registry,cloud,connectionManager,branchId,historyDa
     reportActivity(onActivity,{phase:"applying",table:table.cloudTable,processedRows:completed});
     const rows=batch.rows??[];
     const {selected,prepared}=page;
+    coordinator?.recordWork?.(branchId,"recover",[{table:tableName,rows:selected}]);
     const sql=connectionManager.sql();const transaction=new sql.Transaction(connectionManager.pool);await transaction.begin(sql.ISOLATION_LEVEL?.SERIALIZABLE);
     try{
       await progress?.beforeApply?.(transaction);
       recovery?.beforePage(prepared,selected,table);
       const graphCount=await applyShiftGraphs({transaction,connectionManager,registry,reader,branchId,prepared,recovery});
       const result=page.historyPrepared?{applied:await page.historyPrepared.apply(transaction),alreadyMatching:0}:
-        await applySnapshot(cloud,transaction,table,selected.filter(row=>!prepared.covers({table_name:table.cloudTable,entity_id:keyFor(table,row),row_data:row})),reader,branchId,progress?.selectMissing);
+        await applySnapshot(cloud,transaction,table,selected.filter(row=>!prepared.covers({table_name:table.cloudTable,entity_id:keyFor(table,row),row_data:row})),reader,branchId,progress?.selectMissing,connectionManager);
+      await progress?.afterApply?.(transaction,table,selected);
       const nextCursor=batch.cursor??null;
       if(progress&&nextCursor!==null&&nextCursor===cursor)throw Object.assign(new Error("History download cursor did not advance."),{code:"EHISTORY_PROGRESS"});
       const nextCompleted=completed+result.applied+graphCount;
@@ -88,11 +92,13 @@ async function refreshTable({registry,cloud,connectionManager,branchId,historyDa
       reportActivity(onActivity,{phase:"applying",table:table.cloudTable,processedRows:completed});
       await progress?.committed?.({completed});
     }catch(error){await Promise.resolve(transaction.rollback()).catch(()=>undefined);throw error;}
+    coordinator?.recordWork?.(branchId,null);
     rows.length=0;
   }while(cursor);}catch(error){throw tagBootstrapDiagnostic(error,{table:table.cloudTable,phase:diagnosticPhase,origin:diagnosticOrigin});}
+  finally{coordinator?.recordWork?.(branchId,null);}
   return{completed};
 }
-async function runBootstrap({registry,cloud,connectionManager,checkpoints,branchId,historyDays=90,context,reader,onActivity=()=>{}}){
+async function runBootstrap({registry,cloud,connectionManager,checkpoints,branchId,historyDays=90,context,reader,onActivity=()=>{},coordinator}){
   const assertScope=cloud.captureSyncScope?.(branchId);
   let completed=Number(context.job.completed_rows??0);
   const startIndex=Math.max(0,Number(context.job.dependency_index??0));
@@ -119,11 +125,12 @@ async function runBootstrap({registry,cloud,connectionManager,checkpoints,branch
       reportActivity(onActivity,{phase:"applying",table:table.cloudTable,processedRows:completed});
       const rows=batch.rows??[];
       const {prepared}=page;
+      coordinator?.recordWork?.(branchId,"recover",[{table:table.cloudTable,rows}]);
       const sql=connectionManager.sql(); const transaction=new sql.Transaction(connectionManager.pool); await transaction.begin(sql.ISOLATION_LEVEL?.SERIALIZABLE);
       try{
         const graphCount=await applyShiftGraphs({transaction,connectionManager,registry,reader,branchId,prepared});
         const result=page.historyPrepared?{applied:await page.historyPrepared.apply(transaction),alreadyMatching:0}:
-          await applySnapshot(cloud,transaction,table,rows.filter(row=>!prepared.covers({table_name:table.cloudTable,entity_id:keyFor(table,row),row_data:row})),reader,branchId);
+          await applySnapshot(cloud,transaction,table,rows.filter(row=>!prepared.covers({table_name:table.cloudTable,entity_id:keyFor(table,row),row_data:row})),reader,branchId,null,connectionManager);
         completed+=result.applied+graphCount; cursor=batch.cursor??null;
         await context.checkpoint({status:"running",phase:"bootstrap",current_table:table.sqlServerTable,dependency_index:index,last_committed_cursor:cursor,completed_rows:completed,batch_number:Number(context.job.batch_number??0)+1},transaction);
         // Settings must keep the handoff lock through the final CT baseline.
@@ -133,6 +140,7 @@ async function runBootstrap({registry,cloud,connectionManager,checkpoints,branch
         await transaction.commit();
         reportActivity(onActivity,{phase:"applying",table:table.cloudTable,processedRows:completed});
       }catch(error){await Promise.resolve(transaction.rollback()).catch(()=>undefined);throw error;}
+      coordinator?.recordWork?.(branchId,null);
       rows.length=0;
     }while(cursor);
     // An audit download proves membership only, never that retained local
@@ -142,6 +150,7 @@ async function runBootstrap({registry,cloud,connectionManager,checkpoints,branch
     assertScope?.();
     await context.checkpoint({dependency_index:index+1,last_committed_cursor:null});
     }catch(error){throw tagBootstrapDiagnostic(error,{table:table.cloudTable,phase:diagnosticPhase,origin:"job"});}
+    finally{coordinator?.recordWork?.(branchId,null);}
   }
   return{completed};
 }
