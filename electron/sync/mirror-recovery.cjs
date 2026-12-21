@@ -1,6 +1,7 @@
 "use strict";
 const {createHash}=require("node:crypto");
 const {refreshTable}=require("../jobs/bootstrap.cjs");
+const {reportActivity}=require("../db/startup-activity.cjs");
 const {verifyTables}=require("./verifier.cjs");
 const {assertLegacyApply}=require("./grouped-settings-handoff.cjs");
 const {tagBootstrapDiagnostic}=require("../diagnostics.cjs");
@@ -127,12 +128,16 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
     coordinator.reportMirrorRecovery?.(coordinator.status.mirrorRecovery);
     coordinator.publish?.(coordinator.snapshot());
   };
-  let missing=0;
+  let missing=0,checkedRows=0,pages=0;
+  const counters=phase=>reportActivity(onActivity,
+    {phase,table:name,processedRows:missing,rows:checkedRows,pages,restored:missing});
   check();
   const seen=new Set(cursor?[cursor]:[]);
+  let inserted;
+  const activityFields=new Set();
   const progress={
     cursor, beforeDownload:check, beforeApply:guard,
-    selectMissing(transaction,registered,rows){
+    async selectMissing(transaction,registered,rows){
       if(log){
         const ids=new Set();
         for(const row of rows){
@@ -143,15 +148,17 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
             hold(table,"ESYNC_LOG_SCOPE","Log recovery received an invalid record for this branch. The page was not saved.");
           ids.add(id);
         }
-        if(name==="activity_events")return require("./activity-recovery.cjs").recoverActivityPage(transaction,registered,rows,branchId);
+        if(name==="activity_events")return require("./activity-recovery.cjs").recoverActivityPage(transaction,registered,rows,branchId,activityFields);
       }
       if(!log && (assertSource || assertScope))pageScope.assertIncoming(registered,rows,branchId);
-      return missingRows(transaction,registered,rows);
+      const missing=await missingRows(transaction,registered,rows);
+      inserted=new Set(missing);
+      return missing;
     },
     async afterApply(transaction,registered,rows){
       check();
       if(!log && (assertSource || assertScope))
-        await pageScope.assertApplied(transaction,registry,registered,rows,branchId,cloud.terminalId?.());
+        await pageScope.assertApplied(transaction,registry,registered,rows,branchId,cloud.terminalId?.(),inserted);
       check();
     },
     async save(transaction,page){
@@ -163,9 +170,12 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
       await checkpoints.save(branchId,key,"recover",{committed_cursor:next??"",change_tracking_version:floor},transaction);
       check();
     },
-    committed({completed}){
+    committed({completed,checked}){
       check();
       missing=completed;
+      checkedRows+=checked;
+      pages++;
+      counters("applying");
       publish("recovering",missing);
     }
   };
@@ -177,6 +187,7 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
   const refreshed=await refreshTable({registry,reader,cloud,connectionManager,branchId,historyDays:snapshotDays,
     tableName:table.cloudTable,diagnosticOrigin:"gap_recovery",onActivity,progress,coordinator:lifecycle.syncCoordinator});
   check();
+  counters("checking");
   const report=await verifyTables({connectionManager,registry,cloud,branchId,historyDays:snapshotDays,
     tableNames:[table.cloudTable],assertSource:check,maxPages:10000,maxRows:5000000});
   const commit=async transaction=>{
@@ -222,12 +233,18 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
             Object.defineProperty(error,"recheckMirror",{value:check});
           publish("waiting",missing,{code:error.code,message:error.message,uploads});
         }else{
-          if(error.code==="ESYNC_GAP_REVIEW"){
-            error.message=name.replaceAll("_"," ")+" · Local and central records differ after recovery. Both versions are retained for review.";
+          if(error.code==="ESYNC_PAUSED"){
+            tagBootstrapDiagnostic(error,{table:table.cloudTable,origin:"gap_recovery",phase:"local_apply"});
+            publish("paused",missing,{code:error.code});
+          }else if(error.code==="ESYNC_GAP_REVIEW"){
+            if(!pageScope.isRetainedHold(error)){
+              const fields=activityFields.size?" Check "+[...activityFields].slice(0,5).join(", ")+".":"";
+              error.message=name.replaceAll("_"," ")+" · Local and central records differ after recovery."+fields+" Both versions are retained for review.";
+            }
             tagBootstrapDiagnostic(error,{table:table.cloudTable,origin:"gap_recovery",phase:"local_apply"});
           }
-          publish(error.code==="ESYNC_GAP_REVIEW" ? "review":"waiting",missing,
-            error.code==="ESYNC_GAP_REVIEW"?{code:error.code,message:error.message}:{});
+          if(error.code!=="ESYNC_PAUSED")publish(error.code==="ESYNC_GAP_REVIEW" ? "review":"waiting",missing,
+            ["ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN"].includes(error.code)?{code:error.code,message:error.message}:{});
         }
       } catch { /* Never publish a result for a replaced connection. */ }
     }

@@ -118,7 +118,9 @@ describe("bounded SQL error-number diagnostics", () => {
   it("logs automatic coordinator SQL metadata through the actual Main scheduler without changing retry", async () => {
     const diagnostics = { logConnection: vi.fn(), sqlErrorDiagnostic, bootstrapDiagnostic }, schedule = vi.fn();
     const result: { ok: boolean; code: string; error: string; sqlNumber?: number } = { ok: false, code: "EREQUEST", error: "statement terminated", sqlNumber: 547 };
-    const context = { diagnostics, syncRegistry: { tables: [{ cloudTable: "shifts" }] }, scheduleAutomaticSync: schedule, databaseService: { snapshot: () => ({ enabled: true, configured: true }) },
+    const context = { diagnostics, expiryPlan: require("../../../electron/sync/expiry-plan.cjs"),
+      syncRegistry: { tables: [{ cloudTable: "shifts", sqlServerTable: "shifts", direction: "bidirectional", columns: [{ primaryKey: true }] }] },
+      scheduleAutomaticSync: schedule, databaseService: { snapshot: () => ({ enabled: true, configured: true }) },
       isManagementDevice: () => false, databaseManager: { isConnected: () => true }, terminalStore: { read: () => ({ tokenId: "fixture" }) },
       localBranchId: () => "fixture-branch", jobManager: { running: false }, localDataPreparePromise: null,
       syncCoordinator: { paused: false, running: false, runNow: vi.fn(async () => result) }, shouldRetryRecoveryMetadata: () => false,
@@ -136,7 +138,8 @@ describe("bounded SQL error-number diagnostics", () => {
     context.syncCoordinator.runNow.mockResolvedValueOnce({ ...result, code: "ECHANGEGAP", sqlNumber: 22117 });
     await run();
     expect(diagnostics.logConnection).toHaveBeenLastCalledWith("synchronization.automatic.failed", expect.objectContaining({ code: "EREQUEST", sqlNumber: 547 }));
-    const gap = () => tagBootstrapDiagnostic({ ...result, code: "ECHANGEGAP", sqlNumber: 22117 },
+    expect(context.prepareLocalData).toHaveBeenLastCalledWith({ force: true });
+    const gap = () => tagBootstrapDiagnostic({ ...result, code: "ECHANGEGAP", table: "shifts", sqlNumber: 22117 },
       { table: "shifts", phase: "download", origin: "gap_recovery", httpStatus: 503, nonJsonResponse: true });
     for (const returned of [
       { ...result, sqlNumber: 3621 },
@@ -145,6 +148,7 @@ describe("bounded SQL error-number diagnostics", () => {
       context.syncCoordinator.runNow.mockResolvedValueOnce(gap());
       context.prepareLocalData.mockResolvedValueOnce(returned);
       await run();
+      expect(context.prepareLocalData).toHaveBeenLastCalledWith({ force: false });
       const final = diagnostics.logConnection.mock.calls.at(-1)![1];
       expect(final).toMatchObject({ code: returned.code, message: returned.error });
       if ("sqlNumber" in returned) expect(final.sqlNumber).toBe(3621);
