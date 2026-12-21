@@ -1,3 +1,23 @@
+## 21 December 2026 — Remaining synchronization work
+
+After #636 the owner requested automatic recovery for the remaining
+expired tables in a separate Beta PR. Keep the authorized source and
+existing specialist workflows for each table. Never clear pending work,
+infer a deletion from absence, or acknowledge history from counts alone.
+Membership remains on hold. Live installation and release are separate.
+The synchronization table should show the dates of outstanding records.
+An upload attempt time or the computer's current date is not a sale date.
+Remove completed entries and retain the existing branch and permission gates.
+
+The recovery planner follows registered dependencies, isolates verified
+table holds and commits related upload positions together. Missing rows
+and resume progress commit per page. A retained difference remains for
+review. The history index can restore missing facts, but it cannot
+acknowledge an expired upload or authorize final shift close. A temporary
+loss of the history reader still requires all operational readiness checks.
+The date table uses record timestamps in the POS time zone and marks
+unavailable dates as undated. It never publishes raw records in status.
+
 ## 21 December 2026 — Windows log recovery
 
 The owner requested logs first. The affected till had expired tracking

@@ -1,3 +1,31 @@
+## 21 December 2026 — Remaining expired Windows tables
+
+- [x] Log recovery merged into Beta in #636. Start from 86d65994b.
+  The owner requested a separate Beta change for the remaining tables.
+- [x] Check all registry directions, branch scope and dependencies. Expired
+  upload metadata on a download-only table must never authorize uploads.
+  Preserve the separate Membership, history and financial protocols.
+- [x] Recover eligible missing records and resume unaffected tables after a
+  hold. Preserve conflicting facts and pending operations without claiming
+  completion, including across restart, denial and registration change.
+- [x] Verify on disposable Windows databases and record coverage and limits.
+  No installer, live repair, Production or operator configuration changes.
+- [x] Owner addition for Windows synchronization. Show the actual record
+  dates in the existing table for upload, download and recovery. Remove
+  completed dates, keep outstanding work and do not substitute today's
+  date. Verify multi-day batches, missing dates and time-zone boundaries.
+- [x] The disposable full-schema SQL Server test expired 70 positions.
+  The new sweep handled 56. The existing three Membership readers ran on
+  empty fixtures. Ten download-only positions stayed untouched. Protected
+  change_history uploads remained held for evidence. Verified a historical
+  receipt, dependency refusal, conflict, rollback, retry and no idle replay.
+  The two-till test used packaged Electron workers with isolated ODBC 18
+  databases and a simulated service. Screen checks used synthetic dates at
+  360, 768 and 1280 pixels with the overall queue count held constant.
+- [ ] After an authorized Windows release, verify the branch PC and its
+  actual remaining differences, including history upload evidence before any
+  final closing. The isolated tests cannot certify the branch database.
+
 ## 21 December 2026 — Windows approval and audit log recovery
 
 - [x] Check the remote Operations till through Database connection. A

@@ -55,7 +55,7 @@ function fixture() {
   const report = vi.fn(), finish = vi.fn();
   const manual = new Map<string, (_event: unknown, options?: object) => Promise<unknown>>();
   const context = {
-    isBranchLog: require("../../../electron/sync/event-policy.cjs").isBranchLog,
+    expiryPlan: require("../../../electron/sync/expiry-plan.cjs"),
     Date, historyCadence: new HistoryCadence({ now: Date.now, jitter: () => 0 }), quitting: false,
     automaticSyncQueued: false, automaticSyncScheduler: { schedule: (delay: number) => scheduled.push(delay) },
     isManagementDevice: () => false, managementReplica: { run: vi.fn() },
@@ -75,7 +75,7 @@ function fixture() {
     databaseConfig: { profile: () => ({ retentionDays: 90 }) },
     diagnostics: { ...log, logConnection: (event: string, detail: Record<string, unknown>) => {
       calls.push({ event, detail }); log.logConnection(event, detail);
-    } }, syncRegistry: { tables: [{ cloudTable: "shifts" }, { cloudTable: "authorization_log" }] },
+    } }, syncRegistry: require("../../../electron/db/schema-registry.cjs").loadRegistry(),
     MEMBERSHIP_TABLES: new Set(["members"]), reconciliationError: () => Error("count review"),
     guard: { options: (input: object) => input, guarded: (work: () => Promise<unknown>) => work() },
     ipcMain: { handle: (name: string, handler: (_event: unknown, options?: object) => Promise<unknown>) => manual.set(name, handler) },
@@ -94,12 +94,20 @@ function fixture() {
 afterEach(() => vi.useRealTimers());
 
 describe("Windows renderer background synchronization", () => {
-  it.each(["activity_events", "authorization_log", "audit_logs", "system_audit_logs"])("routes expired %s through scoped preparation", async table => {
+  it.each(["activity_events", "authorization_log", "audit_logs", "system_audit_logs", "sales", "shifts",
+    "stock_delta_applied", "products", "settings_scoped", "payment_transactions"])("routes expired %s through scoped preparation", async table => {
     const f=fixture();
     f.runNow.mockResolvedValueOnce({ok:false,code:"ECHANGEGAP",table});
     await expect(f.auto()).resolves.toMatchObject({...f.recovered,pending:2,failed:1});
     expect(f.ensure).toHaveBeenCalledExactlyOnceWith({branchId:"A",historyDays:90,force:false,onActivity:f.report});
     expect(f.runNow).toHaveBeenCalledTimes(1);
+  });
+  it.each(["app_users","staff_roles","members","change_history","unknown"])("does not take over %s",async table=>{
+    const f=fixture();
+    const gap={ok:false,code:"ECHANGEGAP",table};
+    f.runNow.mockResolvedValue(gap);
+    await expect(f.auto()).resolves.toEqual(gap);
+    expect(f.ensure).not.toHaveBeenCalled();
   });
   it("returns a review with actual queue status and discards stale recovery results",async()=>{
     const f=fixture();

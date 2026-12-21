@@ -621,7 +621,8 @@ class PullWorker {
         throw Object.assign(new Error("The cloud change cursor did not advance. Download stopped to avoid replaying the same page."), { code: "ESYNC_CURSOR" });
       const beforePage = merged;
       const receiving=[...batch.rows,...batch.tombstones];
-      onWork?.("pull",[...new Set(receiving.map(row=>row.table_name))],receiving.length);
+      onWork?.("pull",[...new Set(receiving.map(row=>row.table_name))],receiving.length,
+        receiving.map(row=>({table:row.table_name,rows:[row.row_data]})));
       const conflictsBeforePage = conflictCount;
       // Feed pages are ordered by change cursor, not by foreign-key dependency.
       // A store update can arrive before the page containing its new group.

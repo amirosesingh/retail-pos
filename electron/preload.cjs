@@ -129,7 +129,7 @@ contextBridge.exposeInMainWorld("pos", {
     resume: () => invoke("sync:resume"),
     getFailures: () => invoke("sync:get-failures"),
     getRecoveryEvidence: (request) => invoke("sync:recovery-evidence", request),
-    getDailyProgress: (before) => invoke("sync:daily-progress", before ?? null),
+    getDailyProgress: (before, zone) => invoke("sync:daily-progress", before ?? null, zone ?? ""),
     reconcile: (options) => invoke("sync:reconcile", options),
     legacyRecovery: {
       list: (options) => invoke("sync:legacy-recovery-list", options),

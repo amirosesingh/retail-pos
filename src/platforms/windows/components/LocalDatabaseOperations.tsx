@@ -43,7 +43,7 @@ const uploadLabels: Record<StoreSettingsEditUpload["status"], string> = {
   PAUSED: "Paused",
   UNAVAILABLE: "Pilot connection unavailable",
 };
-type SyncState = { management?: boolean; heldStatusRecovery?:NativeSyncSnapshot["heldStatusRecovery"]; legacyRecovery?: { held?:boolean; code?:string }; mirrorRecovery?: {
+type SyncState = { workRevision?:number; datedWork?:boolean; management?: boolean; heldStatusRecovery?:NativeSyncSnapshot["heldStatusRecovery"]; legacyRecovery?: { held?:boolean; code?:string }; mirrorRecovery?: {
   message?:string; code?:string; uploads?: { count:number; more:boolean; review:boolean; failed:boolean } | null;
   branchId:string; table:string; missing:number; state:"recovering"|"restored"|"review"|"waiting";
 } | null; activeWork?:{direction:"push"|"pull";tables:string[];count:number;branchId:string}|null; historyRecovery?: {branchId?: string; pending?: boolean; nextRetryAt?:string|null; completedRows?:number}; pendingUnavailable?: boolean; downloadPending?:boolean; uploadPending?:boolean; phase?: string; running?: boolean; paused?: boolean; pending?: number; failed?: number; conflicts?: number; membershipDeferred?: boolean; membershipMirrored?: number; lastPushAt?: string | null; lastPullAt?: string | null; lastComparedAt?: string | null; lastVerifiedAt?: string | null; tables?: TableStatus[]; pushed?: number; merged?: number; currentTable?: string | null; lastError?: string | null; queuedTables?: { table: string; pending: number; failed: number; error?: string | null }[]; recentTables?: { table: string; direction: "push" | "pull"; rows: number; at: string }[]; groupedSettingsPilot?: GroupedSettingsPilot | null; storeSettingsEditUpload?: StoreSettingsEditUpload | null };
@@ -62,7 +62,7 @@ type DatabaseApi = {
 };
 type JobsApi = { getActive(): Promise<DatabaseJob | null>; subscribe(cb: (job: DatabaseJob | null) => void): () => void };
 type SyncApi = {
-  getDailyProgress?(before:string|null): Promise<DailyReport>;
+  getDailyProgress?(before:string|null,zone?:string): Promise<DailyReport>;
   getStatus(): Promise<SyncState>; getFailures(): Promise<Failures>; runNow(options: Result): Promise<Result>;
   getRecoveryEvidence?(input: { batchId: string; kind: RecoveryEvidenceKind }): Promise<SavedRecoveryEvidence | { ok: false; error: string }>;
   pause(): Promise<Result>; resume(): Promise<Result>; reconcile(options: Result): Promise<Result>;
@@ -487,7 +487,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
               <p className="mt-1 text-xl font-semibold tabular-nums text-primary">{work ? work.count.toLocaleString() : "0"}</p>
             </div>
           </div>
-          {work ? <div className="flex items-start gap-2 rounded-lg border border-primary/20 p-3 text-sm [overflow-wrap:anywhere]">
+          {work && !(sync.datedWork && dailyAvailable) ? <div className="flex items-start gap-2 rounded-lg border border-primary/20 p-3 text-sm [overflow-wrap:anywhere]">
             {work.direction==="push"?<ArrowUpFromLine className="size-4 shrink-0 text-primary"/>:<ArrowDownToLine className="size-4 shrink-0 text-primary"/>}
             <span>{work.direction==="push"?"Sending":"Receiving"} {work.tables.map(subject).join(", ")}</span>
           </div>:null}
@@ -501,7 +501,9 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
             {mirror.uploads ? ` · ${mirror.uploads.count}${mirror.uploads.more?"+":""} saved change${mirror.uploads.count===1?"":"s"}` : ""}
             {mirror.missing > 0 ? ` · ${mirror.missing} restored this pass` : ""}
           </p> : null}
-          {!sync.management && pendingTotal !== 0 && branchId && reviewOperator && state.connected && dailyRead ? <DailySyncProgress key={scope} branchId={branchId} read={dailyRead} revision={dailyRevision} onFailure={setDailyFailure}/> : null}
+          {!sync.management && (pendingTotal !== 0 || sync.datedWork) && branchId && reviewOperator && state.connected && dailyRead ?
+            <DailySyncProgress key={scope} branchId={branchId} read={dailyRead} revision={dailyRevision}
+              pending={pendingTotal} active={!!sync.datedWork} workRevision={sync.workRevision} onFailure={setDailyFailure}/> : null}
           {!sync.management && !dailyAvailable && (activeTable || queuedTables.length || syncSummary.pending===null || syncSummary.pending) ? <details className="rounded-xl border" open={!!activeTable}>
             <summary className="cursor-pointer p-3 text-xs font-medium">{syncSummary.pending===null ? "Upload count unconfirmed" : `${syncSummary.pending.toLocaleString()} queued · ${Number(sync.failed??0).toLocaleString()} failed`}{activeTable ? " · "+direction+" in progress" : ""}</summary>
           <div className="overflow-x-auto border-t"><Table tableId="platforms/windows/components/LocalDatabaseOperations.native#1" clientDataControls={false} className="w-full text-left text-xs"><thead className="bg-muted/40"><tr><th className="px-3 py-2">Table</th><th className="px-3 py-2">Activity</th><th className="px-3 py-2">Rows</th><th className="px-3 py-2">Updated</th></tr></thead><tbody>
