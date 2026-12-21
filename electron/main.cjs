@@ -728,7 +728,8 @@ function recoverLocalDatabase({prepare=true}={}){
 
 // Local commits and private cloud notifications wake delta sync immediately.
 // The two-minute check flushes activity and recovers missed socket events.
-const { ACTIVITY_INTERVAL_MS, activityOnly, isBranchLog } = require("./sync/event-policy.cjs");
+const { ACTIVITY_INTERVAL_MS, activityOnly } = require("./sync/event-policy.cjs");
+const expiryPlan = require("./sync/expiry-plan.cjs");
 const AUTO_SYNC_OK_MS = ACTIVITY_INTERVAL_MS;
 const AUTO_SYNC_RETRY_MS = 60_000;
 const AUTO_VERIFY_MS = 15 * 60_000;
@@ -3060,16 +3061,16 @@ function registerIpc() {
     if(!databaseManager.isConnected()||!branchId)return{ok:false,skipped:true};
     const pool=databaseManager.pool;
     const result=await syncCoordinator.runNow({branchId,batchSize:500,includeActivity:false});
-    if(result.code!=="ECHANGEGAP" || !isBranchLog(result.table) || isManagementDevice() ||
+    if(result.code!=="ECHANGEGAP" || !expiryPlan.eligible(syncRegistry.tables.find(t=>t.sqlServerTable===result.table)) || isManagementDevice() ||
         syncCoordinator.paused || jobManager.running || !databaseManager.isConnected() ||
         !terminalStore.read()?.tokenId || localBranchId()!==branchId || databaseManager.pool!==pool)return result;
     // Reuse startup's lease and scoped upload/recovery checks. A competing
-    // pass may already have repaired the log, so don't force a full bootstrap.
+    // pass may already have repaired the table, so don't force a full bootstrap.
     let outcome;
     try { outcome=await prepareLocalData(); }
     catch(error){
       outcome={ok:false,code:error?.code??"EBOOTSTRAP",table:error?.table??result.table,
-        error:String(error?.message??"Log recovery is pending."),...diagnostics.sqlErrorDiagnostic?.(error)};
+        error:String(error?.message??"Table recovery is pending."),...diagnostics.sqlErrorDiagnostic?.(error)};
     }
     if(localBranchId()!==branchId || databaseManager.pool!==pool || !databaseManager.isConnected() ||
         isManagementDevice() || !terminalStore.read()?.tokenId)return{ok:false,skipped:true,code:"ERECONCILE_SCOPE"};
@@ -3101,7 +3102,7 @@ function registerIpc() {
     },
   };
   require("./sync/recovery-evidence.cjs").installRecoveryEvidenceIpc(syncReadContext);
-  require("./sync/daily-progress.cjs").installDailyProgress(syncReadContext);
+  require("./sync/daily-progress.cjs").installDailyProgress({...syncReadContext,registry:syncRegistry,coordinator:syncCoordinator});
   ipcMain.handle("sync:get-failures", async event => {
     const epoch=adminSession.epoch(), management=isManagementDevice(), branchId=management?null:authorizedLocalBranch();
     const current=()=>syncReadContext.isPosSender(event) && adminSession.epoch()===epoch &&

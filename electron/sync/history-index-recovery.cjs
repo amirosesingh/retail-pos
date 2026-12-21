@@ -104,8 +104,8 @@ class HistoryIndexStore {
  }
 }
 class HistoryIndexRecovery {
- constructor({connectionManager,cloud,jobRepository,jobManager,store=null,now=()=>Date.now(),onActivity=()=>{},onApplied=()=>{},executionProof=()=>false}){
-  Object.assign(this,{connectionManager,cloud,jobRepository,jobManager,now,onActivity,onApplied,executionProof});this.store=store??new HistoryIndexStore(connectionManager);
+ constructor({connectionManager,cloud,jobRepository,jobManager,store=null,now=()=>Date.now(),onActivity=()=>{},onApplied=()=>{},onWork,executionProof=()=>false}){
+  Object.assign(this,{connectionManager,cloud,jobRepository,jobManager,now,onActivity,onApplied,onWork,executionProof});this.store=store??new HistoryIndexStore(connectionManager);
  }
  source(branchId){
   const source=this.cloud.requestContext?.(false),terminalId=recordId(this.cloud.terminalId?.()),branch=recordId(String(branchId??''));
@@ -180,7 +180,10 @@ class HistoryIndexRecovery {
    await this.check(scope);
   }
   const next={...progress};
-  await this.commit(scope,job,context,next,async(tx,saved)=>{
+  // Only an authorized row response supplies record dates. Index IDs alone
+  // carry no date and do not establish acceptance of a local upload.
+  if(rows.length)this.onWork?.(scope.branchId,rows);
+  try{await this.commit(scope,job,context,next,async(tx,saved)=>{
    const current=await this.store.present(page.ids,tx),pending=await this.store.pending(tx);let inserted=0,bytes=0;
    for(const row of rows)if(!current.has(row.id)){
     if(pending.has(row.id))fail('A missing history fact has retained local work; its upload remains pending.','ELOCAL_PENDING_UNVERIFIED');
@@ -191,7 +194,7 @@ class HistoryIndexRecovery {
    if(resolved){next.a=page.ids[resolved-1];next.n=integer(BigInt(progress.n)+BigInt(resolved));}
    if(resolved===page.ids.length&&page.complete)next.s='finish';
    return{completed_rows:safe(saved.completed_rows)+inserted,completed_bytes:safe(saved.completed_bytes)+bytes,batch_number:safe(saved.batch_number)+1};
-  });
+  });}finally{if(rows.length)this.onWork?.(scope.branchId,null);}
   return{pending:true};
  }
  async step({branchId,force=false,scopeTag=''}={}){

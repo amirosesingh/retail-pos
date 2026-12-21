@@ -1,7 +1,6 @@
 const { createHash } = require("node:crypto");
 const { comparisonWhere } = require("../db/branch-scope.cjs");
 const { toCloudRow } = require("./row-codec.cjs");
-const { isBranchLog } = require("./event-policy.cjs");
 const { readPage } = require("./page-policy.cjs");
 
 const MOD = 1n << 256n;
@@ -104,7 +103,6 @@ async function cloudSignature({ cloud, table, branchId, historyDays, assertSourc
   const state = accumulator();
   let cursor = null;
   let pages = 0;
-  const log = isBranchLog(table.cloudTable);
   let limit = PAGE;
   do {
     assertSource();
@@ -115,10 +113,10 @@ async function cloudSignature({ cloud, table, branchId, historyDays, assertSourc
     };
     // Verification must be able to read the same bounded JSON pages as
     // recovery, including retries on a large response or timeout.
-    const page = log ? await readPage(fetch, limit, {table:table.cloudTable}) : null;
-    const batch = log ? page.batch : await fetch(limit);
+    const page = await readPage(fetch, limit, {table:table.cloudTable});
+    const batch = page.batch;
     // Keep a smaller successful size for subsequent pages in this pass.
-    if(log)limit=page.limit;
+    limit=page.limit;
     if (Number.isFinite(maxPages) && (!Array.isArray(batch?.rows) ||
         (batch.cursor != null && (typeof batch.cursor !== "string" || !batch.cursor.length || batch.cursor === cursor || !batch.rows.length))))
       throw new Error("The inventory source verification page is incomplete.");

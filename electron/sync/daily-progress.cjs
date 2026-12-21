@@ -1,7 +1,6 @@
 "use strict";
 
-// Group only outstanding journal changes by the calendar date recorded by SQL
-// Server. Each uploaded operation keeps its original identity and ordering.
+const {pendingDates,activeDays}=require("./record-days.cjs");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const size = 14;
 function day(value) {
@@ -16,25 +15,13 @@ function count(value) {
   return n;
 }
 
-async function readDays(request,branch,before=null) {
-  const {recordset}=await request.input("branch",branch).input("before",before==null?null:day(before))
-    .input("limit",size+1).query(`
-    ;WITH outstanding AS (
-      SELECT CONVERT(char(10),created_at,23) AS work_day, entity_type,
-             COUNT_BIG(*) AS pending, COUNT_BIG(last_error) AS failed
-      FROM dbo.sync_change_journal
-      WHERE branch_id IN (@branch,N'global') AND acknowledged_at IS NULL
-      GROUP BY CONVERT(char(10),created_at,23),entity_type
-    ), periods AS (
-      SELECT *,DENSE_RANK() OVER(ORDER BY work_day DESC) AS day_rank
-      FROM outstanding WHERE @before IS NULL OR work_day<@before
-    )
-    SELECT work_day,entity_type,pending,failed FROM periods WHERE day_rank<=@limit
-      ORDER BY work_day DESC,entity_type;`);
+async function readDays(request,branch,before=null,registry,zone="",terminal="") {
+  const recordset=await pendingDates(request,branch,before===null?null:day(before),
+    registry??require("../db/schema-registry.cjs").loadRegistry(),zone,terminal);
   if (!Array.isArray(recordset)) throw new Error("Daily activity unavailable.");
   const days=new Map();
   for(const item of recordset){
-    const date=day(item.work_day);
+    const date=item.work_day===""?"":day(item.work_day);
     if(!days.has(date))days.set(date,{day:date,pending:0,failed:0,items:[]});
     const row=days.get(date);
     const table=/^[a-z][a-z0-9_]{0,100}$/.test(item.entity_type)?item.entity_type:"other";
@@ -46,22 +33,24 @@ async function readDays(request,branch,before=null) {
   return {rows:[...days.values()].slice(0,size),older:days.size>size};
 }
 
-function installDailyProgress({ipcMain,manager,session,isPosSender,readScope,canCheck}) {
+function installDailyProgress({ipcMain,manager,session,isPosSender,readScope,canCheck,registry,coordinator}) {
   let active;
-  ipcMain.handle("sync:daily-progress",async(event,before=null)=>{
+  ipcMain.handle("sync:daily-progress",async(event,before=null,zone="")=>{
     const allowed=()=>isPosSender(event)&&session.hasPosAuthority()&&
       (session.hasLevel("admin")||session.hasPermission("can_manage_sync_backup"));
     const unavailable={ok:false,code:"ESYNC_ACTIVITY_UNAVAILABLE"};
     try {
       if(!allowed())return {ok:false,code:"PERMISSION_DENIED"};
-      if(before!==null)day(before);
+      if(before!==null && before!=="active")day(before);
       const pool=manager.pool,epoch=session.epoch(),scope=readScope();
       if(!pool||!scope?.branchId||!scope.terminalId||!scope.fingerprint||!canCheck())return unavailable;
-      const key=JSON.stringify([epoch,scope.branchId,scope.terminalId,scope.fingerprint,before]);
+      if(before==="active")return {ok:true,branchId:scope.branchId,rows:[],older:false,
+        active:activeDays(coordinator,scope.branchId,zone)};
+      const key=JSON.stringify([epoch,scope.branchId,scope.terminalId,scope.fingerprint,before,zone]);
       if(active&&(active.key!==key||active.pool!==pool))return unavailable;
       if(!active){
         const request=new (manager.sql().Request)(pool,{requestTimeout:4000});
-        const result=readDays(request,scope.branchId,before).finally(()=>{active=null;});
+        const result=readDays(request,scope.branchId,before,registry,zone,scope.terminalId).finally(()=>{active=null;});
         active={key,pool,result};
       }
       const data=await active.result;

@@ -442,6 +442,8 @@ class PushWorker {
         if (originalIds.length !== 1) throw cashRoute.fail();
         const cash = await this.reader.readCashRoute?.(branchId, originalIds[0]);
         if (cash) {
+          onWork?.("push",[...new Set(aggregate.changes.map(change=>change.entity_type))],aggregate.changes.length,
+            require("./record-days.cjs").cashDates(cash));
           const result = await this.uploadCashCheckout?.(cash);
           if (result !== true) {
             this.cashUploadHeld ??= result || cashRoute.uploadHold();
@@ -485,6 +487,7 @@ class PushWorker {
       await this.registerFinancialHistory(branchId,terminalId,onProgress,metadataReview);
       const intent=await this.reader.protectedIntent?.(aggregate.aggregateId,branchId);
       if(intent){
+        onWork?.("push",[...new Set(intent.operations.map(op=>op.table))],aggregate.changes.length,intent.operations);
         if(financialRequired && this.reader.financialHistoryReady && !await this.reader.financialHistoryReady(branchId,terminalId,{shiftId:intent.shiftId})){deferred.add(aggregate.aggregateId);continue;}
         if(originalIds.length!==1 || recordId(originalIds[0])!==recordId(intent.intentId))throw Object.assign(new Error("A protected closing intent cannot be combined with another transaction."),{code:"EIDEMPOTENCY",table:"shifts"});
         if(intent.financialRequired===true && (!intent.shiftFinancialBasis || !intent.shiftFinancialBasis.proof))
@@ -649,6 +652,7 @@ class PushWorker {
         const refundSales=financialRequired?operations.filter(op=>op.table==='sales'&&!op.deletePhase).flatMap(op=>op.rows).filter(row=>row.is_refunded===true).map(row=>recordId(row.id)):[];
         const financialRefundApprovals=refundSales.length?await this.reader.financialRefundApprovals?.(branchId,terminalId,refundSales)??[]:[];
         const financialCoverageToken=financialRequired?this.reader.prepareFinancialBusinessCoverage?.({operations,batchId,branchId,terminalId}):null;
+        onWork?.("push",[...new Set(operations.map(op=>op.table))],aggregate.changes.length,operations);
         const send = () => {
           assertScope?.();
           return this.cloud.pushAggregate({ batchId, branchId, operations,...(openingSidecar?{shiftFinancialOpening:openingSidecar}:{}),...(financialRequired?{financialLedgerProjection:true}:{}),...(financialRefundApprovals.length?{financialRefundApprovals}:{}),
@@ -912,7 +916,7 @@ class PushWorker {
         await this.assertLegacyCashWrites(branchId, withParents ? operations : [{ table: table.cloudTable, rows, changes }]);
         let acknowledged;
         try {
-          onWork?.("push",[table.cloudTable],changes.length);
+          onWork?.("push",[table.cloudTable],changes.length,operations);
           acknowledged = await this.retry(() => {
             assertScope?.();
             return withParents

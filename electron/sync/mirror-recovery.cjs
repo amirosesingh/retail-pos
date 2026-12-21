@@ -6,6 +6,7 @@ const {assertLegacyApply}=require("./grouped-settings-handoff.cjs");
 const {tagBootstrapDiagnostic}=require("../diagnostics.cjs");
 const {isBranchLog}=require("./event-policy.cjs");
 const {recordId}=require("./uuid-fields.cjs");
+const pageScope=require("./recovery-page.cjs");
 
 function hold(table,code,message) {
   throw Object.assign(new Error(message),{table:table.sqlServerTable,code});
@@ -34,15 +35,16 @@ async function missingRows(transaction,table,rows) {
   return rows.filter((_,index)=>!retained.has(index));
 }
 
-async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,assertSource) {
+async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,assertSource,stage) {
   const {connectionManager,cloud,reader,checkpoints,registry}=lifecycle;
   const name=table.sqlServerTable;
+  const owners=JSON.stringify(require("./expiry-plan.cjs").groupFor(name)??[name]);
   const log=isBranchLog(name) && table.cloudTable===name;
   // The hosted reader uses 7300 for all retained history. An older profile's
-  // rolling cutoff cannot prove a checkpoint covering the entire audit log.
-  const snapshotDays=log && name==="audit_logs" ? 7300 : historyDays;
+  // rolling cutoff cannot prove an expired position for older sales or stock.
+  const snapshotDays=table.retentionClass==="historical" ? 7300 : historyDays;
   const identity=lifecycle.reconciliationIdentity(branchId,historyDays);
-  const assertScope=log ? cloud.captureSyncScope?.(branchId,{upload:true}) : null;
+  const assertScope=cloud.captureSyncScope?.(branchId,{upload:true});
   const check=()=>{
     assertSource?.();
     assertScope?.();
@@ -54,11 +56,12 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
   // this table still has journal owners. This advisory read never authorizes
   // an apply or a checkpoint. The locked guards below remain mandatory.
   const inspectUploads=async()=>{
-    const {recordset}=await connectionManager.pool.request().input("entity",name).input("branch",branchId)
+    const {recordset}=await connectionManager.pool.request().input("owners",owners).input("branch",branchId)
       .query(`SELECT TOP (101) CASE WHEN aggregate_id IS NULL THEN 'unassigned'
           WHEN last_error IS NOT NULL THEN 'failed' ELSE 'queued' END AS kind
         FROM dbo.sync_change_journal
-        WHERE branch_id IN (@branch,N'global') AND entity_type=@entity AND acknowledged_at IS NULL
+        WHERE (branch_id IN (@branch,N'global') OR NULLIF(LTRIM(RTRIM(branch_id)),N'') IS NULL)
+          AND entity_type IN (SELECT [value] FROM OPENJSON(@owners)) AND acknowledged_at IS NULL
         ORDER BY change_id;`);
     check();
     if(!recordset.length)return null;
@@ -72,18 +75,18 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
     hold(table,"ESYNC_CT_UNAVAILABLE","Waiting for a valid SQL Server change history position.");
   check();
   const key="mirror/"+createHash("sha256").update(JSON.stringify([identity.scope,identity.registration,identity.profile,name,table.columns,
-    ...(log?["branch-log-v1",snapshotDays]:[])])).digest("hex");
+    log?"branch-log-v1":"branch-mirror-v2",snapshotDays])).digest("hex");
   const saved=await checkpoints.get(branchId,key,"recover");
   const original=await checkpoints.get(branchId,name,"push");
   const previous=String(original?.change_tracking_version??"");
-  if(log&&assertSource){
+  if(assertSource){
     const {recordset}=await connectionManager.pool.request().input("object","dbo."+name)
       .query("SELECT CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID(@object)) AS minimum;");
     const minimum=Number(recordset?.[0]?.minimum);
     check();
     if(original?.organization_id!=="default" || !Number.isSafeInteger(minimum) || minimum>baseline ||
         !(Number(previous)>0 && Number(previous)<minimum))
-      hold(table,"ESYNC_CURSOR","The expired log position changed. Recovery will check this branch again.");
+      hold(table,"ESYNC_CURSOR","The expired position changed. Recovery will check this branch again.");
   }
   const start=Number(saved?.change_tracking_version);
   if (previous && (!/^\d+$/.test(previous) || !Number.isSafeInteger(Number(previous)) || Number(previous)>baseline))
@@ -101,13 +104,14 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
     check();
     const locked=await checkpoints.get(branchId,name,"push",transaction);
     if(String(locked?.change_tracking_version??"")!==previous || Number(previous)>floor ||
-        (log && locked?.organization_id!==original?.organization_id))
+        locked?.organization_id!==original?.organization_id)
       hold(table,"ESYNC_CURSOR","The saved upload position changed. Recovery will retry.");
-    const result=await transaction.request().input("entity",name).input("branch",branchId)
+    const result=await transaction.request().input("owners",owners).input("branch",branchId)
       .input("object","dbo."+name).query(`
         SELECT CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID(@object)) AS minimum,
           CASE WHEN EXISTS(SELECT 1 FROM dbo.sync_change_journal WITH(UPDLOCK,HOLDLOCK)
-            WHERE branch_id IN (@branch,N'global') AND entity_type=@entity AND acknowledged_at IS NULL)
+            WHERE (branch_id IN (@branch,N'global') OR NULLIF(LTRIM(RTRIM(branch_id)),N'') IS NULL)
+              AND entity_type IN (SELECT [value] FROM OPENJSON(@owners)) AND acknowledged_at IS NULL)
           THEN 1 ELSE 0 END AS pending;`);
     const status=result.recordset?.[0];
     if(status?.minimum==null||Number(status.minimum)>floor)
@@ -141,7 +145,14 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
         }
         if(name==="activity_events")return require("./activity-recovery.cjs").recoverActivityPage(transaction,registered,rows,branchId);
       }
+      if(!log && (assertSource || assertScope))pageScope.assertIncoming(registered,rows,branchId);
       return missingRows(transaction,registered,rows);
+    },
+    async afterApply(transaction,registered,rows){
+      check();
+      if(!log && (assertSource || assertScope))
+        await pageScope.assertApplied(transaction,registry,registered,rows,branchId,cloud.terminalId?.());
+      check();
     },
     async save(transaction,page){
       check();
@@ -164,11 +175,11 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
   if(preflight)hold(table,"ELOCAL_UPLOAD_PENDING","Recovery is waiting for pending local changes to be confirmed.");
   publish("recovering",0);
   const refreshed=await refreshTable({registry,reader,cloud,connectionManager,branchId,historyDays:snapshotDays,
-    tableName:table.cloudTable,diagnosticOrigin:"gap_recovery",onActivity,progress});
+    tableName:table.cloudTable,diagnosticOrigin:"gap_recovery",onActivity,progress,coordinator:lifecycle.syncCoordinator});
   check();
   const report=await verifyTables({connectionManager,registry,cloud,branchId,historyDays:snapshotDays,
     tableNames:[table.cloudTable],assertSource:check,maxPages:10000,maxRows:5000000});
-  await reader.serializableTransaction(async transaction=>{
+  const commit=async transaction=>{
     await guard(transaction);
     // A write racing the comparison is pending work, not a user conflict.
     if (!report.verified || report.tables.length!==1)
@@ -176,7 +187,20 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
     if(table.cloudTable==="pos_store_settings")await assertLegacyApply(transaction,branchId);
     await checkpoints.advanceRecovery(branchId,name,floor,transaction);
     check();
-  });
+  };
+  if(stage){
+    // Classify holds before continuing with independent tables. Recheck the
+    // journal and saved positions again inside the common commit transaction.
+    await reader.serializableTransaction(async transaction=>{
+      await guard(transaction);
+      if(!report.verified || report.tables.length!==1)
+        hold(table,"ESYNC_GAP_REVIEW","Local and central records differ after recovery. Both versions are retained for review.");
+    });
+    check();
+    stage({commit,publish:()=>publish("restored",missing)});
+    return {table:name,completed:refreshed.completed,staged:true};
+  }
+  await reader.serializableTransaction(commit);
   check();
   publish("restored",missing);
   return {table:name,completed:refreshed.completed,currentVersion:floor,verified:true};

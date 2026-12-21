@@ -70,15 +70,16 @@ function request(rows: unknown[]) {
     query: vi.fn(async (_sql: string) => ({ recordset: rows })),
   };
 }
-const change = { work_day: "2026-12-15", entity_type: "sales", pending: "2", failed: "1" };
+const change = { stamp: "2026-12-15", entity_type: "sales", pending: "2", failed: "1" };
 
 describe("daily journal activity", () => {
   it("paginates complete dates with separate data types and no payloads", async () => {
     const sql = request([change, { ...change, entity_type: "sale_items", pending: "4", failed: "0" },
-      ...Array.from({ length: 14 }, (_, i) => ({ ...change, work_day: "2026-12-" + String(14 - i).padStart(2, "0") }))]);
+      ...Array.from({ length: 14 }, (_, i) => ({ ...change, stamp: "2026-12-" + String(14 - i).padStart(2, "0") }))]);
     const result = await readDays(sql, "shop-a", "2026-12-16");
     expect(sql.args.get("branch")).toBe("shop-a");
-    expect(sql.args.get("before")).toBe("2026-12-16");
+    expect(sql.query.mock.calls[1][0]).toContain("source.[created_at]");
+    expect(sql.query.mock.calls[1][0]).not.toContain("j.created_at");
     expect(sql.query.mock.calls[0][0]).toContain("acknowledged_at IS NULL");
     expect(result.older).toBe(true);
     expect(result.rows).toHaveLength(14);
@@ -106,7 +107,7 @@ describe("daily journal activity", () => {
     const both = [read({}), read({})];
     branchId = "shop-b";
     expect((await Promise.all(both)).every(result => !result.ok)).toBe(true);
-    expect(sql.query).toHaveBeenCalledTimes(1);
+    expect(sql.query).toHaveBeenCalledTimes(2); // one shared table discovery and one grouped read
     expect((await read({})).ok).toBe(true);
     expect(sql.args.get("branch")).toBe("shop-b");
   });

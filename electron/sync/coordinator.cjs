@@ -90,7 +90,21 @@ class SyncCoordinator {
     await prior.catch(() => undefined);
     try { return await syncLease.run(this, work); } finally { release(); }
   }
-  runPush(options) { return this.withExclusive(() => this.pushWorker.run(options)); }
+  recordWork(branchId,direction,batches){
+    const revision=this.status.workRevision;
+    require("./record-days.cjs").recordWork(this,branchId,direction,batches);
+    if(revision!==this.status.workRevision)this.publish(this.snapshot());
+  }
+  runPush(options) {
+    return this.withExclusive(async()=>{
+      const onWork=(direction,tables,count,batches)=>{
+        options.onWork?.(direction,tables,count);
+        this.recordWork(options.branchId,direction,batches);
+      };
+      try{return await this.pushWorker.run({...options,onWork});}
+      finally{this.recordWork(options.branchId,null);}
+    });
+  }
   ownsExclusive(){return syncLease.getStore()===this;}
 
   // Used by the disposable cutover drill. Installed scheduling derives its
@@ -251,8 +265,9 @@ class SyncCoordinator {
     }
     Object.assign(this.status, { activeWork:null, pushed:0, merged:0, currentTable:null, startedAt:new Date().toISOString() });
     this.publishFailureStatus(options.branchId);
-    const onWork=(direction,tables,count)=>{
+    const onWork=(direction,tables,count,batches)=>{
       if(!direction&&!this.status.activeWork)return;
+      require("./record-days.cjs").recordWork(this,options.branchId,direction,batches);
       this.status.activeWork=direction ? {branchId:options.branchId,direction,count,
         tables:tables.filter(name=>/^[a-z][a-z0-9_]{0,100}$/.test(name))} : null;
       this.publish(this.snapshot());
@@ -369,6 +384,7 @@ class SyncCoordinator {
     } finally {
       this.running=false;
       this.status.activeWork=null;
+      require("./record-days.cjs").recordWork(this,options.branchId,null);
       this.status.currentTable=null;
       await this.refresh(options.branchId);
       this.publish(this.snapshot());
