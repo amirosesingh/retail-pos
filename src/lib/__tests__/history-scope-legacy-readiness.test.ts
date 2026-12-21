@@ -111,7 +111,7 @@ describe('scoped reader compatibility bridge before the cloud upgrade',()=>{
 });
 
 type TrackingBound={table_name:string;minimum_version:number|null;current_version:number;checkpoint_version:number|null;checkpoint_organization_id:string};
-function shiftBridge(qualified=true){
+function shiftBridge(qualified=true,logs:string[]=[]){
  const h=bridge({qualified}),events:string[]=[];
  const bounds:TrackingBound[]=[
   {table_name:'shifts',minimum_version:20,current_version:60,checkpoint_version:10,checkpoint_organization_id:'default'},
@@ -119,6 +119,10 @@ function shiftBridge(qualified=true){
   {table_name:'stores',minimum_version:20,current_version:60,checkpoint_version:40,checkpoint_organization_id:'default'},
  ];
  const shiftTables=bounds.slice(0,2).map(row=>row.table_name);
+ for(const table_name of logs){
+  bounds.push({...bounds[0],table_name});
+  shiftTables.push(table_name);
+ }
  h.registry.tables.push(...shiftTables.map(name=>({cloudTable:name,sqlServerTable:name,direction:'bidirectional',columns:[{cloudColumn:'id',sqlServerColumn:'id',primaryKey:true}]})));
  const query=h.request.query,counts=h.cloud.counts;
  const readBounds=vi.fn(async()=>({recordset:bounds}));
@@ -144,6 +148,19 @@ function shiftBridge(qualified=true){
 }
 
 describe('scoped startup recovery with expired shift Change Tracking',()=>{
+ it('recovers positive expired approval and audit bounds while the independent history index is unavailable',async()=>{
+  const logs=['authorization_log','audit_logs','system_audit_logs'];
+  const h=shiftBridge(true,logs);
+  await expect(h.ensure()).resolves.toMatchObject({ok:true,historyPending:true,syncReady:false,code:'EHISTORY_POLICY_UNAVAILABLE'});
+  expect(h.events).toEqual(['shifts','shift_cash_counts',...logs,'push']);
+  expect(h.lifecycle.bootstrap).not.toHaveBeenCalled();
+ });
+ it('does not accept a missing log checkpoint as an expired one',async()=>{
+  const h=shiftBridge(true,['audit_logs']);
+  h.bounds.at(-1)!.checkpoint_version=null;
+  await expect(h.ensure()).rejects.toBe(h.error);
+  expect(h.recover).not.toHaveBeenCalled();expect(h.runPush).not.toHaveBeenCalled();
+ });
  it('uses the existing narrow recovery for each positive expired shift checkpoint before any push or checkout-ready state',async()=>{
   const h=shiftBridge(),retained=structuredClone(h.physical);
   await expect(h.ensure()).resolves.toMatchObject({ok:true,historyPending:true,syncReady:false,code:'EHISTORY_POLICY_UNAVAILABLE',branchId:branch});

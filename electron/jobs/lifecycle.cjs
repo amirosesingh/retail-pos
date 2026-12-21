@@ -5,6 +5,7 @@ const { runRetention } = require("./retention.cjs");
 const { localTableCounts, validatedCloudCounts, reconciliationError, MEMBERSHIP_TABLES } = require("../sync/reconciliation.cjs");
 const { verifyTables } = require("../sync/verifier.cjs");
 const { recordId } = require("../sync/uuid-fields.cjs");
+const { isBranchLog } = require("../sync/event-policy.cjs");
 const { binding } = require("../verified-activation.cjs");
 const {ShiftGapRecovery,TABLES:SHIFT_GRAPH_TABLES}=require('../sync/shift-gap-recovery.cjs');
 const { reportActivity } = require("../db/startup-activity.cjs");
@@ -90,10 +91,10 @@ class LocalDataLifecycle {
   sameCacheIdentity(proof,branchId,historyDays){
     try{const current=this.cacheIdentity(branchId,historyDays);return Boolean(current&&proof&&current.pool===proof.pool&&current.profile===proof.profile&&current.registration===proof.registration&&current.scope===proof.scope);}catch{return false;}
   }
-  async inspectCachedSnapshot(branchId,historyDays,historyJob,{requireOperationalBounds=false,inspectShiftGaps=false}={}){
+  async inspectCachedSnapshot(branchId,historyDays,historyJob,{requireOperationalBounds=false,inspectRecoveryGaps=false}={}){
     const identity=this.cacheIdentity(branchId,historyDays);
     if(!identity)return null;
-    const expiredShiftTables=[];
+    const expiredShiftTables=[],expiredLogTables=[];
     let indexProof=null;
     let legacyProof=null;
     if(!historyJob&&this.historyIndexAvailable()){
@@ -141,8 +142,10 @@ class LocalDataLifecycle {
         const since=BigInt(historyRecovery.version(row.checkpoint_version??0));
         if(minimum>current||since>current||requireOperationalBounds&&(row.checkpoint_version==null||row.checkpoint_organization_id!=='default'))return null;
         if(minimum>since&&(since>0n||requireOperationalBounds)){
-          if(!inspectShiftGaps||since===0n||table.cloudTable!==row.table_name||!SHIFT_GRAPH_TABLES.includes(row.table_name))return null;
-          expiredShiftTables.push(row.table_name);
+          if(!inspectRecoveryGaps||since===0n||table.cloudTable!==row.table_name)return null;
+          if(SHIFT_GRAPH_TABLES.includes(row.table_name))expiredShiftTables.push(row.table_name);
+          else if(isBranchLog(row.table_name))expiredLogTables.push(row.table_name);
+          else return null;
         }
       }
       // Recheck scope and baseline after metadata reads; a profile change while
@@ -152,20 +155,21 @@ class LocalDataLifecycle {
       else if(historyJob)await historyRecovery.retained(this.connectionManager,null,historyRecovery.decode(historyJob,expected).baseline);
     }
     if(!this.sameCacheIdentity(identity,branchId,historyDays))return null;
-    return {identity,expiredShiftTables};
+    return {identity,expiredShiftTables,expiredLogTables};
   }
   async cachedSnapshotReady(branchId,historyDays,historyJob=null,options={}){
     const snapshot=await this.inspectCachedSnapshot(branchId,historyDays,historyJob,options);
-    if(!snapshot||snapshot.expiredShiftTables.length)return false;
+    if(!snapshot||snapshot.expiredShiftTables.length||snapshot.expiredLogTables.length)return false;
     this.cachedReadyProof={...snapshot.identity,branchId,historyDays};
     return true;
   }
   async prepareWithoutHistoryReader(branchId,historyDays,unavailable,onActivity){
     this.cachedReadyProof=null;
-    const snapshot=await this.inspectCachedSnapshot(branchId,historyDays,null,{requireOperationalBounds:true,inspectShiftGaps:true});
+    const snapshot=await this.inspectCachedSnapshot(branchId,historyDays,null,{requireOperationalBounds:true,inspectRecoveryGaps:true});
     if(!snapshot)throw unavailable;
+    const expired=[...snapshot.expiredShiftTables,...snapshot.expiredLogTables];
     const assertSource=()=>{
-      if(snapshot.expiredShiftTables.length&&(this.syncCoordinator.paused||this.jobManager.paused)){
+      if(expired.length&&(this.syncCoordinator.paused||this.jobManager.paused)){
         this.cachedReadyProof=null;
         throw unavailable;
       }
@@ -177,15 +181,34 @@ class LocalDataLifecycle {
       }
     };
     assertSource();
-    if(!snapshot.expiredShiftTables.length){
+    if(!expired.length){
       this.cachedReadyProof={...snapshot.identity,branchId,historyDays};
       return;
     }
-    // An expired shift checkpoint is a separate protected recovery. Try only
-    // the proved shift gaps, then require all operational bounds again.
+    // These tables have their own scoped readers. Recover protected shifts
+    // first, then branch logs. Still require every bound before readiness.
     for(const tableName of snapshot.expiredShiftTables){
       assertSource();
       await this.recoverChangeTrackingGap(branchId,historyDays,tableName,onActivity,assertSource);
+    }
+    if(snapshot.expiredLogTables.length){
+      try {
+        await this.recoverLogGroup(branchId,historyDays,snapshot.expiredLogTables,onActivity,assertSource);
+      } catch(hold) {
+        // Startup normally uploads before taking snapshots. In compatibility
+        // mode the gate runs first. Give a real journal owner one ordinary
+        // upload turn, keeping shift proofs and the history gate intact.
+        if(hold?.code!=="ELOCAL_UPLOAD_PENDING" || !snapshot.expiredLogTables.includes(hold.table) ||
+            this.syncCoordinator.status?.mirrorRecovery?.uploads?.review)throw hold;
+        assertSource();
+        try{await this.syncCoordinator.runPush({branchId,batchSize:500});}
+        catch(error){if(error?.code!=="ECHANGEGAP"||!snapshot.expiredLogTables.includes(error.table))throw error;}
+        assertSource();
+        const pending=await this.inspectCachedSnapshot(branchId,historyDays,null,{requireOperationalBounds:true,inspectRecoveryGaps:true});
+        assertSource();
+        if(!pending||pending.expiredShiftTables.length||pending.expiredLogTables.some(name=>!snapshot.expiredLogTables.includes(name)))throw unavailable;
+        await this.recoverLogGroup(branchId,historyDays,pending.expiredLogTables,onActivity,assertSource);
+      }
     }
     assertSource();
     if(!await this.cachedSnapshotReady(branchId,historyDays,null,{requireOperationalBounds:true}))throw unavailable;
@@ -217,7 +240,7 @@ class LocalDataLifecycle {
       const proof=await recovery.finish();return {table:table.sqlServerTable,completed:refreshed.completed,...proof};
     }
     if(!MEMBERSHIP_TABLES.has(table.cloudTable))
-      return require("../sync/mirror-recovery.cjs").recoverMirror(this,branchId,historyDays,table,onActivity);
+      return require("../sync/mirror-recovery.cjs").recoverMirror(this,branchId,historyDays,table,onActivity,assertSource);
     // Preserve the separate Membership path.
     const version=await this.connectionManager.pool.request().query("SELECT CHANGE_TRACKING_CURRENT_VERSION() current_version;");
     const currentVersion=Number(version.recordset?.[0]?.current_version??0);
@@ -230,9 +253,49 @@ class LocalDataLifecycle {
     if (!settings) await this.checkpoints.save(branchId, table.sqlServerTable, "push", baseline);
     return{table:table.sqlServerTable,completed:refreshed.completed,currentVersion};
   }
+  async recoverLogGroup(branchId,historyDays,names,onActivity,check){
+    let firstHold=null,firstStatus=null;
+    for(const name of names){
+      check();
+      if(!isBranchLog(name))throw Object.assign(new Error("Unregistered log recovery."),{code:"ESCHEMA_REGISTRY"});
+      try{await this.recoverChangeTrackingGap(branchId,historyDays,name,onActivity,check);}
+      catch(error){
+        if(error.table!==name || !["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW"].includes(error.code))throw error;
+        if(!firstHold){
+          firstHold=error;
+          firstStatus=this.syncCoordinator.status?.mirrorRecovery;
+        }
+      }
+      check();
+    }
+    if(firstHold){
+      if(firstStatus?.table===firstHold.table && this.syncCoordinator.status.mirrorRecovery!==firstStatus){
+        this.syncCoordinator.status.mirrorRecovery=firstStatus;
+        this.syncCoordinator.publish?.(this.syncCoordinator.snapshot());
+      }
+      throw firstHold;
+    }
+  }
+  async expiredLogs(branchId,check){
+    const logs=this.registry.tables.filter(t=>isBranchLog(t.sqlServerTable)&&t.cloudTable===t.sqlServerTable&&
+      t.direction!=="pull" && t.columns.some(c=>c.primaryKey)).map(t=>t.sqlServerTable);
+    if(!logs.length)return [];
+    check();
+    const {recordset}=await this.connectionManager.pool.request().input("branch",branchId)
+      .input("logs",JSON.stringify(logs)).query(`
+        SELECT entity_type FROM dbo.sync_checkpoints
+        WHERE organization_id=N'default' AND direction=N'push' AND branch_id=@branch
+          AND entity_type IN (SELECT [value] FROM OPENJSON(@logs))
+          AND change_tracking_version>0
+          AND change_tracking_version<CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID(N'dbo.'+QUOTENAME(entity_type)));`);
+    check();
+    return logs.filter(name=>recordset.some(item=>item.entity_type===name));
+  }
   async pushWithGapRecovery(branchId,historyDays,onActivity=()=>{}){
     const recovered=new Set();let heldRecoveryAttempted=false;
-    let retrySource=null;
+    let retrySource=null,logsInspected=false;
+    const identity=this.reconciliationIdentity(branchId,historyDays);
+    const check=()=>this.assertReconciliationIdentity(identity,branchId,historyDays);
     while(true){
       try{
         reportActivity(onActivity,{phase:"uploading"});
@@ -259,11 +322,22 @@ class LocalDataLifecycle {
         // the original failure instead of looping forever.
         if(recovered.has(tableName))throw error;
         try{
+          // An expired activity log sorts before approvals. A content hold
+          // there must not strand the other independently verifiable logs.
+          if(!logsInspected || isBranchLog(tableName)){
+            logsInspected=true;
+            const logs=await this.expiredLogs(branchId,check);
+            if(logs.length){
+              await this.recoverLogGroup(branchId,historyDays,logs,onActivity,check);
+              for(const name of logs)recovered.add(name);
+              if(logs.includes(tableName))continue;
+            }
+          }
           await this.recoverChangeTrackingGap(branchId,historyDays,tableName,onActivity);
         }catch(hold){
           // A local write committed after the uploader went idle. Re-enter
           // the ordinary authorized lane once, after the page rolled back.
-          if(retrySource || hold?.code!=="ELOCAL_UPLOAD_PENDING" || hold.table!==tableName ||
+          if(retrySource || hold?.code!=="ELOCAL_UPLOAD_PENDING" || (hold.table!==tableName&&!isBranchLog(hold.table)) ||
             typeof hold.recheckMirror!=="function")throw hold;
           retrySource=hold.recheckMirror;
           continue;

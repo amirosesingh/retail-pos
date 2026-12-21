@@ -1,3 +1,29 @@
+## 21 December 2026 — Windows log recovery
+
+The owner requested logs first. The affected till had expired tracking
+across its registered mirrors and a clear journal at the read-only check.
+Local and central notification acknowledgement counts differed. Other
+differences may exist. A clean queue does not make the replica current.
+
+Use the existing synchronization lease. Recover the four registered branch
+logs independently on expiry. Check the whole retained audit history even
+on rolling profiles. Accept central acknowledgements only on the identical
+notification when the local set is preserved. Recheck the registered
+source, journal and checkpoint and require a complete content match before
+advancing. A held log stays visible. The separate change_history protocol,
+staff, approval permissions, sales and shift correction rules are unchanged.
+
+The owner connected the affected Windows branch for diagnostics. The
+activity_events content comparison failed even though both counts were
+equal. Include notification history in scoped recovery. Never interpret
+notification state as proof of a shift closure or financial acceptance.
+
+The owner reports expired approval and audit log tracking on another
+Production PC. Resolve it through the existing scoped Windows recovery
+workflow. Preserve retained records, pending uploads, identities and
+proofs. Do not require per-PC SQL repairs or treat an expired cursor as
+proof of data loss or acceptance. Keep release approval separate.
+
 ## 20 December 2026 — Public service diagnostics
 
 The owner approved fixing Chrome's blocked Member and Redeem checks in a
