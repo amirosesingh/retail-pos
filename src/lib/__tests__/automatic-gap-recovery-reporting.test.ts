@@ -152,6 +152,33 @@ describe("actual Main scoped recovery reports the final operation outcome", () =
     expect(f.log.databaseErrors()).toEqual([]);
     expect(f.log.entries("failure.log")).toHaveLength(3);
   });
+  it("returns a structured local page hold over IPC and coalesces all observations",async()=>{
+    const f=fixture(),table="products",code="SYNC_BRANCH_FORBIDDEN",message="Incoming owner differs";
+    const failure=f.log.tagBootstrapDiagnostic(Object.assign(Error(message),{code,table}),
+      {table,phase:"local_apply",origin:"gap_recovery"});
+    f.log.logConnection("database.state",{state:"enabled_ready",code,message,table,bootstrapOrigin:"gap_recovery"});
+    f.gap(); f.ensure.mockRejectedValueOnce(failure);
+    await expect(f.manual()).resolves.toMatchObject({ok:false,recoveryPending:true,code,table,error:message});
+    expect(f.log.databaseErrors()).toMatchObject([{stage:"bootstrap",code,table}]);
+    expect(f.log.entries("failure.log").length).toBeGreaterThan(1);
+    f.gap();await f.manual();
+    expect(f.log.databaseErrors()).toEqual([]);
+  });
+  it("keeps a user pause out of errors and revisits it only after resume",async()=>{
+    const f=fixture(),table="authorization_log",code="ESYNC_PAUSED";
+    const failure=f.log.tagBootstrapDiagnostic(Object.assign(Error("Recovery paused"),{code,table}),
+      {table,phase:"local_apply",origin:"gap_recovery"});
+    f.gap();f.ensure.mockRejectedValueOnce(failure);
+    await expect(f.manual()).resolves.toMatchObject({ok:false,recoveryPending:true,paused:true});
+    f.databaseState.detail=f.context.databaseService.transition.mock.calls.at(-1)![1];
+    f.context.syncCoordinator.paused=true;
+    await f.context.runAutomaticSync();
+    expect(f.ensure).toHaveBeenCalledTimes(1);
+    expect(f.log.databaseErrors()).toEqual([]);
+    f.context.syncCoordinator.paused=false;
+    await f.context.runAutomaticSync();
+    expect(f.ensure).toHaveBeenCalledTimes(2);
+  });
   it("keeps other tables and independent failures when grouping recovery diagnostics", () => {
     const f=fixture();
     for(const table of ["authorization_log","products"])

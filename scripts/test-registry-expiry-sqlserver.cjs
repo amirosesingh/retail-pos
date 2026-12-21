@@ -141,6 +141,43 @@ async function run(){
     assert(reads.indexOf("products")<reads.indexOf("stock_adjustments"));
     assert.deepEqual((await push()).recovered,[]);
     console.log("PASS retained historical sale, line, payment and stock with non-id key recovered once");
+    // A private catalogue had stock in the hosted copy but no longer
+    // has local ownership proof. Neither stock nor visibility may be guessed.
+    await pool.request().batch(`
+      WITH CHANGE_TRACKING_CONTEXT(0x434C4F5544) UPDATE dbo.stores SET private_catalogue=1;
+      WITH CHANGE_TRACKING_CONTEXT(0x434C4F5544) UPDATE dbo.products SET owner_store_id=NULL,
+        stock_by_store=N'{}',catalogue_store_ids=N'[]',stock_quantity=0;`);
+    await expire(["products","authorization_log"]);
+    snapshot.products=[...named.products,...Array.from({length:99},(_,i)=>({
+      ...named.products[0],id:randomUUID(),barcode:"NEW"+i
+    }))];
+    await assert.rejects(push(),{code:"ESYNC_GAP_REVIEW",table:"products",message:/visibility differs for 1 saved/});
+    assert.equal(await original("products"),1);
+    assert(await original("authorization_log")>1);
+    assert.deepEqual((await pool.request().query("SELECT stock_quantity,stock_by_store FROM dbo.products")).recordset.map(r=>[r.stock_quantity,r.stock_by_store]),[[0,"{}"]]);
+    const held=syncCoordinator.snapshot().recoveryRun;
+    assert.equal(held.phase,"held");
+    assert.deepEqual(held.holds.map(item=>item.table),["products"]);
+    assert.equal(held.verified,1);
+    // Model a later verified change to local eligibility in the disposable
+    // fixture. A subsequent retry must inspect the scope again.
+    await pool.request().input("store",branchId).input("stock",JSON.stringify({[branchId]:1}))
+      .input("visible",JSON.stringify([branchId])).query(`WITH CHANGE_TRACKING_CONTEXT(0x434C4F5544)
+      UPDATE dbo.products SET owner_store_id=@store,stock_by_store=@stock,catalogue_store_ids=@visible,stock_quantity=1;`);
+    const productTable=registry.tables.find(t=>t.cloudTable==="products");
+    const restored=toCloudRow(productTable,(await pool.request().query("SELECT * FROM dbo.products")).recordset[0]);
+    assert.equal(restored.id,product);
+    assert.equal(restored.owner_store_id,branchId);
+    assert.deepEqual(restored.stock_by_store,{[branchId]:1});
+    const {canonicalRow}=require("../electron/sync/verifier.cjs");
+    const left=JSON.parse(canonicalRow(productTable,restored)),right=JSON.parse(canonicalRow(productTable,named.products[0]));
+    // SQL Server's fixture update trigger also changes revision metadata.
+    const changed=Object.keys(left).filter(k=>JSON.stringify(left[k])!==JSON.stringify(right[k]));
+    assert(changed.every(k=>["updated_at","row_version"].includes(k)));
+    snapshot.products=[{...named.products[0],updated_at:left.updated_at,row_version:restored.row_version}];
+    assert.deepEqual((await push()).recovered,["products"]);
+    assert.equal(syncCoordinator.snapshot().recoveryRun.phase,"complete");
+    console.log("PASS a retained catalogue hold rolls back its entire page and allows approval history to recover");
     await expire(["sale_items"]);
     const extra={...named.sale_items[0],id:randomUUID(),sale_id:randomUUID()};
     snapshot.sale_items=[...named.sale_items,extra];

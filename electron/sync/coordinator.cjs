@@ -48,7 +48,13 @@ class SyncCoordinator {
     const cash=(this.cashHolds??=new Map()).get(String(branchId??''))??null;
     this.status.historyUploadHeld=history;
     this.status.cashUploadHeld=cash;
-    this.status.lastError=[...new Set([...failures.map(failure=>failure.error),...[history,cash].filter(Boolean).map(hold=>hold.message)])].join(' ')||null;
+    // Show the scoped repair outcome instead of a second expired-history
+    // message. The original failure stays pending until its own proof commits.
+    const run=this.status.recoveryRun;
+    const active=run?.branchId===branchId && (run.running || run.phase==="paused");
+    const visible=failures.filter(f=>!(active && !f.credentialsInvalid && f.direction==="push" &&
+      f.code==="ECHANGEGAP" && f.table && (f.table===run.table || run.holds.some(h=>h.table===f.table))));
+    this.status.lastError=[...new Set([...visible.map(failure=>failure.error),...[history,cash].filter(Boolean).map(hold=>hold.message)])].join(' ')||null;
     this.status.credentialsInvalid=failures.some(failure=>failure.credentialsInvalid);
   }
   rememberFailure(error,options,direction) {
@@ -260,6 +266,8 @@ class SyncCoordinator {
         this.heldCheckDue=0;
         delete this.status.heldStatusRecovery;
       }
+      if(this.status.recoveryRun?.branchId!==options.branchId)delete this.status.recoveryRun;
+      if(this.status.mirrorRecovery?.branchId!==options.branchId)delete this.status.mirrorRecovery;
       if (this.status.storeSettingsEditUpload?.branchId !== options.branchId) delete this.status.storeSettingsEditUpload;
       if (this.status.groupedSettingsPilot?.branchId !== options.branchId) delete this.status.groupedSettingsPilot;
     }

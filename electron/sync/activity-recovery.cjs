@@ -31,7 +31,7 @@ function canAdoptAcknowledgements(table,local,remote,branchId) {
 // Called only in the page transaction after the locked journal guard.
 // Check both unique identities. A reused reference must not add a second
 // event. An unresolved difference is caught by full content verification.
-async function recoverActivityPage(transaction,table,rows,branchId) {
+async function recoverActivityPage(transaction,table,rows,branchId,fields) {
   const result=await transaction.request()
     .input("ids",JSON.stringify(rows.map(row=>row.id)))
     .input("refs",JSON.stringify(rows.map(row=>row.client_event_id).filter(Boolean)))
@@ -45,13 +45,26 @@ async function recoverActivityPage(transaction,table,rows,branchId) {
     const retained=existing.get(recordId(row.id));
     if(!retained){
       const ref=row.client_event_id?.toLowerCase();
-      if(ref && refs.has(ref))continue;
+      if(ref && refs.has(ref)){fields?.add("event identity");continue;}
       if(ref)refs.add(ref);
       missing.push(row);
       continue;
     }
-    if(canAdoptAcknowledgements(table,toCloudRow(table,retained),row,branchId))
+    const local=toCloudRow(table,retained);
+    if(canAdoptAcknowledgements(table,local,row,branchId))
       changes.push({id:row.id,ack:row.cleared_by});
+    else if(fields && fields.size<5){
+      // Only registered column names, never values or identities, can be
+      // shown on the status screen. The complete comparison still decides.
+      const left=canonicalRow(table,local),right=canonicalRow(table,row);
+      if(left!==right){
+        const a=JSON.parse(left),b=JSON.parse(right);
+        for(const {cloudColumn:key} of table.columns){
+          if(JSON.stringify(a[key])!==JSON.stringify(b[key]))
+            fields.add(key==="cleared_by"?"notification acknowledgements":key.replaceAll("_"," "));
+        }
+      }
+    }
   }
   if(changes.length){
     const updated=await transaction.request().input("branch",branchId).input("changes",JSON.stringify(changes))

@@ -90,7 +90,7 @@ async function refreshTable({registry,cloud,connectionManager,branchId,historyDa
       await transaction.commit();completed=nextCompleted;cursor=nextCursor;
       recovery?.committed(transaction);
       reportActivity(onActivity,{phase:"applying",table:table.cloudTable,processedRows:completed});
-      await progress?.committed?.({completed});
+      await progress?.committed?.({completed,checked:selected.length});
     }catch(error){await Promise.resolve(transaction.rollback()).catch(()=>undefined);throw error;}
     coordinator?.recordWork?.(branchId,null);
     rows.length=0;

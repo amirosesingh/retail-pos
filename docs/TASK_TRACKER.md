@@ -1,3 +1,26 @@
+## 21 December 2026 — Windows recovery after v1.4.105
+
+- [x] #640 shipped at 45a038d77. Web, Windows and Android verified in
+  [the release](https://github.com/amirosesingh/retail-pos/actions/runs/50734960935).
+  No iOS. Two disposable tills retained their pending journals.
+- [x] The owner reported repeated branch refusals, paused recovery, an
+  expired authorization_log and differing activity events on the branch PC.
+  Reproduce on isolated Windows SQL Server. Distinguish local page validation,
+  authorization denial, paused work and conflicting evidence. Resume eligible
+  work automatically without replaying completed work or discarding records.
+- [x] Show real progress and controls beside synchronization. Preserve one
+  diagnostic per cause, the original evidence and the registered scope.
+  Test interruption, restart, pending work, true conflicts and denial.
+- [x] Based on Beta cc033de12. Windows LocalDB tests passed using
+  `node scripts/test-registry-expiry-sqlserver.cjs --run` (70 positions,
+  100-row private catalogue page rollback and independent authorization log)
+  and `node scripts/test-daily-sync-two-tills.cjs --run` (restart, pending,
+  audit and approval recovery, lost reply and idle). Targeted Vitest passed
+  363/363 with both SQL flags, plus TypeScript and scoped lint. Tested the
+  React panel at 360, 768 and 1280 px with synthetic bridge events.
+- [ ] Verify the actual affected PC separately. No live writes, schema
+  changes, installer publication or Production promotion in this task.
+
 ## 21 December 2026 — Windows installer packaging
 
 - [x] Owner approved [#638](https://github.com/amirosesingh/retail-pos/pull/638).

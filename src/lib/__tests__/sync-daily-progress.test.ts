@@ -156,3 +156,15 @@ describe("daily journal activity", () => {
     expect(nativeSyncSummary({...status, activeWork:null, pendingUnavailable:true}, db).pending).toBeNull();
   });
 });
+
+
+it("reports the current branch's recovery separately from a zero upload queue",()=>{
+  const db={connected:true,tradingReady:true,detail:{branchId:"A"}};
+  const recoveryRun={branchId:"A",running:true,phase:"checking",holds:[]};
+  const current={recoveryRun,pending:0};
+  expect(nativeSyncSummary(current,db).label).toBe("Recovering records");
+  expect(nativeSyncSummary({...current,paused:true},db).label).toBe("Paused");
+  expect(nativeSyncSummary({...current,lastError:"Access denied"},db).state).toBe("degraded");
+  expect(nativeSyncSummary(current,{...db,detail:{branchId:"B"}}).label).not.toBe("Recovering records");
+  expect(nativeSyncSummary({...current,recoveryRun:{...recoveryRun,running:false,phase:"blocked"}},db).state).toBe("degraded");
+});
