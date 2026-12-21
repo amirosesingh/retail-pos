@@ -13,7 +13,7 @@ const source = (start: string, end: string) => {
   if (from < 0 || to <= from) throw new Error("Main reporting boundary missing");
   return main.slice(from, to);
 };
-type Result = { ok: boolean; code?: string; error?: string; stage?: string; historyPending?: boolean; syncReady?: boolean };
+type Result = { ok: boolean; code?: string; table?: string; error?: string; stage?: string; historyPending?: boolean; syncReady?: boolean };
 type LogEntry = { event: string; detail: Record<string, unknown> };
 type DiagnosticApi = {
   logConnection: (event: string, detail?: object) => void;
@@ -55,6 +55,7 @@ function fixture() {
   const report = vi.fn(), finish = vi.fn();
   const manual = new Map<string, (_event: unknown, options?: object) => Promise<unknown>>();
   const context = {
+    isBranchLog: require("../../../electron/sync/event-policy.cjs").isBranchLog,
     Date, historyCadence: new HistoryCadence({ now: Date.now, jitter: () => 0 }), quitting: false,
     automaticSyncQueued: false, automaticSyncScheduler: { schedule: (delay: number) => scheduled.push(delay) },
     isManagementDevice: () => false, managementReplica: { run: vi.fn() },
@@ -63,7 +64,8 @@ function fixture() {
       beginStartupActivity: () => ({ report, finish }), markReady: vi.fn(), transition: vi.fn() },
     databaseManager: { isConnected: () => true }, recoverLocalDatabase: vi.fn(), shouldRetryRecoveryMetadata,recoveryMetadataInstaller:{approvedArtifactHash:null},recordFault: vi.fn(),
     localBranchId: () => "A", jobManager: { running: false }, localDataPreparePromise: null,
-    syncCoordinator: { paused: false, running: false, runNow }, approvalTokenVerifier: { refresh: vi.fn() },
+    syncCoordinator: { paused: false, running: false, runNow,
+      snapshot: () => ({pending:2,failed:1,credentialsInvalid:false}) }, approvalTokenVerifier: { refresh: vi.fn() },
     syncCloud: { health: vi.fn(async () => ({ ready: true })) },
     lastActivityFlush: Date.now(), ACTIVITY_INTERVAL_MS: 120000, AUTO_SYNC_OK_MS: 120000,
     AUTO_SYNC_RETRY_MS: 60000, AUTO_VERIFY_MS: 900000, lastAutomaticVerification: Date.now(),
@@ -82,12 +84,43 @@ function fixture() {
   runInNewContext(source("function prepareLocalData(", "let localDatabaseRecoveryPromise"), context);
   runInNewContext(source("function scheduleAutomaticSync(", "function stopAutomaticSync("), context);
   runInNewContext(source('  ipcMain.handle("sync:run-now"', '  ipcMain.handle("sync:finalize-shift-close"'), context);
+  runInNewContext(source('  ipcMain.handle("sync:auto"', '  ipcMain.handle("approval:refresh-activity"'), context);
   const api = context as typeof context & { runAutomaticSync: () => Promise<void>; scheduleAutomaticSync: (delay?: number) => void };
   const gap = () => runNow.mockResolvedValueOnce({ ok: false, code: "ECHANGEGAP", error: "Change Tracking expired." });
   return { context: api, log, calls, runNow, ensure, recovered, report, finish, scheduled, gap, databaseState,
+    auto: () => manual.get("sync:auto")!(null),
     manual: (options = {}) => manual.get("sync:run-now")!(null, options) };
 }
 afterEach(() => vi.useRealTimers());
+
+describe("Windows renderer background synchronization", () => {
+  it.each(["activity_events", "authorization_log", "audit_logs", "system_audit_logs"])("routes expired %s through scoped preparation", async table => {
+    const f=fixture();
+    f.runNow.mockResolvedValueOnce({ok:false,code:"ECHANGEGAP",table});
+    await expect(f.auto()).resolves.toMatchObject({...f.recovered,pending:2,failed:1});
+    expect(f.ensure).toHaveBeenCalledExactlyOnceWith({branchId:"A",historyDays:90,force:false,onActivity:f.report});
+    expect(f.runNow).toHaveBeenCalledTimes(1);
+  });
+  it("returns a review with actual queue status and discards stale recovery results",async()=>{
+    const f=fixture();
+    const gap={ok:false,code:"ECHANGEGAP",table:"authorization_log"};
+    f.runNow.mockResolvedValue(gap);
+    f.ensure.mockRejectedValueOnce(Object.assign(new Error("Review"),{code:"ESYNC_GAP_REVIEW",table:"activity_events"}));
+    await expect(f.auto()).resolves.toMatchObject({ok:false,code:"ESYNC_GAP_REVIEW",pending:2,failed:1,table:"activity_events"});
+    f.ensure.mockImplementationOnce(async()=>{f.context.localBranchId=()=>"B";return f.recovered;});
+    await expect(f.auto()).resolves.toEqual({ok:false,skipped:true,code:"ERECONCILE_SCOPE"});
+  });
+  it("keeps a changed branch and a denied upload out of recovery", async () => {
+    const f=fixture();
+    const gap={ok:false,code:"ECHANGEGAP",table:"authorization_log"};
+    f.runNow.mockImplementationOnce(async()=>{f.context.localBranchId=()=>"B";return gap;});
+    await expect(f.auto()).resolves.toMatchObject(gap);
+    const failure={...gap,code:"HTTP_403"};
+    f.runNow.mockResolvedValueOnce(failure);
+    await expect(f.auto()).resolves.toMatchObject(failure);
+    expect(f.ensure).not.toHaveBeenCalled();
+  });
+});
 
 describe("actual Main scoped recovery reports the final operation outcome", () => {
   it("groups the SQL state and sync hold, then retries the lifecycle even if the ordinary gap is gone", async () => {

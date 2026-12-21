@@ -1,3 +1,28 @@
+## 21 December 2026 — Windows approval and audit log recovery
+
+- [x] Check the remote Operations till through Database connection. A
+  read-only comparison found equal activity counts but a content hold
+  (ESYNC_GAP_REVIEW), an expired approval cursor and other count differences.
+  Queue activity returned to zero without resolving the content hold.
+- [x] Test a simultaneous activity, approval and audit gap. Restore
+  independent logs even when another needs review. Merge only proven
+  notification acknowledgement changes on the identical saved event.
+  Keep local-only evidence, mismatched events and all financial facts safe.
+- [x] Reproduce expired authorization_log and audit_logs tracking on the
+  current Beta code. Trace the installed path and distinguish missing
+  records, pending uploads, genuine conflicts and lost tracking metadata.
+- [x] Recover automatically through the registered branch's authorized
+  coordinator. Keep local work and audit evidence across retry and restart.
+  Verify contents before advancing a checkpoint. Test two isolated tills.
+- [x] Windows test evidence in scripts/test-daily-sync-two-tills.cjs uses
+  ODBC 18, two disposable LocalDB instances and a disposable service double.
+  Tests cover simultaneous expiry, lost replies, interrupted pages, restart,
+  foreign scope, new writes, retained conflicts and idle retries.
+- [ ] Verify the reporting PC only after a separate Windows release. Check
+  all remaining expired positions separately, including sensitive tables.
+  Do not infer a complete recovery from these four log tests. Leave the
+  old shift, existing credentials, queue and registration untouched.
+
 ## 20 December 2026 — Member and Redeem status in Chrome
 
 - [x] Reproduced six blocked homepage reads in Beta. The separate deprecated
