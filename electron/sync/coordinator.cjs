@@ -51,7 +51,7 @@ class SyncCoordinator {
     // Show the scoped repair outcome instead of a second expired-history
     // message. The original failure stays pending until its own proof commits.
     const run=this.status.recoveryRun;
-    const active=run?.branchId===branchId && (run.running || run.phase==="paused");
+    const active=run && branchId && run.branchId===branchId && (run.running || run.phase==="paused");
     const visible=failures.filter(f=>!(active && !f.credentialsInvalid && f.direction==="push" &&
       f.code==="ECHANGEGAP" && f.table && (f.table===run.table || run.holds.some(h=>h.table===f.table))));
     this.status.lastError=[...new Set([...visible.map(failure=>failure.error),...[history,cash].filter(Boolean).map(hold=>hold.message)])].join(' ')||null;

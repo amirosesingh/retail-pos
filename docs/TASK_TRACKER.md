@@ -16,8 +16,10 @@
   100-row private catalogue page rollback and independent authorization log)
   and `node scripts/test-daily-sync-two-tills.cjs --run` (restart, pending,
   audit and approval recovery, lost reply and idle). Targeted Vitest passed
-  363/363 with both SQL flags, plus TypeScript and scoped lint. Tested the
-  React panel at 360, 768 and 1280 px with synthetic bridge events.
+  501/501 with both SQL flags, including the missing branch and automatic
+  SQL diagnostics cases found by CI on #641. Tested the React panel at
+  360, 768 and 1280 px with synthetic bridge events. A disposable upgrade
+  test retained all five pending entries of a v1.4.105 cash sale.
 - [ ] Verify the actual affected PC separately. No live writes, schema
   changes, installer publication or Production promotion in this task.
 
