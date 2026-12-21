@@ -105,7 +105,9 @@ const releaseRevision = require("./release-version.cjs").revision(releaseVersion
 if (releaseRevision) builderArgs.push(`--config.buildNumber=${releaseRevision}`, `--config.buildVersion=${releaseVersion.split("+")[0]}.${releaseRevision}`);
 const electronRuntime = prepareCachedElectronRuntime();
 if (electronRuntime) builderArgs.push(`--config.electronDist=${electronRuntime}`);
-run(path.join(root, "node_modules", "electron-builder", "cli.js"), builderArgs);
+run(process.platform === "win32"
+  ? path.join(root, "scripts", "windows-builder.cjs")
+  : path.join(root, "node_modules", "electron-builder", "cli.js"), builderArgs);
 require("./finalize-windows-revision.cjs").finalizeWindowsRevision(path.join(root, "release"), releaseVersion);
 run(path.join(root, "scripts", "windows-package-smoke.cjs"), [path.join(root, "release", "win-unpacked")]);
 

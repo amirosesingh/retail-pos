@@ -1,3 +1,20 @@
+## 21 December 2026 — Windows installer packaging
+
+- [x] Owner approved [#638](https://github.com/amirosesingh/retail-pos/pull/638).
+  Production web v1.4.104 is live at 22cb63c6e. No database update.
+  [Platform run](https://github.com/amirosesingh/retail-pos/actions/runs/50723843711)
+  verified Android signing and skipped iOS. Three Windows attempts reached
+  Electron's npm dependency scan and stopped reporting progress.
+- [x] Owner approved the separate packaging fix. Limit the npm scan to
+  90 seconds, use Node directly and retain the builder's dependency rules.
+  Local Windows tests for the builder, updater, shutdown and paired
+  publication passed 69/69. No release credentials needed for PR builds.
+- [ ] Verify installer, SQL driver, startup and IPC on the GitHub Windows
+  runner without publishing. Record the exact revision on the packaging PR.
+- [ ] Keep the stable tag intact. Verify Cloudflare downloads separately
+  after a successful paired publication. New Production promotion requires
+  separate approval. Branch PC acceptance and pending uploads remain open.
+
 ## 21 December 2026 — Remaining expired Windows tables
 
 - [x] Log recovery merged into Beta in #636. Start from 86d65994b.
