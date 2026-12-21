@@ -100,6 +100,7 @@ jobs:
         run: node scripts/prepare-beta.cjs
 
       - name: Build Electron installer
+        timeout-minutes: 15
         env:
           POS_UPDATE_URL: ${{ inputs.release_channel == 'beta' && 'https://updatecms.luckycharmsdnbhd.com/pos-app/beta/latest/' || vars.POS_UPDATE_URL }}
           CSC_LINK: ${{ secrets.WIN_CSC_LINK }}

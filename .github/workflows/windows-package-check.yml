@@ -1,0 +1,41 @@
+name: Windows package check
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-package-check.yml"
+      - ".github/workflows/desktop-release.yml"
+      - "scripts/desktop-release.cjs"
+      - "scripts/windows-builder.cjs"
+      - "scripts/test-windows-builder.cjs"
+      - "scripts/windows-package-smoke.cjs"
+      - "scripts/electron-runtime-smoke.cjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".node-version"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Windows installer and startup
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: node --test scripts/test-windows-builder.cjs scripts/test-update-install.cjs scripts/test-updater.cjs
+      - name: Package locally without release credentials or publication
+        timeout-minutes: 15
+        run: npm run desktop:release
+      - name: Verify installer name, size, SHA-512 and blockmap
+        run: node -e "require('./scripts/publish-windows-release.cjs').validateRelease('release', require('./package.json').version)"
+      - name: Check packaged startup and secure IPC in an isolated profile
+        run: node scripts/electron-runtime-smoke.cjs release/win-unpacked
