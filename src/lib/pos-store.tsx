@@ -3034,7 +3034,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
     setState((s) => ({
       ...s,
       products: s.products.some((p) => p.id === stored.id)
-        ? s.products.map((p) => (p.id === stored.id ? options?.catalogOnly ? { ...stored, stockByStore: p.stockByStore } : stored : p))
+        ? s.products.map((p) => (p.id === stored.id ? options?.catalogOnly ? { ...stored, stockByStore: p.stockByStore,
+              ...(options.includeCost === false ? { cost: p.cost, initialPurchaseCost: p.initialPurchaseCost } : {}) } : stored : p))
         : [stored, ...s.products],
     }));
     return target;

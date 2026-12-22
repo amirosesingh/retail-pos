@@ -281,10 +281,12 @@ function InventoryPage() {
   };
   const exportColumns = visibleInventoryColumns(exportView);
   const permittedColumns = visibleInventoryColumns({ ...exportView, personalHidden: [] });
+  const [singleCostId, setSingleCostId] = useState<string | null>(null);
   const [purchaseCostOpen, setPurchaseCostOpen] = useState(false);
   const canSetCosts = canBulk && canPrice && can("can_view_inventory") && showMoney &&
     permittedColumns.includes("Purchase Cost") && permittedColumns.includes("Price") &&
     permittedColumns.includes("Margin") && permittedColumns.includes("Total Unit Cost");
+  const costAdmin = canReviewAssignments && canSetCosts && can("can_view_sales_reports") ? user?.staffId : undefined;
   const [unitCostEdit, setUnitCostEdit] = useState<{ ids: string[]; initialTarget: "default" | "selected"; productName?: string } | null>(null);
   const [blocked, setBlocked] = useState<BlockedDelete[]>([]);
   const [deleting, setDeleting] = useState<string[]>([]);
@@ -1052,14 +1054,19 @@ function InventoryPage() {
                       )}
                       {showMoney && (
                         <Field label="Purchase Cost">
-                          <Input
+                          {draftIsExisting && costAdmin && !branchPriceOnly ? (
+                            <Button type="button" variant="outline" className="w-full justify-between gap-2" disabled={!inventoryReady}
+                              onClick={() => setSingleCostId(draft.id)}>
+                              <span>{money(draft.cost)}</span><span>Set cost &amp; date</span>
+                            </Button>
+                          ) : <Input
                             disabled={!canPrice || branchPriceOnly}
                             className="numeric"
                             value={draft.cost}
                             onChange={(e) =>
                               setDraft({ ...draft, cost: Number(e.target.value) || 0 })
                             }
-                          />
+                          />}
                         </Field>
                       )}
                       <Field label={`Stock · ${currentStore.code}`}>
@@ -1131,7 +1138,7 @@ function InventoryPage() {
                               canEcom ? draft.ecomPrice : undefined,
                             );
                           } else {
-                            target = await upsertProduct({ ...draft, sku }, { catalogOnly: true, includeEcommerce: canEcom, includeCost: showMoney });
+                            target = await upsertProduct({ ...draft, sku }, { catalogOnly: true, includeEcommerce: canEcom, includeCost: showMoney && !(draftIsExisting && costAdmin) });
                           }
                           setDraft(null);
                           setBranchPriceOnly(false);
@@ -1571,9 +1578,22 @@ function InventoryPage() {
           />
         </div>
       </div>
-      {purchaseCostOpen && canSetCosts && inventoryReady && <PurchaseCostDialog
+      {singleCostId && costAdmin && draft?.id === singleCostId && inventoryReady && <PurchaseCostDialog
+        key={singleCostId} administrator={costAdmin} individual
+        products={catalogProducts.filter(p => p.id === singleCostId)} offers={saleOffers}
+        rules={costRules} showSku={permittedColumns.includes("SKU")}
+        onClose={(submitted, applied) => {
+          setSingleCostId(null);
+          const cost = applied?.get(singleCostId);
+          if (submitted && cost !== undefined) {
+            setDraft(current => current?.id === singleCostId ? { ...current, cost } : current);
+            toast.success("Cost review saved");
+          }
+        }}
+      />}
+      {purchaseCostOpen && canSetCosts && inventoryReady && <PurchaseCostDialog administrator={costAdmin}
         products={selectedProducts} offers={saleOffers} rules={costRules} showSku={permittedColumns.includes("SKU")}
-        onClose={submitted => { setPurchaseCostOpen(false); if (submitted) setSelected([]); }}
+        onClose={submitted => { setPurchaseCostOpen(false); if (submitted) { setSelected([]); if (costAdmin) toast.success("Cost review saved"); } }}
       />}
       {canBulk && importOpen && <InventoryImportDialog onOpenChange={setImportOpen} />}
       {canMerge && (
