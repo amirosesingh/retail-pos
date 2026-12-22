@@ -27,6 +27,13 @@ describe("Inventory view and Excel", () => {
     expect(sheet.I2.w).toBe("45%");
   });
 
+  it("retains small negative margins when the filtered review is exported", async () => {
+    const { book } = await inventoryWorkbook([{ ...p, price: 100, cost: 100.02 }], { ...setup, settings: undefined });
+    const sheet = read(write(book, { type: "array", bookType: "xlsx" }), { type: "array" }).Sheets.Products;
+    expect(sheet.I2.v).toBeCloseTo(-0.0002, 8);
+    expect(sheet.I2.w).toMatch(/^-0\.020?%$/);
+  });
+
   it("honours role, individual and personal choices without shifting saved positions", async () => {
     expect(catalogColumnPositions("routes/inventory#1", ["","Product","SKU","Barcode","Category","Sub-category","Price","Stock ·  HQ","Other stores"]))
       .toEqual([0,1,11,12,2,3,6,9,10]);

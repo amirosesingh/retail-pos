@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CartLine, Product, Sale } from "@/core/types/pos-types";
-import { hourlyProfit, lineCost, lineRevenue, profitOf, saleLineRevenues, saleNetRevenue } from "@/core/pricing/profit";
+import { hourlyProfit, lineCost, lineRevenue, profitOf, profitRevenue, profitLineRevenues, saleLineRevenues, saleNetRevenue } from "@/core/pricing/profit";
 import { soldLines, sumLines } from "@/lib/sales-analytics";
 
 const product: Product = {
@@ -105,6 +105,18 @@ describe("financial reporting authority", () => {
     const inclusive = sale({ subtotal: 110, tax: 10, total: 109.95, roundingAdjustment: -0.05 });
     expect(saleNetRevenue(inclusive)).toBe(100);
     expect(saleLineRevenues(inclusive)).toEqual([100]);
+    expect(profitRevenue(inclusive)).toBe(99.95);
+    expect(profitLineRevenues(inclusive)).toEqual([99.95]);
+    expect(profitOf([inclusive]).profit).toBe(59.95);
+    expect(hourlyProfit([inclusive], [], () => 8)[8]?.profit).toBe(59.95);
+  });
+
+  it("applies receipt rounding once across paid items and never assigns revenue to a gift", () => {
+    const bill = sale({ subtotal: 120, discount: 20, tax: 0, total: 99.95, roundingAdjustment: -0.05,
+      lines: [line({price: 60}), line({price: 40}), line({price: 20, foc: true})] });
+    expect(profitLineRevenues(bill)).toEqual([59.97,39.98,0]);
+    expect(profitOf([bill]).profit).toBe(-20.05);
+    expect(profitLineRevenues({...bill, total: 100.05, roundingAdjustment: 0.05})).toEqual([60.03,40.02,0]);
   });
 
   it("allocates a bill discount and tax to lines without losing cents", () => {

@@ -220,6 +220,9 @@ class OperationsRepository {
     const table = this.tables.get("products");
     const metadata = new Set(["id", "created_at", "updated_at", "row_version"]);
     const stock = new Set(["stock_quantity", "stock_by_store"]);
+    if (op.kind === "update" && Object.hasOwn(op.match ?? {}, "cost_price") &&
+        !["can_view_inventory", "can_bulk_edit_products", "can_edit_product_price", "can_view_cost_margin"]
+          .every(flag => permissions[flag] === true)) refuse();
     const prices = new Set(["selling_price", "cost_price", "ecom_price", "landing_pct"]);
     const canonical = value => Array.isArray(value) ? value.map(canonical)
       : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;

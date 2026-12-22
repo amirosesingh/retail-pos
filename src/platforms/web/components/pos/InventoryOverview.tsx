@@ -12,7 +12,7 @@ import { formatMoney } from "@/lib/currency";
 import type { InventoryMetrics } from "@/lib/inventory-metrics";
 import { InventoryCatalogueStatus } from "./InventoryCatalogueStatus";
 
-type Action = "all" | "active" | "archived" | "low" | "out" | "negative" | "categories" | "review";
+type Action = "all" | "active" | "archived" | "low" | "out" | "negative" | "categories" | "review" | "negativeMargin";
 function total(value: number) {
   return value.toLocaleString(undefined, { maximumFractionDigits: 3 });
 }
@@ -25,6 +25,7 @@ export function InventoryOverview({
   showValue,
   unitValue,
   review,
+  negativeMargins,
   select,
 }: {
   metrics: InventoryMetrics;
@@ -35,6 +36,7 @@ export function InventoryOverview({
   showValue: boolean;
   unitValue: number | null;
   review: number;
+  negativeMargins: number;
   select: (action: Action) => void;
 }) {
   const [details, setDetails] = useState<"catalogue" | "stock" | "value" | null>(null);
@@ -68,6 +70,8 @@ export function InventoryOverview({
   );
   const link = (action: Action, title: string, n: number, style?: string) => (
     <button
+      type="button"
+      aria-label={action === "negativeMargin" ? `Review negative margins · ${total(n)}` : undefined}
       className={style}
       onClick={() => {
         setDetails(null);
@@ -121,9 +125,12 @@ export function InventoryOverview({
               "Retail value",
               value(metrics.retailValue),
               () => setDetails("value"),
-              <button onClick={() => setDetails("value")}>
-                <span>Est. profit</span> <strong>{value(profit)} <span className="font-medium text-muted-foreground">· {margin}</span></strong>
-              </button>,
+              <>
+                <button onClick={() => setDetails("value")}>
+                  <span>Est. profit</span> <strong>{value(profit)} <span className="font-medium text-muted-foreground">· {margin}</span></strong>
+                </button>
+                {negativeMargins > 0 && link("negativeMargin", "Below cost", negativeMargins, "text-destructive")}
+              </>,
             )}
           </>
         )}
@@ -193,6 +200,8 @@ export function InventoryOverview({
                 Retail value uses list prices before discounts. Estimated profit subtracts total
                 unit costs, including configured charges.
               </p>
+              {negativeMargins > 0 && link("negativeMargin", "Review negative margins", negativeMargins,
+                "flex w-full items-center justify-between rounded-lg bg-destructive/5 px-3 py-2 font-medium text-destructive")}
               {review > 0 && (
                 <p className="text-warning">
                   Review {total(review)} catalogue costs. Missing or zero costs can overstate

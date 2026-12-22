@@ -31,6 +31,14 @@ describe("product field permission at shared local SQL writer", () => {
   it("keeps full-row stock updates with unchanged catalogue values working", async () => {
     await expect(repository.assertProductPermissions({}, { table: "products", kind: "upsert", rows: [{ ...current, selling_price: "10.00", stock_quantity: 9, stock_by_store: { "branch-a": 9 } }] }, scope)).resolves.toBeUndefined();
   });
+  it("requires inventory, cost, bulk and price access for a conditional purchase cost edit", async () => {
+    const edit = { table: "products", kind: "update", match: { id: "product", cost_price: 5 }, values: { cost_price: 7 }, requireMatch: true };
+    const permissions = { can_view_inventory: true, can_view_cost_margin: true, can_bulk_edit_products: true, can_edit_product_price: true };
+    for (const flag of Object.keys(permissions))
+      await expect(repository.assertProductPermissions({}, edit, { ...scope, permissions: { ...permissions, [flag]: false } }))
+        .rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await expect(repository.assertProductPermissions({}, edit, { ...scope, permissions })).resolves.toBeUndefined();
+  });
   it("allows an authorized price editor", async () => {
     await expect(repository.assertProductPermissions({}, { table: "products", kind: "update", match: { id: "product" }, values: { selling_price: 15 } }, { ...scope, permissions: { can_edit_product_price: true } })).resolves.toBeUndefined();
   });

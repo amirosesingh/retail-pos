@@ -1,7 +1,7 @@
 import type { Product, Promotion } from "@/core/types/pos-types";
 import type { TotalUnitCostSettings } from "./total-unit-cost";
 import { totalUnitCost } from "./total-unit-cost";
-import { inventoryUnitMargin } from "./inventory-metrics";
+import { inventoryUnitMargin, needsCostReview } from "./inventory-metrics";
 import { itemSalePrice, upToOffer } from "./item-sales";
 import { unitProfit } from "./inventory-excel";
 
@@ -21,7 +21,7 @@ export type InventoryFilters = {
   sku: string;
   stock: "all" | "in" | "low" | "out" | "negative";
   promotion: "any" | "sale" | "fixed" | "clearance" | "regular";
-  review: boolean;
+  review: false | "cost" | "negativeMargin";
   location: string;
   bounds: Record<RangeKey, [string, string]>;
 };
@@ -80,6 +80,28 @@ export function matchesOffer(choice: InventoryFilters["promotion"], offer: Promo
   }
 }
 
+/** Only guaranteed discounts change the catalogue price before checkout. */
+export function inventorySellingPrice(product: Product, offer?: Promotion) {
+  return offer && !upToOffer(offer) ? itemSalePrice(product.price, offer.value!) : product.price;
+}
+
+export function inventoryReviewCounts(
+  products: readonly Product[], offers: ReadonlyMap<string, Promotion>,
+  settings: TotalUnitCostSettings | undefined, canReviewMargins: boolean,
+) {
+  let costReviewCount = 0, negativeMarginCount = 0;
+  for (const product of products) {
+    if (needsCostReview(product.cost)) {
+      costReviewCount++;
+    } else if (canReviewMargins) {
+      const price = inventorySellingPrice(product, offers.get(product.id));
+      const margin = inventoryUnitMargin(product, settings, price);
+      if (margin !== null && margin < 0) negativeMarginCount++;
+    }
+  }
+  return { costReviewCount, negativeMarginCount };
+}
+
 export type InventorySort = { label: string; direction: "asc" | "desc" };
 type SortContext = {
   settings?: TotalUnitCostSettings;
@@ -112,8 +134,7 @@ export function sortInventory(rows: Product[], sort: InventorySort | null, conte
         return Number(!!p.ecomVisible);
     }
     if (sort.label.startsWith("Stock ·")) return quantity(p);
-    const offer = offers.get(p.id);
-    const price = offer && !upToOffer(offer) ? itemSalePrice(p.price, offer.value!) : p.price;
+    const price = inventorySellingPrice(p, offers.get(p.id));
     if (sort.label === "Margin") return inventoryUnitMargin(p, settings, price);
     if (sort.label === "Profit / unit") return unitProfit(p, price, settings);
     return price;
@@ -150,7 +171,10 @@ export function filterChips(f: InventoryFilters, locations: { id: string; name: 
       clear: { ...f, location: "" },
     });
   if (f.sku) chips.push({ label: `Code · ${f.sku}`, clear: { ...f, sku: "" } });
-  if (f.review) chips.push({ label: "Review costs", clear: { ...f, review: false } });
+  if (f.review) chips.push({
+    label: f.review === "negativeMargin" ? "Negative margins" : "Review costs",
+    clear: { ...f, review: false },
+  });
   for (const key of rangeKeys) {
     const [lo, hi] = f.bounds[key];
     if (lo || hi)

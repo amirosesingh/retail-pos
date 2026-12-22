@@ -9,11 +9,13 @@ import {
   storeGroups,
   fullDays,
   periodOptions,
+  monthToDate,
   withinPeriod,
   windowBounds,
 } from "../home-trading";
 import { timedBoard } from "../home-timed-board";
-import { setPosTimeZone } from "../time-zone";
+import { inPosDayRange, setPosTimeZone } from "../time-zone";
+import { reportSalesBounds } from "../report-sales-bounds";
 import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
 import { HomeCards, HomeLocations } from "@/platforms/web/components/pos/HomeCards";
 
@@ -101,6 +103,22 @@ it("keeps the whole final minute and rejects inverted or nonexistent times", () 
   expect(() => windowBounds({ ...p, to: p.from })).toThrow();
   setPosTimeZone("America/New_York");
   expect(() => windowBounds({ ...fullDays("2026-03-08", "2026-03-08"), start: "02:30" })).toThrow();
+});
+it("uses the current shop month through today without including the previous month", () => {
+  for (const today of ["2027-01-01", "2028-02-29", "2026-12-07", "2026-12-30", "2026-12-31"]) {
+    const range = monthToDate(today);
+    expect(range).toEqual(fullDays(today.slice(0, 8) + "01", today));
+    expect(periodOptions(today).find(option => option.label === "This month")?.value).toEqual(range);
+  }
+  const records = ["2026-11-30T15:59:59Z", "2026-11-30T16:00:00Z", "2026-12-21T15:59:59Z", "2026-12-21T16:00:00Z"]
+    .map((createdAt, index) => ({ ...bill(index), createdAt }));
+  // useReportSales supplies the whole-day boundary. withinPeriod only
+  // has to narrow that already-bounded result for custom times.
+  const range = monthToDate("2026-12-21");
+  const { start, end } = reportSalesBounds(range.from, range.to, "Asia/Brunei");
+  const loaded = records.filter(({ createdAt }) =>
+    Date.parse(createdAt) >= start && Date.parse(createdAt) <= end && inPosDayRange(createdAt, range.from, range.to));
+  expect(withinPeriod(loaded, range)).toEqual(records.slice(1, 3));
 });
 it("resolves calendar quarters, rolling months and seven inclusive days", () => {
   const preset = (label: string) =>

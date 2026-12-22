@@ -11,6 +11,11 @@ export const needsCostReview = (cost: number): boolean => !Number.isFinite(cost)
 export const productMargin = (price: number, cost: number): number | null =>
   price > 0 && Number.isFinite(price) && !needsCostReview(cost) ? ((price - cost) / price) * 100 : null;
 
+/** Preserve the sign of small margins that would otherwise display as 0%. */
+export function displayedInventoryMargin(percent: number) {
+  return Math.abs(percent) < 1 ? Number(percent.toPrecision(2)) : Math.round(percent);
+}
+
 /** Catalog margin includes the configured per-unit charges and overhead. */
 export const inventoryUnitMargin = (product: Product, settings: TotalUnitCostSettings = emptyUnitCostSettings, sellingPrice = product.price): number | null => {
   if (needsCostReview(product.cost)) return null;

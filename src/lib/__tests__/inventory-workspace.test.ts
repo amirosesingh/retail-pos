@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Product, Promotion } from "@/core/types/pos-types";
-import { defaultFilters, inRange, matchesOffer, sortInventory } from "../inventory-filters";
+import { defaultFilters, filterChips, inRange, inventoryReviewCounts, matchesOffer, sortInventory } from "../inventory-filters";
 import { inventoryDefaultHidden, visibleInventoryColumns } from "../inventory-excel";
 
 const item = (id: string, price: number, cost = 10) =>
@@ -102,6 +102,33 @@ describe("Inventory workspace", () => {
     expect(inRange(["3.92", "4.00"], 3.919)).toBe(false);
     expect(inRange(["3.92", "4.00"], 4)).toBe(true);
     expect(inRange(defaultFilters().bounds.cost, null)).toBe(true);
+  });
+  it("counts missing costs and negative unit margins separately across the branch catalogue", () => {
+    const products = [
+      item("missing", 50, 0), item("invalid", 50, NaN), item("no-price", 0),
+      item("28", 20), // 50% fixed price, below 11 including charges
+      item("27", 20), // optional 50% discount, still listed at 20
+      item("even", 11), item("loss", 10.99),
+      { ...item("archived", 30), archived: true, stockByStore: { shop: 0 } },
+      { ...item("negative-stock", 40), stockByStore: { shop: -2 } },
+    ];
+    const settings = {
+      defaultRule: { percent: 10, amount: 0 },
+      overrides: { archived: { percent: 0, amount: 21 } },
+    };
+    expect(inventoryReviewCounts(products, options.offers, settings, true)).toEqual({
+      costReviewCount: 2, negativeMarginCount: 3,
+    });
+    expect(inventoryReviewCounts(products, options.offers, settings, false)).toEqual({
+      costReviewCount: 2, negativeMarginCount: 0,
+    });
+    expect(inventoryReviewCounts(products, new Map(), undefined, true).negativeMarginCount).toBe(0);
+  });
+  it("clears a negative margin review without removing a category filter", () => {
+    const filters = { ...defaultFilters(), categories: ["Sports"] };
+    const chips = filterChips({ ...filters, review: "negativeMargin" }, []);
+    expect(chips.find(chip => chip.label === "Negative margins")?.clear).toEqual(filters);
+    expect(chips.some(chip => chip.label === "Review costs")).toBe(false);
   });
   it("separates guaranteed prices from discretionary limits", () => {
     expect(matchesOffer("fixed", fixed)).toBe(true);

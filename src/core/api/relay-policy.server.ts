@@ -420,6 +420,16 @@ async function authorizeProductOp(
   op: RelayOp,
   scope: RelayScope,
 ): Promise<{ ok: true; op: RelayOp } | RelayDenial> {
+  if (op.kind === "update" && Object.hasOwn(op.match, "cost_price")) {
+    if (!["can_view_inventory", "can_bulk_edit_products", "can_edit_product_price", "can_view_cost_margin"]
+      .every(flag => allowed(scope, flag)))
+      return deny("PERMISSION_DENIED", "Bulk purchase cost permission is required.");
+    const next = op.values.cost_price;
+    if (typeof op.match.id !== "string" || !op.match.id.trim() || !Number.isFinite(op.match.cost_price) ||
+        Object.keys(op.match).length !== 2 || Object.keys(op.values).length !== 1 ||
+        typeof next !== "number" || !Number.isFinite(next) || next <= 0 || Math.round(next * 100) / 100 !== next)
+      return deny("PERMISSION_DENIED", "Review the selected product and purchase cost again.");
+  }
   const management = scope.managementDevice === true || (!scope.terminalId && scope.kind === "staff");
   if (!management && op.kind !== "delete") {
     const strip = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([key]) => !["ecom_price", "ecom_visible", "ecom_enabled", "is_published"].includes(key)));

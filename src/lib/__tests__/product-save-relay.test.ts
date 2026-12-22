@@ -91,3 +91,40 @@ it("reproduces 42501 on the direct proposed row, then saves once with grants and
     expect((await db.query("SELECT id FROM products")).rows).toEqual([]);
   } finally { await db.close(); }
 }, 30_000);
+
+it("verifies the conditional purchase cost PATCH and rejects missing access or a changed cost", async () => {
+  const permissions = { can_view_inventory: true, can_view_cost_margin: true, can_bulk_edit_products: true, can_edit_product_price: true };
+  const staff: RelayScope = { kind: "staff", label: "fixture", storeId: "A", staffUserId: "staff",
+    actorName: "Tester", isSupervisor: false, role: "staff", roleSlug: "cashier", permissions };
+  const edit = { table: "products", kind: "update" as const, match: { id: row.id, cost_price: 0 }, values: { cost_price: 70 } };
+  let cost = 0;
+  const writes = vi.fn(async (url: string, init: RequestInit) => {
+    if (init.method !== "PATCH") return Response.json([{ ...row, cost_price: cost }]);
+    expect(url).toContain(`products?id=eq.${row.id}&cost_price=eq.0&select=id,cost_price`);
+    expect(new Headers(init.headers).get("Prefer")).toBe("return=representation");
+    expect(JSON.parse(String(init.body))).toEqual({ cost_price: 70 });
+    if (cost) return Response.json([]);
+    cost = 70;
+    return Response.json([{ id: row.id, cost_price: cost }]);
+  });
+  vi.stubGlobal("fetch", writes);
+  for (const flag of Object.keys(permissions))
+    expect(await runRelayOp(edit, { ...staff, permissions: { ...permissions, [flag]: false } }))
+      .toMatchObject({ ok: false, code: "PERMISSION_DENIED" });
+  expect(await runRelayOp({ ...edit, values: { ...edit.values, selling_price: 10 } }, staff)).toMatchObject({ ok: false });
+  expect(writes).not.toHaveBeenCalled();
+  expect(await runRelayOp(edit, staff)).toEqual({ ok: true, code: "PRODUCT_COST_SAVED" });
+  expect(await runRelayOp(edit, staff)).toMatchObject({ ok: false, code: "COST_CHANGED" });
+  expect(cost).toBe(70);
+});
+
+it("requires a matching purchase cost receipt even on HTTP success", async () => {
+  const cost = { kind: "update" as const, table: "products", match: { id: row.id, cost_price: 0 }, values: { cost_price: 70 } };
+  const saved = { ok: true, table: "products", kind: "update", code: "PRODUCT_COST_SAVED" };
+  for (const results of [[], [saved, saved], [{ ...saved, code: undefined }], [{ ...saved, table: "stores" }]]) {
+    wire.mockResolvedValueOnce(Response.json({ ok: true, results }));
+    expect(await relayOp(cost)).toMatchObject({ ok: false, code: "SAVE_UNCONFIRMED" });
+  }
+  wire.mockResolvedValueOnce(Response.json({ ok: true, results: [saved] }));
+  expect(await relayOp(cost)).toEqual(saved);
+});

@@ -26,9 +26,9 @@ it("preserves net revenue after tax and rounding in the original branch", () => 
     storeId: shop.toUpperCase(), lines: [], total: 1.07, tax: 0.1, roundingAdjustment: -0.03,
   })]);
   expect(mixed.shops.size).toBe(1);
-  expect(mixed.shops.get(shop)).toMatchObject({revenue:11, missing:1});
+  expect(mixed.shops.get(shop)).toMatchObject({revenue:10.97, missing:1});
   expect(mixed.affectedCashiers.has("A")).toBe(true);
-  expect(mixed.unallocated).toBe(1);
+  expect(mixed.unallocated).toBe(0.97);
 });
 it("does not infer an item or a cost from a zero value or an unknown cashier", () => {
   expect(reportBillCoverage([])).toMatchObject({revenue:0, missing:0});

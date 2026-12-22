@@ -73,6 +73,7 @@ import { logger } from "./audit-log";
 import { receiptSequence } from "./report-data-safety";
 import { toast } from "sonner";
 import {
+  commitOps,
   db,
   dbError,
   isDuplicateBillNumber,
@@ -117,7 +118,8 @@ import { beginShiftSession, endShiftSessions } from "./shift-sessions";
 import { setPublicHosts } from "./coupon-hosts";
 import { branchDisplayName } from "./human-readable";
 import { activeLocations, archiveBlockers, canonicalLocations } from "./locations";
-import { branchOwnsNewCatalogue, branchPolicy } from "./branch-policy";
+import { applyCostChanges, purchaseCostOp, type CostChange, type CostProgress } from "./inventory-purchase-cost";
+import { branchOwnsNewCatalogue, branchPolicy, createCatalogueVisibility } from "./branch-policy";
 import { setActiveBranchSyncPolicy } from "./sync-policy";
 import { setPosFormats, setPosTimeZone } from "./time-zone";
 import {
@@ -425,6 +427,7 @@ type Ctx = {
 
   removeProduct: (id: string) => Promise<BlockedDelete[]>;
   removeProducts: (ids: string[]) => Promise<BlockedDelete[]>;
+  updatePurchaseCosts: (changes: CostChange[], progress: (counts: CostProgress) => void, signal: AbortSignal) => Promise<CostProgress>;
   patchProducts: (ids: string[], patch: Partial<Product>) => Promise<CommitTarget>;
   archiveProducts: (ids: string[]) => Promise<CommitTarget>;
   restoreProducts: (ids: string[]) => Promise<CommitTarget>;
@@ -3387,6 +3390,54 @@ export function PosProvider({ children }: { children: ReactNode }) {
     [deleteProductIds],
   );
 
+  const costWriteActive = useRef(false);
+  const updatePurchaseCosts = useCallback(async (
+    changes: CostChange[], progress: (counts: CostProgress) => void, signal: AbortSignal,
+  ) => {
+    if (costWriteActive.current) throw new Error("Another purchase cost update is running.");
+    if (!can("can_view_inventory") || !can("can_bulk_edit_products") ||
+        !can("can_view_cost_margin") || !can("can_edit_product_price"))
+      throw new Error("Bulk purchase cost permission is required.");
+    const branch = stateRef.current.currentStoreId;
+    const epoch = sessionEpoch();
+    const actor = actorStaffIdRef.current;
+    const scopeKey = scopeReadKeyRef.current;
+    const current = () => epoch === sessionEpoch() && actor === actorStaffIdRef.current &&
+      scopeKey === scopeReadKeyRef.current && stateRef.current.currentStoreId === branch;
+    const saved = new Map<string, CostChange>();
+    let snapshot = stateRef.current;
+    let visible = createCatalogueVisibility(snapshot.settings, snapshot.stores, snapshot.transfers);
+    let byId = new Map(snapshot.products.map(p => [p.id, p]));
+    const release = branchOperations.current.begin(branch, stateRef.current.currentStoreId);
+    costWriteActive.current = true;
+    try {
+      return await applyCostChanges(changes, async change => {
+        if (signal.aborted || !current()) throw new Error("Reopen Inventory to review the remaining products.");
+        const latest = stateRef.current;
+        if (latest.products !== snapshot.products) byId = new Map(latest.products.map(p => [p.id, p]));
+        if (latest.settings !== snapshot.settings || latest.stores !== snapshot.stores || latest.transfers !== snapshot.transfers)
+          visible = createCatalogueVisibility(latest.settings, latest.stores, latest.transfers);
+        snapshot = latest;
+        const product = byId.get(change.id);
+        if (!product || !visible(product, branch)) throw new Error("A product is no longer in this catalogue.");
+        const target = await commitOps("Updating product purchase cost", [purchaseCostOp(change, product)]);
+        if (target !== "offline") saved.set(change.id, change);
+        if (current()) logger.log("inventory_edit", target === "offline" ? "Purchase cost queued" : "Purchase cost updated",
+          "inventory", { productId: change.id, previous: change.cost, updated: change.next, target });
+        return target;
+      }, progress);
+    } finally {
+      release();
+      costWriteActive.current = false;
+      if (saved.size && current()) setState(s => s.currentStoreId !== branch ? s : ({
+        ...s, products: s.products.map(p => {
+          const change = saved.get(p.id);
+          return change && p.cost === change.cost ? { ...p, cost: change.next } : p;
+        }),
+      }));
+    }
+  }, [can]);
+
   /** Bulk field edit (category, tax, web visibility…) across a selection. */
   const patchProducts = useCallback(async (ids: string[], patch: Partial<Product>) => {
     const set = new Set(ids);
@@ -4614,6 +4665,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     removeProduct,
     syncProducts,
     removeProducts,
+    updatePurchaseCosts,
     patchProducts,
     archiveProducts,
     restoreProducts,

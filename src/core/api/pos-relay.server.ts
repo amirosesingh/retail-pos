@@ -743,6 +743,20 @@ export async function runRelayOp(
       });
       break;
     case "update":
+      if (safeOp.table === "products" && Object.hasOwn(safeOp.match, "cost_price")) {
+        // An empty PATCH is HTTP success too. Confirm only the selected row.
+        res = await serviceRest(`products?${query(safeOp.match)}&select=id,cost_price`, {
+          method: "PATCH", body: JSON.stringify(safeOp.values), prefer: "return=representation",
+        });
+        if (!res.ok) break;
+        const rows = await res.json().catch(() => null) as Array<{id: string; cost_price: number}> | null;
+        if (Array.isArray(rows) && rows.length === 1 && rows[0]?.id === safeOp.match.id &&
+            Number(rows[0]?.cost_price) === safeOp.values.cost_price)
+          return { ok: true, code: "PRODUCT_COST_SAVED" };
+        if (Array.isArray(rows) && rows.length === 0)
+          return { ok: false, code: "COST_CHANGED", error: "The saved purchase cost changed. Refresh Inventory and review it again." };
+        return { ok: false, code: "SAVE_UNCONFIRMED", error: "The purchase cost could not be confirmed. Check Inventory before retrying." };
+      }
       res = await serviceRest(`${safeOp.table}?${query(safeOp.match)}`, {
         method: "PATCH",
         body: JSON.stringify(safeOp.values),

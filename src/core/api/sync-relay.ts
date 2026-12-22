@@ -196,11 +196,13 @@ export async function relayOp(op: SyncOp): Promise<RelayOpResult> {
       };
     }
     const first = body?.results?.[0];
-    if (op.table === "products" && (op.kind === "insert" || op.kind === "upsert")) {
+    const costUpdate = op.table === "products" && op.kind === "update" && Object.hasOwn(op.match, "cost_price");
+    if (costUpdate || (op.table === "products" && (op.kind === "insert" || op.kind === "upsert"))) {
       if (first?.ok === false) return first;
       if (body?.ok === false) return { ok: false, code: body.code, error: body.error };
       if (body?.ok !== true || !Array.isArray(body.results) || body.results.length !== 1 ||
-          first?.ok !== true || first.table !== op.table || first.kind !== op.kind) {
+          first?.ok !== true || first.table !== op.table || first.kind !== op.kind ||
+          (costUpdate && first.code !== "PRODUCT_COST_SAVED")) {
         return { ok: false, code: "SAVE_UNCONFIRMED", error: "The server did not confirm the product save. Check Inventory before trying again." };
       }
     }

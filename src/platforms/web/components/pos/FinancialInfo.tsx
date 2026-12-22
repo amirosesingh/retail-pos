@@ -80,11 +80,12 @@ export function SalesTotalInfo({ totals, sponsorshipValue = 0, adjustmentLabel =
   </FinancialBreakdown>;
 }
 
-export function GrossProfitInfo({ revenue, cost, profit, marginPct }: {
+export function GrossProfitInfo({ revenue, cost, profit, marginPct, basis }: {
   revenue: number;
   cost: number;
   profit: number;
   marginPct?: number;
+  basis?: "purchase" | "total";
 }) {
   return <FinancialBreakdown rows={[
     ["Net sales excluding tax", formatMoney(revenue)],
@@ -93,7 +94,9 @@ export function GrossProfitInfo({ revenue, cost, profit, marginPct }: {
     ...(marginPct === undefined ? [] : [["Gross margin", `${marginPct.toFixed(1)}%`]] as [string, string][]),
   ]}>
     <p>Gross profit is net sales less cost of goods; other operating expenses are excluded.</p>
-    <p>Saved sale-line costs are used where available. Missing costs use the current product cost, or zero when unavailable.</p>
+    {basis ? <p>Final bill totals after rounding, excluding tax. Only bills with complete costs count.
+      {basis === "total" ? " Estimated using current unit charges on the recorded purchase cost." : " Uses recorded purchase costs."}</p> :
+      <p>Saved sale-line costs are used where available. Missing costs use the current product cost, or zero when unavailable.</p>}
     {marginPct !== undefined && <p>Margin is gross profit ÷ net sales × 100.</p>}
   </FinancialBreakdown>;
 }

@@ -1,4 +1,5 @@
-import { indexProducts, lineCost, saleLineRevenues } from "@/core/pricing/profit";
+import type { CostedBills } from "./profit-report";
+import { indexProducts, lineCost, profitLineRevenues } from "@/core/pricing/profit";
 import { lineDiscountTotal, type Product, type Sale, type Store } from "@/core/types/pos-types";
 import type { BoardData } from "./analytics-board";
 import { canonicalBranchId } from "./branch-id";
@@ -12,6 +13,7 @@ export function timedBoard(
   products: Product[],
   stores: Store[],
   showCost: boolean,
+  costed?: CostedBills,
 ): BoardData {
   const storeNames = Object.fromEntries(
     stores.map((store) => [canonicalBranchId(store.id), store.name]),
@@ -21,18 +23,19 @@ export function timedBoard(
   const rows = sales.filter(
     (s) => !s.refunded && Object.hasOwn(storeNames, canonicalBranchId(s.storeId)),
   );
-  const storeDays = comparisonSalesDays(rows, products);
+  const storeDays = comparisonSalesDays(rows, products, costed);
   const byDay = new Map(storeDays.map((r) => [JSON.stringify([r.sale_day, r.store_id]), r]));
   const itemDays: BoardData["itemDays"] = [];
   const bills = rows.map((s) => {
     const store_id = canonicalBranchId(s.storeId);
     const sale_day = posDayKey(s.createdAt);
     const day = byDay.get(JSON.stringify([sale_day, store_id]))!;
-    const amounts = saleLineRevenues(s);
+    const amounts = profitLineRevenues(s);
+    const priced = costed ? costed.get(s) : s;
     s.lines.forEach((line, i) => {
       const product = lookup.get(line.productId);
       const revenue = amounts[i] ?? 0;
-      const cost = lineCost(line, lookup);
+      const cost = priced ? lineCost(priced.lines[i]!, lookup) : 0;
       const gift = line.foc ? Math.abs(line.price * line.qty) : 0;
       day.discount += line.foc ? gift : lineDiscountTotal(line);
       day.foc_value += gift;
@@ -46,7 +49,7 @@ export function timedBoard(
         units: line.qty,
         revenue,
         cost,
-        profit: revenue - cost,
+        profit: priced ? revenue - cost : 0,
       });
     });
     return {
@@ -64,6 +67,6 @@ export function timedBoard(
     liveStoreIds,
     itemDays,
     bills,
-    hourlyRows: showCost ? comparisonSalesHours(rows, products) : undefined,
+    hourlyRows: showCost ? comparisonSalesHours(rows, products, costed) : undefined,
   };
 }
