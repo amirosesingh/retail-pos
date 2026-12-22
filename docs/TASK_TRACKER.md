@@ -1,3 +1,25 @@
+## 22 December 2026 — Catalogue updates from Excel
+
+- [x] Beta from 68f3874ff. Add a downloadable update workbook for existing catalogue items, matching by barcode or unique current name. Support rename, prices and editable details with row-level change review. Skip blanks, never create or adjust stock. Verify ambiguous, duplicate, stale, denied and out-of-scope rows in isolation. Preserve normal import.
+- [x] Offer shared or current-branch selling prices on each upload. Send purchase costs through the independent dated review. Show shared edits explicitly and test protected overrides, preview, replay and partial save.
+- [x] Local verification passed 424 tests in 53 files, scoped ESLint, TypeScript and a Chrome workbook round trip at 320, 768 and 1280 px with a disposable database, both price scopes, a lost response and separate cost confirmations.
+- [ ] Check CI, Beta migration ledger and deployment. Hosted update saves remain separate. Roll back by reverting the feature and retaining audit records.
+- [ ] Keep #648 hosted QA645 cost verification pending by owner request. #648 and #649 merged with successful Beta checks and approved Beta migrations. No live catalogue edits or Production promotion for this work.
+
+## 22 December 2026 — Effective purchase costs
+
+- [x] Add individual and bulk purchase cost periods on Beta from 30e78ffd3. Existing prices default to now. Missing prices should fill earlier gaps unless the administrator chooses now. Support first verified stock received with labelled creation fallback and custom branch date/time. Protect later changes, shared catalogue scope and original records.
+- [x] Local verification included 370 tests in 49 Vitest files covering products, inventory, effective costs, report sales, profit, permissions and related stock paths. TypeScript and scoped lint passed. Isolated Chrome with synthetic responses exercised the editor at 320, 390, 768 and 1280 pixels. An isolated Chrome session with PGlite also confirmed all three timing choices, replay after lost responses and unchanged receipt costs.
+- [ ] Verify CI and the exact schema on Beta, then compare individual and bulk saves on the two authorized QA645 products. No Production or installer release. Revert the feature PR if needed, preserving the append-only evidence and original receipts. No installed or offline acceptance claimed.
+
+## 22 December 2026 — Catalogue timeout during sign-in
+
+Production 57014 at 13:22:21 Brunei traced to the full product list inside first-cost access. Prioritize a standalone Beta policy fix from 30e78ffd3. Require the same verified branch, staff, cost, product and purchase evidence. Check authorized and denied reads at catalogue scale before exact-target approval. Keep #648 separate.
+
+- [x] Verified the first policy migration on Beta and Production. Catalogue eligibility matched on 480 and 4,604 product/branch pairs, respectively. Record checksums matched. The first 13 Production product reads after rollout finished in 2.52 s or less.
+- [x] The extra restrictive staff_feature_read policy exists on Beta only. Add a separate conditional migration and a denied direct projection test. 43 isolated tests passed. Keep the original migration immutable.
+- [ ] Verify the Beta permission gate and current CI before merge. Roll back by reinstating the prior read policy through separate review. No product changes for the timeout repair.
+
 ## 22 December 2026 — Combined profit release review
 
 - [x] Verified the exact first-cost migration ledger, access controls, both percentage saves and one synthetic receipt in Beta Demo Shop. A later cost edit preserved the earlier profit after reload. Existing record checksums matched.

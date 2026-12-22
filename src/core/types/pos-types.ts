@@ -39,10 +39,13 @@ export type Store = {
 
 export type LocationType = "store" | "main_building" | "sub_warehouse" | "central_warehouse";
 
+export type CostPeriod = { branch: string; from: string; until: string; cost: number };
+export type PurchaseEvidence = { cost?: number; from?: string; until?: string; periods?: CostPeriod[] };
+
 export type Product = {
   id: string;
   /** Optional read-only reporting evidence. Never part of a product write. */
-  initialPurchaseCost?: { cost: number; from: string; until: string };
+  initialPurchaseCost?: PurchaseEvidence;
   /** Exact catalogue revision and nullable stored SKU used by branch atomic merge. */
   mergeRevision?: { sku: string | null; rowVersion: string };
   /** first time this catalogue item was recorded; fallback arrival date */

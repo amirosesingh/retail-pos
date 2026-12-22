@@ -13,7 +13,7 @@ export function firstCosts(products: readonly Product[] | null | undefined) {
   if (!products) return evidence;
   for (const product of products) {
     const first = product.initialPurchaseCost;
-    if (first && first.cost > 0 && Number.isFinite(first.cost)) evidence.set(product.id, first);
+    if (first && (first.periods?.length || (first.cost && first.cost > 0 && Number.isFinite(first.cost)))) evidence.set(product.id, first);
   }
   return evidence;
 }
@@ -25,6 +25,7 @@ export function profitReport(
   evidence?: ReadonlyMap<string, InitialCost>,
 ) {
   const costed = new Map<Sale, Sale>();
+  const corrected = new Set<string>();
   const supplemented = new Set<string>();
   let count = 0, revenue = 0;
   for (const sale of sales) {
@@ -33,16 +34,22 @@ export function profitReport(
     revenue += profitRevenue(sale);
     if (!sale.lines.length) continue;
     const lines = [];
-    let filled = false;
+    let filled = false, revised = false;
     for (const line of sale.lines) {
       if (!Number.isFinite(line.qty)) break;
       let purchase = line.cost;
-      // Only an original unpriced interval is eligible. A variant may
-      // have a different supplier cost. A bill's saved cost always wins.
-      if ((purchase == null || purchase === 0) && !line.variantCode) {
+      // Explicit, newest-first branch decisions are report-only. The automatic
+      // first-cost fallback still never replaces a positive captured price.
+      if (!line.variantCode) {
         const first = evidence?.get(line.productId);
         const at = Date.parse(sale.createdAt);
-        if (first && at >= Date.parse(first.from) && at < Date.parse(first.until)) {
+        const period = first?.periods?.find(p => p.branch === sale.storeId &&
+          at >= Date.parse(p.from) && at < Date.parse(p.until));
+        if (period) {
+          purchase = period.cost;
+          revised = true;
+        } else if ((purchase == null || purchase === 0) && first?.from && first.until &&
+            at >= Date.parse(first.from) && at < Date.parse(first.until)) {
           purchase = first.cost;
           filled = true;
         }
@@ -55,10 +62,11 @@ export function profitReport(
     }
     if (lines.length !== sale.lines.length) continue;
     if (filled) supplemented.add(sale.id);
-    costed.set(sale, basis === "purchase" && !filled ? sale : { ...sale, lines });
+    if (revised) corrected.add(sale.id);
+    costed.set(sale, basis === "purchase" && !filled && !revised ? sale : { ...sale, lines });
   }
   const eligible = [...costed.values()];
-  return { count, included: eligible.length, revenue: r2(revenue), costed, eligible, supplemented,
+  return { count, included: eligible.length, revenue: r2(revenue), costed, eligible, supplemented, corrected,
     totals: profitOf(eligible) };
 }
 

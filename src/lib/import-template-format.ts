@@ -7,7 +7,7 @@ export function formatImportTemplate(sheet: XLSX.WorkSheet, prepareEntryRows = t
   const widths: XLSX.ColInfo[] = [];
   for (let c = 0; c <= range.e.c; c++) {
     const header = String(sheet[XLSX.utils.encode_cell({ r: 0, c })]?.v ?? "");
-    const code = ["barcode", "sku", "code"].includes(header.toLowerCase());
+    const code = ["barcode", "sku", "code", "new_barcode", "new_sku", "branch_id", "revision"].includes(header.toLowerCase());
     widths.push({ wch: code ? 24 : header === "name" ? 32 : Math.max(16, header.length + 3) });
     if (code)
       for (let r = 1; r <= end; r++) {

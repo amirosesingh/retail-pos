@@ -1,3 +1,15 @@
+## 22 December 2026 — Catalogue updates from Excel
+
+Inventory needs an Excel template for bulk updates by current barcode or name. Preserve the existing creation workflow and limit changes to reviewed, explicitly supplied fields on the matching products. Keep existing grants and branch boundaries. Choose shared or current-branch pricing on each import and review purchase costs separately with effective dates.
+
+## 22 December 2026 — Effective purchase costs
+
+An explicit administrator correction may change reported purchase cost for a selected historical period in one branch. Keep original sales and payments immutable. Use the first verified receipt or label the creation date fallback. Respect subsequent cost boundaries. Preserve automatic evidence for missing costs by default. Choosing now explicitly must leave earlier gaps alone. No changes to native queues or Membership.
+
+## 22 December 2026 — Catalogue timeout during sign-in
+
+Production 57014 at 13:22:21 Brunei traced to the full product list inside first-cost access. Prioritize a standalone Beta policy fix from 30e78ffd3. Require the same verified branch, staff, cost, product and purchase evidence. Check authorized and denied reads at catalogue scale before exact-target approval. Keep #648 separate.
+
 ## 22 December 2026 — Home revenue coverage
 
 Revenue-only comparisons include all valid receipts. Restrict both revenue and expenses to costed bills only when showing a profit comparison. Keep the authorized cost switch available on positive unpriced sales for either basis. No schema change from this correction. Revert only the Home coverage PR if needed.

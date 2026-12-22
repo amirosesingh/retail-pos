@@ -3,15 +3,16 @@ import type { ProfitBasis, ProfitReport } from "@/lib/profit-report";
 import { formatMoney } from "@/lib/currency";
 import { FinancialInfoTip, GrossProfitInfo } from "./FinancialInfo";
 
-type Coverage = Pick<ProfitReport, "count" | "included" | "totals"> & Partial<Pick<ProfitReport, "supplemented">>;
+type Coverage = Pick<ProfitReport, "count" | "included" | "totals"> & Partial<Pick<ProfitReport, "supplemented" | "corrected">>;
 type Pricing = { basis: ProfitBasis; setBasis: (value: ProfitBasis) => void };
 
 export function ProfitCoverage({ report, label }: { report: Coverage; label?: string }) {
-  if (!report.count || (!label && !report.supplemented?.size && report.included === report.count)) return null;
+  if (!report.count || (!label && !report.corrected?.size && !report.supplemented?.size && report.included === report.count)) return null;
   return <p role="status" className="my-2 text-xs leading-relaxed text-muted-foreground">
     {label && <>{label} · </>}
     {report.included === report.count ? "Profit" : report.included ? "Partial profit" : "Profit unavailable"}
     {" · "}{report.included} of {report.count} bills have recorded costs.
+    {!!report.corrected?.size && ` ${report.corrected.size} include administrator corrections.`}
     {!!report.supplemented?.size && ` ${report.supplemented.size} use the first recorded purchase cost for missing lines.`}
     {report.included < report.count && " Sales include all bills."}
   </p>;
