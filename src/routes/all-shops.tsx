@@ -1,5 +1,5 @@
 import { profitRevenue } from "@/core/pricing/profit";
-import { firstCosts, profitReport } from "@/lib/profit-report";
+import { chartShowsProfit, firstCosts, hasHomeProfitCard, profitReport } from "@/lib/profit-report";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
 import { positiveHomeAmount } from "@/lib/home-trading";
 import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
@@ -197,8 +197,9 @@ function AllShops() {
   const comparisonDays = useMemo(() => comparisonSalesDays(comparisonFeed ?? [], [], graphFrame?.live.report.costed), [comparisonFeed, graphFrame]);
 
   const comparisonHours = useMemo(() => comparisonSalesHours(comparisonFeed ?? [], [], graphFrame?.live.report.costed), [comparisonFeed, graphFrame]);
-  const comparisonFinancial = useMemo(() => comparisonFinancials(totalStores, (showCostMargin ? graphFrame?.live.report.eligible : comparisonFeed) ?? [], []),
-    [totalStores, graphFrame, showCostMargin, comparisonFeed]);
+  const showChartProfit = chartShowsProfit(showCostMargin, graphFrame?.live.report);
+  const comparisonFinancial = useMemo(() => comparisonFinancials(totalStores, (showChartProfit ? graphFrame?.live.report.eligible : comparisonFeed) ?? [], []),
+    [totalStores, graphFrame, showChartProfit, comparisonFeed]);
   const profitsByShop=useMemo(()=>new Map(comparisonFinancial.map(s=>[canonicalBranchId(s.id),s.profit])),[comparisonFinancial]);
   const confirmedShops = useConfirmedPresentation(stores.length > 0 ? JSON.stringify([pageDataScope(user), storeIds, today, showMoney, showCostMargin]) : null,
     perStore, inventoryReady && (!showMoney || (!lifetime.loading && !lifetime.error && !!lifetime.totals)));
@@ -308,8 +309,7 @@ function AllShops() {
               detail={title=>title==="Sales collected" || title==="Bills" ?
                 <HomeCardBreakdown sales={confirmedLive.feed} period={periodLabel(period)} net={confirmedLive.revenue}/> : null}>
               {positiveHomeAmount(confirmedLive.collected) && <Kpi key="collected" label="Sales collected" value={money(confirmedLive.collected)} hint={confirmedLive.bills+(confirmedLive.bills===1?" bill":" bills")}/>}
-              {showCostMargin && (confirmedLive.report.totals.revenue > 0 || positiveHomeAmount(confirmedLive.profit) ||
-                (pricing.basis === "total" && confirmedLive.report.revenue > 0)) &&
+              {showCostMargin && hasHomeProfitCard(confirmedLive.report) &&
                 <GrossProfitCard label="Gross profit" {...pricing} report={confirmedLive.report} showMargin />}
               {positiveHomeAmount(confirmedLive.revenue) && <Kpi label="Net sales" hint="After rounding · ex tax" value={money(confirmedLive.revenue)} info={<SalesTotalInfo totals={confirmedLive.totals} adjustmentLabel={receiptAdjustmentLabel(confirmedLive.feed)} />} />}
               {confirmedLive.bills > 0 && <Kpi label="Bills" value={<HomeBills key={JSON.stringify(period)} sales={confirmedLive.feed} inline label={periodLabel(period)} trigger={String(confirmedLive.bills)}/>} />}
@@ -388,7 +388,7 @@ function AllShops() {
           <section aria-label={"Sales performance · "+scopeLabel} className="min-w-0 space-y-3">
             {graphFrame && <ShopComparisonCharts controls={controls} rows={comparisonDays} collections={comparisonFeed} directory={stores}
               home={{period,stores,receipts:confirmedLive?.feed}}
-              selectedIds={periodStoreIds} showProfit={showCostMargin && graphFrame.live.report.included > 0}
+              selectedIds={periodStoreIds} showProfit={showChartProfit}
               range={graphFrame.range} requestedRange={{from,to}}
               transactionHours={comparisonHours} profitHours={comparisonHours} financialRows={comparisonFinancial}
               billAction={confirmedLive && <HomeBills sales={confirmedLive.feed} label={periodLabel(period)}/>} scopeLabel={scopeLabel} />}

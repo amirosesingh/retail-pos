@@ -1,3 +1,7 @@
+## 22 December 2026 — Home revenue coverage
+
+Revenue-only comparisons include all valid receipts. Restrict both revenue and expenses to costed bills only when showing a profit comparison. Keep the authorized cost switch available on positive unpriced sales for either basis. No schema change from this correction. Revert only the Home coverage PR if needed.
+
 ## 22 December 2026 — First recorded cost (draft)
 
 Read immutable original cost evidence through an authorized product projection only. This cloud-only evidence is not part of the replicated business payload. Without it, leave unpriced bills out of profit. First costs never replace positive receipt costs or any receipt rows. Do not assume historical charges were saved.

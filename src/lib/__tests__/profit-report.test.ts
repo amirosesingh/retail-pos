@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Product, Sale, Store } from "@/core/types/pos-types";
-import { firstCosts, profitReport } from "../profit-report";
+import { chartShowsProfit, dashboardFinancials, firstCosts, hasHomeProfitCard, profitReport } from "../profit-report";
 import { comparisonSalesDays, comparisonSalesHours } from "../shop-comparison";
 import { timedBoard } from "../home-timed-board";
 import { soldLines, sumLines } from "../sales-analytics";
@@ -147,4 +147,25 @@ describe("gross profit from costed receipts", () => {
 it("withholds historical supplements until the authorized catalogue is available", () => {
   expect(firstCosts(undefined).size).toBe(0);
   expect(firstCosts(null).size).toBe(0);
+});
+
+describe("Home chart and basis visibility", () => {
+  it.each(["total", "purchase"] as const)("retains the switch and all revenue for unpriced %s bills", basis => {
+    const report = profitReport([sale(100, 0)], basis, rules);
+    expect(hasHomeProfitCard(report)).toBe(true);
+    expect(chartShowsProfit(true, report)).toBe(false);
+    expect(dashboardFinancials(report, chartShowsProfit(true, report)).revenue).toBe(100);
+    expect(hasHomeProfitCard(profitReport([], basis))).toBe(false);
+  });
+
+  it("keeps missing-cost sales in revenue-only charts and compares like-for-like when authorized", () => {
+    const report = profitReport([sale(100, 0), sale(40, 10), { ...sale(60, 25), refunded: true }], "purchase");
+    expect(dashboardFinancials(report, chartShowsProfit(false, report))).toEqual({
+      revenue: 140, cost: 0, profit: 0, marginPct: 0,
+    });
+    expect(dashboardFinancials(report, chartShowsProfit(true, report))).toEqual({
+      revenue: 40, cost: 10, profit: 30, marginPct: 75,
+    });
+    expect(chartShowsProfit(true, undefined)).toBe(false);
+  });
 });

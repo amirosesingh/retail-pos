@@ -1,3 +1,9 @@
+## 22 December 2026 — Combined profit release review
+
+- [x] Verified the exact first-cost migration ledger, access controls, both percentage saves and one synthetic receipt in Beta Demo Shop. A later cost edit preserved the earlier profit after reload. Existing record checksums matched.
+- [x] Reproduce and correct missing revenue on revenue-only charts and the missing basis switch for unpriced sales. Verified 77 local tests.
+- [ ] Verify the corrected Beta build and request owner approval for the revised Production head. Separate installer acceptance remains pending.
+
 ## 22 December 2026 — First recorded cost (draft)
 
 - [x] Test initial missing-cost intervals in isolated PostgreSQL and receipt projections.

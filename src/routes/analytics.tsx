@@ -1,4 +1,4 @@
-import { firstCosts, profitReport } from "@/lib/profit-report";
+import { chartShowsProfit, firstCosts, hasHomeProfitCard, profitReport } from "@/lib/profit-report";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
 import { TradingTooltip, TradingChartCard } from "@/platforms/web/components/pos/TradingChartLayout";
 import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
@@ -222,7 +222,7 @@ function LiveBoard() {
   const summaryCards = [
     hasMoney(collected) && <StatCard key="collected" label="Sales collected" value={money(collected)} hint="Final bill totals" />,
     showCostMargin && (timed
-      ? (hasMoney(report.totals.profit) || report.totals.revenue > 0 || (pricing.basis === "total" && report.revenue > 0)) &&
+      ? hasHomeProfitCard(report) &&
         <GrossProfitCard key="profit" label="Gross profit" {...pricing} report={report} showMargin />
       : hasMoney(totals.profit) && <StatCard key="profit" label="Gross profit" value={money(totals.profit)}
         hint={`${totals.marginPct.toFixed(1)}% margin`}
@@ -249,7 +249,10 @@ function LiveBoard() {
   const graphPayload=useMemo(()=>confirmedBoard?{board:confirmedBoard,coverage:report,shops:shopSlices(confirmedBoard,nameOf,filter),range:{from,to}}:null,[confirmedBoard,report,nameOf,filter,from,to]);
   const graphFrame=useConfirmedPresentation(graphAuthority,graphPayload,!!confirmedBoard);
   const transactionHours = useMemo(() => comparisonHeaderHours(graphFrame?.board.bills ?? []), [graphFrame]);
-  const graphFinancial=useMemo(()=>graphFrame?.shops.map(shop=>({...shop,id:shop.storeId,revenue:showCostMargin ? shop.cost + shop.profit : shop.revenue}))??[],[graphFrame,showCostMargin]);
+  const showChartProfit = timed ? chartShowsProfit(showCostMargin, graphFrame?.coverage) : showCostMargin;
+  const graphFinancial = useMemo(() => graphFrame?.shops.map(shop => ({
+    ...shop, id: shop.storeId, revenue: showChartProfit ? shop.cost + shop.profit : shop.revenue,
+  })) ?? [], [graphFrame, showChartProfit]);
   const shareByShop=useMemo(()=>new Map(graphFrame?.shops.map(s=>[canonicalBranchId(s.storeId),s])??[]),[graphFrame]);
 
   if (!allowed) {
@@ -329,7 +332,7 @@ function LiveBoard() {
             {graphFrame && <ShopComparisonCharts controls={controls} rows={graphFrame.board.storeDays} collections={graphFrame.board.bills} directory={allStores}
               home={{period,stores:allStores,receipts:allowDetails&&complete?selectedBills:undefined,
                 loadReceipts:allowDetails?()=>setInspect(true):undefined,receiptError:detail.error||undefined}}
-              selectedIds={filter ? [...filter] : storeIds} showProfit={showCostMargin && (!timed || graphFrame.coverage.included > 0)}
+              selectedIds={filter ? [...filter] : storeIds} showProfit={showChartProfit}
               range={graphFrame.range} requestedRange={{from,to}}
               billAction={allowDetails && complete?<HomeBills sales={selectedBills} label={periodLabel(period)}/>:undefined}
               transactionHours={transactionHours} profitHours={graphFrame.board.hourlyRows ?? null}
