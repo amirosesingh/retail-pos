@@ -749,12 +749,21 @@ export async function runRelayOp(
           method: "PATCH", body: JSON.stringify(safeOp.values), prefer: "return=representation",
         });
         if (!res.ok) break;
-        const rows = await res.json().catch(() => null) as Array<{id: string; cost_price: number}> | null;
-        if (Array.isArray(rows) && rows.length === 1 && rows[0]?.id === safeOp.match.id &&
-            Number(rows[0]?.cost_price) === safeOp.values.cost_price)
-          return { ok: true, code: "PRODUCT_COST_SAVED" };
-        if (Array.isArray(rows) && rows.length === 0)
-          return { ok: false, code: "COST_CHANGED", error: "The saved purchase cost changed. Refresh Inventory and review it again." };
+        const desired = { id: safeOp.match.id, cost_price: safeOp.values.cost_price };
+        const matches = (rows: unknown) => Array.isArray(rows) && rows.length === 1 &&
+          rows[0]?.id === desired.id && rows[0]?.cost_price === desired.cost_price;
+        const rows: unknown = await res.json().catch(() => null);
+        if (matches(rows)) return { ok: true, code: "PRODUCT_COST_SAVED" };
+        if (Array.isArray(rows) && rows.length === 0) {
+          // A reply can be lost after commit. This is an absolute catalogue
+          // assignment. Confirm its exact current state without writing again
+          // or claiming who made the change. Never acknowledge a different cost.
+          const check = await serviceRest(`products?${query(desired)}&select=id,cost_price&limit=1`);
+          const current: unknown = check.ok ? await check.json().catch(() => null) : null;
+          if (matches(current)) return { ok: true, code: "PRODUCT_COST_CURRENT" };
+          if (Array.isArray(current) && current.length === 0)
+            return { ok: false, code: "COST_CHANGED", error: "The saved purchase cost changed. Refresh Inventory and review it again." };
+        }
         return { ok: false, code: "SAVE_UNCONFIRMED", error: "The purchase cost could not be confirmed. Check Inventory before retrying." };
       }
       res = await serviceRest(`${safeOp.table}?${query(safeOp.match)}`, {
