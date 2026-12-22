@@ -63,3 +63,21 @@ export function profitReport(
 }
 
 export type ProfitReport = ReturnType<typeof profitReport>;
+
+// Revenue-only charts cover every sale. Only comparisons with profit and
+// margin need the smaller set of bills with complete cost evidence.
+export function chartShowsProfit(canViewCost: boolean, report?: Pick<ProfitReport, "included">) {
+  return canViewCost && !!report && report.included > 0;
+}
+
+export function dashboardFinancials(report: ProfitReport, showProfit: boolean) {
+  const { revenue, cogs, profit, marginPct } = report.totals;
+  return showProfit
+    ? { revenue, cost: cogs, profit, marginPct }
+    : { revenue: report.revenue, cost: 0, profit: 0, marginPct: 0 };
+}
+
+// Keep the switch available even when neither basis can yet show profit.
+export function hasHomeProfitCard(report: ProfitReport) {
+  return report.revenue > 0 || report.totals.revenue > 0 || report.totals.profit >= 0.005;
+}

@@ -1,4 +1,4 @@
-import { firstCosts, profitReport } from "@/lib/profit-report";
+import { chartShowsProfit, dashboardFinancials, firstCosts, hasHomeProfitCard, profitReport } from "@/lib/profit-report";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
 import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
 import { useChartTransition } from "@/lib/use-chart-transition";
@@ -130,8 +130,7 @@ function Dashboard() {
   const rules = state.settings.integrations.totalUnitCost;
   const dayProfitReport = useMemo(() => profitReport(live, pricing.basis, rules, evidence), [live, pricing.basis, rules, evidence]);
   const profit = dayProfitReport.totals;
-  const showDayProfit = showCostMargin && (profit.revenue > 0 || hasMoney(profit.profit) ||
-    (pricing.basis === "total" && dayProfitReport.revenue > 0));
+  const showDayProfit = showCostMargin && hasHomeProfitCard(dayProfitReport);
   const margin = profit.marginPct;
   const refunds = useMemo(() => todaySales.filter((s) => s.refunded), [todaySales]);
   const catalogueVisible = useMemo(() => createCatalogueVisibility(state.settings, state.stores, state.transfers), [state.settings, state.stores, state.transfers]);
@@ -148,13 +147,12 @@ function Dashboard() {
     return !sale.refunded && day >= revenueFrom && day <= revenueTo;
   }), [periodReport.sales, period, revenueFrom, revenueTo]);
   const chartReport = useMemo(() => profitReport(chartSales, pricing.basis, rules, evidence), [chartSales, pricing.basis, rules, evidence]);
-  const chartProfit = chartReport.totals;
   const chartDays = useMemo(() => comparisonSalesDays(chartSales, [], chartReport.costed), [chartSales, chartReport]);
   const chartHours = useMemo(() => comparisonSalesHours(chartSales, [], chartReport.costed), [chartSales, chartReport]);
 
   const chartScope = authReady && user && storeIds.length > 0
     ? JSON.stringify([pageDataScope(user), storeIds, period, effectiveTimeZone(), showCostMargin, pricing.basis, includeSponsorship]) : null;
-  const chartData = useMemo(()=>({days:chartDays,hours:chartHours,coverage:chartReport,profit:chartProfit,dailySales:chartSales,sponsorshipRows:chartSponsors.rows,range:{from:revenueFrom,to:revenueTo}}),[chartDays,chartHours,chartReport,chartProfit,chartSales,chartSponsors.rows,revenueFrom,revenueTo]);
+  const chartData = useMemo(()=>({days:chartDays,hours:chartHours,coverage:chartReport,dailySales:chartSales,sponsorshipRows:chartSponsors.rows,range:{from:revenueFrom,to:revenueTo}}),[chartDays,chartHours,chartReport,chartSales,chartSponsors.rows,revenueFrom,revenueTo]);
   const confirmedCharts = useConfirmedPresentation(chartScope,chartData,
     !periodReport.loading && !periodReport.error && inventoryReady && (!chartSponsorship || (!chartSponsors.loading && !chartSponsors.error)));
   const chartAuthority=authReady&&user&&storeIds.length>0?JSON.stringify([pageDataScope(user),storeIds,effectiveTimeZone(),showCostMargin,pricing.basis,chartSponsorship,period.start,period.end]):null;
@@ -164,7 +162,10 @@ function Dashboard() {
   const firstTransition=useChartTransition(chartAuthority,JSON.stringify([{from:revenueFrom,to:revenueTo},chartGrouping,chartKind]),firstPlotSnapshot);
   const graphDaily=firstTransition.data?.daily??firstPlot?.value.daily??[];
   const firstKind=firstTransition.data?.kind??chartKind;
-  const graphFinancial=useMemo(()=>chartFrame&&dashboardStore?[{id:dashboardStore.id,name:dashboardStore.name,revenue:chartFrame.profit.revenue,cost:chartFrame.profit.cogs,profit:chartFrame.profit.profit,marginPct:chartFrame.profit.marginPct}]:[],[chartFrame,dashboardStore]);
+  const showChartProfit = chartShowsProfit(showCostMargin, chartFrame?.coverage);
+  const graphFinancial = useMemo(() => chartFrame && dashboardStore ? [{
+    id: dashboardStore.id, name: dashboardStore.name, ...dashboardFinancials(chartFrame.coverage, showChartProfit),
+  }] : [], [chartFrame, dashboardStore, showChartProfit]);
 
   const todayDrawer = useMemo(() => drawer.filter(
     (d) => posDayKey(d.at) === today && storeIds.some(id => sameBranchId(d.storeId, id)),
@@ -269,7 +270,7 @@ function Dashboard() {
           </div>}
           {chartFrame && <ShopComparisonCharts rows={chartFrame.days} directory={reportStores} collections={chartFrame.dailySales}
             home={{period,stores:reportStores,receipts:confirmedCharts?.dailySales}}
-            selectedIds={storeIds} childrenFirst showToolbar={false} controls={controls} showProfit={showCostMargin && chartFrame.coverage.included > 0} scopeLabel={scopeLabel} range={chartFrame.range} requestedRange={{from:revenueFrom,to:revenueTo}}
+            selectedIds={storeIds} childrenFirst showToolbar={false} controls={controls} showProfit={showChartProfit} scopeLabel={scopeLabel} range={chartFrame.range} requestedRange={{from:revenueFrom,to:revenueTo}}
             transactionHours={chartFrame.hours} profitHours={chartFrame.hours}
             financialRows={graphFinancial}
             billAction={confirmedCharts && <HomeBills sales={confirmedCharts.dailySales} label={periodLabel(period)}/>}>
