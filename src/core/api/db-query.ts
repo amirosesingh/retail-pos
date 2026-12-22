@@ -1,5 +1,5 @@
 import { productReadColumns } from "@/lib/ecommerce-device";
-import { createProductProjectionReader, VERIFIED_RECEIVING_CATALOGUE } from "@/lib/product-projection";
+import { createProductProjectionReader, INITIAL_COST, VERIFIED_RECEIVING_CATALOGUE } from "@/lib/product-projection";
 import { normalizeUuidFields } from "@/lib/uuid-fields";
 /**
  * Routed table reads.
@@ -137,7 +137,7 @@ async function runQuery(
   }
   const fullProductRead = table === "products" && (!options.columns || options.columns.trim() === "*");
   const columns = table === "products" ? productReadColumns(options.columns) : options.columns ?? "*";
-  const readProjection = createProductProjectionReader(fullProductRead ? `${columns},${VERIFIED_RECEIVING_CATALOGUE}` : columns);
+  const readProjection = createProductProjectionReader(fullProductRead ? `${columns},${VERIFIED_RECEIVING_CATALOGUE},${INITIAL_COST}` : columns);
   const build = (start: number, end: number, withCount = false) => retryDataRead(async () => readProjection(async columns => {
     let q = from(cloudClient, table).select(columns, withCount ? { count: "exact" } : {});
     // PostgREST uses `is.null`, not `eq.null`.  The latter can return no rows

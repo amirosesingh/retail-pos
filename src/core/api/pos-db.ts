@@ -2,7 +2,7 @@ import { giftFields, readGiftFields } from "@/lib/promotion-gifts";
 import { CLEARANCE_BUCKETS, clearanceFromBuckets } from "@/lib/clearance-campaign";
 import { productReadColumns, canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { readShiftSharing } from '@/lib/shift-sharing-policy';
-import { createProductProjectionReader, VERIFIED_RECEIVING_CATALOGUE } from "@/lib/product-projection";
+import { createProductProjectionReader, INITIAL_COST, VERIFIED_RECEIVING_CATALOGUE } from "@/lib/product-projection";
 import { productClassification } from "@/lib/product-classification";
 import { productMergeRevision } from "@/lib/stock-history-product-merge";
 import { withoutWorkspacePurpose } from "@/lib/retired-workspace-settings";
@@ -156,6 +156,7 @@ export async function productDeleteBlock(id: string): Promise<DeleteGuardVerdict
 export const rowToProduct = (r: Row): Product => normalizeUuidFields({
   id: r.id,
   mergeRevision: productMergeRevision(r.sku, r.row_version),
+  ...(r[INITIAL_COST] && { initialPurchaseCost: r[INITIAL_COST] }),
   createdAt: r.created_at ?? undefined,
   name: r.name,
   sku: r.sku ?? r.barcode ?? "",
@@ -1394,7 +1395,7 @@ async function loadCompleteProductCatalogue(client: typeof supabase, showProgres
 async function readProductCatalogue(client: typeof supabase, report: (completed: number, total: number | null) => void): Promise<PagedRead<Row>> {
   // Request the capacity check with the first bounded page. Do not introduce
   // a separate round trip before the first products can be displayed.
-  const readProjection = createProductProjectionReader(`${productReadColumns()},${VERIFIED_RECEIVING_CATALOGUE}`);
+  const readProjection = createProductProjectionReader(`${productReadColumns()},${VERIFIED_RECEIVING_CATALOGUE},${INITIAL_COST}`);
   return readCataloguePages<Row>(async (afterId, limit) => {
     if (!hasStaffSession()) {
       return { data: null, error: { message: "The verified staff session ended while loading the catalogue." } };

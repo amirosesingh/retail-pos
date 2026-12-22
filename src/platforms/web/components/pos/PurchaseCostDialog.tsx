@@ -156,7 +156,7 @@ export function PurchaseCostDialog({ products, offers, rules, showSku, onClose }
           {losses > 0 && <span className="text-destructive"> · {losses} below cost</span>}
           {stale ? <p className="text-destructive">Products changed. Close and review your selection again.</p> :
             invalid > 0 && <p className="text-xs text-muted-foreground">Enter 0–100% with up to two decimal places. Each new cost must be at least 0.01. Fix or untick flagged products.</p>}
-          {confirm && <p className="mt-1">Save these purchase costs? Earlier reports won’t use a new cost to fill missing lines. Selling prices, stock, variant costs and receipt records stay unchanged.</p>}
+          {confirm && <p className="mt-1">Save these purchase costs? A first recorded cost can fill missing costs in older reports. Selling prices, stock, variant costs and receipt records stay unchanged.</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={() => confirm ? setConfirm(false) : close()}>{confirm ? "Back" : "Cancel"}</Button>

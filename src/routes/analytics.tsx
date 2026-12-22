@@ -1,4 +1,4 @@
-import { profitReport } from "@/lib/profit-report";
+import { firstCosts, profitReport } from "@/lib/profit-report";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
 import { TradingTooltip, TradingChartCard } from "@/platforms/web/components/pos/TradingChartLayout";
 import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
@@ -136,9 +136,10 @@ function LiveBoard() {
     },
     [picked, storeIds],
   );
+  const evidence = useMemo(() => showCostMargin ? firstCosts(state.products) : undefined, [state.products, showCostMargin]);
   const rules = state.settings?.integrations?.totalUnitCost;
-  const report = useMemo(() => profitReport(selectedBills, pricing.basis, rules),
-    [selectedBills, pricing.basis, rules]);
+  const report = useMemo(() => profitReport(selectedBills, pricing.basis, rules, evidence),
+    [selectedBills, pricing.basis, rules, evidence]);
   const data=useMemo(()=>timed?(complete?timedBoard(selectedBills,state.products,selectedStores,showCostMargin,report.costed):undefined):query.data,
     [timed,complete,selectedBills,state.products,selectedStores,showCostMargin,report,query.data]);
   const loading=timed?detail.loading||!inventoryReady:query.isLoading;

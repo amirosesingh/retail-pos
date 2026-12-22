@@ -41,6 +41,8 @@ export type LocationType = "store" | "main_building" | "sub_warehouse" | "centra
 
 export type Product = {
   id: string;
+  /** Optional read-only reporting evidence. Never part of a product write. */
+  initialPurchaseCost?: { cost: number; from: string; until: string };
   /** Exact catalogue revision and nullable stored SKU used by branch atomic merge. */
   mergeRevision?: { sku: string | null; rowVersion: string };
   /** first time this catalogue item was recorded; fallback arrival date */

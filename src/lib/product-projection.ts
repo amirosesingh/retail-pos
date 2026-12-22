@@ -1,6 +1,7 @@
 type ProjectionError = { message: string; code?: string } | null;
 export const VERIFIED_RECEIVING_CATALOGUE = "verified_receiving_catalogue_store_ids";
-const OPTIONAL_COLUMNS = ["catalogue_store_ids", VERIFIED_RECEIVING_CATALOGUE];
+export const INITIAL_COST = "initial_purchase_cost";
+const OPTIONAL_COLUMNS = ["catalogue_store_ids", VERIFIED_RECEIVING_CATALOGUE, INITIAL_COST];
 
 function missingProjection(error: ProjectionError): string | undefined {
   if (!error) return;

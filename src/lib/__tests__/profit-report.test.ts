@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Product, Sale, Store } from "@/core/types/pos-types";
-import { profitReport } from "../profit-report";
+import { firstCosts, profitReport } from "../profit-report";
 import { comparisonSalesDays, comparisonSalesHours } from "../shop-comparison";
 import { timedBoard } from "../home-timed-board";
 import { soldLines, sumLines } from "../sales-analytics";
@@ -52,6 +52,29 @@ describe("gross profit from costed receipts", () => {
       revenue: 200, cogs: 175.5, profit: 24.5, marginPct: 12.25,
     });
     expect(bills.map(bill => bill.lines[0]?.cost)).toEqual([60, 70, 0]);
+  });
+
+  it("fills only missing base costs in the original interval and never re-prices an earlier receipt", () => {
+    const first = { cost: 10, from: "2026-10-01T00:00:00Z", until: "2026-12-10T00:00:00Z" };
+    const item = { id: "item", cost: 20, initialPurchaseCost: first } as Product;
+    const missing = { ...sale(50, 0), id: "missing" };
+    const saved = { ...sale(50, 8), id: "known" };
+    const newer = { ...sale(50, 20), id: "new", createdAt: first.until };
+    const old = { ...missing, id: "too-early", createdAt: "2026-09-30T23:59:59Z" };
+    const gap = { ...missing, id: "late-gap", createdAt: first.until };
+    const variant = { ...missing, id: "variant", lines: [{ ...missing.lines[0]!, variantCode: "other" }] };
+    const rows = [missing, saved, newer, old, gap, variant];
+    const before = structuredClone(rows);
+    for (const cost of [20, 30]) {
+      const evidence = firstCosts([{ ...item, cost }]);
+      const report = profitReport(rows, "purchase", rules, evidence);
+      expect(report.supplemented).toEqual(new Set(["missing"]));
+      expect(report.included).toBe(3);
+      expect(report.totals).toMatchObject({ revenue: 150, cogs: 38, profit: 112 });
+      expect(profitReport(rows, "total", rules, evidence).totals.cogs).toBe(51.3);
+      expect(soldLines(rows, [item], report.costed).slice(0, 3).map(row => row.cost)).toEqual([10, 8, 20]);
+    }
+    expect(rows).toEqual(before);
   });
 
   it("applies overrides and cents per unit before signed quantities, including gifts and credits", () => {
