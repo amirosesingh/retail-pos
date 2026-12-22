@@ -1,6 +1,6 @@
 import { useProfitBasis } from "@/lib/use-profit-basis";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
-import { profitReport } from "@/lib/profit-report";
+import { firstCosts, profitReport } from "@/lib/profit-report";
 import { reportBillCoverage } from "@/lib/report-bill-coverage";
 import { ReportItemNotice } from "@/platforms/web/components/pos/ReportItemNotice";
 import { useChartTransition } from "@/lib/use-chart-transition";
@@ -102,8 +102,9 @@ function AnalyticsBoard() {
     [confirmedReport, from, to],
   );
   const pricing = useProfitBasis();
+  const evidence = useMemo(() => showCostMargin ? firstCosts(state.products) : undefined, [state.products, showCostMargin]);
   const rules = state.settings?.integrations?.totalUnitCost;
-  const report = useMemo(() => profitReport(bills, pricing.basis, rules), [bills, pricing.basis, rules]);
+  const report = useMemo(() => profitReport(bills, pricing.basis, rules, evidence), [bills, pricing.basis, rules, evidence]);
   const coverage = useMemo(() => reportBillCoverage(bills), [bills]);
   const revenue = coverage.revenue;
   const lines = useMemo(() => soldLines(bills, confirmedReport?.products ?? [], report.costed), [bills, confirmedReport, report]);

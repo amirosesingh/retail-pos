@@ -1,3 +1,8 @@
+## 22 December 2026 — First recorded cost (draft)
+
+- [x] Test initial missing-cost intervals in isolated PostgreSQL and receipt projections.
+- [ ] Keep as draft until exact migration approval and hosted checks. Verify stale and offline scope. No live changes.
+
 ## 22 December 2026 — Inventory and profit release checks
 
 - [x] Verified decimal rounding including 30,000 combinations, signed credits,

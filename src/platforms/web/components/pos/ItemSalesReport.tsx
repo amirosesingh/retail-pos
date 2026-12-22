@@ -1,6 +1,6 @@
 import { useProfitBasis } from "@/lib/use-profit-basis";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
-import { profitReport } from "@/lib/profit-report";
+import { firstCosts, profitReport } from "@/lib/profit-report";
 import { reportBillCoverage } from "@/lib/report-bill-coverage";
 import { ReportItemNotice } from "@/platforms/web/components/pos/ReportItemNotice";
 import { useReportSheet } from "@/lib/use-report-sheet";
@@ -60,8 +60,9 @@ export function ItemSalesReport() {
     [history.sales, from, to, storeId, cashier],
   );
   const pricing = useProfitBasis();
+  const evidence = useMemo(() => showCostMargin ? firstCosts(state.products) : undefined, [state.products, showCostMargin]);
   const rules = state.settings?.integrations?.totalUnitCost;
-  const report = useMemo(() => profitReport(bills, pricing.basis, rules), [bills, pricing.basis, rules]);
+  const report = useMemo(() => profitReport(bills, pricing.basis, rules, evidence), [bills, pricing.basis, rules, evidence]);
   const coverage = useMemo(() => reportBillCoverage(bills), [bills]);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -84,6 +85,7 @@ export function ItemSalesReport() {
     count: q.trim() ? new Set(rows.map(row => row.saleId)).size : report.count,
     included: q.trim() ? new Set(pricedRows.map(row => row.saleId)).size : report.included,
     totals: { ...priced, cogs: priced.cost },
+    supplemented: new Set(pricedRows.filter(row => report.supplemented.has(row.saleId)).map(row => row.saleId)),
   };
   const pager = usePagination(rows);
   const storeName = (id: string) => branchDisplayName(stores, id);

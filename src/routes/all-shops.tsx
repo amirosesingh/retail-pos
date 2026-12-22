@@ -1,5 +1,5 @@
 import { profitRevenue } from "@/core/pricing/profit";
-import { profitReport } from "@/lib/profit-report";
+import { firstCosts, profitReport } from "@/lib/profit-report";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
 import { positiveHomeAmount } from "@/lib/home-trading";
 import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
@@ -150,6 +150,7 @@ function AllShops() {
   });
 
   /** Group-wide live performance — administrators only. */
+  const evidence = useMemo(() => showCostMargin ? firstCosts(state.products) : undefined, [state.products, showCostMargin]);
   const rules = state.settings?.integrations?.totalUnitCost;
   const live = useMemo(() => {
     const visibleStoreIds = new Set(totalStores.map((store) => canonicalBranchId(store.id)));
@@ -159,7 +160,7 @@ function AllShops() {
         inRange(sale.createdAt, from, to) &&
         !sale.refunded,
     );
-    const report = profitReport(todays, pricing.basis, rules);
+    const report = profitReport(todays, pricing.basis, rules, evidence);
     const financial = report.totals;
     return {
       collected: todays.reduce((sum,sale)=>sum+sale.total,0),
@@ -172,7 +173,7 @@ function AllShops() {
       basket: todays.length ? report.revenue / todays.length : 0,
       feed: [...todays].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     };
-  }, [history.sales, pricing.basis, rules, totalStores, from, to,period]);
+  }, [history.sales, pricing.basis, rules, evidence, totalStores, from, to,period]);
   const confirmedLive = useConfirmedPresentation(isAdmin && periodStoreIds.length > 0 ? JSON.stringify([pageDataScope(user), periodStoreIds, period, effectiveTimeZone(), pricing.basis, showCostMargin]) : null,
     live, inventoryReady && !history.loading && !history.error);
   const billPager = usePagination(confirmedLive?.feed??[], 25);

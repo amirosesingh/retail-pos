@@ -1,17 +1,31 @@
 import { profitOf, profitRevenue } from "@/core/pricing/profit";
-import { r2, type Sale } from "@/core/types/pos-types";
+import { r2, type Product, type Sale } from "@/core/types/pos-types";
 import { totalUnitCost, type TotalUnitCostSettings } from "./total-unit-cost";
 
 export type ProfitBasis = "purchase" | "total";
 export const DEFAULT_PROFIT_BASIS: ProfitBasis = "total";
 export type CostedBills = ReadonlyMap<Sale, Sale>;
 
+type InitialCost = NonNullable<Product["initialPurchaseCost"]>;
+export function firstCosts(products: readonly Product[] | null | undefined) {
+  const evidence = new Map<string, InitialCost>();
+  // A summary can load before its authorized catalogue. Withhold supplements until evidence arrives.
+  if (!products) return evidence;
+  for (const product of products) {
+    const first = product.initialPurchaseCost;
+    if (first && first.cost > 0 && Number.isFinite(first.cost)) evidence.set(product.id, first);
+  }
+  return evidence;
+}
+
 // Report-only projection, keyed by the exact source object. Never use the
 // projected lines to print, persist, synchronize or correct a receipt.
 export function profitReport(
   sales: readonly Sale[], basis: ProfitBasis, rules?: TotalUnitCostSettings,
+  evidence?: ReadonlyMap<string, InitialCost>,
 ) {
   const costed = new Map<Sale, Sale>();
+  const supplemented = new Set<string>();
   let count = 0, revenue = 0;
   for (const sale of sales) {
     if (sale.refunded) continue;
@@ -19,9 +33,20 @@ export function profitReport(
     revenue += profitRevenue(sale);
     if (!sale.lines.length) continue;
     const lines = [];
+    let filled = false;
     for (const line of sale.lines) {
       if (!Number.isFinite(line.qty)) break;
-      const purchase = line.cost;
+      let purchase = line.cost;
+      // Only an original unpriced interval is eligible. A variant may
+      // have a different supplier cost. A bill's saved cost always wins.
+      if ((purchase == null || purchase === 0) && !line.variantCode) {
+        const first = evidence?.get(line.productId);
+        const at = Date.parse(sale.createdAt);
+        if (first && at >= Date.parse(first.from) && at < Date.parse(first.until)) {
+          purchase = first.cost;
+          filled = true;
+        }
+      }
       if (purchase == null || !Number.isFinite(purchase) || purchase <= 0) break;
       if (basis === "total" && !line.productId) break;
       const cost = basis === "purchase" ? purchase : totalUnitCost(purchase, line.productId, rules);
@@ -29,10 +54,11 @@ export function profitReport(
       lines.push(cost === line.cost ? line : { ...line, cost });
     }
     if (lines.length !== sale.lines.length) continue;
-    costed.set(sale, basis === "purchase" ? sale : { ...sale, lines });
+    if (filled) supplemented.add(sale.id);
+    costed.set(sale, basis === "purchase" && !filled ? sale : { ...sale, lines });
   }
   const eligible = [...costed.values()];
-  return { count, included: eligible.length, revenue: r2(revenue), costed, eligible,
+  return { count, included: eligible.length, revenue: r2(revenue), costed, eligible, supplemented,
     totals: profitOf(eligible) };
 }
 

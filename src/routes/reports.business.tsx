@@ -1,6 +1,6 @@
 import { useProfitBasis } from "@/lib/use-profit-basis";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
-import { profitReport } from "@/lib/profit-report";
+import { firstCosts, profitReport } from "@/lib/profit-report";
 import { reportBillCoverage } from "@/lib/report-bill-coverage";
 import { ReportItemNotice } from "@/platforms/web/components/pos/ReportItemNotice";
 import { useReportSheet } from "@/lib/use-report-sheet";
@@ -141,8 +141,9 @@ function BusinessReport() {
   );
 
   const pricing = useProfitBasis();
+  const evidence = useMemo(() => showCostMargin ? firstCosts(state.products) : undefined, [state.products, showCostMargin]);
   const rules = state.settings?.integrations?.totalUnitCost;
-  const report = useMemo(() => profitReport(sales, pricing.basis, rules), [sales, pricing.basis, rules]);
+  const report = useMemo(() => profitReport(sales, pricing.basis, rules, evidence), [sales, pricing.basis, rules, evidence]);
   const products = useMemo(() => {
     const map = new Map<string, ProductRow>();
     for (const s of sales) {

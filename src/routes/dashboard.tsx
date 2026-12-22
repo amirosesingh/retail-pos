@@ -1,4 +1,4 @@
-import { profitReport } from "@/lib/profit-report";
+import { firstCosts, profitReport } from "@/lib/profit-report";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
 import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
 import { useChartTransition } from "@/lib/use-chart-transition";
@@ -126,8 +126,9 @@ function Dashboard() {
 
   const revenue = useMemo(() => live.reduce((a, s) => a + s.total, 0), [live]);
   // One shared profit helper, so this never drifts from the business report.
+  const evidence = useMemo(() => showCostMargin ? firstCosts(state.products) : undefined, [state.products, showCostMargin]);
   const rules = state.settings.integrations.totalUnitCost;
-  const dayProfitReport = useMemo(() => profitReport(live, pricing.basis, rules), [live, pricing.basis, rules]);
+  const dayProfitReport = useMemo(() => profitReport(live, pricing.basis, rules, evidence), [live, pricing.basis, rules, evidence]);
   const profit = dayProfitReport.totals;
   const showDayProfit = showCostMargin && (profit.revenue > 0 || hasMoney(profit.profit) ||
     (pricing.basis === "total" && dayProfitReport.revenue > 0));
@@ -146,7 +147,7 @@ function Dashboard() {
     const day = posDayKey(sale.createdAt);
     return !sale.refunded && day >= revenueFrom && day <= revenueTo;
   }), [periodReport.sales, period, revenueFrom, revenueTo]);
-  const chartReport = useMemo(() => profitReport(chartSales, pricing.basis, rules), [chartSales, pricing.basis, rules]);
+  const chartReport = useMemo(() => profitReport(chartSales, pricing.basis, rules, evidence), [chartSales, pricing.basis, rules, evidence]);
   const chartProfit = chartReport.totals;
   const chartDays = useMemo(() => comparisonSalesDays(chartSales, [], chartReport.costed), [chartSales, chartReport]);
   const chartHours = useMemo(() => comparisonSalesHours(chartSales, [], chartReport.costed), [chartSales, chartReport]);

@@ -1,3 +1,7 @@
+## 22 December 2026 — First recorded cost (draft)
+
+Read immutable original cost evidence through an authorized product projection only. This cloud-only evidence is not part of the replicated business payload. Without it, leave unpriced bills out of profit. First costs never replace positive receipt costs or any receipt rows. Do not assume historical charges were saved.
+
 ## 22 December 2026 — Inventory and profit release checks
 
 Round cost and charges together at unit level and reverse signed credits
