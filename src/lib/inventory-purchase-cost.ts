@@ -3,12 +3,17 @@ import type { CommitTarget } from "@/core/api/pos-db";
 import type { SyncOp } from "./sync-outbox";
 import { needsCostReview } from "./inventory-metrics";
 
-export type CostMode = "below" | "of";
+export type CostMode = "below" | "of" | "amount";
 export type CostChange = Pick<Product, "id" | "cost" | "price"> & { next: number };
 export type CostProgress = Record<CommitTarget, number>;
 
 // Integer decimal arithmetic. Round just once, half up, at the final cent.
 export function percentageCost(price: number, percent: string, mode: CostMode): number | null {
+  if (mode === "amount") {
+    if (!/^\d{1,9}(?:[.,]\d{1,2})?$/.test(percent.trim())) return null;
+    const amount = Number(percent.trim().replace(",", "."));
+    return amount > 0 ? amount : null;
+  }
   const input = /^(\d{1,3})(?:[.,](\d{1,2}))?$/.exec(percent.trim());
   if (!input || !Number.isFinite(price) || price <= 0) return null;
   const points = Number(input[1]) * 100 + Number((input[2] ?? "").padEnd(2, "0"));
@@ -21,12 +26,12 @@ export function percentageCost(price: number, percent: string, mode: CostMode): 
   return Number.isSafeInteger(cents) && cents > 0 ? cents / 100 : null;
 }
 
-export function previewCost(product: Product, mode: CostMode, percent: string, replace: boolean) {
+export function previewCost(product: Product, mode: CostMode, percent: string, replace: boolean, historical = false) {
   if (!replace && !needsCostReview(product.cost)) return { status: "Protected" } as const;
   if (!Number.isFinite(product.cost)) return { status: "Check cost" } as const;
   const next = percentageCost(product.price, percent, mode);
-  if (next === null) return { status: product.price > 0 ? "Check %" : "Check price" } as const;
-  if (next === product.cost) return { status: "Unchanged" } as const;
+  if (next === null) return { status: mode === "amount" ? "Check amount" : product.price > 0 ? "Check %" : "Check price" } as const;
+  if (!historical && next === product.cost) return { status: "Unchanged" } as const;
   const { id, price, cost } = product;
   return { status: "Ready", change: { id, price, cost, next } } as const;
 }

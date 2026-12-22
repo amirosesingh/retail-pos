@@ -1,3 +1,7 @@
+## 22 December 2026 — Effective purchase costs
+
+An explicit administrator correction may change reported purchase cost for a selected historical period in one branch. Keep original sales and payments immutable. Use the first verified receipt or label the creation date fallback. Respect subsequent cost boundaries. Preserve automatic evidence for missing costs by default. Choosing now explicitly must leave earlier gaps alone. No changes to native queues or Membership.
+
 ## 22 December 2026 — Home revenue coverage
 
 Revenue-only comparisons include all valid receipts. Restrict both revenue and expenses to costed bills only when showing a profit comparison. Keep the authorized cost switch available on positive unpriced sales for either basis. No schema change from this correction. Revert only the Home coverage PR if needed.
