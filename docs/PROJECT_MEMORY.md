@@ -40,6 +40,10 @@ costs and show coverage. A zero cost is unresolved, even on a customer
 gift. A future administrator confirmation for genuinely free stock needs
 separate review. Later catalogue edits do not change saved receipts.
 
+## 22 December 2026 — Build dependency audit
+
+Keep Capacitor and Electron on the existing release line. Patch both build-time plist resolutions without weakening audit thresholds.
+
 ## 21 December 2026 — Recovery controls
 
 The owner wants automatic Windows recovery with live table and record
