@@ -1,3 +1,7 @@
+## 22 December 2026 — Catalogue timeout during sign-in
+
+Production 57014 at 13:22:21 Brunei traced to the full product list inside first-cost access. Prioritize a standalone Beta policy fix from 30e78ffd3. Require the same verified branch, staff, cost, product and purchase evidence. Check authorized and denied reads at catalogue scale before exact-target approval. Keep #648 separate.
+
 ## 22 December 2026 — Combined profit release review
 
 - [x] Verified the exact first-cost migration ledger, access controls, both percentage saves and one synthetic receipt in Beta Demo Shop. A later cost edit preserved the earlier profit after reload. Existing record checksums matched.

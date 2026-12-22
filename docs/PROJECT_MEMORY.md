@@ -1,3 +1,7 @@
+## 22 December 2026 — Catalogue timeout during sign-in
+
+Production 57014 at 13:22:21 Brunei traced to the full product list inside first-cost access. Prioritize a standalone Beta policy fix from 30e78ffd3. Require the same verified branch, staff, cost, product and purchase evidence. Check authorized and denied reads at catalogue scale before exact-target approval. Keep #648 separate.
+
 ## 22 December 2026 — Home revenue coverage
 
 Revenue-only comparisons include all valid receipts. Restrict both revenue and expenses to costed bills only when showing a profit comparison. Keep the authorized cost switch available on positive unpriced sales for either basis. No schema change from this correction. Revert only the Home coverage PR if needed.
