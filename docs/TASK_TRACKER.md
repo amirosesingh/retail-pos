@@ -1,3 +1,8 @@
+## 22 December 2026 — Build dependency audit
+
+- [x] Both vulnerable plist copies replaced. Confirmed XML round trips from all six consumers on Node 24 and 19 passing packaging, update and mobile checks.
+- [ ] Confirm CI on the final lockfile including Windows packaging before merge.
+
 ## 21 December 2026 — Windows recovery after v1.4.105
 
 - [x] #640 shipped at 45a038d77. Web, Windows and Android verified in
