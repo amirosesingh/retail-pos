@@ -2,6 +2,10 @@
 
 Production 57014 at 13:22:21 Brunei traced to the full product list inside first-cost access. Prioritize a standalone Beta policy fix from 30e78ffd3. Require the same verified branch, staff, cost, product and purchase evidence. Check authorized and denied reads at catalogue scale before exact-target approval. Keep #648 separate.
 
+- [x] Verified the first policy migration on Beta and Production. Catalogue eligibility matched on 480 and 4,604 product/branch pairs, respectively. Record checksums matched. The first 13 Production product reads after rollout finished in 2.52 s or less.
+- [x] The extra restrictive staff_feature_read policy exists on Beta only. Add a separate conditional migration and a denied direct projection test. 43 isolated tests passed. Keep the original migration immutable.
+- [ ] Verify the Beta permission gate and current CI before merge. Roll back by reinstating the prior read policy through separate review. No product changes for the timeout repair.
+
 ## 22 December 2026 — Combined profit release review
 
 - [x] Verified the exact first-cost migration ledger, access controls, both percentage saves and one synthetic receipt in Beta Demo Shop. A later cost edit preserved the earlier profit after reload. Existing record checksums matched.

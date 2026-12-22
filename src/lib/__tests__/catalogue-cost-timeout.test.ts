@@ -13,7 +13,8 @@ it("does not re-enumerate the product list to project first costs at sign-in", a
       CREATE TABLE stores(id text);
       INSERT INTO stores VALUES ('A'),('B');
       CREATE TABLE sale_items(product_id uuid,unit_cost numeric,variant_code text);
-      CREATE FUNCTION has_perm(text) RETURNS boolean LANGUAGE sql AS $$ SELECT $1='can_view_cost_margin' AND current_setting('test.cost')='yes' $$;
+      CREATE FUNCTION has_perm(text) RETURNS boolean LANGUAGE sql AS $$ SELECT CASE WHEN $1='can_view_cost_margin' THEN current_setting('test.cost')='yes'
+          ELSE $1=current_setting('test.feature') END $$;
       CREATE FUNCTION is_staff_now() RETURNS boolean LANGUAGE sql AS $$ SELECT current_setting('test.staff')='yes' $$;
       CREATE FUNCTION user_has_store_access(text) RETURNS boolean LANGUAGE sql AS $$ SELECT $1='A' $$;
       CREATE FUNCTION product_available_in_catalogue(uuid,text) RETURNS boolean LANGUAGE sql SECURITY DEFINER AS
@@ -26,7 +27,10 @@ it("does not re-enumerate the product list to project first costs at sign-in", a
           RETURN QUERY SELECT id FROM public.products WHERE owner_store_id='A' OR received; END $$;
       ALTER TABLE products ENABLE ROW LEVEL SECURITY;
       CREATE POLICY staff ON products FOR SELECT TO authenticated USING(id IN(SELECT readable_catalogue_product_ids()));
+      CREATE POLICY staff_feature_read ON products AS RESTRICTIVE FOR SELECT TO authenticated
+        USING (has_perm('can_view_inventory') OR has_perm('can_view_dashboard'));
       GRANT SELECT ON products TO authenticated;
+      SET test.feature='can_view_inventory';
       INSERT INTO products(id,owner_store_id,received,deleted_at) SELECT md5(n::text)::uuid,
         CASE WHEN n IN (1,2) THEN 'B' ELSE 'A' END,n=2,CASE WHEN n=3 THEN now() END FROM generate_series(1,2302) n;
       SET test.cost='yes'; SET test.staff='yes';
@@ -42,6 +46,7 @@ it("does not re-enumerate the product list to project first costs at sign-in", a
     await db.exec("RESET ROLE");
     const old = await counter();
     await db.exec(migration("20261222052609_scoped_cost_access"));
+    await db.exec(migration("20261222053534_cost_feature_read_gate"));
     await db.exec("SET ROLE authenticated");
     expect(await read()).toEqual(before);
     expect(before).toEqual([{n:2300,priced:348}]);
@@ -55,6 +60,11 @@ it("does not re-enumerate the product list to project first costs at sign-in", a
     expect(await probe(1)).toEqual([{cost:null}]);
     expect(await probe(2)).toEqual([{cost:"42"}]);
     expect(await probe(3)).toEqual([{cost:null}]);
+    await db.exec("SET test.feature='none'");
+    expect(await probe(2)).toEqual([{cost:null}]);
+    expect(await probe(4)).toEqual([{cost:null}]);
+    await db.exec("SET test.feature='can_view_dashboard'");
+    expect(await probe(4)).toEqual([{cost:"42"}]);
     await db.exec("SET test.staff='no'");
     expect(await probe(2)).toEqual([{cost:null}]);
     await db.exec("SET test.staff='yes';SET test.cost='no'");
