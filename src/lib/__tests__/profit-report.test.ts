@@ -143,3 +143,8 @@ describe("gross profit from costed receipts", () => {
     expect(profitReport([sale(50, 22)], "total", { defaultRule: { percent: -1, amount: 0 }, overrides: {} }).included).toBe(0);
   });
 });
+
+it("withholds historical supplements until the authorized catalogue is available", () => {
+  expect(firstCosts(undefined).size).toBe(0);
+  expect(firstCosts(null).size).toBe(0);
+});

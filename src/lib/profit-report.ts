@@ -7,8 +7,10 @@ export const DEFAULT_PROFIT_BASIS: ProfitBasis = "total";
 export type CostedBills = ReadonlyMap<Sale, Sale>;
 
 type InitialCost = NonNullable<Product["initialPurchaseCost"]>;
-export function firstCosts(products: readonly Product[]) {
+export function firstCosts(products: readonly Product[] | null | undefined) {
   const evidence = new Map<string, InitialCost>();
+  // A summary can load before its authorized catalogue. Withhold supplements until evidence arrives.
+  if (!products) return evidence;
   for (const product of products) {
     const first = product.initialPurchaseCost;
     if (first && first.cost > 0 && Number.isFinite(first.cost)) evidence.set(product.id, first);
