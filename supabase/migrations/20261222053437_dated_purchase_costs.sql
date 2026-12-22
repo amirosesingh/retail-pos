@@ -18,8 +18,7 @@ REVOKE ALL ON private.purchase_cost_decisions,private.purchase_cost_periods
  FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON private.purchase_cost_periods TO authenticated;
 CREATE POLICY read_visible_cost_periods ON private.purchase_cost_periods FOR SELECT TO authenticated USING (
- (SELECT public.has_perm('can_view_cost_margin')) AND public.user_has_store_access(branch)
- AND EXISTS(SELECT 1 FROM public.products p WHERE p.id=product_id AND p.deleted_at IS NULL)
+ private.cost_catalogue_access(product_id) AND public.user_has_store_access(branch)
 );
 
 -- Preserve the existing first-cost projection for older clients. Newer corrections

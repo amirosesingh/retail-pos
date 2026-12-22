@@ -31,6 +31,7 @@ it("reviews, commits and replays dated cost corrections in disposable PostgreSQL
       CREATE FUNCTION is_staff_now() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
       CREATE FUNCTION user_has_store_access(text) RETURNS boolean LANGUAGE sql AS $$ SELECT $1='A' $$;
       CREATE FUNCTION product_available_in_catalogue(uuid,text) RETURNS boolean LANGUAGE sql AS $$ SELECT $1<>md5('9')::uuid $$;
+      CREATE FUNCTION verified_receiving_catalogue_store_ids(products) RETURNS text[] LANGUAGE sql AS $$ SELECT ARRAY[]::text[] $$;
       CREATE FUNCTION private.clearance_received_product_ids(text[]) RETURNS SETOF uuid LANGUAGE sql AS $$ SELECT NULL::uuid WHERE false $$;
       CREATE FUNCTION has_perm(text) RETURNS boolean LANGUAGE sql AS $$ SELECT current_setting('fixture.allowed')='yes' $$;
       SET fixture.allowed='yes';
@@ -47,7 +48,7 @@ it("reviews, commits and replays dated cost corrections in disposable PostgreSQL
     `);
     const receipts = () => db.query("SELECT * FROM sales s JOIN sale_items i ON i.sale_id=s.id ORDER BY i.id");
     const original = (await receipts()).rows;
-    for (const file of ["20261222033131_first_purchase_cost_evidence","20261222050623_effective_purchase_costs"])
+    for (const file of ["20261222033131_first_purchase_cost_evidence","20261222052609_scoped_cost_access","20261222053437_dated_purchase_costs","20261222053534_cost_feature_read_gate"])
       await db.exec(readFileSync("supabase/migrations/" + file + ".sql","utf8"));
     const ids = (await db.query<{id:string}>("SELECT md5(i::text)::uuid id FROM generate_series(1,9) i")).rows;
     const change = (i:number, next=30, cost=60) => ({...ids[i-1], next, cost, price:100});
