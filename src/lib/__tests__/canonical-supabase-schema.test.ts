@@ -312,6 +312,7 @@ describe("canonical Supabase SQL", () => {
       "supabase/migrations/20261222052609_scoped_cost_access.sql",
       "supabase/migrations/20261222053437_dated_purchase_costs.sql",
       "supabase/migrations/20261222053534_cost_feature_read_gate.sql",
+      "supabase/migrations/20261222061000_catalogue_update_sheet.sql",
       "supabase/reset.sql",
       "supabase/schema.sql",
       "supabase/sql/payment_commit_upgrade.sql",

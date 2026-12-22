@@ -3,6 +3,7 @@ import { itemSaleOffers, itemSalePrice, upToOffer } from "@/lib/item-sales";
 import { formatDateTime as posCampaignDate, posDayKey as offerDayKey } from "@/lib/time-zone";
 import { canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import type { SheetAccess } from "@/lib/catalogue-update";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useDebounced } from "@/hooks/use-debounced";
 
@@ -252,6 +253,7 @@ function InventoryPage() {
     return selectedIds.filter(id => eligible.has(id));
   }, [selectedIds, catalogProducts]);
   useEffect(() => { setSelected([]); }, [state.currentStoreId]);
+  const [sheetEditor, setSheetEditor] = useState<typeof import("@/platforms/web/components/pos/CatalogueUpdateDialog")>();
   const [importOpen, setImportOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [savedMerge, setSavedMerge] = useState<{ actorId: string; request: StockHistoryProductMergeRequest } | null>(null);
@@ -287,6 +289,27 @@ function InventoryPage() {
     permittedColumns.includes("Purchase Cost") && permittedColumns.includes("Price") &&
     permittedColumns.includes("Margin") && permittedColumns.includes("Total Unit Cost");
   const costAdmin = canReviewAssignments && canSetCosts && can("can_view_sales_reports") ? user?.staffId : undefined;
+  const sheetAccess: SheetAccess = {
+    name:permittedColumns.includes("Product"), sku:permittedColumns.includes("SKU"),barcode:permittedColumns.includes("Barcode"),
+    allowed:[],
+  };
+  if (canEditDetails) {
+    if (sheetAccess.name) sheetAccess.allowed.push("new_name");
+    if (sheetAccess.barcode && canLinkBarcode) sheetAccess.allowed.push("new_barcode");
+    if (sheetAccess.sku) sheetAccess.allowed.push("new_sku");
+    if (permittedColumns.includes("Category")) sheetAccess.allowed.push("category","product_group");
+    if (permittedColumns.includes("Sub-category")) sheetAccess.allowed.push("sub_category");
+    sheetAccess.allowed.push("brand","unit","reorder_level");
+    if (canPrice) sheetAccess.allowed.push("tax_rate_percent");
+  }
+  if (canPrice && permittedColumns.includes("Price")) sheetAccess.allowed.push("price");
+  if (canEcom && permittedColumns.includes("On web")) {
+    if (canPrice && permittedColumns.includes("Price")) sheetAccess.allowed.push("ecom_price");
+    sheetAccess.allowed.push("ecom_visible");
+  }
+  if (costAdmin) sheetAccess.allowed.push("cost");
+  const sheetAdmin = canReviewAssignments && canBulk && can("can_view_inventory") && sheetAccess.name && sheetAccess.allowed.length
+    ? user?.staffId : undefined;
   const [unitCostEdit, setUnitCostEdit] = useState<{ ids: string[]; initialTarget: "default" | "selected"; productName?: string } | null>(null);
   const [blocked, setBlocked] = useState<BlockedDelete[]>([]);
   const [deleting, setDeleting] = useState<string[]>([]);
@@ -1313,6 +1336,10 @@ function InventoryPage() {
                 </>}
                 {(canBulk||canExport)&&<DropdownMenuLabel>Excel</DropdownMenuLabel>}
                 {canBulk&&<>
+                  {sheetAdmin && <DropdownMenuItem disabled={!inventoryReady || loadPhase!=="ready"} onSelect={async()=>{
+                    try { setSheetEditor(await import("@/platforms/web/components/pos/CatalogueUpdateDialog")); }
+                    catch(error){notifyError(error,"Opening catalogue updates");}
+                  }}><FileSpreadsheet/>Bulk update from Excel</DropdownMenuItem>}
                   <DropdownMenuItem onSelect={()=>setImportOpen(true)}><FileUp/>Import from Excel</DropdownMenuItem>
                   <DropdownMenuItem disabled={templateBusy} onSelect={async()=>{
                     setTemplateBusy(true);
@@ -1595,6 +1622,9 @@ function InventoryPage() {
         products={selectedProducts} offers={saleOffers} rules={costRules} showSku={permittedColumns.includes("SKU")}
         onClose={submitted => { setPurchaseCostOpen(false); if (submitted) { setSelected([]); if (costAdmin) toast.success("Cost review saved"); } }}
       />}
+      {sheetEditor && sheetAdmin && <sheetEditor.CatalogueUpdateDialog products={catalogProducts}
+        selection={selectedProducts} branch={currentStore.id} shop={currentStore.name} staff={sheetAdmin}
+        access={sheetAccess} canExport={canExport} close={()=>setSheetEditor(undefined)} />}
       {canBulk && importOpen && <InventoryImportDialog onOpenChange={setImportOpen} />}
       {canMerge && (
         <MergeProductsDialog

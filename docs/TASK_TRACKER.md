@@ -1,3 +1,11 @@
+## 22 December 2026 — Catalogue updates from Excel
+
+- [x] Beta from 68f3874ff. Add a downloadable update workbook for existing catalogue items, matching by barcode or unique current name. Support rename, prices and editable details with row-level change review. Skip blanks, never create or adjust stock. Verify ambiguous, duplicate, stale, denied and out-of-scope rows in isolation. Preserve normal import.
+- [x] Offer shared or current-branch selling prices on each upload. Send purchase costs through the independent dated review. Show shared edits explicitly and test protected overrides, preview, replay and partial save.
+- [x] Local verification passed 424 tests in 53 files, scoped ESLint, TypeScript and a Chrome workbook round trip at 320, 768 and 1280 px with a disposable database, both price scopes, a lost response and separate cost confirmations.
+- [ ] Check CI, Beta migration ledger and deployment. Hosted update saves remain separate. Roll back by reverting the feature and retaining audit records.
+- [ ] Keep #648 hosted QA645 cost verification pending by owner request. #648 and #649 merged with successful Beta checks and approved Beta migrations. No live catalogue edits or Production promotion for this work.
+
 ## 22 December 2026 — Effective purchase costs
 
 - [x] Add individual and bulk purchase cost periods on Beta from 30e78ffd3. Existing prices default to now. Missing prices should fill earlier gaps unless the administrator chooses now. Support first verified stock received with labelled creation fallback and custom branch date/time. Protect later changes, shared catalogue scope and original records.
