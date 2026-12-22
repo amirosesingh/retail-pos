@@ -97,13 +97,19 @@ it("verifies the conditional purchase cost PATCH and rejects missing access or a
   const staff: RelayScope = { kind: "staff", label: "fixture", storeId: "A", staffUserId: "staff",
     actorName: "Tester", isSupervisor: false, role: "staff", roleSlug: "cashier", permissions };
   const edit = { table: "products", kind: "update" as const, match: { id: row.id, cost_price: 0 }, values: { cost_price: 70 } };
-  let cost = 0;
+  let cost = 0, mutations = 0;
+  let probe: Response | undefined;
   const writes = vi.fn(async (url: string, init: RequestInit) => {
+    if (init.method !== "PATCH" && url.includes("cost_price=eq.")) {
+      expect(url).toContain(`products?id=eq.${row.id}&cost_price=eq.70&select=id,cost_price&limit=1`);
+      return probe ?? Response.json(cost === 70 ? [{ id: row.id, cost_price: cost }] : []);
+    }
     if (init.method !== "PATCH") return Response.json([{ ...row, cost_price: cost }]);
     expect(url).toContain(`products?id=eq.${row.id}&cost_price=eq.0&select=id,cost_price`);
     expect(new Headers(init.headers).get("Prefer")).toBe("return=representation");
     expect(JSON.parse(String(init.body))).toEqual({ cost_price: 70 });
     if (cost) return Response.json([]);
+    mutations++;
     cost = 70;
     return Response.json([{ id: row.id, cost_price: cost }]);
   });
@@ -114,8 +120,16 @@ it("verifies the conditional purchase cost PATCH and rejects missing access or a
   expect(await runRelayOp({ ...edit, values: { ...edit.values, selling_price: 10 } }, staff)).toMatchObject({ ok: false });
   expect(writes).not.toHaveBeenCalled();
   expect(await runRelayOp(edit, staff)).toEqual({ ok: true, code: "PRODUCT_COST_SAVED" });
+  // Retry after the first reply was lost. A concurrent different edit wins.
+  expect(await runRelayOp(edit, staff)).toEqual({ ok: true, code: "PRODUCT_COST_CURRENT" });
+  cost = 71;
   expect(await runRelayOp(edit, staff)).toMatchObject({ ok: false, code: "COST_CHANGED" });
-  expect(cost).toBe(70);
+  for (probe of [new Response(null, { status: 503 }), Response.json([{ id: "other", cost_price: 70 }]),
+    Response.json([{ id: row.id, cost_price: 71 }]), Response.json(null)]) {
+    expect(await runRelayOp(edit, staff)).toMatchObject({ ok: false, code: "SAVE_UNCONFIRMED" });
+  }
+  expect(cost).toBe(71);
+  expect(mutations).toBe(1);
 });
 
 it("requires a matching purchase cost receipt even on HTTP success", async () => {
@@ -127,4 +141,7 @@ it("requires a matching purchase cost receipt even on HTTP success", async () =>
   }
   wire.mockResolvedValueOnce(Response.json({ ok: true, results: [saved] }));
   expect(await relayOp(cost)).toEqual(saved);
+  const current = { ...saved, code: "PRODUCT_COST_CURRENT" };
+  wire.mockResolvedValueOnce(Response.json({ ok: true, results: [current] }));
+  expect(await relayOp(cost)).toEqual(current);
 });

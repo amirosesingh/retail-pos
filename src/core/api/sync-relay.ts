@@ -202,7 +202,7 @@ export async function relayOp(op: SyncOp): Promise<RelayOpResult> {
       if (body?.ok === false) return { ok: false, code: body.code, error: body.error };
       if (body?.ok !== true || !Array.isArray(body.results) || body.results.length !== 1 ||
           first?.ok !== true || first.table !== op.table || first.kind !== op.kind ||
-          (costUpdate && first.code !== "PRODUCT_COST_SAVED")) {
+          (costUpdate && first.code !== "PRODUCT_COST_SAVED" && first.code !== "PRODUCT_COST_CURRENT")) {
         return { ok: false, code: "SAVE_UNCONFIRMED", error: "The server did not confirm the product save. Check Inventory before trying again." };
       }
     }
