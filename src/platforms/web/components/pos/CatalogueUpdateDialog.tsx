@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileSpreadsheet } from "lucide-react";
 import * as XLSX from "xlsx";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -118,8 +119,8 @@ export function CatalogueUpdateDialog({ products, selection, branch, shop, staff
         <fieldset className="min-w-0 space-y-2">
           <legend className="text-sm font-semibold">1 · Choose template columns</legend>
           <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">{access.allowed.map(f=>
-            <label key={f} className="flex items-center gap-2"><input type="checkbox" checked={chosen.includes(f)}
-              onChange={()=>setChosen(chosen.includes(f)?chosen.filter(c=>c!==f):[...chosen,f])}/>{labels[f]}</label>)}</div>
+            <label key={f} className="flex items-center gap-2"><Checkbox aria-label={labels[f]} checked={chosen.includes(f)} disabled={busy}
+              onCheckedChange={()=>setChosen(chosen.includes(f)?chosen.filter(c=>c!==f):[...chosen,f])}/>{labels[f]}</label>)}</div>
         </fieldset>
         <p className="text-xs text-muted-foreground">Match using the current barcode, SKU or unique name. Enter changes in the update columns. Blank cells keep their values. Downloaded lists include archived products.</p>
         <div className="flex flex-wrap gap-2">
