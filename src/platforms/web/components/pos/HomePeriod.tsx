@@ -15,6 +15,7 @@ import {
   fullDays,
   periodLabel,
   monthStart,
+  monthToDate,
   periodOptions,
   windowBounds,
   wholeDays,
@@ -23,38 +24,41 @@ import {
 
 export function HomePeriod({
   today,
-  value,
+  value: selection,
   onChange,
 }: {
   today: string;
-  value: TradingWindow;
-  onChange: (p: TradingWindow) => void;
+  value: TradingWindow | null;
+  onChange: (p: TradingWindow | null) => void;
 }) {
+  // Keep the default dynamic and distinct from an explicit Today or 30 days
+  // selection when both happen to span the same dates.
+  const value = selection ?? monthToDate(today);
   const [open, setOpen] = useState(false);
   const [draft, edit] = useState(value);
   const [error, setError] = useState("");
   const options = periodOptions(today);
-  const preset = options.find(
+  const preset = !selection ? "This month" : options.find(
     ({ value: p }) =>
       p.from === value.from && p.to === value.to && p.start === value.start && p.end === value.end,
   )?.label;
   const caption = !preset ? "Custom period" : /^\d/.test(preset) ? "Last " + preset : preset;
-  function apply(p: TradingWindow) {
+  function apply(p: TradingWindow, currentMonth = false) {
     try {
       windowBounds(p);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Check your dates.");
       return;
     }
-    onChange(p);
+    onChange(currentMonth ? null : p);
     setOpen(false);
   }
   function shift(direction: number) {
     const days = 1 + (Date.parse(value.to) - Date.parse(value.from)) / 86400000;
-    const month =
+    const month = !selection || (
       wholeDays(value) &&
       value.from.endsWith("-01") &&
-      shiftCalendarDay(value.to, 1) === monthStart(value.from, 1);
+      shiftCalendarDay(value.to, 1) === monthStart(value.from, 1));
     const from = month
       ? monthStart(value.from, direction)
       : shiftCalendarDay(value.from, days * direction);
@@ -64,7 +68,7 @@ export function HomePeriod({
     const next = { ...value, from, to: to > today ? today : to };
     edit(next);
     setOpen(true);
-    apply(next);
+    apply(next, month && from === monthStart(today));
   }
   return (
     <div className="home-period flex min-w-0 max-w-full flex-wrap items-center gap-1">
@@ -126,11 +130,10 @@ export function HomePeriod({
                   key={p.label}
                   type="button"
                   size="sm"
-                  variant={
-                    JSON.stringify(p.value) === JSON.stringify(value) ? "default" : "outline"
-                  }
+                  variant={p.label === preset ? "default" : "outline"}
+                  aria-pressed={p.label === preset}
                   className="h-auto min-h-9 whitespace-normal rounded-xl px-1 text-xs"
-                  onClick={() => apply(p.value)}
+                  onClick={() => apply(p.value, p.label === "This month")}
                 >
                   {p.label}
                 </Button>

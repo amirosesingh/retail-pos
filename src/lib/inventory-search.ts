@@ -3,7 +3,7 @@ import type { Product } from "@/core/types/pos-types";
 import { normaliseProductSearchText as normalize } from "./product-lookup";
 import { currentBranchStockColumnQuantity } from "./inventory-column-filter";
 import { displayedStockQuantity } from "./stock-quantity-display";
-import { inventoryUnitMargin, needsCostReview } from "./inventory-metrics";
+import { displayedInventoryMargin, inventoryUnitMargin, needsCostReview } from "./inventory-metrics";
 import { unitProfit } from "./inventory-excel";
 import { totalUnitCost, type TotalUnitCostSettings } from "./total-unit-cost";
 
@@ -109,9 +109,9 @@ export function compileInventorySearch(
             : money(totalUnitCost(p.cost, p.id, ctx.settings));
         case "Margin": {
           const margin = inventoryUnitMargin(p, ctx.settings, price);
-          return formatted && margin !== null
-            ? text(Math.round(margin) + "%")
-            : number(margin === null ? null : Math.round(margin));
+          if (margin === null) return number(null);
+          if (formatted) return text(displayedInventoryMargin(margin) + "%");
+          return number(q.op === "eq" || q.op === "auto" ? displayedInventoryMargin(margin) : margin);
         }
         case "Profit / unit":
           return money(unitProfit(p, price, ctx.settings));

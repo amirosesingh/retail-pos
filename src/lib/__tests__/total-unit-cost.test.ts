@@ -2,6 +2,25 @@ import { describe, expect, it } from "vitest";
 import { emptyUnitCostSettings, totalUnitCost, updateUnitCostRules } from "@/lib/total-unit-cost";
 
 describe("Total Unit Cost planning estimate", () => {
+  it("rounds once at the final cent, including decimal charges and imported prices", () => {
+    const estimate = (cost: number, percent: number, amount = 0) =>
+      totalUnitCost(cost, "a", { defaultRule: { percent, amount }, overrides: {} });
+    expect(estimate(1.9, 15)).toBe(2.19);
+    expect(estimate(1.74, 25)).toBe(2.18);
+    expect(estimate(17.15, 10)).toBe(18.87);
+    expect(estimate(1.005, 0)).toBe(1.01);
+    expect(estimate(1.004, 0, 0.001)).toBe(1.01);
+    expect(estimate(1.004, 0, 0.000999)).toBe(1);
+    expect(estimate(0.29, 50)).toBe(0.44);
+    expect(estimate(1, 0, 1e-7)).toBe(1);
+    for (const rate of [0, 10, 15, 25, 35, 99]) {
+      for (let cents = 1; cents <= 5000; cents++) {
+        const expected = Math.floor((cents * (100 + rate) + 50) / 100) / 100;
+        if (estimate(cents / 100, rate) !== expected) throw new Error(`Rounding mismatch at ${cents} cents + ${rate}%`);
+      }
+    }
+  });
+
   it("uses the bulk default without changing the purchase cost", () => {
     const settings = updateUnitCostRules(emptyUnitCostSettings, "default", [], { percent: 20, amount: 3 });
     const purchaseCost = 10;

@@ -49,11 +49,11 @@ const labels = {
   bills: "Completed bills",
 };
 const describe = {
-  net: "Net sales exclude tax and receipt rounding. Gross profit deducts the cost of goods sold from net sales, before other operating expenses.",
+  net: "Net sales include receipt rounding and exclude tax. Profit uses only bills with confirmed costs.",
   collected:
     "Collected includes tax and receipt rounding. Refunded bills are excluded. Move over a date to see its figures or tap to keep it selected.",
   bills: "Completed bills by hour across the selected dates. Refunded bills are excluded.",
-  profit: "Net sales less cost of goods sold, grouped by trading hour across the selected dates.",
+  profit: "Profit on fully costed bills after rounding and tax removal, grouped by trading hour.",
 };
 const amount = (key: Metric, value: number) =>
   key === "bills" ? value.toLocaleString() : money(value);

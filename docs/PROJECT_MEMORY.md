@@ -1,3 +1,41 @@
+## 22 December 2026 — Inventory and profit release checks
+
+Round cost and charges together at unit level and reverse signed credits
+symmetrically. Use the first Beta PR for independent changes only. Keep
+historical first costs in a separate draft. Baseline ab3198efb. Roll back
+the independent feature by reverting its PR, never by restoring product data.
+
+## 22 December 2026 — Bulk purchase costs
+
+Use the regular selling price for both percentage modes. Preview purchase cost and margin before confirming selected products. Keep existing costs protected by default and leave historical bills untouched.
+Select matching products from the cost review or use the selection toolbar.
+Each update matches product ID and the previous cost. Stop on refusal or a
+queued update and distinguish previously saved products from remaining ones.
+The isolated preview resets on reload. No hosted data or schema was changed.
+
+## 22 December 2026 — Inventory margin review
+
+Inventory margin review uses the current branch catalogue, including
+archived items. Compare the actual displayed selling price with configured
+Total Unit Cost. Keep missing costs and negative stock separate.
+
+## 22 December 2026 — Gross profit comparison
+
+The default Home period runs from the first of the shop’s current month through today. Keep report defaults and the separate daily cards unchanged.
+
+Start on estimated Total unit cost. Tapping Gross profit switches the period
+figures to Purchase cost and tapping again restores Total unit cost. The
+information icon opens calculation details independently.
+
+Use the final collected amount after rounding, excluding tax, for gross
+profit. The owner wants to compare purchase costs with Inventory's Total
+Unit Cost. Preserve saved financial facts. Label any use of current charges
+on historical sales as an estimate. Margin uses the ratio of totals.
+Keep all bills in sales. Base profit on entire bills with complete recorded
+costs and show coverage. A zero cost is unresolved, even on a customer
+gift. A future administrator confirmation for genuinely free stock needs
+separate review. Later catalogue edits do not change saved receipts.
+
 ## 22 December 2026 — Build dependency audit
 
 Keep Capacitor and Electron on the existing release line. Patch both build-time plist resolutions without weakening audit thresholds.

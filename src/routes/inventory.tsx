@@ -11,6 +11,7 @@ import {
   Barcode,
   MoreHorizontal, Download, FileDown, PanelTopClose, PanelTopOpen, X, CheckCheck, Boxes, ListChecks, Calculator, Copy, FileUp,
   ArrowLeftRight,
+  TrendingDown,
   Combine,
   FileSpreadsheet,
   Inbox,
@@ -59,6 +60,7 @@ import { sameBranchId } from "@/lib/branch-id";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { Switch } from "@/components/ui/switch";
 import { downloadInventoryTemplate } from "@/lib/inventory-import-template";
+import { PurchaseCostDialog } from "@/platforms/web/components/pos/PurchaseCostDialog";
 import { MergeProductsDialog } from "@/platforms/web/components/pos/MergeProductsDialog";
 import { loadProductMergeClient } from "@/lib/stock-history-product-merge-browser";
 import type { StockHistoryProductMergeRequest } from "@/lib/stock-history-product-merge";
@@ -92,11 +94,11 @@ import type { Product } from "@/core/types/pos-types";
 import { nextSku, peekSku, readSkuSettings } from "@/lib/sku";
 import { localTerminalId } from "@/lib/shift-hours";
 import { cn } from "@/lib/utils";
-import { inventoryMetrics, inventoryUnitMargin, isLowStock, needsCostReview } from "@/lib/inventory-metrics";
+import { displayedInventoryMargin, inventoryMetrics, inventoryUnitMargin, isLowStock, needsCostReview } from "@/lib/inventory-metrics";
 import { InventoryOverview } from "@/platforms/web/components/pos/InventoryOverview";
 import { InventorySearchBar, InventorySearchChips, InventoryHeaderSearch } from "@/platforms/web/components/pos/InventorySearch";
 import { InventoryFilterPanel } from "@/platforms/web/components/pos/InventoryFilterPanel";
-import { defaultFilters, filterChips, inRange, matchesOffer, sortInventory, type InventoryFilters, type InventorySort } from "@/lib/inventory-filters";
+import { defaultFilters, filterChips, inRange, inventoryReviewCounts, inventorySellingPrice, matchesOffer, sortInventory, type InventoryFilters, type InventorySort } from "@/lib/inventory-filters";
 import "@/platforms/web/components/pos/inventory-workspace.css";
 import { InventoryCatalogueStatus } from "@/platforms/web/components/pos/InventoryCatalogueStatus";
 import { CatalogueAssignmentDialog } from "@/platforms/web/components/pos/CatalogueAssignmentDialog";
@@ -279,6 +281,10 @@ function InventoryPage() {
   };
   const exportColumns = visibleInventoryColumns(exportView);
   const permittedColumns = visibleInventoryColumns({ ...exportView, personalHidden: [] });
+  const [purchaseCostOpen, setPurchaseCostOpen] = useState(false);
+  const canSetCosts = canBulk && canPrice && can("can_view_inventory") && showMoney &&
+    permittedColumns.includes("Purchase Cost") && permittedColumns.includes("Price") &&
+    permittedColumns.includes("Margin") && permittedColumns.includes("Total Unit Cost");
   const [unitCostEdit, setUnitCostEdit] = useState<{ ids: string[]; initialTarget: "default" | "selected"; productName?: string } | null>(null);
   const [blocked, setBlocked] = useState<BlockedDelete[]>([]);
   const [deleting, setDeleting] = useState<string[]>([]);
@@ -301,11 +307,15 @@ function InventoryPage() {
   const sort = order && labels.includes(order.label) ? order : null;
   const tableFilterVersion = currentStore.id;
   const stockFilter = filters.stock;
-  const costReviewOnly = showMoney && filters.review;
+  const costReviewOnly = showMoney && filters.review === "cost";
+  const canReviewMargins = showMoney && permittedColumns.includes("Margin");
+  const negativeMarginOnly = canReviewMargins && filters.review === "negativeMargin";
   const skuFilter = filters.sku;
   const otherLocations = useMemo(() => companyStoreScope(stockStores, currentStore.id).filter(store =>
     !sameBranchId(store.id, currentStore.id) && store.active !== false), [stockStores, currentStore.id]);
-  const chips = filterChips(filters, otherLocations);
+  const visibleFilters = filters.review && !costReviewOnly && !negativeMarginOnly
+    ? { ...filters, review: false as const } : filters;
+  const chips = filterChips(visibleFilters, otherLocations);
   const [bulkCategory, setBulkCategory] = useState("");
   const [advanced, setAdvanced] = useState(false);
   const [columnControlsTarget, setColumnControlsTarget] = useState<HTMLDivElement | null>(null);
@@ -401,7 +411,7 @@ function InventoryPage() {
       if (subs.length && !subs.includes(p.subCategory ?? "")) return false;
       const offer = saleOffers.get(p.id);
       if (!matchesOffer(promotion,offer)) return false;
-      const sellingPrice = offer && !upToOffer(offer) ? itemSalePrice(p.price, offer.value!) : p.price;
+      const sellingPrice = inventorySellingPrice(p, offer);
       if (!inRange(bounds.price,sellingPrice)) return false;
       if (skuNeedle && !(canSearchSku && p.sku?.toLowerCase().includes(skuNeedle))
         && !(canSearchBarcode && barcodeValues(p).some(code => code.toLowerCase().includes(skuNeedle)))) return false;
@@ -414,8 +424,9 @@ function InventoryPage() {
       if (costReviewOnly && !needsCostReview(p.cost)) return false;
       if (!search.matches(p, sellingPrice)) return false;
       if (location && !matchLocations.some(s=>catalogueVisible(p,s.id) && stockAt(p,s.id)>0)) return false;
-      const margin = showMoney && bounds.margin.some(Boolean)
+      const margin = showMoney && (negativeMarginOnly || bounds.margin.some(Boolean))
         ? inventoryUnitMargin(p,settings,sellingPrice) : null;
+      if (negativeMarginOnly && (margin === null || margin >= 0)) return false;
       const profit = showMoney && bounds.profit.some(Boolean)
         ? unitProfit(p,sellingPrice,settings) : null;
       if (showMoney && (!inRange(bounds.cost,p.cost) || !inRange(bounds.margin,margin) || !inRange(bounds.profit,profit))) return false;
@@ -427,7 +438,7 @@ function InventoryPage() {
     });
   }, [catalogProducts, state.settings.integrations.totalUnitCost, catalogueVisible, state.currentStoreId,
     showArchived, allProducts, searchingBothViews, saleOffers, search, canSearchSku, canSearchBarcode, currentStore.id,
-    filters, otherLocations, skuNeedle, stockFilter, costReviewOnly, showMoney, sort]);
+    filters, otherLocations, skuNeedle, stockFilter, costReviewOnly, negativeMarginOnly, showMoney, sort]);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
   const selectedProducts = useMemo(
     () => selectedSet.size ? catalogProducts.filter((p) => selectedSet.has(p.id)) : [],
@@ -463,8 +474,10 @@ function InventoryPage() {
     navigate({ to: "/transfers", search: { items: selected.join(","), kind } });
   }
 
-  const costReviewCount = useMemo(() => showMoney ? catalogProducts.filter(product =>
-    needsCostReview(product.cost)).length : 0, [showMoney, catalogProducts]);
+  const { costReviewCount, negativeMarginCount } = useMemo(() => showMoney && inventoryReady
+    ? inventoryReviewCounts(catalogProducts, saleOffers, costRules, canReviewMargins)
+    : { costReviewCount: 0, negativeMarginCount: 0 },
+  [showMoney, inventoryReady, catalogProducts, saleOffers, costRules, canReviewMargins]);
   const branchCounts = useMemo(() => branchInventoryCounts(catalogProducts, currentStore.id), [catalogProducts, currentStore.id]);
   const lowStockCount = useMemo(() => catalogProducts.filter(product => isLowStock(stockAt(product, currentStore.id), product.reorderLevel)).length, [catalogProducts, currentStore.id]);
   const negativeProducts = useMemo(() => negativeStockProducts(catalogProducts, currentStore.id, catalogueVisible), [catalogProducts, currentStore.id, catalogueVisible]);
@@ -540,9 +553,15 @@ function InventoryPage() {
     pager.setPage(1);
     setFilters(next);
   }
-  function review(action:"low"|"negative"|"out"|"review"){
-    changeView(action==="review"?2:action==="low"?0:1,true);
-    setFilters(action==="review"?{...defaultFilters(),review:true}:{...defaultFilters(),stock:action});
+  function review(action: "low" | "negative" | "out" | "review" | "negativeMargin") {
+    if (action === "review" || action === "negativeMargin") {
+      if (!showMoney || (action === "negativeMargin" && !canReviewMargins)) return;
+      changeView(2, true);
+      setFilters({ ...defaultFilters(), review: action === "review" ? "cost" : "negativeMargin" });
+    } else {
+      changeView(action === "low" ? 0 : 1, true);
+      setFilters({ ...defaultFilters(), stock: action });
+    }
   }
   function applySearch(next:SearchState) {
     setSearchState(next);
@@ -575,6 +594,11 @@ function InventoryPage() {
   const invalidSearch = conditions.find(([, condition]) => searchError(condition));
   const pendingSearch = draftSearch !== settledSearch || !!invalidSearch;
   const activeCount = chips.length + conditions.length;
+  const selectMatches = canSetCosts && inventoryReady && !pendingSearch && rows.length > selected.length
+    ? <Button variant="outline" size="sm" onClick={() => setSelected(rows.map(p => p.id))}>
+        Select all {rows.length.toLocaleString()} matching
+      </Button>
+    : null;
   return (
     <AppShell>
       <div className="pos-page-container inventory-workspace">
@@ -1128,7 +1152,7 @@ function InventoryPage() {
         </header>
         {inventoryReady && summaryOpen && <InventoryOverview metrics={metrics} activeCount={branchCounts.active} archivedCount={archivedCount}
           negative={branchCounts.negative} low={lowStockCount} showValue={showStockValue}
-          unitValue={totalUnitCostValue} review={costReviewCount}
+          unitValue={totalUnitCostValue} review={costReviewCount} negativeMargins={negativeMarginCount}
           select={action=>{
             if(action==="categories")return setAdvanced(true);
             if(action==="active"||action==="archived"||action==="all")return changeView(action==="active"?0:action==="archived"?1:2,true);
@@ -1148,7 +1172,7 @@ function InventoryPage() {
           </DialogContent>
         </Dialog>
 
-        <InventoryFilterPanel value={filters} open={advanced} changeOpen={setAdvanced} apply={applyFilters}
+        <InventoryFilterPanel value={visibleFilters} open={advanced} changeOpen={setAdvanced} apply={applyFilters}
           search={draftSearch} products={catalogProducts}
           locations={otherLocations} permitted={permittedColumns} choices={{categories:categoryNames,groups:groupNames,subs:subNames}}/>
 
@@ -1162,6 +1186,9 @@ function InventoryPage() {
               <Button variant="outline" size="sm" onClick={() => setSelected([])}>
                 Clear
               </Button>
+              {selectMatches}
+              {canSetCosts && <Button size="sm" disabled={!inventoryReady || pendingSearch}
+                onClick={() => setPurchaseCostOpen(true)}><Calculator />Set purchase costs</Button>}
               {allowCostRules&&<Button variant="outline" size="sm" onClick={()=>setUnitCostEdit({ids:selected,initialTarget:"selected"})}><Calculator/>Unit cost</Button>}
               {canTransfer&&<><Button variant="outline" size="sm" onClick={() => goToTransfers("request")}>
                 <Inbox className="size-4" /> Request selected
@@ -1263,6 +1290,20 @@ function InventoryPage() {
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild><Button variant="outline" aria-label="Inventory actions"><MoreHorizontal/>Actions</Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="inventory-actions-menu max-h-[min(80dvh,var(--radix-dropdown-menu-content-available-height))] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl p-2">
+                {showMoney && (costReviewCount > 0 || costReviewOnly || negativeMarginCount > 0 || negativeMarginOnly || allowCostRules) && <>
+                  <DropdownMenuLabel>Cost management</DropdownMenuLabel>
+                  {showMoney && (costReviewCount > 0 || costReviewOnly) && <DropdownMenuItem onSelect={()=>costReviewOnly?applyFilters({...filters,review:false}):review("review")}>
+                    <Calculator/>{costReviewOnly?"Clear cost review":`Review costs · ${costReviewCount}`}
+                  </DropdownMenuItem>}
+                  {canReviewMargins && (negativeMarginCount > 0 || negativeMarginOnly) && (
+                    <DropdownMenuItem onSelect={() => negativeMarginOnly
+                      ? applyFilters({ ...filters, review: false }) : review("negativeMargin")}>
+                      <TrendingDown />{negativeMarginOnly ? "Clear negative margin review" : `Review negative margins · ${negativeMarginCount.toLocaleString()}`}
+                    </DropdownMenuItem>
+                  )}
+                  {allowCostRules&&<DropdownMenuItem onSelect={()=>setUnitCostEdit({ids:selected,initialTarget:selected.length?"selected":"default"})}><SlidersHorizontal/>Total Unit Cost rules</DropdownMenuItem>}
+                  <DropdownMenuSeparator />
+                </>}
                 {(canBulk||canExport)&&<DropdownMenuLabel>Excel</DropdownMenuLabel>}
                 {canBulk&&<>
                   <DropdownMenuItem onSelect={()=>setImportOpen(true)}><FileUp/>Import from Excel</DropdownMenuItem>
@@ -1284,11 +1325,6 @@ function InventoryPage() {
                 }}><Copy/>Check duplicate codes</DropdownMenuItem>
                 {(isWebShell()||hasFeature("localDb"))&&currentStore.id&&<DropdownMenuItem onSelect={()=>setCatalogueCountOpen(true)}><CheckCheck/>Verify catalogue totals</DropdownMenuItem>}
                 {canReviewAssignments&&<DropdownMenuItem onSelect={()=>setAssignmentOpen(true)}><ListChecks/>Review catalogue assignments</DropdownMenuItem>}
-                {showMoney && (costReviewCount > 0 || costReviewOnly || allowCostRules) && <><DropdownMenuSeparator/><DropdownMenuLabel>Cost management</DropdownMenuLabel></>}
-                {showMoney && (costReviewCount > 0 || costReviewOnly) && <DropdownMenuItem onSelect={()=>costReviewOnly?applyFilters({...filters,review:false}):review("review")}>
-                  <Calculator/>{costReviewOnly?"Clear cost review":`Review costs · ${costReviewCount}`}
-                </DropdownMenuItem>}
-                {allowCostRules&&<DropdownMenuItem onSelect={()=>setUnitCostEdit({ids:selected,initialTarget:selected.length?"selected":"default"})}><SlidersHorizontal/>Total Unit Cost rules</DropdownMenuItem>}
                 {(canReport||canTransfer||negativeProducts.length>0)&&<><DropdownMenuSeparator/><DropdownMenuLabel>Inventory tools</DropdownMenuLabel></>}
                 {canReport&&<DropdownMenuItem asChild><Link to="/reports/inventory"><History/>Stock report</Link></DropdownMenuItem>}
                 {negativeProducts.length>0&&<DropdownMenuItem onSelect={()=>setNegativeReviewOpen(true)}><Boxes/>Review negative stock</DropdownMenuItem>}
@@ -1304,7 +1340,13 @@ function InventoryPage() {
           </div>}
           {invalidSearch && <p className="px-4 pb-2 text-sm text-destructive" role="alert">{invalidSearch[0]} · {searchError(invalidSearch[1])}</p>}
           {searchingBothViews&&<p role="status" className="px-4 pb-2 text-xs text-muted-foreground">Searching Active and Archive at {currentStore.name}. Other filters still apply.</p>}
+          {!selected.length && (costReviewOnly || negativeMarginOnly) && selectMatches &&
+            <div className="px-4 pb-2">{selectMatches}</div>}
           {costReviewOnly&&<p role="status" className="px-4 pb-2 text-xs text-muted-foreground">Review missing, zero or invalid costs. A free item may have zero cost.</p>}
+          {negativeMarginOnly && <p role="status" className="px-4 pb-2 text-xs text-muted-foreground">
+            <span className="sm:hidden">{rows.length.toLocaleString()} matching {rows.length === 1 ? "product" : "products"} · </span>
+            Selling price after fixed discounts is below Total Unit Cost.
+          </p>}
           {negativeWarningCount>0&&<div role="status" className="flex flex-wrap items-center gap-2 px-4 pb-2 text-xs text-destructive">
             Warning: {negativeWarningCount} {negativeWarningCount===1?"product has":"products have"} negative stock. <Button variant="outline" size="sm" onClick={()=>setNegativeReviewOpen(true)}>Review negative stock</Button>
           </div>}
@@ -1322,7 +1364,7 @@ function InventoryPage() {
                   {canSelect && <Checkbox
                     checked={allShownSelected}
                     onCheckedChange={selectPage}
-                    aria-label="Select all products"
+                    aria-label="Select this page"
                   />}
                 </TableHead>
                 <TableHead className="min-w-24">Product</TableHead>
@@ -1344,8 +1386,8 @@ function InventoryPage() {
             <TableBody>
               {pageRows.map((p) => {
                 const offer = saleOffers.get(p.id);
-                const sellingPrice = offer && !upToOffer(offer) ? itemSalePrice(p.price, offer.value!) : p.price;
-                const margin = inventoryUnitMargin(p, state.settings.integrations.totalUnitCost, sellingPrice);
+                const sellingPrice = inventorySellingPrice(p, offer);
+                const margin = showMoney ? inventoryUnitMargin(p, costRules, sellingPrice) : null;
                 const profit = showMoney ? unitProfit(p, sellingPrice, state.settings.integrations.totalUnitCost) : null;
                 return <TableRow key={p.id} className="inventory-product-row">
                   <TableCell className="inventory-selection">
@@ -1400,7 +1442,7 @@ function InventoryPage() {
                   </TableCell>
                   {showMoney && (
                     <TableCell className="inventory-amount numeric text-right text-foreground" data-loss={margin !== null && margin < 0}>
-                      {margin === null ? "—" : `${Math.round(margin)}%`}
+                      {margin === null ? "—" : `${displayedInventoryMargin(margin)}%`}
                     </TableCell>
                   )}
                   {showMoney && <TableCell className="inventory-amount numeric text-right" data-loss={profit !== null && profit < 0}>
@@ -1529,6 +1571,10 @@ function InventoryPage() {
           />
         </div>
       </div>
+      {purchaseCostOpen && canSetCosts && inventoryReady && <PurchaseCostDialog
+        products={selectedProducts} offers={saleOffers} rules={costRules} showSku={permittedColumns.includes("SKU")}
+        onClose={submitted => { setPurchaseCostOpen(false); if (submitted) setSelected([]); }}
+      />}
       {canBulk && importOpen && <InventoryImportDialog onOpenChange={setImportOpen} />}
       {canMerge && (
         <MergeProductsDialog

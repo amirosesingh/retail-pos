@@ -1,3 +1,6 @@
+import { useProfitBasis } from "@/lib/use-profit-basis";
+import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
+import { profitReport } from "@/lib/profit-report";
 import { reportBillCoverage } from "@/lib/report-bill-coverage";
 import { ReportItemNotice } from "@/platforms/web/components/pos/ReportItemNotice";
 import { useChartTransition } from "@/lib/use-chart-transition";
@@ -25,13 +28,13 @@ import { Button } from "@/components/ui/button";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { money, usePos } from "@/lib/pos-store";
 import { r2 } from "@/core/types/pos-types";
-import { savingsOf, soldLines, sumLines } from "@/lib/sales-analytics";
+import { savingsOf, soldLines } from "@/lib/sales-analytics";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
 import { canonicalBranchId } from "@/lib/branch-id";
 import { comparisonShopSeries } from "@/lib/shop-comparison";
 import { useReportSales } from "@/lib/use-report-sales";
-import { saleNetRevenue } from "@/core/pricing/profit";
+import { profitRevenue } from "@/core/pricing/profit";
 import {
   ReportHeader,
   StatCard,
@@ -98,14 +101,12 @@ function AnalyticsBoard() {
     () => (confirmedReport?.sales ?? []).filter((s) => inRange(s.createdAt, from, to) && !s.refunded),
     [confirmedReport, from, to],
   );
-  const lines = useMemo(() => soldLines(bills, confirmedReport?.products ?? []), [bills, confirmedReport]);
+  const pricing = useProfitBasis();
+  const rules = state.settings?.integrations?.totalUnitCost;
+  const report = useMemo(() => profitReport(bills, pricing.basis, rules), [bills, pricing.basis, rules]);
   const coverage = useMemo(() => reportBillCoverage(bills), [bills]);
   const revenue = coverage.revenue;
-  const totals = useMemo(() => {
-    if (coverage.missing) return null;
-    const profit = r2(coverage.revenue - sumLines(lines).cost);
-    return { profit, marginPct: coverage.revenue ? profit / coverage.revenue * 100 : 0 };
-  }, [coverage, lines]);
+  const lines = useMemo(() => soldLines(bills, confirmedReport?.products ?? [], report.costed), [bills, confirmedReport, report]);
   const savings = useMemo(()=>savingsOf(bills, lines),[bills,lines]);
   const storeName = useCallback(
     (id: string) => branchDisplayName(stores, id, "Unassigned branch"),
@@ -128,17 +129,23 @@ function AnalyticsBoard() {
   }, [lines, topBy]);
 
   const byStore = useMemo(() => {
-    const costs = new Map<string, number>();
+    const costs = new Map<string, {cost: number; net: number}>();
     for (const line of lines) {
+      if (line.profitExcluded) continue;
       const id = canonicalBranchId(line.storeId);
-      costs.set(id, (costs.get(id) ?? 0) + line.cost);
+      const values = costs.get(id) ?? { cost: 0, net: 0 };
+      values.cost += line.cost;
+      values.net += line.revenue;
+      costs.set(id, values);
     }
     return Array.from(coverage.shops, ([key, shop]) => {
-      const cost = shop.missing ? null : r2(costs.get(key) ?? 0);
-      const profit = cost == null ? null : r2(shop.revenue - cost);
+      const values = costs.get(key);
+      const cost = values ? r2(values.cost) : null;
+      const net = r2(values?.net ?? 0);
+      const profit = cost == null ? null : r2(net - cost);
       return {
         id: shop.id, name: storeName(shop.id), revenue: shop.revenue, cost, profit,
-        marginPct: profit == null ? null : shop.revenue ? profit / shop.revenue * 100 : 0,
+        marginPct: profit == null || net <= 0 ? null : profit / net * 100,
         sharePct: coverage.revenue ? shop.revenue / coverage.revenue * 100 : 0,
       };
     }).sort((a, b) => b.revenue - a.revenue);
@@ -148,14 +155,14 @@ function AnalyticsBoard() {
     const by = new Map<string, number>();
     for (const s of bills) {
       const key = trend === "daily" ? isoDay(new Date(s.createdAt)) : monthKey(s.createdAt);
-      by.set(key, (by.get(key) ?? 0) + saleNetRevenue(s));
+      by.set(key, (by.get(key) ?? 0) + profitRevenue(s));
     }
     return [...by.entries()]
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([label, value]) => ({ label, value: Math.round(value * 100) / 100 }));
   }, [bills, trend]);
 
-  const graphAuthority=authReady&&user?JSON.stringify([pageDataScope(user),stores.map(store=>store.id).sort(),showCostMargin]):null;
+  const graphAuthority=authReady&&user?JSON.stringify([pageDataScope(user),stores.map(store=>store.id).sort(),showCostMargin,pricing.basis]):null;
   const graphTarget=JSON.stringify([{from,to},topBy,trend]);
   const graphRaw=useMemo(()=>({topItems,byStore,series,savings,topBy,trend,range:{from,to}}),[topItems,byStore,series,savings,topBy,trend,from,to]);
   const graphFrame=useConfirmedPresentation(graphAuthority,graphRaw,!!confirmedReport);
@@ -184,12 +191,13 @@ function AnalyticsBoard() {
         {history.error ? <p className="text-sm text-destructive">{history.error}</p> : null}
 
         <ReportItemNotice coverage={coverage} />
-        <ConfirmedMetricCards label="Business analytics totals" scope={JSON.stringify([from,to,stores.map(store=>store.id).sort()])} ready={!history.loading && !history.error}>
+        {showCostMargin && confirmedReport && <ProfitCoverage report={report} />}
+        <ConfirmedMetricCards label="Business analytics totals" scope={JSON.stringify([from,to,pricing.basis,showCostMargin,stores.map(store=>store.id).sort()])} ready={!history.loading && !history.error}>
           <StatCard
             tone="revenue"
             label="Revenue" metricValue={revenue} moneyValue
             value={money(revenue)}
-            hint={`${bills.length} completed bills · before tax`}
+            hint={`${bills.length} completed bills · after rounding, ex tax`}
           />
           <StatCard
             label="Avg / day" metricValue={revenue / dayCount} moneyValue
@@ -203,12 +211,7 @@ function AnalyticsBoard() {
             value={money(revenue / monthCount)}
             hint={`${monthCount} months`}
           />
-          <StatCard
-            label="Gross profit" metricValue={showCostMargin ? totals?.profit : 0} moneyValue
-            tone={showCostMargin && totals && totals.profit < 0 ? "loss" : "profit"}
-            value={!showCostMargin ? "Restricted" : totals ? money(totals.profit) : "Unavailable"}
-            hint={!showCostMargin ? "Cost-view permission required" : totals ? `${totals.marginPct.toFixed(1)}% margin` : "Missing item details"}
-          />
+          {showCostMargin && report.count > 0 && <GrossProfitCard label="Gross profit" {...pricing} report={report} showMargin />}
           <StatCard
             label="Given away" metricValue={savings.total} moneyValue
             tone="discount"
@@ -249,7 +252,7 @@ function AnalyticsBoard() {
           </p>
         )}
 
-        <ConfirmedMetricCards label="Discount and giveaway totals" scope={JSON.stringify([from,to,stores.map(store=>store.id).sort()])} ready={!history.loading && !history.error}>
+        <ConfirmedMetricCards label="Discount and giveaway totals" scope={JSON.stringify([from,to,pricing.basis,showCostMargin,stores.map(store=>store.id).sort()])} ready={!history.loading && !history.error}>
               <StatCard
                 tone="discount"
                 label="Item discounts" metricValue={savings.lineDiscount} moneyValue

@@ -155,7 +155,7 @@ export function ShopComparisonCharts({ rows: incomingRows, directory, selectedId
           ])}</LineChart>}
         </ResponsiveContainer>)}
       </TradingChartCard>}
-      {financialVisible && <TradingChartCard title="Financial performance by shop" description={showProfit ? "Cost + gross profit = net revenue. Margin % uses the right axis." : "Net revenue for the selected shops and dates."}
+      {financialVisible && <TradingChartCard title="Financial performance by shop" description={showProfit ? "Fully costed bills only. Margin % uses the right axis." : "Net revenue for the selected shops and dates."}
         controls={<select aria-label="Financial chart measure" value={requestedFinancialView} onChange={event => setFinancialView(event.target.value as typeof financialView)} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
           {([['compare', 'Compare'], ['revenue', 'Revenue'], ['cost', 'Cost'], ['profit', 'Gross profit'], ['marginPct', 'Margin %']] as const)
             .filter(([value]) => showProfit || value === "revenue").map(([value, label]) => <option key={value} value={value}>{label}</option>)}

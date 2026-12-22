@@ -121,6 +121,14 @@ describe("Inventory direct search", () => {
       build({ "Other stores": q("6", "gt"), "Stock · NS": q("-1", "lt") }).matches(product, 20),
     ).toBe(true);
   });
+  it("finds sub-percent losses without classifying them as zero margin", () => {
+    const loss = build({ Margin: q("", "negative") });
+    expect(loss.matches(product, 9.99)).toBe(true);
+    expect(loss.matches(product, 10)).toBe(false);
+    expect(loss.matches({ ...product, cost: 0 }, 1)).toBe(false);
+    expect(build({ Margin: q("", "zero") }).matches(product, 9.99)).toBe(false);
+    expect(build({ Margin: q("-0.1%", "auto") }).matches(product, 9.99)).toBe(true);
+  });
   it("keeps invalid, incomplete and reversed ranges from silently widening results", () => {
     for (const bad of [
       q("5", "between", "1"),

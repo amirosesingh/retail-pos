@@ -1,5 +1,6 @@
+import type { CostedBills } from "./profit-report";
 import type { Product, Sale, Store } from "@/core/types/pos-types";
-import { indexProducts, lineCost, profitOf, saleNetRevenue } from "@/core/pricing/profit";
+import { indexProducts, lineCost, profitOf, profitRevenue } from "@/core/pricing/profit";
 import type { StoreDayRow } from "./analytics-board";
 import { canonicalBranchId } from "./branch-id";
 import { posDayKey, posHour, shiftCalendarDay } from "./time-zone";
@@ -47,7 +48,7 @@ export function comparisonShopSeries(directory: readonly ComparisonShop[]) {
   }));
 }
 
-export type StoreHourRow = { store_id: string; hour: number; bills: number; revenue: number; cost: number; profit: number };
+export type StoreHourRow = { store_id: string; hour: number; bills: number; coveredRevenue?: number; revenue: number; cost: number; profit: number };
 export type FinancialShopRow = { id: string; name: string; revenue: number; cost: number; profit: number; marginPct: number };
 
 /** Bill headers prove hourly transaction counts only, never their cost/profit. */
@@ -64,7 +65,7 @@ export function comparisonHeaderHours(bills: readonly { store_id: string | null;
 }
 
 /** The existing receipt/captured-cost formulas, grouped only by actual trading hour. */
-export function comparisonSalesHours(sales: readonly Sale[], products: Product[]): StoreHourRow[] {
+export function comparisonSalesHours(sales: readonly Sale[], products: Product[], costed?: CostedBills): StoreHourRow[] {
   const lookup = indexProducts(products), hours = new Map<string, StoreHourRow>();
   for (const sale of sales) {
     if (sale.refunded) continue;
@@ -72,12 +73,14 @@ export function comparisonSalesHours(sales: readonly Sale[], products: Product[]
     if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !store) continue;
     const key = JSON.stringify([store, hour]);
     const row = hours.get(key) ?? { store_id: store, hour, bills: 0, revenue: 0, cost: 0, profit: 0 };
-    row.bills++; row.revenue += saleNetRevenue(sale);
-    row.cost += sale.lines.reduce((sum, line) => sum + lineCost(line, lookup), 0);
+    row.bills++; row.revenue += profitRevenue(sale);
+    const priced = costed ? costed.get(sale) : sale;
+    if (costed) row.coveredRevenue = (row.coveredRevenue ?? 0) + (priced ? profitRevenue(priced) : 0);
+    if (priced) row.cost += priced.lines.reduce((sum, line) => sum + lineCost(line, lookup), 0);
     hours.set(key, row);
   }
   return [...hours.values()].map(row => ({ ...row, revenue: Number(row.revenue.toFixed(2)),
-    cost: Number(row.cost.toFixed(2)), profit: Number((row.revenue - row.cost).toFixed(2)) }));
+    cost: Number(row.cost.toFixed(2)), profit: Number(((row.coveredRevenue ?? row.revenue) - row.cost).toFixed(2)) }));
 }
 
 /** Never derive hourly cost from daily values or expose an unselected shop. */
@@ -91,7 +94,7 @@ export function comparisonHourPoints(rows: readonly StoreHourRow[], series: Retu
   for (const row of rows) {
     const key = keys.get(canonicalBranchId(row.store_id));
     if (!key || !Number.isInteger(row.hour) || row.hour < 0 || row.hour > 23) continue;
-    const value = metric === "bills" ? row.bills : row.revenue - row.cost;
+    const value = metric === "bills" ? row.bills : (row.coveredRevenue ?? row.revenue) - row.cost;
     if (Number.isFinite(value)) result[row.hour]![key] = Number(result[row.hour]![key] ?? 0) + value;
   }
   return result.map(point => Object.fromEntries(Object.entries(point).map(([key, value]) =>
@@ -114,19 +117,21 @@ export function comparisonGrain(rows: readonly StoreDayRow[], requested: "daily"
 }
 
 /** Existing bill profit calculation, grouped without changing refund/discount rules. */
-export function comparisonSalesDays(sales: readonly Sale[], products: Product[]): StoreDayRow[] {
+export function comparisonSalesDays(sales: readonly Sale[], products: Product[], costed?: CostedBills): StoreDayRow[] {
   const lookup = indexProducts(products), days = new Map<string, StoreDayRow>();
   for (const sale of sales) {
     if (sale.refunded) continue;
     const day = posDayKey(sale.createdAt), store = canonicalBranchId(sale.storeId), key = JSON.stringify([day, store]);
     const row = days.get(key) ?? { sale_day: day, sale_month: day.slice(0, 7), store_id: store,
       bills: 0, revenue: 0, cost: 0, profit: 0, discount: 0, foc_value: 0, units: 0 };
-    row.bills++; row.revenue += saleNetRevenue(sale);
-    row.cost += sale.lines.reduce((sum, line) => sum + lineCost(line, lookup), 0);
+    row.bills++; row.revenue += profitRevenue(sale);
+    const priced = costed ? costed.get(sale) : sale;
+    if (costed) row.coveredRevenue = (row.coveredRevenue ?? 0) + (priced ? profitRevenue(priced) : 0);
+    if (priced) row.cost += priced.lines.reduce((sum, line) => sum + lineCost(line, lookup), 0);
     days.set(key, row);
   }
   return [...days.values()].map(row => ({ ...row, revenue: Number(row.revenue.toFixed(2)),
-    cost: Number(row.cost.toFixed(2)), profit: Number((row.revenue - row.cost).toFixed(2)) }));
+    cost: Number(row.cost.toFixed(2)), profit: Number(((row.coveredRevenue ?? row.revenue) - row.cost).toFixed(2)) }));
 }
 
 /** Aggregate only allowed shop IDs; missing days are zero, never hidden shops. */
@@ -154,7 +159,7 @@ export function comparisonPoints(rows: readonly StoreDayRow[], series: ReturnTyp
     if (!key) continue;
     const label = grain === "daily" ? row.sale_day : row.sale_month;
     const point = buckets.get(label) ?? { label, ...Object.fromEntries(allowed.map(shop => [shop.key, 0])) };
-    const value = metric === "revenue" ? row.revenue : row.revenue - row.cost;
+    const value = metric === "revenue" ? row.revenue : (row.coveredRevenue ?? row.revenue) - row.cost;
     if (Number.isFinite(value)) point[key] = Number(point[key] ?? 0) + value;
     buckets.set(label, point);
   }

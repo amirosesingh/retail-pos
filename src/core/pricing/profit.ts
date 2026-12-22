@@ -7,6 +7,7 @@
  * the buying price changes. Exchange credits (negative quantity) subtract from
  * both takings and cost; free-of-charge lines earn nothing but still cost.
  */
+import { extendedCost } from "./decimal-cost";
 import type { CartLine, Product, Sale } from "@/core/types/pos-types";
 import { lineDiscountTotal, r2 } from "@/core/types/pos-types";
 
@@ -38,7 +39,7 @@ export function lineCost(line: CartLine, products: Product[] | ProductLookup = [
   const unit = captured ?? (Array.isArray(products)
     ? products.find((p) => p.id === line.productId)
     : products.get(line.productId))?.cost ?? 0;
-  return r2(unit * line.qty);
+  return extendedCost(unit, line.qty);
 }
 
 /** Net selling value of one line, after its own discounts, before tax. */
@@ -49,9 +50,15 @@ export function lineRevenue(line: CartLine): number {
   return line.qty < 0 ? -net : net;
 }
 
-/** Authoritative bill revenue after every discount and excluding tax/rounding. */
+/** Pre-adjustment revenue for reconciliation, excluding tax/rounding. */
 export function saleNetRevenue(sale: Sale): number {
   return r2(sale.total - sale.tax - (sale.roundingAdjustment ?? 0));
+}
+
+/** Final bill value, already discounted and rounded. Exclude tax exactly once.
+ * Cash tendered can include change, so never use sale.paid for this. */
+export function profitRevenue(sale: Sale): number {
+  return r2(sale.total - sale.tax);
 }
 
 const allocate = (weights: number[], target: number): number[] => {
@@ -98,6 +105,32 @@ export function saleLineRevenues(sale: Sale): number[] {
   return discounted.map((value, index) => r2(value - (taxes[index] ?? 0)));
 }
 
+/** Spread the receipt adjustment over paid lines without changing the saved
+ * tax, discounts or gift values. Allocate in cumulative cents to avoid drift. */
+export function profitLineRevenues(sale: Sale): number[] {
+  let amounts = saleLineRevenues(sale);
+  // A replacement and a credit can cancel. A zero denominator for the
+  // bill allocation must not turn both item revenues into zero.
+  if (amounts.every(amount => amount === 0) && sale.lines.some(line => line.qty < 0)) {
+    const signed = sale.lines.map(lineRevenue);
+    if (r2(signed.reduce((sum, value) => sum + value, 0)) === 0) amounts = signed;
+  }
+  const delta = Math.round((profitRevenue(sale) - amounts.reduce((a, b) => a + b, 0)) * 100);
+  if (!delta || !amounts.length) return amounts;
+  const hasSale = amounts.some(amount => amount > 0);
+  const weights = amounts.map(amount => Math.round((hasSale ? Math.max(0, amount) : Math.abs(amount)) * 100));
+  const weight = weights.reduce((a, b) => a + b, 0);
+  if (!weight) return amounts;
+  let cumulative = 0, assigned = 0;
+  return amounts.map((amount, i) => {
+    cumulative += weights[i]!;
+    const through = Math.round(delta * cumulative / weight);
+    const result = r2(amount + (through - assigned) / 100);
+    assigned = through;
+    return result;
+  });
+}
+
 /** Gross profit of one line: (selling price − wholesale cost) × quantity. */
 export function lineProfit(line: CartLine, products: Product[] = []): number {
   return r2(lineRevenue(line) - lineCost(line, products));
@@ -110,7 +143,7 @@ export function profitOf(sales: Sale[], products: Product[] | ProductLookup = []
   let cogs = 0;
   for (const sale of sales) {
     if (sale.refunded) continue;
-    revenue += saleNetRevenue(sale);
+    revenue += profitRevenue(sale);
     for (const line of sale.lines) cogs += lineCost(line, byId);
   }
   revenue = r2(revenue);
@@ -138,7 +171,7 @@ export function hourlyProfit(
     if (sale.refunded) continue;
     const bucket = hours[hourOf(sale.createdAt)];
     if (!bucket) continue;
-    bucket.revenue += saleNetRevenue(sale);
+    bucket.revenue += profitRevenue(sale);
     for (const line of sale.lines) bucket.cogs += lineCost(line, byId);
   }
   return hours.map((h) => ({

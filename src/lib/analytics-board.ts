@@ -10,6 +10,7 @@ import { reportScanStart, reportScanEnd, inPosDayRange, effectiveTimeZone } from
 import { canonicalBranchId } from "./branch-id";
 
 export type StoreDayRow = {
+  coveredRevenue?: number;
   sale_day: string;
   sale_month: string;
   store_id: string | null;
@@ -318,6 +319,7 @@ export function shopSlices(
     const id = row.store_id ?? "";
     const cur = by.get(id) ?? blank(id);
     cur.revenue += row.revenue;
+    cur.profit += (row.coveredRevenue ?? row.revenue) - row.cost;
     cur.cost += row.cost;
     cur.bills += row.bills;
     cur.itemDiscount += row.discount;
@@ -339,13 +341,14 @@ export function shopSlices(
     const billOnly = Math.max(s.billDiscount - s.itemDiscount - s.coupon, 0);
     const revenue = r2(s.revenue);
     const cost = r2(s.cost);
-    const profit = r2(revenue - cost);
+    const profit = r2(s.profit);
+    const coveredRevenue = r2(profit + cost);
     return {
       ...s,
       revenue,
       cost,
       profit,
-      marginPct: revenue ? r2((profit / revenue) * 100) : 0,
+      marginPct: coveredRevenue > 0 ? r2((profit / coveredRevenue) * 100) : 0,
       itemDiscount: r2(Math.max(0, s.itemDiscount - s.focValue)),
       billDiscount: r2(billOnly),
       coupon: r2(s.coupon),

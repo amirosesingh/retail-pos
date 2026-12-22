@@ -1,9 +1,10 @@
+import type { CostedBills } from "./profit-report";
 /**
  * One shared margin engine so the item report and the analytics board can
  * never disagree on revenue, cost or profit.
  */
 import { lineDiscountTotal, lineUnitDiscount, r2, type CartLine, type Product, type Sale } from "@/core/types/pos-types";
-import { indexProducts, lineCost, saleLineRevenues, saleLineTaxes, type ProductLookup } from "@/core/pricing/profit";
+import { indexProducts, lineCost, profitLineRevenues, saleLineTaxes, type ProductLookup } from "@/core/pricing/profit";
 
 export type SoldLine = {
   saleId: string;
@@ -32,6 +33,7 @@ export type SoldLine = {
   marginPct: number;
   /** true when the cost came from the product record, not the bill */
   estimatedCost: boolean;
+  profitExcluded?: boolean;
   credit: boolean;
   foc: boolean;
 };
@@ -80,14 +82,17 @@ const lineOf = (
 };
 
 /** Flatten every bill in the window into one row per sold line. */
-export const soldLines = (sales: Sale[], products: Product[]): SoldLine[] => {
+export const soldLines = (sales: Sale[], products: Product[], costed?: CostedBills): SoldLine[] => {
   const byId = indexProducts(products);
   return sales.flatMap((sale) => {
-    const revenues = saleLineRevenues(sale);
+    const revenues = profitLineRevenues(sale);
     const taxes = saleLineTaxes(sale);
-    return sale.lines.map((line, index) =>
-      lineOf(sale, line, byId, revenues[index] ?? 0, taxes[index] ?? 0),
-    );
+    const priced = costed ? costed.get(sale) : sale;
+    return (priced ?? sale).lines.map((line, index) => {
+      const row = lineOf(sale, line, byId, revenues[index] ?? 0, taxes[index] ?? 0);
+      if (!priced) row.profitExcluded = true;
+      return row;
+    });
   });
 };
 

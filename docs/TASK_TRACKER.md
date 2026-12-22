@@ -1,3 +1,77 @@
+## 22 December 2026 — Inventory and profit release checks
+
+- [x] Verified decimal rounding including 30,000 combinations, signed credits,
+  cost-only writes, price protection, cost coverage and the local web build.
+  The Windows LocalDB management report test passed all 13 groups separately.
+- [ ] Verify deployed Beta before promotion. First-cost evidence and its
+  migration are separate. Keep database checks local until scope changes.
+
+## 22 December 2026 — Bulk purchase costs
+
+- [x] Local preview and isolated tests for both purchase-cost percentage modes,
+  selection across pages, row overrides, protected costs and conditional writes.
+  406 tests passed in 51 suites, plus TypeScript and changed TypeScript lint.
+  Chrome demo passed at 360, 390, 768 and 1280 px. Negative margin review
+  and export passed at 390, 768 and 1280 px.
+- [ ] Before promotion, verify hosted role and catalogue scope and the installed
+  Windows write, offline/reconnect and stale-edit paths. No live writes tested.
+
+## 22 December 2026 — Inventory margin review
+
+- [x] Add a separate Inventory negative margin count under Actions and
+  Retail value, with a corresponding filter. Keep missing costs separate.
+  Verified local demo lists at 390, 768 and 1280 px, including active
+  and archived tabs, clearing, restricted visibility, the valuation dialog
+  and Excel downloads. The six demo losses included a small loss that
+  used to round to zero. All 251 focused tests, TypeScript and changed-file
+  lint passed. Local preview only, with no hosted or schema changes.
+
+## 22 December 2026 — Gross profit comparison
+
+- [x] Default Gross profit to Total unit cost on all three Home views
+  and the three profit reports. Verified the initial values, margin
+  and switch to Purchase cost and back in the local demo at 390, 768
+  and 1280 px. The month-to-date setting is unchanged.
+
+- [x] All three Home pages default to This month through today. Keep
+  manual periods and today-only figures. Checked previous and next month,
+  30 days and reset in all three local layouts. Also checked 1 January,
+  leap day and 30 December in simulated shop time. The latest focused run
+  passed 980 tests with one opt-in SQL check skipped. TypeScript and
+  changed-file lint passed.
+
+- [x] The Gross profit card switches methods in place and shows the current
+  method below the amount. Tested both directions, keyboard and independent
+  information access in the six local demo views at 390, 768 and 1280 px.
+  Equal-value exchanges now preserve the signed revenue of both items.
+
+- [x] Local preview of corrected gross profit for completed sales using the amount collected
+  after receipt rounding, less tax and the cost of signed quantities.
+  Switch Purchase Cost / Total Unit Cost in authorized Home and reports.
+  Explain totals vs averages, identify incomplete evidence and show a
+  side-by-side preview using only read-only Production aggregates.
+  Show cost coverage, excluding bills with unconfirmed zero or missing
+  costs from both gross profit and its margin denominator. Leave all sales
+  in revenue. No new cost confirmation or permanent correction workflow.
+- [x] Local branch codex/gross-profit-mobile-approvals based on Beta
+  ab3198efb. Owner requested the profit switch and preview first.
+  Production comparison used read-only aggregates, kept outside Git.
+  Isolated demo app checked on all three Home routes, Retail Performance,
+  Business Analytics and Item Sales at 390, 768 and 1280 px. Standalone
+  control also checked at 320 px. TypeScript and changed-file ESLint
+  passed. Focused Vitest run passed 976 tests, the opt-in cursor test
+  passed separately in disposable Windows LocalDB. Rechecked 32 focused
+  tests after moving the profit card beside sales for phone visibility.
+- [ ] Pending review of preview, export read-back and hosted Beta acceptance.
+  Lifetime aggregates and restricted summary-only views lack bill cost
+  evidence and keep a separately labelled legacy summary. Historical
+  cost confirmation remains a proposal. Limit any later correction to the
+  affected dates and missing costs. Preserve previously recorded costs,
+  distinguish supplier-free stock and protect original bills. Historical
+  charges need dated evidence to replace the current estimate.
+  No receipt edits, ledger writes, schema changes or Production release.
+  The earlier mobile approvals task was stopped and remains separate.
+
 ## 22 December 2026 — Build dependency audit
 
 - [x] Both vulnerable plist copies replaced. Confirmed XML round trips from all six consumers on Node 24 and 19 passing packaging, update and mobile checks.

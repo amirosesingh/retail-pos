@@ -1,3 +1,6 @@
+import { useProfitBasis } from "@/lib/use-profit-basis";
+import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
+import { profitReport } from "@/lib/profit-report";
 import { reportBillCoverage } from "@/lib/report-bill-coverage";
 import { ReportItemNotice } from "@/platforms/web/components/pos/ReportItemNotice";
 import { useReportSheet } from "@/lib/use-report-sheet";
@@ -56,10 +59,13 @@ export function ItemSalesReport() {
     ),
     [history.sales, from, to, storeId, cashier],
   );
+  const pricing = useProfitBasis();
+  const rules = state.settings?.integrations?.totalUnitCost;
+  const report = useMemo(() => profitReport(bills, pricing.basis, rules), [bills, pricing.basis, rules]);
   const coverage = useMemo(() => reportBillCoverage(bills), [bills]);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return soldLines(bills, state.products)
+    return soldLines(bills, state.products, report.costed)
       .filter(
         (l) =>
           !needle ||
@@ -69,9 +75,16 @@ export function ItemSalesReport() {
           l.receiptNo.toLowerCase().includes(needle),
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [bills, state.products, q]);
+  }, [bills, state.products, q, report]);
 
   const totals = sumLines(rows);
+  const pricedRows = rows.filter(line => !line.profitExcluded);
+  const priced = sumLines(pricedRows);
+  const itemReport = {
+    count: q.trim() ? new Set(rows.map(row => row.saleId)).size : report.count,
+    included: q.trim() ? new Set(pricedRows.map(row => row.saleId)).size : report.included,
+    totals: { ...priced, cogs: priced.cost },
+  };
   const pager = usePagination(rows);
   const storeName = (id: string) => branchDisplayName(stores, id);
 
@@ -86,7 +99,7 @@ export function ItemSalesReport() {
           onFrom={setFrom}
           onTo={setTo}
           onExport={() =>
-            downloadReport("item-sales", sheet("platforms/web/components/pos/ItemSalesReport#1", rows, {
+            downloadReport(pricing.basis === "total" ? "item-sales-estimated-total-cost" : "item-sales", sheet("platforms/web/components/pos/ItemSalesReport#1", rows, {
               "Date & time": l => stamp(l.createdAt),
               Receipt: l => l.receiptNo,
               Store: l => storeName(l.storeId),
@@ -97,9 +110,9 @@ export function ItemSalesReport() {
               Price: l => l.price,
               Discount: l => l.discount,
               Revenue: l => l.revenue,
-              Cost: showCostMargin && (l => l.estimatedCost ? l.cost.toFixed(2) + " est." : l.cost),
-              Profit: showCostMargin && (l => l.profit),
-              Margin: showCostMargin && (l => l.marginPct.toFixed(1) + "%"),
+              Cost: showCostMargin && (l => l.profitExcluded ? "Unconfirmed" : l.estimatedCost ? l.cost.toFixed(2) + " est." : l.cost),
+              Profit: showCostMargin && (l => l.profitExcluded ? "Unavailable" : l.profit),
+              Margin: showCostMargin && (l => l.profitExcluded || !l.revenue ? "—" : l.marginPct.toFixed(1) + "%"),
             }))
           }
         >
@@ -144,13 +157,16 @@ export function ItemSalesReport() {
         {history.error ? <p className="text-sm text-destructive">{history.error}</p> : null}
 
         {!history.loading && !history.error && <ReportItemNotice coverage={coverage} />}
+        {showCostMargin && !history.loading && !history.error && <ProfitCoverage report={itemReport} />}
         <div className="rp-summary-grid grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
           <StatCard label="Lines" value={String(totals.lines)} />
           <StatCard label="Units" value={String(totals.units)} />
           <StatCard label={coverage.missing ? "Item revenue" : "Revenue"} value={money(totals.revenue)} />
-          <StatCard label="Cost" value={!showCostMargin ? "Restricted" : coverage.missing ? "Unavailable" : money(totals.cost)} />
-          <StatCard label="Gross profit" value={!showCostMargin ? "Restricted" : coverage.missing ? "Unavailable" : money(totals.profit)} />
-          <StatCard label="Margin" value={!showCostMargin ? "Restricted" : coverage.missing ? "Unavailable" : `${totals.marginPct.toFixed(1)}%`} />
+          <StatCard label="Cost" value={!showCostMargin ? "Restricted" : !priced.lines ? "Unavailable" : money(priced.cost)} />
+          {showCostMargin && itemReport.count > 0 && !history.loading && !history.error
+            ? <GrossProfitCard label="Gross profit" {...pricing} report={itemReport} />
+            : <StatCard label="Gross profit" value={showCostMargin ? "Unavailable" : "Restricted"} />}
+          <StatCard label="Margin" value={!showCostMargin ? "Restricted" : priced.revenue <= 0 ? "Unavailable" : `${priced.marginPct.toFixed(1)}%`} />
         </div>
 
         <div className="rounded-2xl border border-border bg-card">
@@ -205,17 +221,17 @@ export function ItemSalesReport() {
                     {money(l.revenue)}
                   </TableCell>
                   <TableCell className="numeric text-right">
-                    {showCostMargin ? money(l.cost) : "Restricted"}
-                    {showCostMargin && l.estimatedCost && (
+                    {showCostMargin ? l.profitExcluded ? "Unconfirmed" : money(l.cost) : "Restricted"}
+                    {showCostMargin && !l.profitExcluded && l.estimatedCost && (
                       <span className="ml-1 text-xs text-muted-foreground">est.</span>
                     )}
                   </TableCell>
                   <TableCell
-                    className={`numeric text-right ${showCostMargin && l.profit < 0 ? "text-destructive" : ""}`}
+                    className={`numeric text-right ${showCostMargin && !l.profitExcluded && l.profit < 0 ? "text-destructive" : ""}`}
                   >
-                    {showCostMargin ? money(l.profit) : "Restricted"}
+                    {showCostMargin ? l.profitExcluded ? "Unavailable" : money(l.profit) : "Restricted"}
                   </TableCell>
-                  <TableCell className="numeric text-right">{showCostMargin ? `${l.marginPct.toFixed(1)}%` : "Restricted"}</TableCell>
+                  <TableCell className="numeric text-right">{showCostMargin ? l.profitExcluded || !l.revenue ? "—" : `${l.marginPct.toFixed(1)}%` : "Restricted"}</TableCell>
                 </TableRow>
               ))}
               {!rows.length && (
@@ -242,10 +258,9 @@ export function ItemSalesReport() {
             onPageSize={pager.setPageSize}
           />
         </div>
-        <p className="text-xs text-muted-foreground">
-          Lines marked “est.” were sold before cost capture was switched on, so their cost uses the
-          product’s current cost price.
-        </p>
+        {showCostMargin && <p className="text-xs text-muted-foreground">
+          A bill needs confirmed costs for every line before its items contribute to profit.
+        </p>}
       </div>
     </AppShell>
   );
