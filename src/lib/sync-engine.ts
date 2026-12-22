@@ -134,13 +134,17 @@ const KEY_MISSING =
   "Syncing paused — an administrator must re-save the central database key on the server. " +
   "Your work is saved on this device and will upload automatically.";
 
+const isPurchaseCostUpdate = (op: SyncOp) =>
+  op.kind === "update" && op.table === "products" && Object.hasOwn(op.match, "cost_price");
+
 /** Relay the operation and report the outcome in plain language. */
 async function viaRelay(context: string, op: SyncOp): Promise<{ ok: boolean; error?: string; code?: string }> {
   const relayed = await relayOp(op);
   // The server relay cannot write without its key. Anyone signed in with a real
   // staff account still can, using their own session, so try that before giving
   // up and leaving the change in the queue.
-  if (!relayed.ok && relayed.code === "NO_SERVICE_KEY") {
+  // A bare PATCH cannot prove whether the expected old cost matched.
+  if (!relayed.ok && relayed.code === "NO_SERVICE_KEY" && !isPurchaseCostUpdate(op)) {
     if (hasStaffSession()) {
       const direct = await execute(op);
       if (!direct.error) {
@@ -251,10 +255,12 @@ export async function runOpLive(context: string, op: SyncOp): Promise<void> {
   // PostgREST also checks SELECT on proposed product rows for ON CONFLICT.
   // A new ID cannot be in the existing catalogue yet. Use the same authorized
   // server write for live saves and outbox retries, preserving the original ID.
+  const costUpdate = isPurchaseCostUpdate(op);
+  if (costUpdate && !canRelay()) throw new Error("Sign in again to save purchase costs.");
   const catalogueSave = op.table === "products" && (op.kind === "insert" || op.kind === "upsert");
   if (
     ((op.kind === "rpc" && op.fn === "pos_sale_commit" && (op.args._clearance || op.args._clearance_choices)) || op.table === "stores" ||
-      catalogueSave ||
+      catalogueSave || costUpdate ||
       op.table === "shifts" ||
       op.table === "shift_sessions" ||
       op.table === "shift_notifications" ||

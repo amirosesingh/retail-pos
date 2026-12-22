@@ -105,7 +105,13 @@ export async function inventoryWorkbook(products: readonly Product[], context: I
     if (margin >= 0) {
       for (let r = 1; r <= slice.length; r++) {
         const cell = sheet[XLSX.utils.encode_cell({ r, c: margin })];
-        if (cell) cell.z = "0%";
+        if (cell) {
+          // A small loss must stay visible in an exported review. Preserve
+          // the numeric cell and adjust only its percentage display.
+          const percent = Math.abs(cell.v * 100);
+          const decimals = percent > 0 && percent < 1 ? Math.min(12, 1 - Math.floor(Math.log10(percent))) : 0;
+          cell.z = decimals ? `0.${"0".repeat(decimals)}%` : "0%";
+        }
       }
     }
     XLSX.utils.book_append_sheet(book, sheet, offset ? "Products " + (1 + offset / capacity) : "Products");

@@ -1,3 +1,6 @@
+import { useProfitBasis } from "@/lib/use-profit-basis";
+import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
+import { firstCosts, profitReport } from "@/lib/profit-report";
 import { reportBillCoverage } from "@/lib/report-bill-coverage";
 import { ReportItemNotice } from "@/platforms/web/components/pos/ReportItemNotice";
 import { useReportSheet } from "@/lib/use-report-sheet";
@@ -20,7 +23,7 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { money, stockAt, usePos } from "@/lib/pos-store";
 import { useReportSales } from "@/lib/use-report-sales";
-import { profitOf, lineCost, saleLineRevenues, saleNetRevenue } from "@/core/pricing/profit";
+import { lineCost, profitLineRevenues, profitRevenue } from "@/core/pricing/profit";
 import {
   ReportHeader,
   StatCard,
@@ -57,6 +60,7 @@ type ProductRow = {
   qty: number;
   revenue: number;
   cost: number;
+  coveredRevenue?: number;
   profit: number;
   margin: number;
   perDay: number;
@@ -68,6 +72,7 @@ type ProductRow = {
 type CashierRow = {
   name: string;
   bills: number;
+  costedBills: number;
   revenue: number;
   profit: number;
   discount: number;
@@ -135,14 +140,17 @@ function BusinessReport() {
     Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000) + 1,
   );
 
+  const pricing = useProfitBasis();
+  const evidence = useMemo(() => showCostMargin ? firstCosts(state.products) : undefined, [state.products, showCostMargin]);
+  const rules = state.settings?.integrations?.totalUnitCost;
+  const report = useMemo(() => profitReport(sales, pricing.basis, rules, evidence), [sales, pricing.basis, rules, evidence]);
   const products = useMemo(() => {
     const map = new Map<string, ProductRow>();
     for (const s of sales) {
-      const revenues = saleLineRevenues(s);
+      const revenues = profitLineRevenues(s);
+      const priced = report.costed.get(s);
       for (const [index, l] of s.lines.entries()) {
-        if (l.qty <= 0) continue;
-        const revenue = Math.max(0, revenues[index] ?? 0);
-        const cost = lineCost(l, state.products);
+        const revenue = revenues[index] ?? 0;
         const row = map.get(recordId(l.productId)) ?? {
           id: recordId(l.productId),
           name: l.name,
@@ -156,9 +164,12 @@ function BusinessReport() {
           daysCover: 0,
           arrivalDate: null,
         };
-        row.qty += l.qty;
+        row.qty += Math.max(0, l.qty);
         row.revenue += revenue;
-        row.cost += cost;
+        if (priced) {
+          row.coveredRevenue = (row.coveredRevenue ?? 0) + revenue;
+          row.cost += lineCost(priced.lines[index]!);
+        }
         map.set(recordId(l.productId), row);
       }
     }
@@ -173,8 +184,8 @@ function BusinessReport() {
       const perDay = r.qty / days;
       return {
         ...r,
-        profit: r.revenue - r.cost,
-        margin: r.revenue > 0 ? ((r.revenue - r.cost) / r.revenue) * 100 : 0,
+        profit: (r.coveredRevenue ?? 0) - r.cost,
+        margin: r.coveredRevenue && r.coveredRevenue > 0 ? ((r.coveredRevenue - r.cost) / r.coveredRevenue) * 100 : 0,
         onHand,
         perDay,
         daysCover: perDay > 0 ? onHand / perDay : 0,
@@ -182,11 +193,11 @@ function BusinessReport() {
       };
     });
     return out.sort((a, b) => showCostMargin ? b.profit - a.profit : b.revenue - a.revenue);
-  }, [sales, state.products, stores, storeId, days, arrivedByProduct, showCostMargin]);
+  }, [sales, report, state.products, stores, storeId, days, arrivedByProduct, showCostMargin]);
 
   const coverage = useMemo(() => reportBillCoverage(sales), [sales]);
   const noSalesLabel = coverage.missing ? "No recorded sales" : "No sales";
-  const cashierProfit = (row: CashierRow) => coverage.affectedCashiers.has(row.name) ? null : row.profit;
+  const cashierProfit = (row: CashierRow) => row.costedBills ? row.profit : null;
   const displayProfit = (row: CashierRow) => {
     const amount = cashierProfit(row);
     return amount === null ? "Unavailable" : money(amount);
@@ -197,24 +208,27 @@ function BusinessReport() {
       const key = s.cashier || "Unknown";
       const row = map.get(key) ?? {
         name: key,
-        bills: 0,
+        bills: 0, costedBills: 0,
         revenue: 0,
         profit: 0,
         discount: 0,
         avgBill: 0,
       };
-      const cost = s.lines.reduce((a, l) => a + lineCost(l, state.products), 0);
+      const priced = report.costed.get(s);
       row.bills += 1;
-      const revenue = saleNetRevenue(s);
+      const revenue = profitRevenue(s);
       row.revenue += revenue;
-      row.profit += revenue - cost;
+      if (priced) {
+        row.costedBills++;
+        row.profit += revenue - priced.lines.reduce((a, l) => a + lineCost(l), 0);
+      }
       row.discount += s.discount;
       map.set(key, row);
     }
     return [...map.values()]
       .map((r) => ({ ...r, avgBill: r.bills ? r.revenue / r.bills : 0 }))
       .sort((a, b) => b.revenue - a.revenue);
-  }, [sales, state.products]);
+  }, [sales, report]);
 
   const reportReady = validPeriod && reportStoreIds.length > 0 && !history.loading && !history.refreshing && !history.error;
   const slow = useMemo(() => reportReady
@@ -225,31 +239,31 @@ function BusinessReport() {
       }))
     : [], [reportReady, products, showUntraded, state.products, reportStoreIds, arrivedByProduct]);
   const productRows = view === "slow" ? slow : products;
-  const totals = useMemo(() => {
-    const { revenue, profit } = profitOf(sales, state.products);
-    return { revenue, profit, margin: revenue ? (profit / revenue) * 100 : 0, slow: slow.length };
-  }, [slow.length, sales, state.products]);
-
-  const profitVisible = showCostMargin && coverage.missing === 0;
+  const totals = { revenue: report.revenue, profit: report.totals.profit,
+    margin: report.totals.marginPct, slow: slow.length };
+  const profitVisible = showCostMargin && report.included > 0;
+  const productProfit = (row: ProductRow) => row.coveredRevenue === undefined ? null : row.profit;
+  const productMargin = (row: ProductRow) => (row.coveredRevenue ?? 0) > 0 ? row.margin.toFixed(1) + "%" : "—";
   const hiddenResult = showCostMargin ? "Unavailable" : "Restricted";
   const prodPage = usePagination(productRows);
   const cashPage = usePagination(cashiers);
 
   const exportCsv = () => {
+    const suffix = showCostMargin && pricing.basis === "total" ? "-estimated-total-cost" : "";
     if (view !== "cashiers") {
-      downloadReport(view === "slow" ? "slow-movers" : "retail-performance-products", sheet("routes/reports.business#1", productRows, {
+      downloadReport((view === "slow" ? "slow-movers" : "retail-performance-products") + suffix, sheet("routes/reports.business#1", productRows, {
         Product: r => r.name,
         "Latest receiving entry": r => r.arrivalDate ? posDisplayDate(new Date(r.arrivalDate)) : "Not recorded",
         Units: r => r.qty,
         Revenue: r => r.revenue,
-        Profit: showCostMargin && (r => r.profit),
-        Margin: showCostMargin && (r => r.qty ? r.margin.toFixed(1) + "%" : "—"),
+        Profit: showCostMargin && (r => productProfit(r) ?? "Unavailable"),
+        Margin: showCostMargin && productMargin,
         "Units/day": r => Number(r.perDay.toFixed(2)),
         "On hand": r => r.onHand,
         "Days cover": r => !r.qty ? noSalesLabel : r.daysCover ? Number(r.daysCover.toFixed(0)) : "—",
       }));
     } else {
-      downloadReport("retail-performance-cashiers", sheet("routes/reports.business#2", cashiers, {
+      downloadReport("retail-performance-cashiers" + suffix, sheet("routes/reports.business#2", cashiers, {
         Cashier: r => r.name,
         Bills: r => r.bills,
         Revenue: r => r.revenue,
@@ -316,12 +330,12 @@ function BusinessReport() {
         {history.error ? <p className="text-sm text-destructive">{history.error}</p> : null}
 
         {reportReady && <ReportItemNotice coverage={coverage} />}
-        <ConfirmedMetricCards label="Business report totals" scope={JSON.stringify([from,to,storeId,reportStoreIds.slice().sort()])} ready={reportReady}>
+        {reportReady && showCostMargin && <ProfitCoverage report={report} />}
+        <ConfirmedMetricCards label="Business report totals" scope={JSON.stringify([from,to,pricing.basis,showCostMargin,storeId,reportStoreIds.slice().sort()])} ready={reportReady}>
           <StatCard label="Revenue" metricValue={totals.revenue} moneyValue value={money(totals.revenue)} />
-          <StatCard label="Gross profit" metricValue={profitVisible ? totals.profit : showCostMargin ? undefined : 0}
-            moneyValue value={profitVisible ? money(totals.profit) : hiddenResult} />
-          <StatCard label="Margin" metricValue={profitVisible ? totals.margin : showCostMargin ? undefined : 0}
-            value={profitVisible ? `${totals.margin.toFixed(1)}%` : hiddenResult} />
+          {showCostMargin && report.count > 0 && <GrossProfitCard label="Gross profit" {...pricing} report={report} />}
+          <StatCard label="Margin" metricValue={profitVisible && report.totals.revenue > 0 ? totals.margin : showCostMargin ? undefined : 0}
+            value={profitVisible && report.totals.revenue > 0 ? `${totals.margin.toFixed(1)}%` : hiddenResult} />
           <StatCard
             label="Slow movers" metricValue={totals.slow}
             value={String(totals.slow)}
@@ -369,8 +383,8 @@ function BusinessReport() {
                       </TableCell>
                       <TableCell className="text-right">{r.qty}</TableCell>
                       <TableCell className="text-right">{money(r.revenue)}</TableCell>
-                      <TableCell className="text-right">{showCostMargin ? money(r.profit) : "Restricted"}</TableCell>
-                      <TableCell className="text-right">{showCostMargin ? !r.qty ? "—" : `${r.margin.toFixed(1)}%` : "Restricted"}</TableCell>
+                      <TableCell className="text-right">{showCostMargin ? productProfit(r) === null ? "Unavailable" : money(r.profit) : "Restricted"}</TableCell>
+                      <TableCell className="text-right">{showCostMargin ? productMargin(r) : "Restricted"}</TableCell>
                       <TableCell className="text-right">{r.perDay.toFixed(2)}</TableCell>
                       <TableCell className="text-right">{r.onHand}</TableCell>
                       <TableCell className="text-right">

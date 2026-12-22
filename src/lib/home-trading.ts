@@ -67,6 +67,10 @@ export function monthStart(day: string, delta = 0) {
   d.setUTCMonth(d.getUTCMonth() + delta);
   return d.toISOString().slice(0, 10);
 }
+/** Home defaults follow the POS trading day, including month and year rollover. */
+export function monthToDate(today: string): TradingWindow {
+  return fullDays(monthStart(today), today);
+}
 export function periodOptions(today: string) {
   const quarter = (Number(today.slice(5, 7)) - 1) % 3;
   const yesterday = shiftCalendarDay(today, -1);
@@ -77,7 +81,7 @@ export function periodOptions(today: string) {
       label: n + " days",
       value: fullDays(shiftCalendarDay(today, 1 - n), today),
     })),
-    { label: "This month", value: fullDays(monthStart(today), today) },
+    { label: "This month", value: monthToDate(today) },
     {
       label: "Last month",
       value: fullDays(monthStart(today, -1), shiftCalendarDay(monthStart(today), -1)),

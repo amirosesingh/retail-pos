@@ -10,11 +10,13 @@ const bill = { id: "s", storeId: "A", createdAt: "2026-11-01T04:00:00Z", refunde
 const daily = { store_id: "A", sale_day: "2026-11-01", sale_month: "2026-11", revenue: 90, cost: 40, profit: 50 } as StoreDayRow;
 
 describe("confirmed chart values", () => {
-  it("keeps saved net revenue, signed costs and refunds in actual hourly buckets", () => {
+  it("keeps after-rounding revenue, signed costs and refunds in actual hourly buckets", () => {
     const rows = comparisonSalesHours([bill, { ...bill, id: "r", refunded: true },
       { ...bill, id: "exchange", total: -20, tax: 0, roundingAdjustment: 0, lines: [{ ...bill.lines[0]!, qty: -1, cost: 10 }] }], []);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ store_id: "A", bills: 2, revenue: 70, cost: 30, profit: 40 });
+    expect(rows[0]).toMatchObject({ store_id: "A", bills: 2, revenue: 69.95, cost: 30, profit: 39.95 });
+    expect(comparisonSalesHours([{ ...bill, total: 99, roundingAdjustment: 0 }], [])[0])
+      .toMatchObject({ revenue: 90, cost: 40, profit: 50 });
     expect(rows[0]!.hour).toBeGreaterThanOrEqual(0); expect(rows[0]!.hour).toBeLessThan(24);
   });
   it("uses bill headers for transactions only, never a fabricated hourly profit", () => {

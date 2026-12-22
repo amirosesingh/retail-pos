@@ -1,4 +1,4 @@
-import { saleNetRevenue } from "@/core/pricing/profit";
+import { profitRevenue } from "@/core/pricing/profit";
 import { r2, type Sale } from "@/core/types/pos-types";
 import { canonicalBranchId } from "./branch-id";
 
@@ -11,7 +11,7 @@ export function reportBillCoverage(bills: readonly Sale[]) {
   let revenue = 0;
   for (const bill of bills) {
     if (bill.refunded) continue;
-    const amount = saleNetRevenue(bill);
+    const amount = profitRevenue(bill);
     const id = canonicalBranchId(bill.storeId);
     const shop = shops.get(id) ?? { id: bill.storeId, revenue: 0, missing: 0 };
     revenue += amount;

@@ -12,7 +12,8 @@ vi.mock("@/lib/pos-store", () => ({
   money: (value: number) => value.toFixed(2),
   usePos: () => ({
     ready: fixture.ready, loadPhase: fixture.ready ? "ready" : "loading", currentStore: { id: "a", name: "Shop A", groupId: "g" },
-    state: { sales: fixture.sales, products: [], transfers: [], stores: [{ id: "a", name: "Shop A", groupId: "g" }], settings: { integrations: { includeSponsorshipInDailySales: fixture.sponsor !== 0 } } },
+    state: { sales: fixture.sales, products: [], transfers: [], stores: [{ id: "a", name: "Shop A", groupId: "g" }], settings: { integrations: { includeSponsorshipInDailySales: fixture.sponsor !== 0,
+      totalUnitCost: { defaultRule: { percent: 10, amount: 1 }, overrides: {} } } } },
   }),
 }));
 vi.mock("@/lib/use-report-sales", () => ({ useReportSales: () => ({ sales: fixture.sales, loading: fixture.loading, error: fixture.error }) }));
@@ -72,6 +73,26 @@ describe("live dashboard summary", () => {
     expect(html).toContain("Gross profit today");
     expect(html.match(/class="summary-card/g)).toHaveLength(6);
     expect(html.match(/numeric mt-auto/g)).toHaveLength(6);
+  });
+
+  it("reports profit from fully costed bills, retaining all collections and respecting permissions", () => {
+    fixture.sales = [sale(), sale({id:"second", receiptNo:"R2", lines:[{...sale().lines[0]!, cost:0}]})];
+    const html = render();
+    expect(html).toContain("197.90");
+    // Final net 89.95 less the recorded 40 plus 10% and a fixed charge of 1.
+    expect(html).toContain("44.95");
+    expect(html).not.toContain("49.95");
+    expect(html).toContain("1 of 2 bills");
+    expect(html.match(/data-profit-toggle=/g)).toHaveLength(1);
+    expect(html).toContain("Total unit cost (est.). Switch to Purchase cost");
+    expect(html).not.toContain('aria-label="Gross profit cost basis"');
+    expect(html).not.toContain('aria-label="Details · Gross profit today"');
+    fixture.costs = false;
+    const denied = render();
+    expect(denied).not.toContain("1 of 2 bills");
+    expect(denied).not.toContain("Total unit cost");
+    expect(denied).not.toContain("data-profit-toggle");
+    expect(denied).not.toContain("44.95");
   });
 
   it("keeps zero-priced bill counts while hiding zero money and cost cards", () => {

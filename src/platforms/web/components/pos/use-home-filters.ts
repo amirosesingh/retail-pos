@@ -1,3 +1,4 @@
+import { DEFAULT_PROFIT_BASIS, type ProfitBasis } from "@/lib/profit-report";
 import { useEffect, useState } from "react";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { useAuth } from "@/lib/pos-auth";
@@ -5,12 +6,13 @@ import { effectiveTimeZone } from "@/lib/time-zone";
 import type { TradingWindow } from "@/lib/home-trading";
 
 type Options = {
+  basis: ProfitBasis;
   picked: string[];
   period: TradingWindow | null;
   grouping: "daily" | "monthly";
   kind: "bar" | "line";
 };
-const defaults: Options = { picked: [], period: null, grouping: "daily", kind: "bar" };
+const defaults: Options = { basis: DEFAULT_PROFIT_BASIS, picked: [], period: null, grouping: "daily", kind: "bar" };
 // Only a direct Home tab change carries display options. A new visit starts
 // at all locations. Each destination still applies its authorized directory.
 let pending: { target: string; scope: string; options: Options } | null = null;
@@ -45,10 +47,11 @@ export function useHomeFilters(path: string, currentStore: string) {
   }
   return {
     switchTab,
+    pricing: { basis: options.basis, setBasis: (basis: ProfitBasis) => update({ basis }) },
     picked: options.picked,
     setPicked: (picked: string[]) => update({ picked }),
     selectedPeriod: options.period,
-    setPeriod: (period: TradingWindow) => update({ period }),
+    setPeriod: (period: TradingWindow | null) => update({ period }),
     controls: {
       kind: options.kind,
       grouping: options.grouping,

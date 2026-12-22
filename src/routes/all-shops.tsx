@@ -1,3 +1,6 @@
+import { profitRevenue } from "@/core/pricing/profit";
+import { chartShowsProfit, firstCosts, hasHomeProfitCard, profitReport } from "@/lib/profit-report";
+import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
 import { positiveHomeAmount } from "@/lib/home-trading";
 import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
 import { periodLabel } from "@/lib/home-trading";
@@ -5,7 +8,7 @@ import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
 import { HomeStockByShop } from "@/platforms/web/components/pos/HomeStockByShop";
 import { HomeCardBreakdown } from "@/platforms/web/components/pos/HomeCardBreakdown";
 import { HomeCards, HomeLocations } from "@/platforms/web/components/pos/HomeCards";
-import { fullDays, homeStores, storeGroups, withinPeriod } from "@/lib/home-trading";
+import { monthToDate, homeStores, storeGroups, withinPeriod } from "@/lib/home-trading";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
@@ -15,12 +18,12 @@ import { companyStoreScope } from "@/lib/company-store-scope";
 import { allShopsScope } from "@/lib/all-shops-scope";
 import { useAllShopsLifetime } from "@/lib/use-all-shops-lifetime";
 import { HomePending } from "@/components/shared/HomePending";
-import { FinancialBreakdown, FinancialInfoTip, GrossProfitInfo, SalesTotalInfo } from "@/platforms/web/components/pos/FinancialInfo";
+import { FinancialBreakdown, FinancialInfoTip, SalesTotalInfo } from "@/platforms/web/components/pos/FinancialInfo";
 import { salesReconciliation } from "@/lib/sales-reconciliation";
 
 import { useHomeFilters } from "@/platforms/web/components/pos/use-home-filters";
 import { HomeShortcuts } from "@/platforms/web/components/pos/HomeShortcuts";
-import { effectiveTimeZone, shiftCalendarDay, formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
+import { effectiveTimeZone, formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { homeShopMetrics, isLowStock, type InventoryMetrics } from "@/lib/inventory-metrics";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState, type ReactNode } from "react";
@@ -51,7 +54,6 @@ import {
   downloadReport,
 } from "@/platforms/web/components/pos/report-kit";
 import { ReportReceiptLink } from "@/platforms/web/components/pos/ReportReceiptLink";
-import { profitOf } from "@/core/pricing/profit";
 
 export const Route = createFileRoute("/all-shops")({
   head: () => ({
@@ -81,7 +83,7 @@ function AllShops() {
   const stores = useMemo(() => allShopsScope(directoryStores, terminalStoreId || user?.storeId || currentStore.id,
     unrestrictedManagement),
   [directoryStores, terminalStoreId, user?.storeId, currentStore.id, unrestrictedManagement]);
-  const {picked,setPicked,selectedPeriod,setPeriod,controls,switchTab}=useHomeFilters("/all-shops",currentStore.id);
+  const {picked,setPicked,selectedPeriod,setPeriod,controls,switchTab,pricing}=useHomeFilters("/all-shops",currentStore.id);
   const totalStores=useMemo(()=>homeStores(stores,picked),[stores,picked]);
   const scopeLabel=!picked.length?"All authorized clusters":totalStores.length===1?totalStores[0]!.name:totalStores.length+" selected shops";
   const catalogueVisibleAt = useMemo(() => createCatalogueVisibility(state.settings, state.stores, state.transfers),
@@ -103,7 +105,7 @@ function AllShops() {
   const storeIds = useMemo(() => totalStores.map((store) => store.id), [totalStores]);
   const periodStoreIds = storeIds;
   const today = isoDay(new Date());
-  const period=useMemo(()=>selectedPeriod??fullDays(shiftCalendarDay(today,-29),today),[today,selectedPeriod]);
+  const period=useMemo(()=>selectedPeriod??monthToDate(today),[today,selectedPeriod]);
   const {from,to}=period;
   const history = useReportSales(state.sales, periodStoreIds, from, to, isAdmin && periodStoreIds.length > 0);
   const lifetime = useAllShopsLifetime(storeIds,today,showMoney,showCostMargin);
@@ -148,6 +150,8 @@ function AllShops() {
   });
 
   /** Group-wide live performance — administrators only. */
+  const evidence = useMemo(() => showCostMargin ? firstCosts(state.products) : undefined, [state.products, showCostMargin]);
+  const rules = state.settings?.integrations?.totalUnitCost;
   const live = useMemo(() => {
     const visibleStoreIds = new Set(totalStores.map((store) => canonicalBranchId(store.id)));
     const todays = withinPeriod(history.sales,period).filter(
@@ -156,40 +160,46 @@ function AllShops() {
         inRange(sale.createdAt, from, to) &&
         !sale.refunded,
     );
-    const financial = profitOf(todays, state.products);
+    const report = profitReport(todays, pricing.basis, rules, evidence);
+    const financial = report.totals;
     return {
       collected: todays.reduce((sum,sale)=>sum+sale.total,0),
-      revenue: financial.revenue,
+      report,
+      revenue: report.revenue,
       cost: financial.cogs,
       profit: financial.profit,
       totals: salesReconciliation(todays),
       bills: todays.length,
-      basket: todays.length ? financial.revenue / todays.length : 0,
+      basket: todays.length ? report.revenue / todays.length : 0,
       feed: [...todays].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     };
-  }, [history.sales, state.products, totalStores, from, to,period]);
-  const confirmedLive = useConfirmedPresentation(isAdmin && periodStoreIds.length > 0 ? JSON.stringify([pageDataScope(user), periodStoreIds, period, effectiveTimeZone()]) : null,
+  }, [history.sales, pricing.basis, rules, evidence, totalStores, from, to,period]);
+  const confirmedLive = useConfirmedPresentation(isAdmin && periodStoreIds.length > 0 ? JSON.stringify([pageDataScope(user), periodStoreIds, period, effectiveTimeZone(), pricing.basis, showCostMargin]) : null,
     live, inventoryReady && !history.loading && !history.error);
   const billPager = usePagination(confirmedLive?.feed??[], 25);
   const locationSales=useMemo(()=>{
-    const summary=new Map<string,{collected:number;bills:number}>();
+    const summary=new Map<string,{collected:number;bills:number;included:number;net:number}>();
     for(const sale of confirmedLive?.feed??[]){
       const id=canonicalBranchId(sale.storeId);
-      const row=summary.get(id)??{collected:0,bills:0};
+      const row=summary.get(id)??{collected:0,bills:0,included:0,net:0};
       row.collected+=sale.total;row.bills++;
+      row.net+=profitRevenue(sale);
+      if(confirmedLive?.report.costed.has(sale)) row.included++;
       summary.set(id,row);
     }
     return summary;
   },[confirmedLive]);
-  const graphAuthority=isAdmin&&periodStoreIds.length>0?JSON.stringify([pageDataScope(user),periodStoreIds,effectiveTimeZone(),showCostMargin,period.start,period.end]):null;
-  const graphPayload=useMemo(()=>confirmedLive?{live:confirmedLive,products:state.products,range:{from,to}}:null,[confirmedLive,state.products,from,to]);
+  const cardScope = isAdmin&&periodStoreIds.length>0?JSON.stringify([pageDataScope(user),periodStoreIds,effectiveTimeZone(),showCostMargin,period.start,period.end]):null;
+  const graphAuthority = cardScope ? JSON.stringify([cardScope, pricing.basis]) : null;
+  const graphPayload=useMemo(()=>confirmedLive?{live:confirmedLive,range:{from,to}}:null,[confirmedLive,from,to]);
   const graphFrame=useConfirmedPresentation(graphAuthority,graphPayload,!!confirmedLive);
   const comparisonFeed = graphFrame?.live.feed;
-  const comparisonDays = useMemo(() => comparisonSalesDays(comparisonFeed ?? [], graphFrame?.products ?? []), [comparisonFeed, graphFrame]);
+  const comparisonDays = useMemo(() => comparisonSalesDays(comparisonFeed ?? [], [], graphFrame?.live.report.costed), [comparisonFeed, graphFrame]);
 
-  const comparisonHours = useMemo(() => comparisonSalesHours(comparisonFeed ?? [], graphFrame?.products ?? []), [comparisonFeed, graphFrame]);
-  const comparisonFinancial = useMemo(() => comparisonFinancials(totalStores, comparisonFeed ?? [], graphFrame?.products ?? []),
-    [totalStores, comparisonFeed, graphFrame?.products]);
+  const comparisonHours = useMemo(() => comparisonSalesHours(comparisonFeed ?? [], [], graphFrame?.live.report.costed), [comparisonFeed, graphFrame]);
+  const showChartProfit = chartShowsProfit(showCostMargin, graphFrame?.live.report);
+  const comparisonFinancial = useMemo(() => comparisonFinancials(totalStores, (showChartProfit ? graphFrame?.live.report.eligible : comparisonFeed) ?? [], []),
+    [totalStores, graphFrame, showChartProfit, comparisonFeed]);
   const profitsByShop=useMemo(()=>new Map(comparisonFinancial.map(s=>[canonicalBranchId(s.id),s.profit])),[comparisonFinancial]);
   const confirmedShops = useConfirmedPresentation(stores.length > 0 ? JSON.stringify([pageDataScope(user), storeIds, today, showMoney, showCostMargin]) : null,
     perStore, inventoryReady && (!showMoney || (!lifetime.loading && !lifetime.error && !!lifetime.totals)));
@@ -233,7 +243,7 @@ function AllShops() {
         <h1 className="home-page-name">All shops</h1>
         <header className="home-tools min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {isAdmin && <HomePeriod today={today} value={period} onChange={setPeriod}/>}
+            {isAdmin && <HomePeriod today={today} value={selectedPeriod} onChange={setPeriod}/>}
             <HomeLocations stores={stores} picked={picked} onChange={setPicked}/>
             <HomeStockByShop selected={totalStores} metrics={shopMetrics} />
             <ReportFilters title="All Shops filters">
@@ -294,16 +304,18 @@ function AllShops() {
           </p>
         )}
 
-            {isAdmin && confirmedLive && <HomeCards label="Selected-period shop totals" key={graphAuthority}
+            {isAdmin && showCostMargin && confirmedLive && <ProfitCoverage report={confirmedLive.report} />}
+            {isAdmin && confirmedLive && <HomeCards label="Selected-period shop totals" key={cardScope}
               detail={title=>title==="Sales collected" || title==="Bills" ?
                 <HomeCardBreakdown sales={confirmedLive.feed} period={periodLabel(period)} net={confirmedLive.revenue}/> : null}>
               {positiveHomeAmount(confirmedLive.collected) && <Kpi key="collected" label="Sales collected" value={money(confirmedLive.collected)} hint={confirmedLive.bills+(confirmedLive.bills===1?" bill":" bills")}/>}
-              {showCostMargin && positiveHomeAmount(confirmedLive.profit) && <Kpi label="Gross profit" hint={confirmedLive.revenue?(100*confirmedLive.profit/confirmedLive.revenue).toFixed(1)+"% margin":undefined} value={money(confirmedLive.profit)} info={<GrossProfitInfo revenue={confirmedLive.revenue} cost={confirmedLive.cost} profit={confirmedLive.profit} />} />}
-              {positiveHomeAmount(confirmedLive.revenue) && <Kpi label="Net sales" hint={periodLabel(period)} value={money(confirmedLive.revenue)} info={<SalesTotalInfo totals={confirmedLive.totals} adjustmentLabel={receiptAdjustmentLabel(confirmedLive.feed)} />} />}
+              {showCostMargin && hasHomeProfitCard(confirmedLive.report) &&
+                <GrossProfitCard label="Gross profit" {...pricing} report={confirmedLive.report} showMargin />}
+              {positiveHomeAmount(confirmedLive.revenue) && <Kpi label="Net sales" hint="After rounding · ex tax" value={money(confirmedLive.revenue)} info={<SalesTotalInfo totals={confirmedLive.totals} adjustmentLabel={receiptAdjustmentLabel(confirmedLive.feed)} />} />}
               {confirmedLive.bills > 0 && <Kpi label="Bills" value={<HomeBills key={JSON.stringify(period)} sales={confirmedLive.feed} inline label={periodLabel(period)} trigger={String(confirmedLive.bills)}/>} />}
               {positiveHomeAmount(confirmedLive.basket) && <Kpi label="Average basket · net sales" hint="Net sales per bill" value={money(confirmedLive.basket)} info={<FinancialBreakdown rows={[["Net sales", money(confirmedLive.revenue)], ["Completed bills", String(confirmedLive.bills)], ["Average basket", money(confirmedLive.basket)]]}><p>Net sales ÷ completed bills for the selected dates.</p></FinancialBreakdown>} />}
             </HomeCards>}
-        {confirmedLive && storeGroups(totalStores).length>1 && <HomeCards label="Cluster collections" key={"clusters"+graphAuthority} location
+        {confirmedLive && storeGroups(totalStores).length>1 && <HomeCards label="Cluster collections" key={"clusters"+cardScope} location
           detail={id=>{
             const group=storeGroups(totalStores).find(g=>g.id===id);
             if(!group)return null;
@@ -324,11 +336,11 @@ function AllShops() {
             </div>
           })}
         </HomeCards>}
-        {confirmedShops && <HomeCards label="Shop summaries" location key={"shops"+graphAuthority}
+        {confirmedShops && <HomeCards label="Shop summaries" location key={"shops"+cardScope}
           detail={!confirmedLive ? undefined : id=>{
             const values=comparisonFinancial.find(v=>sameBranchId(v.id,id));
             return <HomeCardBreakdown period={periodLabel(period)} ids={[id]} sales={confirmedLive.feed}
-              net={values?.revenue} profit={showCostMargin ? values?.profit : undefined}
+              net={locationSales.get(canonicalBranchId(id))?.net} profit={showCostMargin && locationSales.get(canonicalBranchId(id))?.included ? values?.profit : undefined}
               focus={totalStores.length>1 ? ()=>setPicked([id]) : undefined}/>;
           }}
           description={storeGroups(totalStores).length===1 && storeGroups(totalStores)[0]?.stores.length===totalStores.length?storeGroups(totalStores)[0]?.label+" · "+totalStores.length+" shops":undefined}>
@@ -338,7 +350,8 @@ function AllShops() {
               {confirmedLive && positiveHomeAmount(locationSales.get(canonicalBranchId(s.store.id))?.collected??0) && <div className="mt-2 home-positive-amount">
                 <b className="numeric text-xl">{money(locationSales.get(canonicalBranchId(s.store.id))?.collected??0)}</b>
                 <p className="mt-1 text-xs text-muted-foreground">{(locationSales.get(canonicalBranchId(s.store.id))?.bills??0)===1?"1 bill":(locationSales.get(canonicalBranchId(s.store.id))?.bills??0)+" bills"}
-                  {showCostMargin && <> · {money(profitsByShop.get(canonicalBranchId(s.store.id))??0)} profit</>}
+                  {showCostMargin && <> · {locationSales.get(canonicalBranchId(s.store.id))?.included
+                    ? money(profitsByShop.get(canonicalBranchId(s.store.id))??0)+" profit" : "Profit unavailable"}</>}
                 </p>
               </div>}
               <details className="mt-2">
@@ -352,7 +365,7 @@ function AllShops() {
                 {showMoney && s.totals ? money(s.totals.revenue) : "—"}
               </p>
               {showMoney && <p className="text-xs text-muted-foreground">Net sales before adjustments to date · through {today}{s.totals && <FinancialInfoTip label={`${s.store.name} net sales to date`}><FinancialBreakdown rows={[["Net sales to date", money(s.totals.revenue)]]}><p>Sales after discounts, excluding tax and before saved receipt adjustments, through {today}. Refunded bills are excluded. This summary does not include individual bill deductions.</p></FinancialBreakdown></FinancialInfoTip>}</p>}
-              {showCostMargin && showMoney && <p className="mt-1 text-sm">Gross profit to date <span className="numeric font-semibold">{s.totals ? money(s.totals.profit) : "—"}</span>{s.totals && <FinancialInfoTip label={`${s.store.name} gross profit to date`}><FinancialBreakdown rows={[["Net sales to date", money(s.totals.revenue)], ["Gross profit to date", money(s.totals.profit)]]}><p>Gross profit is net sales less cost of goods sold, before other operating expenses. This summary does not include the separate cost or bill deductions.</p></FinancialBreakdown></FinancialInfoTip>}</p>}
+              {showCostMargin && showMoney && <p className="mt-1 text-sm">Legacy profit to date · purchase cost before rounding <span className="numeric font-semibold">{s.totals ? money(s.totals.profit) : "—"}</span>{s.totals && <FinancialInfoTip label={`${s.store.name} gross profit to date`}><FinancialBreakdown rows={[["Net sales to date", money(s.totals.revenue)], ["Gross profit to date", money(s.totals.profit)]]}><p>Legacy totals may include missing costs as zero. The period comparison above uses only fully costed bills after rounding.</p></FinancialBreakdown></FinancialInfoTip>}</p>}
               <p className="text-xs text-muted-foreground">
                 {showMoney ? (
                   <>
@@ -375,7 +388,7 @@ function AllShops() {
           <section aria-label={"Sales performance · "+scopeLabel} className="min-w-0 space-y-3">
             {graphFrame && <ShopComparisonCharts controls={controls} rows={comparisonDays} collections={comparisonFeed} directory={stores}
               home={{period,stores,receipts:confirmedLive?.feed}}
-              selectedIds={periodStoreIds} showProfit={showCostMargin}
+              selectedIds={periodStoreIds} showProfit={showChartProfit}
               range={graphFrame.range} requestedRange={{from,to}}
               transactionHours={comparisonHours} profitHours={comparisonHours} financialRows={comparisonFinancial}
               billAction={confirmedLive && <HomeBills sales={confirmedLive.feed} label={periodLabel(period)}/>} scopeLabel={scopeLabel} />}

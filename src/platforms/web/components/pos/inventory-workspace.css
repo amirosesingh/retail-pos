@@ -64,6 +64,7 @@
   line-height: 1.75rem;
   overflow-wrap: anywhere;
 }
+.inventory-products .inventory-amount[data-loss="true"] { color: var(--destructive); }
 .inv-stat-details {
   display: grid;
   grid-auto-flow: column;
@@ -628,7 +629,6 @@
       font-weight: 620;
       line-height: 1.4;
     }
-    & > td.inventory-amount[data-loss="true"] { color: var(--destructive); }
     & > td.inventory-price {
       order: 0;
       color: var(--primary);

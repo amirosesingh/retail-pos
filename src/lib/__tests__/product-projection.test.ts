@@ -42,3 +42,14 @@ it("keeps both versions of the hosted catalogue readable during a staggered roll
     `id,catalogue_store_ids,${VERIFIED_RECEIVING_CATALOGUE}`, `id,${VERIFIED_RECEIVING_CATALOGUE}`, "id",
   ]);
 });
+
+it("reads first cost evidence without including it in product writes", async () => {
+  const { rowToProduct, productToRow } = await import("@/core/api/pos-db");
+  const first = { cost: 10, from: "2026-01-01", until: "2026-12-01" };
+  const product = rowToProduct({ id: "product", cost_price: 20, initial_purchase_cost: first });
+  expect(product.initialPurchaseCost).toEqual(first);
+  expect(product.cost).toBe(20);
+  const stored = productToRow(product);
+  expect(stored).not.toHaveProperty("initial_purchase_cost");
+  expect(stored).not.toHaveProperty("initialPurchaseCost");
+});

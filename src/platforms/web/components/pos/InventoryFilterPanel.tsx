@@ -290,8 +290,14 @@ function FilterForm({
           ))}
         {permitted.includes("Purchase Cost") && (
           <label className="flex min-h-10 items-center gap-2 text-sm">
-            <Checkbox checked={f.review} onCheckedChange={(v) => set({ ...f, review: !!v })} />
+            <Checkbox checked={f.review === "cost"} onCheckedChange={(v) => set({ ...f, review: v === true ? "cost" : false })} />
             Missing or zero cost only
+          </label>
+        )}
+        {permitted.includes("Margin") && (
+          <label className="flex min-h-10 items-center gap-2 text-sm">
+            <Checkbox checked={f.review === "negativeMargin"} onCheckedChange={(v) => set({ ...f, review: v === true ? "negativeMargin" : false })} />
+            Negative margins only
           </label>
         )}
         <Label htmlFor="filter-name">Save for this visit</Label>
