@@ -5,7 +5,7 @@ import { IMPORT_SOURCE_ROW } from "./import-row-source";
 const headerKey = (value: string) => value.trim().toLowerCase().replace(/\s+/g, "_");
 const populated = (cell: XLSX.CellObject | undefined) => cell?.f != null ||
   (cell?.v != null && String(cell.v).trim() !== "");
-const numericFields = new Set(["price", "selling_price", "retail", "cost", "cost_price", "unit_cost", "stock_quantity", "quantity", "qty", "received", "counted", "custom_points", "tax_rate_percent", "tax_rate"]);
+const numericFields = new Set(["ecom_price", "reorder_level", "purchase_cost", "price", "selling_price", "retail", "cost", "cost_price", "unit_cost", "stock_quantity", "quantity", "qty", "received", "counted", "custom_points", "tax_rate_percent", "tax_rate"]);
 const aliases = [["price", "selling_price", "retail"], ["cost", "cost_price", "unit_cost"], ["stock_quantity", "quantity", "qty", "received"], ["tax_rate_percent", "tax_rate"]];
 
 /** Read underlying values, never cached display strings or presentation styles. */
@@ -55,7 +55,7 @@ export function importWorksheetRows(sheet: XLSX.WorkSheet): Record<string, unkno
       if (cell.t === "e") throw new Error(`Cell ${address} (${name}) contains an Excel error. Correct it before importing.`);
       if (cell.f && cell.v == null) throw new Error(`Cell ${address} (${name}) has no calculated value. Recalculate and save the workbook in Excel before importing.`);
       const key = headerKey(name);
-      const isCode = ["barcode", "sku", "code"].includes(key);
+      const isCode = ["barcode", "sku", "code", "new_barcode", "new_sku", "branch_id", "revision"].includes(key);
       if (typeof cell.v === "string") {
         row[name] = importCellText(cell.v, isCode ? "code" : numericFields.has(key) ? "number" : "label", address);
         continue;
