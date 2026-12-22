@@ -96,12 +96,14 @@ describe("per-shop chart values and identity", () => {
     const series = comparisonShopSeries(stores);
     expect(comparisonPoints(rows, series, ["A"], "revenue", grain).reduce((sum, row) => sum + Number(row[series[0].key]), 0)).toBe(800);
   });
-  it("uses existing saved-bill net revenue/cost rules without counting refunded bills or sponsorship as cash", () => {
+  it("keeps receipt rounding in daily revenue and excludes refunded bills", () => {
     const base = { id: "s", storeId: "A", createdAt: "2026-11-01T04:00:00Z", refunded: false,
       total: 98.95, tax: 9, roundingAdjustment: -0.05,
       lines: [{ productId: "p", price: 100, qty: 1, cost: 40 }] } as Sale;
     const rows = comparisonSalesDays([base, { ...base, id: "r", refunded: true, total: 900 }], []);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ store_id: "A", bills: 1, revenue: 90, cost: 40, profit: 50 });
+    expect(rows[0]).toMatchObject({ store_id: "A", bills: 1, revenue: 89.95, cost: 40, profit: 49.95 });
+    expect(comparisonSalesDays([{ ...base, total: 99, roundingAdjustment: 0 }], [])[0])
+      .toMatchObject({ revenue: 90, cost: 40, profit: 50 });
   });
 });
