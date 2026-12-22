@@ -1,7 +1,7 @@
 ## 22 December 2026 — Effective purchase costs
 
 - [x] Add individual and bulk purchase cost periods on Beta from 30e78ffd3. Existing prices default to now. Missing prices should fill earlier gaps unless the administrator chooses now. Support first verified stock received with labelled creation fallback and custom branch date/time. Protect later changes, shared catalogue scope and original records.
-- [x] Local verification included 336 tests in 47 Vitest files covering products, inventory, effective costs, report sales, profit, permissions and related stock paths. TypeScript and scoped lint passed. Isolated Chrome with synthetic responses exercised the editor at 320, 390, 768 and 1280 pixels. The database contract ran in PGlite separately.
+- [x] Local verification included 370 tests in 49 Vitest files covering products, inventory, effective costs, report sales, profit, permissions and related stock paths. TypeScript and scoped lint passed. Isolated Chrome with synthetic responses exercised the editor at 320, 390, 768 and 1280 pixels. An isolated Chrome session with PGlite also confirmed all three timing choices, replay after lost responses and unchanged receipt costs.
 - [ ] Verify CI and the exact schema on Beta, then compare individual and bulk saves on the two authorized QA645 products. No Production or installer release. Revert the feature PR if needed, preserving the append-only evidence and original receipts. No installed or offline acceptance claimed.
 
 ## 22 December 2026 — Catalogue timeout during sign-in

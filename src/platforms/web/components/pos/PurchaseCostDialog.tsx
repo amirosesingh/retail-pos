@@ -89,7 +89,7 @@ export function PurchaseCostDialog({ products, offers, rules, showSku, onClose, 
           : "Shared products use the current cost across branches."}</DialogDescription>
       </DialogHeader>
       {confirm && administrator ? <CostDateReview changes={changes} timing={timing} date={date} staff={administrator}
-        stale={stale} setBusy={setPosting} onBack={() => setConfirm(false)}
+        stale={stale} selected={products} setBusy={setPosting} onBack={() => setConfirm(false)}
         onDone={applied => onClose(true, applied)} /> : phase === "edit" ? <>
         {administrator && <fieldset className="min-w-0 space-y-2 text-sm">
           <legend className="font-medium">Apply purchase cost from</legend>

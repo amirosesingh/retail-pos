@@ -30,6 +30,18 @@ export function costBatches(items: CostChange[], branch: string, staff: string, 
   return batches;
 }
 
+// A refresh may already reflect our commit. Retry its original operation and
+// preview so the server can return the saved receipt or revalidate it in full.
+// Never allow a changed, unsent group to piggyback on that retry.
+export function costGroupReady(batch: CostBatch, retry: string | undefined, selected: readonly Product[]) {
+  if (retry === batch.operation) return true;
+  const current = new Map(selected.map(item => [item.id, item]));
+  return batch.request.items.every(item => {
+    const product = current.get(item.id);
+    return product?.price === item.price && product.cost === item.cost;
+  });
+}
+
 export function previewProfit(batches: CostBatch[], products: Product[], sales: Sale[], rules?: TotalUnitCostSettings) {
   const before = firstCosts(products);
   const after = new Map(before);

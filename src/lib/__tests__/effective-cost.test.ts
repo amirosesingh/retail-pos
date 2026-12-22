@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import type { Sale, Product } from "@/core/types/pos-types";
-import { costBatches, previewProfit, type CostBatch } from "../effective-cost";
+import { costBatches, costGroupReady, previewProfit, type CostBatch } from "../effective-cost";
 import { percentageCost, previewCost } from "../inventory-purchase-cost";
 import { setPosTimeZone } from "../time-zone";
 
@@ -15,6 +15,19 @@ it("maps the date in shop time, validates it and keeps a distinct operation for 
   for (const bad of ["", "2025-02-29T00:00", "2999-01-01T09:00"])
     expect(()=>costBatches([item],"A","admin","custom",bad)).toThrow();
   expect(()=>costBatches([item,item],"A","admin","first","")).toThrow();
+});
+it("allows the original uncertain save after refresh but protects unsent groups", () => {
+  const selected = Array.from({length:201},(_,i)=>({...item,id:String(i)}));
+  const groups = costBatches(selected,"A","admin","now","");
+  const attempted = groups[1]!.operation;
+  const refreshed = selected.map(p => ({...p,cost:p.next})) as unknown as Product[];
+  expect(groups.map(g=>costGroupReady(g, attempted, refreshed))).toEqual([false,true,false]);
+  expect(costGroupReady(groups[1]!, undefined, refreshed)).toBe(false);
+  refreshed[200]!.cost = item.cost;
+  expect(costGroupReady(groups[2]!, attempted, refreshed)).toBe(true);
+  refreshed[200]!.price++;
+  expect(costGroupReady(groups[2]!, attempted, refreshed)).toBe(false);
+  expect(costGroupReady(groups[2]!, attempted, [])).toBe(false);
 });
 it("supports exact costs, including a historical correction with the same current price", () => {
   expect(percentageCost(0,"21,35","amount")).toBe(21.35);

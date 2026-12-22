@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { reviewPurchaseCosts } from "@/core/api/effective-cost";
-import { costBatches, previewProfit, type CostBatch, type CostTiming } from "@/lib/effective-cost";
+import { costBatches, costGroupReady, previewProfit, type CostBatch, type CostTiming } from "@/lib/effective-cost";
 import { requestBackgroundRefresh } from "@/lib/background-refresh";
+import type { Product } from "@/core/types/pos-types";
 import type { CostChange } from "@/lib/inventory-purchase-cost";
 import { money, usePos } from "@/lib/pos-store";
 import { sessionEpoch } from "@/lib/session-epoch";
@@ -22,8 +23,8 @@ function figures(report: ProfitReport) {
     (report.included < report.count ? ` (${report.included}/${report.count} bills)` : "");
 }
 
-export function CostDateReview({ changes, timing, date, staff, stale, onBack, onDone, setBusy }: {
-  changes: CostChange[]; timing: CostTiming; date: string; staff: string; stale: boolean;
+export function CostDateReview({ changes, timing, date, staff, stale, selected, onBack, onDone, setBusy }: {
+  changes: CostChange[]; timing: CostTiming; date: string; staff: string; stale: boolean; selected: Product[];
   onBack: () => void; onDone: (applied: Map<string, number>) => void; setBusy: (b: boolean) => void;
 }) {
   const { state, currentStore } = usePos();
@@ -34,6 +35,7 @@ export function CostDateReview({ changes, timing, date, staff, stale, onBack, on
   const controller = useRef<AbortController | null>(null);
   const pending = useRef(false);
   const [saved, setSaved] = useState(0);
+  const [retry, setRetry] = useState<string>();
   const applied = useRef(new Map<string,number>());
   const branch = currentStore.id;
   const same = input.branch === branch && input.epoch === sessionEpoch() && input.staff === staff;
@@ -59,7 +61,8 @@ export function CostDateReview({ changes, timing, date, staff, stale, onBack, on
   const impact = useMemo(() => previewProfit(batches,state.products,history.sales,rules),
     [batches,state.products,history.sales,rules]);
   const loading = hasSales && (history.loading || history.refreshing);
-  const blocked = !same || stale || !rows.length || saving || loading || !!history.error || !impact.complete;
+  const changed = stale && !retry;
+  const blocked = !same || changed || !rows.length || saving || loading || !!history.error || !impact.complete;
   const format = new Intl.DateTimeFormat("en-GB",{ dateStyle:"medium", timeStyle:"medium", timeZone:effectiveTimeZone() });
   const submit = async () => {
     const signal = controller.current?.signal;
@@ -68,6 +71,12 @@ export function CostDateReview({ changes, timing, date, staff, stale, onBack, on
     setSaving(true); setBusy(true); setError("");
     try {
       for (const batch of batches) {
+        if (applied.current.has(batch.request.items[0]!.id)) continue;
+        if (stale && !costGroupReady(batch, retry, selected)) {
+          setRetry(undefined);
+          throw new Error("Inventory changed. Review the remaining products again.");
+        }
+        setRetry(batch.operation);
         const confirmed = await reviewPurchaseCosts(batch,true,input.epoch,signal);
         for (const row of confirmed.plan) {
           const item = amounts.get(row.id)!;
@@ -116,10 +125,10 @@ export function CostDateReview({ changes, timing, date, staff, stale, onBack, on
     </>}
     {saved>0 && <p role="status">{saved} of {changes.length} confirmed.</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {stale && !saving && <p role="alert">Inventory changed. Reopen the selection before saving.</p>}
+    {changed && !saving && <p role="alert">Inventory changed. Reopen the selection before saving.</p>}
     <div className="flex flex-wrap justify-end gap-2">
       <Button variant="outline" disabled={saving} onClick={() => saved ? onDone(applied.current) : onBack()}>{saved ? "Close" : "Back"}</Button>
-      <Button disabled={blocked} onClick={submit}>{saving ? "Saving…" : "Save " + rows.length + (rows.length === 1 ? " cost" : " costs")}</Button>
+      <Button disabled={blocked} onClick={submit}>{saving ? "Saving…" : retry ? "Retry same save" : "Save " + rows.length + (rows.length === 1 ? " cost" : " costs")}</Button>
     </div>
   </>;
 }
