@@ -8,6 +8,11 @@
 - [x] Define how to investigate warnings, prioritize confirmed POS defects, verify scoped fixes and record gaps. Keep existing approval, data and release boundaries. This documents the workflow only. No application audit or fixes are included.
 - [x] Verified the new review section fits in the first 32 KiB. Compared the original text of all three files with Beta e6c3afdee, checked section names and the tracker link, and ran git diff --check. Record CI and Beta results on the PR.
 
+### 23 December 2026 — Restore standalone browser coverage
+
+- [x] Verify all five synthetic Chrome suites. Correct missing reorder level formatting and mobile labels for the selected-date inventory balances. Verify 44 stock report groups, retained history and branch-switch isolation, metrics, dashboard motion at phone/tablet/desktop widths and 658 focused checks. No hosted profile or data changes.
+- [ ] Recheck with hosted data before Production. For rollback revert this change only.
+
 ## 23 December 2026 — Live Dashboard cleanup
 
 - [x] Remove the period profit card and date filter only from Live Dashboard. Keep today's totals, stock, permissions, chart data and bill access. Use the current shop month for the graphs without inheriting a hidden custom range.

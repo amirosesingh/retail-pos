@@ -44,7 +44,7 @@ const kind=new URLSearchParams(location.search).get('page');
 import{createRouter,createMemoryHistory,createRootRoute,createRoute,RouterProvider}from'@tanstack/react-router';
 const rootRoute=createRootRoute();
 const routes=[['dashboard',Dashboard],['all-shops',All],['analytics',Board]].map(([path,route])=>createRoute({getParentRoute:()=>rootRoute,path,
-  loader:()=>window.fixture.beforePage?.(path),component:route.options.component}));
+  preloadStaleTime:0,loader:{staleReloadMode:"blocking",handler:({preload})=>preload?undefined:window.fixture.beforePage?.(path)},component:route.options.component}));
 const router=createRouter({routeTree:rootRoute.addChildren(routes),history:createMemoryHistory({initialEntries:[kind==='all'?'/all-shops':kind==='board'?'/analytics':'/dashboard']})});
 createRoot(document.getElementById('root')).render(<RouterProvider router={router}/>);
 `);
@@ -99,13 +99,13 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       await page.getByRole("button", { name: "Open bill TEST-A", exact: true }).click(); await page.getByRole("dialog", { name: "Bill TEST-A", exact: true }).waitFor();
       await page.keyboard.press("Escape"); await page.getByRole("dialog", { name: "Bill TEST-A", exact: true }).waitFor({ state: "hidden" });
       const drawerPanel = page.getByRole("heading", { name: titles[1], exact: true }).locator("xpath=ancestor::section[1]");
-      await drawerPanel.getByRole("button", { name: "Columns", exact: true }).click(); await page.getByRole("menu").waitFor(); await page.keyboard.press("Escape");
+      await drawerPanel.getByRole("button", { name: "Columns", exact: true }).click(); await page.getByRole("dialog", { name: "Visible columns" }).waitFor(); await page.keyboard.press("Escape");
       await page.screenshot({ path: path.join(dir, `dashboard-activity-${width}.png`), fullPage: true });
       assert.equal(await page.evaluate(() => window.fixture.preferenceWrites), 0, "visibility must not change saved table preferences");
       await patch(page, { ready: false, loading: true, sales: [], drawer: [] }); for (const name of titles) assert.equal(await page.getByRole("heading", { name, exact: true }).count(), 1);
-      await drawerPanel.getByRole("button", { name: "Columns", exact: true }).click(); await page.getByRole("menu").waitFor();
+      await drawerPanel.getByRole("button", { name: "Columns", exact: true }).click(); await page.getByRole("dialog", { name: "Visible columns" }).waitFor();
       await patch(page, { ready: true, loading: false, error: "Scoped report read refused" });
-      assert.equal(await page.getByRole("menu").count(), 0, "departing empty panel left a portalled column menu behind");
+      assert.equal(await page.getByRole("dialog", { name: "Visible columns" }).count(), 0, "departing empty panel left a portalled column dialog behind");
       await page.getByRole("alert").filter({ hasText: "Scoped report read refused" }).waitFor();
       await page.getByText("Showing last confirmed activity; the sales refresh did not complete.", { exact: true }).waitFor();
       assert.equal(await page.getByRole("heading", { name: titles[0], exact: true }).count(), 1); assert.equal(await page.getByRole("heading", { name: titles[2], exact: true }).count(), 1);
@@ -260,7 +260,7 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
           const tiles=row.locator(".home-tile");
           const count=await tiles.count();
           assert(count>0);
-          assert.equal(await row.locator(".home-detail-toggle").count(),count,"tap every card in "+label);
+          assert.equal(await row.locator(".home-tile:has(.home-detail-toggle, [data-profit-toggle])").count(),count,"tap every card in "+label);
           assert.equal(await tiles.evaluateAll(nodes=>new Set(nodes.map(el=>el.offsetTop)).size),1,"one horizontal row");
           await row.getByRole("button",{name:/^Hide summary/}).click();
           assert.equal(await tiles.count(),0);
@@ -329,13 +329,14 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
           await page.getByRole("button",{name:"Shops and clusters · All shops"}).waitFor();
           await graph.getByRole("heading",{name:"Daily sales",exact:true}).waitFor();
         }
-        assert.equal(await slider.getAttribute("aria-valuemax"),"30");
+        const days = await page.evaluate(()=>new Date(window.fixture.bill("A").createdAt).getUTCDate());
+        assert.equal(await slider.getAttribute("aria-valuemax"),String(days));
         await slider.press("End");
-        await graph.locator('rect[data-index="29"]').first().waitFor({state:"attached"});
+        await graph.locator(`rect[data-index="${days-1}"]`).first().waitFor({state:"attached"});
         await graph.screenshot({path:path.join(dir,kind+"-graph-"+width+".png")});
         assert.equal(await graph.evaluate(el=>el.scrollWidth>el.clientWidth+1),false,kind+" "+width);
         if (kind==="all") {
-          const bars = await graph.locator('rect[data-index="29"]').evaluateAll(nodes=>nodes.map(n=>[n.x.baseVal.value,n.width.baseVal.value,n.getAttribute("fill")]));
+          const bars = await graph.locator(`rect[data-index="${days-1}"]`).evaluateAll(nodes=>nodes.map(n=>[n.x.baseVal.value,n.width.baseVal.value,n.getAttribute("fill")]));
           assert.equal(bars.length,2);
           assert(bars[0][0]+bars[0][1]<=bars[1][0]); assert.notEqual(bars[0][2],bars[1][2]);
           await button("By cluster").click();
@@ -348,18 +349,18 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         if (width < 1000) {
           const area = await slider.boundingBox();
           await page.touchscreen.tap(area.x+area.width/2,area.y+50);
-          assert(Number(await slider.getAttribute("aria-valuenow")) < 30);
+          assert(days===1 || Number(await slider.getAttribute("aria-valuenow")) < days, "touch selects an earlier day");
           await slider.press("End");
         }
         await slider.press("ArrowLeft");
         await button("Line chart").click();
-        assert.equal(await slider.getAttribute("aria-valuenow"),"29");
+        assert.equal(await slider.getAttribute("aria-valuenow"),String(Math.max(1,days-1)));
         assert.equal(await graph.locator("rect[data-index]").count(),0);
         const box=await slider.boundingBox();
         await page.mouse.move(box.x+45,box.y+50);
         assert.equal(await slider.getAttribute("aria-valuenow"),"1");
         await page.mouse.move(0,0);
-        assert.equal(await slider.getAttribute("aria-valuenow"),"29");
+        assert.equal(await slider.getAttribute("aria-valuenow"),String(Math.max(1,days-1)));
         await slider.press("End");
         await button("What does this graph show?").click();
         await graph.getByText(/includes tax and receipt rounding/).waitFor();
@@ -380,7 +381,7 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         await button("Explore hours").click();
         const dialog = page.getByRole("dialog");
         await dialog.getByRole("button",{name:/^4am /}).click();
-        await button(kind==="all"?"View 2 bills":"View 1 bill").click();
+        await button(kind==="dashboard"?"View 1 bill":"View 2 bills").click();
         await dialog.getByRole("heading",{name:"Bills by hour"}).waitFor();
         assert.equal(await dialog.getByRole("button",{name:"04:00"}).getAttribute("aria-pressed"),"true");
         await page.keyboard.press("Escape");
@@ -388,7 +389,8 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
         await button("Next graph").click();
         await graph.getByRole("heading",{name:"Gross profit by hour",exact:true}).waitFor();
         assert.equal(await button("Next graph").count(),0);
-        if (kind==="dashboard") {
+        if (kind==="dashboard") assert.equal(await page.locator(".home-period").count(),0);
+        if (kind==="all") {
           await page.locator(".home-period").getByRole("button",{name:"Today",exact:true}).click();
           await graph.getByRole("heading",{name:"Sales by hour",exact:true}).waitFor();
           assert.equal(await slider.getAttribute("aria-valuemax"),"24");
@@ -409,8 +411,7 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       const graph=page.getByRole("region",{name:"Trading graphs"});
       await graph.waitFor();
       await graph.getByRole("button",{name:"Line chart",exact:true}).click();
-      await page.getByRole("button",{name:/^Trading period/}).click();
-      await page.getByRole("button",{name:"7 days",exact:true}).click();
+      assert.equal(await page.getByRole("button",{name:/^Trading period/}).count(),0);
       await page.emulateMedia({reducedMotion:"no-preference"});
       await page.evaluate(()=>{
         window.transitions=[];
@@ -458,6 +459,8 @@ createRoot(document.getElementById('root')).render(<RouterProvider router={route
       await clickTab("All Shops","All shops");
       await page.getByRole("heading",{name:"All shops",exact:true}).waitFor();
       await page.waitForFunction(()=>window.transitions.length>=2);
+      await page.getByRole("button",{name:/^Trading period/}).click();
+      await page.getByRole("button",{name:"7 days",exact:true}).click();
       assert.equal(await graph.getByRole("slider").getAttribute("aria-valuemax"),"7");
       assert.equal(await graph.getByRole("button",{name:"Line chart"}).getAttribute("aria-pressed"),"true");
       const log=await page.evaluate(()=>window.transitions);
