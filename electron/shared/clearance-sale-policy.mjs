@@ -1,5 +1,5 @@
 import { committedClearanceBill, requiredClearancePercent } from "./clearance-receipt.mjs";
-import { r2 } from "./discount-math.mjs";
+import { r2, percentDiscount } from "./discount-math.mjs";
 import { settleRoundedTotal } from "./rounding.mjs";
 
 const normalizeId = (value) => String(value ?? "").toLowerCase();
@@ -176,7 +176,7 @@ export function assessClearanceSale(sale, items, context, choices = [], now = Da
     if (!Number.isFinite(base) || base < 0)
       throw new Error("The clearance product price is unavailable.");
     if (!base) continue;
-    if (offer.fixed && line.unitPrice > r2(base - r2((base * offer.limit) / 100)))
+    if (offer.fixed && line.unitPrice > r2(base - percentDiscount(base, offer.limit)))
       throw new Error("Review the current fixed clearance price before charging.");
     const choice = choices.find((t) => t.index === index);
     if (

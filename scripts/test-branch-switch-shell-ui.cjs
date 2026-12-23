@@ -13,6 +13,22 @@ assert.deepEqual(process.argv.slice(2), ["--run"]);
   assert(decision.startsWith("export function startupDecision(") && decision.trimEnd().endsWith("}"));
   fs.writeFileSync(path.join(dir, "index.html"), '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/.tmp/branch-switch-shell-ui/main.tsx"></script></body></html>');
   fs.writeFileSync(path.join(dir, "mock.tsx"), `
+export { isRedirect } from "@tanstack/router-core";
+export const formatDateTime=value=>String(value);
+export const SystemIntegrationProvider=({children})=>children;
+export const platformName=()=>read().native?'electron':'web';
+export const setManagementDevice=()=>{throw new Error('Unexpected device change')};
+export const awaitProfileHydrated=async()=>{};
+export const isMobileShell=()=>false;
+export const isWindowsShell=()=>read().native;
+export const isIOS=()=>false;
+export const isAndroid=()=>false;
+export const localConfigurationBridge=()=>null;
+export const db = Object.freeze({});
+export const createServerFn=()=>({inputValidator(){return this},validator(){return this},handler(){return ()=>{throw new Error("No hosted calls in this fixture")}}});
+export const readBranch=()=>({branchId:read().branch,branchName:"Shop "+read().branch});
+export const useRouter = () => ({preloadRoute:async()=>undefined});
+export const createTenantClient = () => { throw new Error("Unexpected external database request"); };
 import React,{useState,useSyncExternalStore}from'react';
 const noop=()=>undefined;
 const read=()=>window.fixture.state;
@@ -28,6 +44,9 @@ activeShift:s.shift,shiftChecked:s.shiftChecked,shiftReadError:null,openShift:as
 export const useAuth=()=>{const s=useStateSource();return{ready:s.authReady,user:s.signedIn?{staffId:s.actor,name:'Fixture Operator',email:'fixture@example.invalid',role:'cashier',permissions:{can_view_sales_reports:s.permitted}}:null,
 authUserId:s.signedIn?s.actor:null,terminalUser:null,isAdmin:false,canSwitchStores:!s.terminalStoreId,terminalStoreId:s.terminalStoreId,terminalStoreName:s.terminalStoreId?'Shop '+s.terminalStoreId:null,
 can:flag=>flag==='can_view_sales_reports'?s.permitted:flag==='can_bypass_shift_lock'?s.bypass:flag==='can_open_shift'?s.mayOpen:true,logout:noop,lock:noop}};
+export const isCurrentEpoch=epoch=>epoch===read().epoch;
+export const resetExternalClient=()=>{};
+export const subscribeExternalClientReset=()=>()=>{};
 export const sessionEpoch=()=>read().epoch;export const effectiveDatabaseMode=()=>read().mode;export const supabaseConfig=()=>({url:'https://'+read().profile+'.example.invalid'});
 export const useLocation=()=>{const s=useStateSource();return{pathname:s.pathname}};
 export const useNavigate=()=>()=>undefined;export const Link=({to,children,...props})=><a {...props} href={to} onClick={event=>event.preventDefault()}>{children}</a>;
@@ -80,7 +99,7 @@ return<AppShell><article data-protected-page={branch}><h1>Protected report {bran
 createRoot(document.getElementById('root')).render(<AppShell><Page/></AppShell>);
 `);
   const names = [
-    "@/lib/pos-store", "@/lib/pos-auth", "@tanstack/react-router", "@/lib/branding", "@/platform-config/platform", "@/lib/management-device", "@/lib/use-revocation-check", "@/core/activation/registration-status",
+    "@/lib/pos-store", "@/lib/pos-auth", /^@tanstack\/react-router$/, "@tanstack/react-start", "@/lib/branding", "@/platform-config/platform", "@/lib/management-device", "@/lib/use-revocation-check", "@/core/activation/registration-status",
     "@/lib/use-local-startup", "@/platform-config/features", "@/lib/connection-profile", "@/lib/personal-appearance", "@/lib/display-profile", "@/lib/time-zone", "@/platforms/web/components/pos/settings/use-settings-nav", "@/lib/ui-visibility",
     "@/platforms/web/components/pos/SidebarNav", "@/platforms/web/components/pos/BranchShiftBanner", "@/platforms/web/components/pos/ShiftCloseDialog", "./BranchShiftBanner", "@/platforms/web/components/pos/PermissionGate",
     "@/platforms/web/components/pos/TerminalLogin", "@/platforms/web/components/pos/TerminalActivation", "@/platforms/web/components/pos/ConnectDatabaseScreen", "@/platforms/mobile/components/OfflineGate", "@/platforms/web/components/pos/LocationBootGuard", "@/components/shared/TillLoader",
@@ -102,7 +121,7 @@ createRoot(document.getElementById('root')).render(<AppShell><Page/></AppShell>)
     browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--disable-gpu"] });
     const open = async (scenario = "normal", width = 1440) => {
       const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-      page.on("pageerror", error => pageErrors.push(error.message));
+      page.on("pageerror", error => {pageErrors.push(error.message);console.error(error.message);});
       await page.route("**/*", route => {
         if (route.request().url().startsWith(origin)) return route.continue();
         remoteRequests.push(route.request().url()); return route.abort();

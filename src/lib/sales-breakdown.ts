@@ -1,7 +1,7 @@
-import { saleLineRevenues, saleNetRevenue } from "@/core/pricing/profit";
+import { profitLineRevenues, profitRevenue, saleLineRevenues, saleNetRevenue } from "@/core/pricing/profit";
 import { methodLabel, r2, type Product, type Sale } from "@/core/types/pos-types";
 import { canonicalBranchId } from "./branch-id";
-import { retainedTenders } from "./daily-payment-summary";
+import { receivedAmount, recordedTenders, retainedTenders } from "./daily-payment-summary";
 import { completedReportBills } from "./report-display";
 import { posDayKey } from "./time-zone";
 
@@ -12,7 +12,7 @@ export const breakdowns = {
   weekday: { title: "Sales by weekday", columns: ["Weekday", ...periodColumns], money: [3, 4, 5, 6],
     note: "Combines the same weekday across the selected dates." },
   category: { title: "Sales by category", columns: ["Category", "Bills", "Units", "Revenue ex tax"], money: [3],
-    note: "Uses current catalogue categories and saved sale prices. A bill can appear in several categories." },
+    note: "Uses current categories and final revenue after discounts and receipt rounding, excluding tax. A bill can appear in several categories." },
   method: { title: "Payments by machine", columns: ["Method", "Bank / machine", "Bills", "Amount received"], money: [3],
     note: "Splits each bill by recorded method and machine. Cash excludes change. A split bill can appear in several groups." },
   discounts: { title: "Discounts by cashier", columns: ["Cashier", "Bills", "Discounted bills", "Discounts", "Sales"], money: [3, 4],
@@ -50,16 +50,16 @@ export function salesBreakdown(kind: Breakdown, sales: Sale[], products: Product
       return b;
     };
     if (kind === "method") {
-      const payments = retainedTenders(sale, sale.payments?.length ? sale.payments :
-        [{ id: sale.id, method: sale.method, amount: sale.total }]);
-      if (r2(payments.reduce((sum, p) => sum + p.amount, 0)) !== r2(sale.total)) incomplete++;
+      const payments = retainedTenders(sale, recordedTenders(sale));
+      if (receivedAmount(payments) !== r2(sale.total)) incomplete++;
       for (const p of payments) {
         const bank = p.bankName?.trim() || (p.method === "card" ? "Not recorded" : "—");
         bucket(methodLabel(p.method), bank).amount += p.amount;
       }
     } else if (kind === "category") {
-      const amounts = saleLineRevenues(sale);
-      if (!sale.lines.length || r2(amounts.reduce((a, b) => a + b, 0)) !== saleNetRevenue(sale)) incomplete++;
+      const amounts = profitLineRevenues(sale);
+      if (!sale.lines.length || r2(amounts.reduce((a, b) => a + b, 0)) !== profitRevenue(sale) ||
+          r2(saleLineRevenues(sale).reduce((a,b) => a+b,0)) !== saleNetRevenue(sale)) incomplete++;
       sale.lines.forEach((line, index) => {
         const b = bucket(categories.get(line.productId)?.trim() || "Uncategorised");
         b.units += line.qty;

@@ -2,7 +2,7 @@ import { giftCount, paidQuantity } from "./promotion-gifts";
 import { sameRecordId } from "./sale-identity";
 import { withinCampaign } from "./clearance-campaign";
 import type { CartLine, Member, Product, Promotion } from "@/core/types/pos-types";
-import { r2 } from "@/core/types/pos-types";
+import { percentDiscount, r2 } from "@/core/types/pos-types";
 import { posDayKey } from "@/lib/time-zone";
 
 /** A promotion counts as live when it is active and today sits inside its window. */
@@ -76,7 +76,7 @@ export function evaluatePromotions({
 
   const birthday = live.find((p) => p.type === "birthday");
   if (birthday && isBirthdayMonth(member, now) && base > 0) {
-    const off = r2((base * (birthday.value ?? 0)) / 100);
+    const off = percentDiscount(base, birthday.value ?? 0);
     if (off > 0) {
       promoDiscount += off;
       applied.push({
@@ -90,7 +90,7 @@ export function evaluatePromotions({
   const tierRule = live.find((p) => p.type === "tier");
   if (tierRule && member && base > 0) {
     const pct = tierRule.tierRates?.[member.tier] ?? 0;
-    const off = r2((base * pct) / 100);
+    const off = percentDiscount(base, pct);
     if (off > 0) {
       promoDiscount += off;
       applied.push({
@@ -108,7 +108,7 @@ export function evaluatePromotions({
   if (threshold && base > 0) {
     const off =
       threshold.valueType === "percent"
-        ? r2((base * (threshold.value ?? 0)) / 100)
+        ? percentDiscount(base, threshold.value ?? 0)
         : r2(threshold.value ?? 0);
     if (off > 0) {
       promoDiscount += off;

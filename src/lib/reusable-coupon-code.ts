@@ -1,4 +1,4 @@
-import { lineDiscountTotal, r2, type CartLine, type Promotion } from "@/core/types/pos-types";
+import { percentDiscount, lineDiscountTotal, r2, type CartLine, type Promotion } from "@/core/types/pos-types";
 import { isLive } from "@/lib/pos-promotions";
 import type { CartCoupon } from "@/lib/register/use-cart";
 
@@ -65,14 +65,14 @@ export function projectReusableCoupon(
     if (!eligible(line)) return line;
     const gross = r2(line.price * line.qty);
     const value = Math.min(gross, r2(rule.valueType === "percent"
-      ? gross * rule.value! / 100 : rule.value! * line.qty));
+      ? percentDiscount(gross, rule.value!) : rule.value! * line.qty));
     discount = r2(discount + value);
     return { ...line, couponCode: rule.name, couponDiscount: value };
   }) : clean;
   if (scope === "bill") {
     const base = r2(clean.filter(eligible).reduce((sum, line) =>
       sum + Math.max(0, line.price * line.qty - lineDiscountTotal(line)), 0));
-    discount = Math.min(base, r2(rule.valueType === "percent" ? base * rule.value! / 100 : rule.value!));
+    discount = Math.min(base, r2(rule.valueType === "percent" ? percentDiscount(base, rule.value!) : rule.value!));
   }
   return {
     lines: nextLines,

@@ -1,4 +1,4 @@
-import { r2 } from "./discount-math.mjs";
+import { r2, percentDiscount } from "./discount-math.mjs";
 import { snapshotManualDiscountPercent } from "./approval-ticket.mjs";
 
 // Use the same pre-tax bill discount allocation as cartTotals. The final
@@ -48,11 +48,11 @@ export function clearanceBreaches(snapshot, terms) {
     if (!line || line.sku !== term.sku || !(line.qty > 0)) return null;
     seen.add(term.index);
     const gross = r2(term.base * line.qty);
-    const floor = r2(r2(term.base - r2((term.base * term.limit) / 100)) * line.qty);
+    const floor = r2(r2(term.base - percentDiscount(term.base, term.limit)) * line.qty);
     const net = payable[term.index];
     const chosen = term.chosen ?? 0;
     if (!Number.isFinite(chosen) || chosen < 0 || chosen > 100) return null;
-    if (chosen > term.limit && line.unitPrice > r2(term.base - r2((term.base * chosen) / 100)))
+    if (chosen > term.limit && line.unitPrice > r2(term.base - percentDiscount(term.base, chosen)))
       return null;
     if ((net < floor || chosen > term.limit) && gross > 0) {
       const percent = Math.min(

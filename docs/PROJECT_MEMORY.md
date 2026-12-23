@@ -1,6 +1,14 @@
+### 23 December 2026 — Audit follow-up for synchronization
+
+Fix audit findings in separate tested Beta PRs. Preserve the session, branch, journal and saved receipts. The stale transport fixture must follow the protected feed contract. Live database changes and Production releases stay separate.
+
 ## 23 December 2026 — POS bug and warning review
 
 Use the Code Review Rules at the start of AGENTS.md for diagnosis, authorized fixes and final review. Compare warnings with a known baseline, document evidence and record unverified paths in the existing tracker. Model choice does not change approval or testing requirements.
+
+### 23 December 2026 — Restore standalone browser coverage
+
+Use the actual Columns dialog and phone labels in browser checks. Keep branch changes, stock read checks and confirmed metrics isolated from live sessions.
 
 ## 23 December 2026 — Live Dashboard cleanup
 
@@ -9,6 +17,10 @@ On Live Dashboard remove the fallback period gross profit card and the date pick
 ## 22 December 2026 — Catalogue updates from Excel
 
 Inventory needs an Excel template for bulk updates by current barcode or name. Preserve the existing creation workflow and limit changes to reviewed, explicitly supplied fields on the matching products. Keep existing grants and branch boundaries. Choose shared or current-branch pricing on each import and review purchase costs separately with effective dates.
+
+### 23 December 2026 — Protect later known historical costs
+
+Historical corrections may fill prior missing costs. Stop at a later positive receipt after a missing-cost period when the original change timestamp is unknown. Keep earlier decisions and the original receipts unchanged.
 
 ## 22 December 2026 — Effective purchase costs
 
@@ -30,6 +42,10 @@ Revenue-only comparisons include all valid receipts. Restrict both revenue and e
 
 Read immutable original cost evidence through an authorized product projection only. This cloud-only evidence is not part of the replicated business payload. Without it, leave unpriced bills out of profit. First costs never replace positive receipt costs or any receipt rows. Do not assume historical charges were saved.
 
+### 23 December 2026 — Audit follow-up for sales reports
+
+Use verified payment amounts independently of recorded revenue. Reconcile item and category allocations to final ex-tax takings, count each coupon once and distinguish estimated charges from historical purchase costs. Never invent a gift valuation or change saved bills.
+
 ## 22 December 2026 — Inventory and profit release checks
 
 Round cost and charges together at unit level and reverse signed credits
@@ -50,6 +66,10 @@ The isolated preview resets on reload. No hosted data or schema was changed.
 Inventory margin review uses the current branch catalogue, including
 archived items. Compare the actual displayed selling price with configured
 Total Unit Cost. Keep missing costs and negative stock separate.
+
+### 23 December 2026 — Audit follow-up for checkout discounts
+
+Apply the audited decimal half-up convention to discount amounts, independently of settlement rounding. Retain saved totals and original approval evidence.
 
 ## 22 December 2026 — Gross profit comparison
 
