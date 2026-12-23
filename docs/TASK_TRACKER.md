@@ -1,7 +1,13 @@
+### 23 December 2026 — Web startup and Stock Report
+
+- [x] Split Stock Report at the existing route boundary. Local web entry fell from 950 to 404 kB. The compressed static import graph fell from 913,306 to 757,557 bytes without import cycles. These are build sizes, not device timing. Verified the compiled route loads its own chunk and the start page omits it with an isolated Worker and outbound requests blocked. No authenticated session was used.
+- [x] Checked the preview and four report tabs at 390, 820 and 1440 px, 638 focused tests, five browser suites and the web authorization boundary. Roll back the route and its preview together.
+- [ ] Verify hosted and installed workflows before any promotion. No release is part of the audit.
+
 ### 23 December 2026 — Audit follow-up for synchronization
 
 - [x] UUID mock initially failed with EHISTORY_INDEX_PROTOCOL. Updated protected headers and checked missing headers, empty continuation, stale cursor and retry. All 133 Node tests passed. Disposable SQL Server passed daily-sync-two-tills, registry-expiry and three legacy-pending runs. Core setup took 16.6–17.8 s. The earlier timeout did not recur. Phase timings now identify future failures. No runtime or connection changes. Revert these test changes to roll back.
-- [ ] From Beta 208b8e270, reproduce the UUID feed failure, test rejected protocol and retry, and isolate the intermittent legacy pending test timeout. Verify two-till recovery without changing application timeouts or deleting work. Financial reports, checkout, historical costs, browser suites and warnings are separate audit batches.
+- [x] #655 merged into Beta. The original timeout cause remains unconfirmed. Capture the new phase timings if it recurs. No production PC or journal changes.
 
 ## 23 December 2026 — POS bug and warning review
 
@@ -22,7 +28,7 @@
 ### 23 December 2026 — Audit of CI runtimes
 
 - [x] Pin Node 24 actions in validation workflows. Manifests verified, only action references changed in YAML, 12 workflow and configuration tests and 8 publication tests passed locally.
-- [ ] Verify all validation jobs and annotations on GitHub. Keep publication workflows unchanged. Revert the action pins and their test together if the runners regress.
+- [x] #661 merged after all applicable jobs passed, including Windows installer startup and Android compilation. Sampled runner annotations showed no Node 20 warnings. Publication workflows unchanged. Revert the action pins and their test together if the runners regress.
 
 ## 22 December 2026 — Catalogue updates from Excel
 
@@ -35,7 +41,7 @@
 ### 23 December 2026 — Protect later known historical costs
 
 - [x] Reproduced the wrong two-bill preview and confirmed the corrected one-bill plan in PGlite. The known receipt and current cost stay at 60. Tested later edit evidence, replay, stale plans, denied access and unchanged receipt rows. 29 tests, scoped ESLint and TypeScript passed. Apply the approved Beta function only after checks. Rollback requires separate approval of the previous function definition.
-- [ ] Reproduce Jan 3–10 boundary with and without recorded changes in a disposable PostgreSQL fixture. Test first receipt, custom dates, existing known costs and stale previews. The new Beta migration needs exact-file approval before application.
+- [x] #656 merged. Applied the exact owner-approved 20261223033800 migration to Beta once. Grants and content fingerprints matched for 32 products, 26 sales, 28 sale items, 26 payments, 4 decisions and 3 cost periods before and after. No Production change.
 
 ## 22 December 2026 — Effective purchase costs
 
@@ -46,7 +52,8 @@
 ### 23 December 2026 — Audit warning cleanup
 
 - [x] From Beta 208b8e270, remove 116 ESLint and two quantity-scan warnings. TypeScript, lint and 810 focused cases passed, including campaign schedule changes and unsavable empty wholesale quantities. Web build and approval boundary passed. Keep release and data operations separate. Revert the warning cleanup as a unit if necessary.
-- [ ] Check GitHub runtime warnings separately. Check the generated Wrangler entry against the direct deploy path before changing it. The web entry size is a performance risk to measure. Preserve the npm version pin and avoid authorizing extra package scripts.
+- [x] #660 passed CI. Two local timeouts during a concurrent full run passed on three isolated repeats without time-limit changes. The pinned npm version installed without the newer CLI warning. No extra install scripts were authorized.
+- [ ] Nitro overrides the root Wrangler main entry when generating its deployment files. Generated web and Beta configurations match the baseline. Retain direct config support pending a separate decision.
 
 ## 22 December 2026 — Catalogue timeout during sign-in
 
@@ -70,7 +77,7 @@ Production 57014 at 13:22:21 Brunei traced to the full product list inside first
 ### 23 December 2026 — Audit follow-up for sales reports
 
 - [x] Seven failing cases reproduced locally. Corrected the payment detail, summaries and export, discount categories, small exclusive tax, item remainder, gift quantity and estimate wording. Vitest passed 9,672 tests with 11 opt-ins deferred to their own run. Scoped ESLint and TypeScript passed. Check CI and hosted Beta separately. Revert this report change to roll back.
-- [ ] Test the audited payment, allocation, small tax, coupon, gift and historical estimate cases on Beta 208b8e270. Preserve sale, tax, approval, return and scope evidence. Checkout rounding and historical cost corrections are separate.
+- [x] #657 and #658 merged after CI. The optional isolated suites passed separately. Preserve missing-cost and missing-tender flags. No stored sales changed.
 
 ## 22 December 2026 — Inventory and profit release checks
 
