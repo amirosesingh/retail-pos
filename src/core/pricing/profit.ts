@@ -62,23 +62,38 @@ export function profitRevenue(sale: Sale): number {
 }
 
 const allocate = (weights: number[], target: number): number[] => {
-  const weightTotal = r2(weights.reduce((sum, value) => sum + value, 0));
+  const weightTotal = weights.reduce((sum, value) => sum + value, 0);
   if (!weights.length) return [];
-  if (!weightTotal) return weights.map(() => 0);
+  if (Math.abs(weightTotal) < 1e-10) return weights.map(() => 0);
   const last = weights.reduce((found, value, index) => (value ? index : found), weights.length - 1);
   let assigned = 0;
-  return weights.map((value, index) => {
+  const shares = weights.map((value, index) => {
     const valueAtLine = index === last ? r2(target - assigned) : r2((target * value) / weightTotal);
     assigned = r2(assigned + valueAtLine);
     return valueAtLine;
   });
+  // Keep valid historical splits. If independent rounding overdraws a paid
+  // line, apportion cumulative cents instead of assigning a negative remainder.
+  if (weights.every(v => v >= 0) && target >= 0 &&
+      shares.some((v, i) => v < 0 || (target <= r2(weightTotal) && v > r2(weights[i]!)))) {
+    const cents = Math.round(target * 100);
+    let cumulative = 0, previous = 0;
+    return weights.map((v, i) => {
+      cumulative += v;
+      const through = i === last ? cents : Math.round(cents * cumulative / weightTotal);
+      const share = through - previous;
+      previous = through;
+      return share / 100;
+    });
+  }
+  return shares;
 };
 
 const saleUsesInclusiveTax = (sale: Sale) => {
   if (!sale.tax) return false;
   const discountedTicket = r2(sale.subtotal - sale.discount);
   const settled = r2(sale.total - (sale.roundingAdjustment ?? 0));
-  return Math.abs(settled - discountedTicket) <= 0.02;
+  return settled === discountedTicket;
 };
 
 /** Allocate the stored tax total using each line's taxable weight. */

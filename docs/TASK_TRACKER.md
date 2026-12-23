@@ -1,3 +1,8 @@
+### 23 December 2026 — Audit follow-up for synchronization
+
+- [x] UUID mock initially failed with EHISTORY_INDEX_PROTOCOL. Updated protected headers and checked missing headers, empty continuation, stale cursor and retry. All 133 Node tests passed. Disposable SQL Server passed daily-sync-two-tills, registry-expiry and three legacy-pending runs. Core setup took 16.6–17.8 s. The earlier timeout did not recur. Phase timings now identify future failures. No runtime or connection changes. Revert these test changes to roll back.
+- [ ] From Beta 208b8e270, reproduce the UUID feed failure, test rejected protocol and retry, and isolate the intermittent legacy pending test timeout. Verify two-till recovery without changing application timeouts or deleting work. Financial reports, checkout, historical costs, browser suites and warnings are separate audit batches.
+
 ## 23 December 2026 — POS bug and warning review
 
 - [x] Define how to investigate warnings, prioritize confirmed POS defects, verify scoped fixes and record gaps. Keep existing approval, data and release boundaries. This documents the workflow only. No application audit or fixes are included.
@@ -21,6 +26,11 @@
 - [x] Local verification passed 424 tests in 53 files, scoped ESLint, TypeScript and a Chrome workbook round trip at 320, 768 and 1280 px with a disposable database, both price scopes, a lost response and separate cost confirmations.
 - [ ] Check CI, Beta migration ledger and deployment. Hosted update saves remain separate. Roll back by reverting the feature and retaining audit records.
 - [ ] Keep #648 hosted QA645 cost verification pending by owner request. #648 and #649 merged with successful Beta checks and approved Beta migrations. No live catalogue edits or Production promotion for this work.
+
+### 23 December 2026 — Protect later known historical costs
+
+- [x] Reproduced the wrong two-bill preview and confirmed the corrected one-bill plan in PGlite. The known receipt and current cost stay at 60. Tested later edit evidence, replay, stale plans, denied access and unchanged receipt rows. 29 tests, scoped ESLint and TypeScript passed. Apply the approved Beta function only after checks. Rollback requires separate approval of the previous function definition.
+- [ ] Reproduce Jan 3–10 boundary with and without recorded changes in a disposable PostgreSQL fixture. Test first receipt, custom dates, existing known costs and stale previews. The new Beta migration needs exact-file approval before application.
 
 ## 22 December 2026 — Effective purchase costs
 
@@ -46,6 +56,11 @@ Production 57014 at 13:22:21 Brunei traced to the full product list inside first
 
 - [x] Test initial missing-cost intervals in isolated PostgreSQL and receipt projections.
 - [ ] Keep as draft until exact migration approval and hosted checks. Verify stale and offline scope. No live changes.
+
+### 23 December 2026 — Audit follow-up for sales reports
+
+- [x] Seven failing cases reproduced locally. Corrected the payment detail, summaries and export, discount categories, small exclusive tax, item remainder, gift quantity and estimate wording. Vitest passed 9,672 tests with 11 opt-ins deferred to their own run. Scoped ESLint and TypeScript passed. Check CI and hosted Beta separately. Revert this report change to roll back.
+- [ ] Test the audited payment, allocation, small tax, coupon, gift and historical estimate cases on Beta 208b8e270. Preserve sale, tax, approval, return and scope evidence. Checkout rounding and historical cost corrections are separate.
 
 ## 22 December 2026 — Inventory and profit release checks
 
@@ -74,6 +89,11 @@ Production 57014 at 13:22:21 Brunei traced to the full product list inside first
   and Excel downloads. The six demo losses included a small loss that
   used to round to zero. All 251 focused tests, TypeScript and changed-file
   lint passed. Local preview only, with no hosted or schema changes.
+
+### 23 December 2026 — Audit follow-up for checkout discounts
+
+- [x] Correct the 271 disagreements in 10,000 half-price tests on Beta 208b8e270. Verify cart, credits, promotions, approval and clearance, including 893 focused checks, 628 rerun after cleanup, TypeScript, scoped lint and three isolated SQL Server approval suites. No reprocessing of stored receipts.
+- [ ] Verify hosted Beta and installed tills before any promotion. Revert this PR independently if needed.
 
 ## 22 December 2026 — Gross profit comparison
 
