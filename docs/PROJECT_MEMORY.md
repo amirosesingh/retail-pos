@@ -14,6 +14,10 @@ On Live Dashboard remove the fallback period gross profit card and the date pick
 
 Inventory needs an Excel template for bulk updates by current barcode or name. Preserve the existing creation workflow and limit changes to reviewed, explicitly supplied fields on the matching products. Keep existing grants and branch boundaries. Choose shared or current-branch pricing on each import and review purchase costs separately with effective dates.
 
+### 23 December 2026 — Protect later known historical costs
+
+Historical corrections may fill prior missing costs. Stop at a later positive receipt after a missing-cost period when the original change timestamp is unknown. Keep earlier decisions and the original receipts unchanged.
+
 ## 22 December 2026 — Effective purchase costs
 
 An explicit administrator correction may change reported purchase cost for a selected historical period in one branch. Keep original sales and payments immutable. Use the first verified receipt or label the creation date fallback. Respect subsequent cost boundaries. Preserve automatic evidence for missing costs by default. Choosing now explicitly must leave earlier gaps alone. No changes to native queues or Membership.
