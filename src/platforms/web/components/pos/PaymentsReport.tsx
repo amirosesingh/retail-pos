@@ -1,7 +1,7 @@
 import { usePersonalAppearance } from "@/lib/personal-appearance";
 import { useAuth } from "@/lib/pos-auth";
 import { catalogColumnPositions, PAYMENTS_BY_BILL, tableColumnHidden } from "@/lib/table-column-policy";
-import { retainedTenders } from "@/lib/daily-payment-summary";
+import { recordedTenders as tendersOf, receivedAmount, retainedTenders } from "@/lib/daily-payment-summary";
 import { completedReportBills } from "@/lib/report-display";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { ReportReceiptLink } from "@/platforms/web/components/pos/ReportReceiptLink";
@@ -30,9 +30,8 @@ import {
 
 
 
-/** Tenders on a bill; single-tender bills are normalised into one line. */
-const tendersOf = (s: Sale): Payment[] =>
-  s.payments?.length ? s.payments : [{ id: s.id, method: s.method, amount: s.total }];
+const paymentState = (s: Sale, payments: Payment[]) => s.refunded ? "Refunded" :
+  receivedAmount(payments) !== s.total ? "Check payment" : "Completed";
 
 const tenderKey = (p: Payment) =>
   p.method === "card" && p.bankName?.trim() ? `card:${p.bankName.trim()}` : (p.method as string);
@@ -122,8 +121,9 @@ export function PaymentsReport() {
     for (const s of completedRows) {
       const cur = map.get(s.cashier) ?? { bills: 0, total: 0, cash: 0, card: 0, other: 0 };
       cur.bills += 1;
-      cur.total += s.total;
-      for (const p of retainedTenders(s, tendersOf(s))) {
+      const payments = retainedTenders(s, tendersOf(s));
+      cur.total += receivedAmount(payments);
+      for (const p of payments) {
         if (p.method === "cash") cur.cash += p.amount;
         else if (p.method === "card") cur.card += p.amount;
         else cur.other += p.amount;
@@ -133,7 +133,7 @@ export function PaymentsReport() {
     return [...map.entries()].sort((a, b) => b[1].total - a[1].total);
   }, [completedRows]);
 
-  const takings = completedRows.reduce((a, s) => a + s.total, 0);
+  const takings = completedRows.reduce((a, s) => a + receivedAmount(retainedTenders(s, tendersOf(s))), 0);
   const cash = perCashier.reduce((a, [, v]) => a + v.cash, 0);
   const card = perCashier.reduce((a, [, v]) => a + v.card, 0);
   const pager = usePagination(rows);
@@ -159,8 +159,8 @@ export function PaymentsReport() {
                 const methods = payments.map(p => methodLabel(p.method) +
                   (showAmounts && payments.length > 1 ? " " + p.amount.toFixed(2) : ""));
                 return [
-                  methods.join(" + "), s.total, payments.map(machineName).join(" + "),
-                  s.refunded ? "Refunded" : "Completed", s.receiptNo, s.cashier,
+                  methods.join(" + ") || "Unrecorded", receivedAmount(payments), payments.map(machineName).join(" + "),
+                  paymentState(s, payments), s.receiptNo, s.cashier,
                   stamp(s.createdAt), storeName(s.storeId),
                 ].filter(include);
               }),
@@ -302,6 +302,7 @@ export function PaymentsReport() {
                   <TableRow key={s.id}>
                     <TableCell>
                       <div className="rp-payment-lines">
+                        {!payments.length && "Unrecorded"}
                         {payments.map((payment) => {
                           const Icon = payment.method === "cash" ? Banknote : payment.method === "card" ? CreditCard
                             : payment.method === "bank_transfer" ? Landmark : Wallet;
@@ -313,8 +314,8 @@ export function PaymentsReport() {
                         })}
                       </div>
                     </TableCell>
-                    <TableCell className="numeric text-right font-semibold" data-sort-value={s.total}>
-                      <span className={s.refunded ? "text-muted-foreground line-through" : undefined}>{money(s.total)}</span>
+                    <TableCell className="numeric text-right font-semibold" data-sort-value={receivedAmount(payments)}>
+                      <span className={s.refunded ? "text-muted-foreground line-through" : undefined}>{money(receivedAmount(payments))}</span>
                     </TableCell>
                     <TableCell>
                       <div className="rp-payment-lines">
@@ -325,7 +326,7 @@ export function PaymentsReport() {
                     </TableCell>
                     <TableCell>
                       <Badge variant={s.refunded ? "destructive" : "secondary"} className="rounded-full">
-                        {s.refunded ? "Refunded" : "Completed"}
+                        {paymentState(s, payments)}
                       </Badge>
                     </TableCell>
                     <TableCell data-sort-value={s.receiptNo}>

@@ -126,6 +126,7 @@ export const savingsOf = (sales: Sale[], rows: SoldLine[]) => {
     billDiscount,
     coupon,
     focValue,
+    unpricedGifts: rows.reduce((n, row) => row.foc && !row.price ? n + row.qty : n, 0),
     total: r2(lineDiscount + billDiscount + coupon + focValue),
   };
 };

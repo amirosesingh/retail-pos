@@ -364,6 +364,8 @@ export type Sale = {
   paid: number;
   change: number;
   method: PaymentMethod;
+  /** A fallback display method on legacy rows is not payment evidence. */
+  paymentMethodMissing?: true;
   /** full split-tender breakdown; single-tender bills carry one entry */
   payments?: Payment[];
   memberId: string | null;
