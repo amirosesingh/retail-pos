@@ -5,10 +5,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {pathToFileURL}=require('node:url'),{chromium}=require('@playwright/test');
 async function main(){
  const refreshPreviewFixture=process.argv.includes('--refresh-preview-fixture');
- const preview=process.argv.includes('--preview')||refreshPreviewFixture,requestedPort=process.argv.find(arg=>arg.startsWith('--port='));
- const port=preview?(requestedPort?Number(requestedPort.slice(7)):4180):0;
- if(preview&&(!Number.isInteger(port)||port<1024||port>65535))throw new Error('Use a loopback preview port between 1024 and 65535.');
- const root=process.cwd(),name=preview?'advanced-stock-report-preview':'stock-report-ui';
+ const checkPreview=process.argv.includes('--check-preview');
+ const preview=process.argv.includes('--preview')||refreshPreviewFixture||checkPreview,requestedPort=process.argv.find(arg=>arg.startsWith('--port='));
+ const port=preview&&!checkPreview?(requestedPort?Number(requestedPort.slice(7)):4180):0;
+ if(preview&&!checkPreview&&(!Number.isInteger(port)||port<1024||port>65535))throw new Error('Use a loopback preview port between 1024 and 65535.');
+ const root=process.cwd(),name=checkPreview?'stock-report-route-test':preview?'advanced-stock-report-preview':'stock-report-ui';
  const directory=path.join(root,'.tmp',name);fs.mkdirSync(directory,{recursive:true});
  const pagePath='/.tmp/'+name+'/index.html';
  fs.writeFileSync(path.join(directory,'index.html'),`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${preview?'Stock Report · Local Beta preview':'Stock Report test'}</title><div id="root"></div><script type="module" src="/.tmp/${name}/main.tsx"></script></html>`);
@@ -248,10 +249,11 @@ export const xlsx={utils:{book_new:()=>({sheets:[]}),aoa_to_sheet:rows=>rows,jso
  fs.writeFileSync(path.join(directory,'xlsx.ts'),`export{utils,writeFile};import{xlsx}from'./fixture';const{utils,writeFile}=xlsx;`);
  fs.writeFileSync(path.join(directory,'shell.tsx'),`export const AppShell=({children})=><main>{children}</main>;`);
  fs.writeFileSync(path.join(directory,'main.tsx'),`import React,{useLayoutEffect}from'react';import{createRoot}from'react-dom/client';
-${preview?"import{StockAtTimeReport}from'@/routes/reports.inventory';import{setPosTimeZone}from'@/lib/time-zone';":"import{createMemoryHistory,createRootRoute,createRouter,RouterProvider}from'@tanstack/react-router';import{StockReport}from'@/platforms/web/components/pos/StockReport';import{CurrentInventoryReport}from'@/platforms/web/components/pos/CurrentInventoryReport';import{StockMovementReport}from'@/platforms/web/components/pos/StockMovementReport';import{StockHistoryVerification}from'@/platforms/web/components/pos/StockHistoryVerification';import{RetiredTillOpening}from'@/platforms/web/components/pos/RetiredTillOpening';"}import*as f from'./fixture';import'@/styles.css';
+import{createMemoryHistory,createRootRoute,createRouter,RouterProvider}from'@tanstack/react-router';
+${preview?"import{Route as inventoryRoute}from'@/routes/reports.inventory';import{setPosTimeZone}from'@/lib/time-zone';":"import{StockReport}from'@/platforms/web/components/pos/StockReport';import{CurrentInventoryReport}from'@/platforms/web/components/pos/CurrentInventoryReport';import{StockMovementReport}from'@/platforms/web/components/pos/StockMovementReport';import{StockHistoryVerification}from'@/platforms/web/components/pos/StockHistoryVerification';import{RetiredTillOpening}from'@/platforms/web/components/pos/RetiredTillOpening';"}import*as f from'./fixture';import'@/styles.css';
 ${preview?"setPosTimeZone('Asia/Brunei');":""}
-${preview?"":"const verificationRouter=createRouter({routeTree:createRootRoute({component:StockHistoryVerification}),history:createMemoryHistory({initialEntries:['/']})});"}
-window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEffect(()=>{f.commits.push({branch:m.branch,epoch:m.epoch,inventory:m.inventory,export:m.export,text:document.getElementById('root')?.textContent});},[m]);return !m.mount?null:${preview?"<><div className='border-b border-border bg-muted px-6 py-2 text-xs font-medium text-muted-foreground'>Local Beta preview · Sample inventory</div><StockAtTimeReport/></>":"<main className='pos-page-container'>{m.inventory?(m.stocktakeOnly?<RetiredTillOpening key={m.epoch} branchId={m.branch} timeZone={m.zone} windowsTill localOpeningAbsent showMissingEvidence onAccepted={noop} onAuditedStatus={noop}/>:m.verification?<RouterProvider router={verificationRouter}/>:m.movementReport?<StockMovementReport branchId={m.branch} branchName={m.name}/>:m.currentInventory?<CurrentInventoryReport branchId={m.branch} branchName={m.name}/>:<StockReport key={String(m.historicalValuation)} branchId={m.branch} branchName={m.name} initialView={m.balanceBatch||m.historicalValuation?'history':'current'} historicalValuation={m.historicalValuation}/>):<p role='status'>Inventory permission is required to view this report.</p>}</main>"};}createRoot(document.getElementById('root')).render(<App/>);`);
+const verificationRouter=createRouter({routeTree:createRootRoute({component:${preview?"inventoryRoute.options.component":"StockHistoryVerification"}}),history:createMemoryHistory({initialEntries:['/']})});
+window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEffect(()=>{f.commits.push({branch:m.branch,epoch:m.epoch,inventory:m.inventory,export:m.export,text:document.getElementById('root')?.textContent});},[m]);return !m.mount?null:${preview?"<><div className='border-b border-border bg-muted px-6 py-2 text-xs font-medium text-muted-foreground'>Local Beta preview · Sample inventory</div><RouterProvider router={verificationRouter}/></>":"<main className='pos-page-container'>{m.inventory?(m.stocktakeOnly?<RetiredTillOpening key={m.epoch} branchId={m.branch} timeZone={m.zone} windowsTill localOpeningAbsent showMissingEvidence onAccepted={noop} onAuditedStatus={noop}/>:m.verification?<RouterProvider router={verificationRouter}/>:m.movementReport?<StockMovementReport branchId={m.branch} branchName={m.name}/>:m.currentInventory?<CurrentInventoryReport branchId={m.branch} branchName={m.name}/>:<StockReport key={String(m.historicalValuation)} branchId={m.branch} branchName={m.name} initialView={m.balanceBatch||m.historicalValuation?'history':'current'} historicalValuation={m.historicalValuation}/>):<p role='status'>Inventory permission is required to view this report.</p>}</main>"};}createRoot(document.getElementById('root')).render(<App/>);`);
  if(refreshPreviewFixture){console.log('Refreshed the synthetic preview fixture.');return;}
  const{createServer}=await import('vite'),react=(await import('@vitejs/plugin-react')).default,tailwind=(await import('@tailwindcss/vite')).default;
  const{popupRuntimeAliases}=await import(pathToFileURL(path.join(root,'scripts/popup-runtime-aliases.mjs')).href);
@@ -270,8 +272,28 @@ window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEff
     headers:preview?{'Content-Security-Policy':"connect-src 'self' ws://127.0.0.1:"+port+"; img-src 'self' data: blob:; form-action 'self'"}:undefined,
     fs:{allow:[root,fs.realpathSync(path.join(root,'node_modules'))]}},logLevel:'error'});
   await server.listen();const origin='http://127.0.0.1:'+server.httpServer.address().port;
-  if(preview){console.log('Stock Report local preview: '+origin);await new Promise(resolve=>{process.once('SIGINT',resolve);process.once('SIGTERM',resolve);});return;}
+  if(preview&&!checkPreview){console.log('Stock Report local preview: '+origin);await new Promise(resolve=>{process.once('SIGINT',resolve);process.once('SIGTERM',resolve);});return;}
   browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-gpu']});
+  if(checkPreview){
+   for(const width of [390,820,1440]){
+    const page=await browser.newPage({viewport:{width,height:840}});
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    await page.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    await page.goto(origin+pagePath,{waitUntil:'domcontentloaded'});
+    await page.getByRole('tablist',{name:'Inventory report types'}).waitFor();
+    const routeExports=await page.evaluate(async()=>Object.keys(await import('/src/routes/reports.inventory.tsx')));
+    assert.deepEqual(routeExports,['Route'],'Keep the stock report component private for route splitting');
+    for(const [label,panel] of [['Stock As of Date','history'],['Stock Movement','movement'],['Stock Valuation','valuation'],['Current Stock','current']]){
+     await page.getByRole('tab',{name:label,exact:true}).click();
+     await page.locator('[data-stock-report-panel="'+panel+'"]:visible').waitFor();
+    }
+    assert.deepEqual(errors,[]);
+    await page.close();
+    console.log('PASS mounted Stock Report route and tabs at '+width+'px');
+   }
+   return;
+  }
   const fresh=async(width=390,dark=false)=>{const page=await browser.newPage({viewport:{width,height:840},colorScheme:dark?'dark':'light'});
    await page.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());await page.goto(origin+pagePath,{waitUntil:'domcontentloaded',timeout:60000});
    if(dark)await page.evaluate(()=>document.documentElement.classList.add('dark'));await page.getByRole('region',{name:'Stock report data'}).waitFor();return page;};

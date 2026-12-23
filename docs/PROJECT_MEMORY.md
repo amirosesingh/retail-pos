@@ -1,3 +1,7 @@
+### 23 December 2026 — Web startup and Stock Report
+
+Export only the route from reports.inventory.tsx. Exporting the page component as well pulls the report and charts into the initial web bundle. The synthetic preview mounts the route component in a memory router. Use `node scripts/test-stock-report-ui.cjs --check-preview` to verify it without a saved profile or live data.
+
 ### 23 December 2026 — Audit follow-up for synchronization
 
 Fix audit findings in separate tested Beta PRs. Preserve the session, branch, journal and saved receipts. The stale transport fixture must follow the protected feed contract. Live database changes and Production releases stay separate.
