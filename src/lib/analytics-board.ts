@@ -20,6 +20,7 @@ export type StoreDayRow = {
   profit: number;
   discount: number;
   foc_value: number;
+  unpricedGifts?: number;
   units: number;
 };
 
@@ -278,6 +279,7 @@ export type ShopSlice = {
   billDiscount: number;
   coupon: number;
   focValue: number;
+  unpricedGifts?: number;
   givenAway: number;
 };
 
@@ -324,6 +326,7 @@ export function shopSlices(
     cur.bills += row.bills;
     cur.itemDiscount += row.discount;
     cur.focValue += row.foc_value;
+    if (row.unpricedGifts) cur.unpricedGifts = (cur.unpricedGifts ?? 0) + row.unpricedGifts;
     by.set(id, cur);
   }
   for (const b of data.bills) {

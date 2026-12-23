@@ -203,6 +203,7 @@ function LiveBoard() {
       itemDiscount: shops.reduce((sum, shop) => sum + shop.itemDiscount, 0),
       billDiscount: shops.reduce((sum, shop) => sum + shop.billDiscount, 0),
       coupon: shops.reduce((sum, shop) => sum + shop.coupon, 0),
+      unpricedGifts: shops.reduce((sum, shop) => sum + (shop.unpricedGifts ?? 0), 0),
       focValue: shops.reduce((sum, shop) => sum + shop.focValue, 0),
       perDay: revenue / days,
       perMonth: revenue / months,
@@ -216,7 +217,7 @@ function LiveBoard() {
     ["Item discounts", money(totals.itemDiscount)],
     ["Bill discounts", money(totals.billDiscount)],
     ["Coupons", money(totals.coupon)],
-    ["Free-item value", money(totals.focValue)],
+    ["Recorded free-item value", money(totals.focValue)],
     ["Total given away", money(totals.given)],
   ]}><p>Already reflected in revenue. Do not deduct these values again; free-item value is not cash received.</p></FinancialBreakdown>;
   const summaryCards = [
@@ -232,6 +233,7 @@ function LiveBoard() {
       {giveawayInfo}
       <p>This summary does not contain original bill subtotals or separate tax and rounding amounts.</p>
     </FinancialBreakdown>} />,
+    totals.unpricedGifts > 0 && <StatCard key="gift-units" label="Free units without a saved value" value={String(totals.unpricedGifts)} hint="Excluded from giveaway value" />,
     hasMoney(totals.given) && <StatCard key="given" label="Given away" value={money(totals.given)} hint="Discounts, coupons, free items" info={giveawayInfo} />,
     hasMoney(totals.basket) && <StatCard key="basket" label="Avg basket" value={money(totals.basket)} hint="Per bill" info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Completed bills", String(totals.bills)], ["Average basket", money(totals.basket)]]}><p>Net revenue ÷ completed bills for these shops and dates.</p></FinancialBreakdown>} />,
     hasMoney(totals.perDay) && <StatCard key="day" label="Avg / day" value={money(totals.perDay)} hint={`${totals.days} trading ${totals.days === 1 ? "day" : "days"}`} info={<FinancialBreakdown rows={[["Net revenue", money(totals.revenue)], ["Trading days", String(totals.days)], ["Average per day", money(totals.perDay)]]}><p>Net revenue ÷ trading days represented in this report.</p></FinancialBreakdown>} />,
