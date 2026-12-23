@@ -7,6 +7,7 @@
  * the buying price changes. Exchange credits (negative quantity) subtract from
  * both takings and cost; free-of-charge lines earn nothing but still cost.
  */
+import { receiptDiscount, receiptLineRevenue } from "./receipt-discounts";
 import { extendedCost } from "./decimal-cost";
 import type { CartLine, Product, Sale } from "@/core/types/pos-types";
 import { lineDiscountTotal, r2 } from "@/core/types/pos-types";
@@ -44,10 +45,12 @@ export function lineCost(line: CartLine, products: Product[] | ProductLookup = [
 
 /** Net selling value of one line, after its own discounts, before tax. */
 export function lineRevenue(line: CartLine): number {
-  if (line.foc) return 0;
-  const gross = Math.abs(line.price * line.qty);
-  const net = r2(gross - lineDiscountTotal(line));
-  return line.qty < 0 ? -net : net;
+  return receiptLineRevenue(line, lineDiscountTotal);
+}
+
+function receiptLineWeights(sale: Sale) {
+  const discount = receiptDiscount(sale);
+  return sale.lines.map(line => receiptLineRevenue(line, discount));
 }
 
 /** Pre-adjustment revenue for reconciliation, excluding tax/rounding. */
@@ -98,7 +101,7 @@ const saleUsesInclusiveTax = (sale: Sale) => {
 
 /** Allocate the stored tax total using each line's taxable weight. */
 export function saleLineTaxes(sale: Sale): number[] {
-  const raw = sale.lines.map(lineRevenue);
+  const raw = receiptLineWeights(sale);
   const discounted = allocate(raw, r2(sale.subtotal - sale.discount));
   return allocate(
     discounted.map((value, index) => value * Math.max(0, sale.lines[index]?.taxRate ?? 0)),
@@ -112,7 +115,7 @@ export function saleLineTaxes(sale: Sale): number[] {
  * the exact stored total down to the final cent.
  */
 export function saleLineRevenues(sale: Sale): number[] {
-  const raw = sale.lines.map(lineRevenue);
+  const raw = receiptLineWeights(sale);
   if (!raw.length) return [];
   const discounted = allocate(raw, r2(sale.subtotal - sale.discount));
   if (!saleUsesInclusiveTax(sale)) return discounted;
@@ -127,7 +130,7 @@ export function profitLineRevenues(sale: Sale): number[] {
   // A replacement and a credit can cancel. A zero denominator for the
   // bill allocation must not turn both item revenues into zero.
   if (amounts.every(amount => amount === 0) && sale.lines.some(line => line.qty < 0)) {
-    const signed = sale.lines.map(lineRevenue);
+    const signed = receiptLineWeights(sale);
     if (r2(signed.reduce((sum, value) => sum + value, 0)) === 0) amounts = signed;
   }
   const delta = Math.round((profitRevenue(sale) - amounts.reduce((a, b) => a + b, 0)) * 100);

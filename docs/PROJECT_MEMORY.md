@@ -1,3 +1,7 @@
+### 23 December 2026 — Preserve receipt discount rounding
+
+Use the current half-up calculation for new tickets. For saved sales the POS keeps a percentage and one combined discount. When current line discounts exceed the saved amount after a separately recorded bill coupon, consider the earlier rule only if it reconciles the complete receipt subtotal and discount exactly. Never infer receipt versions from timestamps or change saved rows. Extra bill discounts can make an older split ambiguous.
+
 ### 23 December 2026 — Web startup and Stock Report
 
 Export only the route from reports.inventory.tsx. Exporting the page component as well pulls the report and charts into the initial web bundle. The synthetic preview mounts the route component in a memory router. Use `node scripts/test-stock-report-ui.cjs --check-preview` to verify it without a saved profile or live data.
