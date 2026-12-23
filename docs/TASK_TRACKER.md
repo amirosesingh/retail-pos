@@ -1,3 +1,9 @@
+## 23 December 2026 — Live Dashboard cleanup
+
+- [x] Remove the period profit card and date filter only from Live Dashboard. Keep today's totals, stock, permissions, chart data and bill access. Use the current shop month for the graphs without inheriting a hidden custom range.
+- [x] From Beta 400201cde, Windows local Vitest passed 223 tests across 30 files including a rendered route with isolated data for a quiet day, a trading day and restricted cost access. Scoped ESLint and TypeScript passed.
+- [ ] Check exact-head CI and verify the hosted Beta dashboard after deployment. Record results on the PR. No database changes, installer publication or Production release. Roll back by reverting this dashboard change.
+
 ## 22 December 2026 — Catalogue updates from Excel
 
 - [x] Beta from 68f3874ff. Add a downloadable update workbook for existing catalogue items, matching by barcode or unique current name. Support rename, prices and editable details with row-level change review. Skip blanks, never create or adjust stock. Verify ambiguous, duplicate, stale, denied and out-of-scope rows in isolation. Preserve normal import.

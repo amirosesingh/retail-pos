@@ -22,12 +22,10 @@ import { terminalRuntimePlatform } from "@/core/activation/terminal-platform";
 import { FinancialBreakdown, FinancialInfoTip, GrossProfitInfo, SalesTotalInfo } from "@/platforms/web/components/pos/FinancialInfo";
 import { salesReconciliation } from "@/lib/sales-reconciliation";
 import { InventorySummaryCards } from "@/platforms/web/components/pos/InventorySummaryCards";
-import { HomePeriod } from "@/platforms/web/components/pos/HomePeriod";
-import { periodLabel } from "@/lib/home-trading";
 import { HomeBills } from "@/platforms/web/components/pos/HomeBills";
 import { HomeCardBreakdown } from "@/platforms/web/components/pos/HomeCardBreakdown";
 import { HomeCards } from "@/platforms/web/components/pos/HomeCards";
-import { positiveHomeAmount as hasMoney, monthToDate, wholeDays, withinPeriod } from "@/lib/home-trading";
+import { positiveHomeAmount as hasMoney, monthToDate, periodLabel } from "@/lib/home-trading";
 import {
   Bar,
   BarChart,
@@ -93,8 +91,9 @@ function Dashboard() {
   const thresholds = defaultReviewThresholds;
 
   const [today, setToday] = useState(() => posDayKey());
-  const {selectedPeriod,setPeriod,controls,switchTab,pricing}=useHomeFilters("/dashboard",currentStore.id);
-  const period=useMemo(()=>selectedPeriod??monthToDate(today),[today,selectedPeriod]);
+  const {controls,switchTab,pricing}=useHomeFilters("/dashboard",currentStore.id);
+  // Other Home tabs can share a custom range. Live always shows this shop month through today.
+  const period = useMemo(() => monthToDate(today), [today]);
   const {from:revenueFrom,to:revenueTo}=period;
   const {grouping:chartGrouping,kind:chartKind}=controls;
   const [drawerColumnsTarget, setDrawerColumnsTarget] = useState<HTMLElement | null>(null);
@@ -110,15 +109,11 @@ function Dashboard() {
   const dashboardStore = reportStores[0];
   const scopeLabel = dashboardStore?.name || "Selected branch unavailable";
   const cloudHome = terminalRuntimePlatform() === "web";
-  const separateToday = revenueTo < today || revenueFrom > today;
-  const periodReport = useReportSales(state.sales,storeIds,revenueFrom,revenueTo,storeIds.length>0,cloudHome?"cloud":"auto");
-  const dayReport = useReportSales(state.sales,storeIds,today,today,separateToday && storeIds.length>0,cloudHome?"cloud":"auto");
-  const {sales, loading:reportLoading,error:reportError}=separateToday?dayReport:periodReport;
+  const {sales, loading:reportLoading, error:reportError} = useReportSales(
+    state.sales, storeIds, revenueFrom, revenueTo, storeIds.length > 0, cloudHome ? "cloud" : "auto",
+  );
   const includeSponsorship=state.settings.integrations.includeSponsorshipInDailySales===true;
-  const chartSponsorship=includeSponsorship && wholeDays(period);
-  const chartSponsors=useSponsorshipTotals(storeIds,revenueFrom,revenueTo,chartSponsorship);
-  const daySponsors=useSponsorshipTotals(storeIds,today,today,includeSponsorship&&(separateToday||!chartSponsorship));
-  const sponsorship=separateToday||!chartSponsorship?daySponsors:chartSponsors;
+  const sponsorship = useSponsorshipTotals(storeIds, revenueFrom, revenueTo, includeSponsorship);
   const todaySponsorship = useMemo(() => sponsorship.rows.filter(row => row.day === today).reduce((sum, row) => sum + Number(row.value), 0), [sponsorship.rows, today]);
   const todaySales = useMemo(() => sales.filter((s) => posDayKey(s.createdAt) === today), [sales, today]);
   const live = useMemo(() => todaySales.filter((s) => !s.refunded), [todaySales]);
@@ -142,22 +137,22 @@ function Dashboard() {
     return {stock,unitValue:onHandUnitCost(products,branch,state.settings.integrations?.totalUnitCost)};
   },[state.products,state.settings.integrations?.totalUnitCost,catalogueVisible,dashboardStore,showStockValue]);
 
-  const chartSales = useMemo(() => withinPeriod(periodReport.sales,period).filter(sale => {
+  const chartSales = useMemo(() => sales.filter(sale => {
     const day = posDayKey(sale.createdAt);
     return !sale.refunded && day >= revenueFrom && day <= revenueTo;
-  }), [periodReport.sales, period, revenueFrom, revenueTo]);
+  }), [sales, revenueFrom, revenueTo]);
   const chartReport = useMemo(() => profitReport(chartSales, pricing.basis, rules, evidence), [chartSales, pricing.basis, rules, evidence]);
   const chartDays = useMemo(() => comparisonSalesDays(chartSales, [], chartReport.costed), [chartSales, chartReport]);
   const chartHours = useMemo(() => comparisonSalesHours(chartSales, [], chartReport.costed), [chartSales, chartReport]);
 
   const chartScope = authReady && user && storeIds.length > 0
     ? JSON.stringify([pageDataScope(user), storeIds, period, effectiveTimeZone(), showCostMargin, pricing.basis, includeSponsorship]) : null;
-  const chartData = useMemo(()=>({days:chartDays,hours:chartHours,coverage:chartReport,dailySales:chartSales,sponsorshipRows:chartSponsors.rows,range:{from:revenueFrom,to:revenueTo}}),[chartDays,chartHours,chartReport,chartSales,chartSponsors.rows,revenueFrom,revenueTo]);
+  const chartData = useMemo(()=>({days:chartDays,hours:chartHours,coverage:chartReport,dailySales:chartSales,sponsorshipRows:sponsorship.rows,range:{from:revenueFrom,to:revenueTo}}),[chartDays,chartHours,chartReport,chartSales,sponsorship.rows,revenueFrom,revenueTo]);
   const confirmedCharts = useConfirmedPresentation(chartScope,chartData,
-    !periodReport.loading && !periodReport.error && inventoryReady && (!chartSponsorship || (!chartSponsors.loading && !chartSponsors.error)));
-  const chartAuthority=authReady&&user&&storeIds.length>0?JSON.stringify([pageDataScope(user),storeIds,effectiveTimeZone(),showCostMargin,pricing.basis,chartSponsorship,period.start,period.end]):null;
+    !reportLoading && !reportError && inventoryReady && (!includeSponsorship || (!sponsorship.loading && !sponsorship.error)));
+  const chartAuthority=authReady&&user&&storeIds.length>0?JSON.stringify([pageDataScope(user),storeIds,effectiveTimeZone(),showCostMargin,pricing.basis,includeSponsorship,period.start,period.end]):null;
   const chartFrame=useConfirmedPresentation(chartAuthority,confirmedCharts,!!confirmedCharts);
-  const firstPlot=useMemo(()=>chartFrame?({key:JSON.stringify([chartFrame.range,chartGrouping,chartKind]),value:{daily:dashboardDailyTrading(chartFrame.dailySales,chartFrame.sponsorshipRows,chartFrame.range.from,chartFrame.range.to,chartSponsorship,chartGrouping),kind:chartKind,range:chartFrame.range}}):null,[chartFrame,chartGrouping,chartKind,chartSponsorship]);
+  const firstPlot=useMemo(()=>chartFrame?({key:JSON.stringify([chartFrame.range,chartGrouping,chartKind]),value:{daily:dashboardDailyTrading(chartFrame.dailySales,chartFrame.sponsorshipRows,chartFrame.range.from,chartFrame.range.to,includeSponsorship,chartGrouping),kind:chartKind,range:chartFrame.range}}):null,[chartFrame,chartGrouping,chartKind,includeSponsorship]);
   const firstPlotSnapshot=useMemo(()=>firstPlot?{...firstPlot,signature:JSON.stringify(firstPlot.value)}:null,[firstPlot]);
   const firstTransition=useChartTransition(chartAuthority,JSON.stringify([{from:revenueFrom,to:revenueTo},chartGrouping,chartKind]),firstPlotSnapshot);
   const graphDaily=firstTransition.data?.daily??firstPlot?.value.daily??[];
@@ -256,16 +251,10 @@ function Dashboard() {
 
         <DisplayElement name="dashboard.tradingGraphs"><section aria-label="Live dashboard graphs" className="min-w-0">
           <h2 className="sr-only">Trading performance</h2>
-          <HomePeriod today={today} value={selectedPeriod} onChange={setPeriod}/>
-          {includeSponsorship && !wholeDays(period) && <p className="mb-2 text-xs text-muted-foreground">Sponsorship is reported by full day. These times show collections only.</p>}
-          {periodReport.error && periodReport.error !== reportError && <p role="alert" className="text-sm text-destructive">{periodReport.error}</p>}
-          {chartSponsorship && chartSponsors.error && <p role="alert">Sponsorship report unavailable.</p>}
-          {!confirmedCharts && (periodReport.error || chartSponsors.error
+          {!confirmedCharts && (reportError || (includeSponsorship && sponsorship.error)
             ? <p role="status" className="mb-3 text-sm text-muted-foreground">Graphs could not be refreshed for these dates.</p>
             : <HomePending label="Updating graphs for the selected dates" refreshing={!!chartFrame} />)}
           {showCostMargin && chartFrame && <div className="mb-2 text-xs text-muted-foreground">
-            {(!visible("dashboard.revenueSummary") || !showDayProfit) && chartFrame.coverage.revenue > 0 &&
-              <div className="max-w-xs"><GrossProfitCard label="Gross profit for period" {...pricing} report={chartFrame.coverage} /></div>}
             <ProfitCoverage label={pricing.basis === "total" ? "Chart · Total unit cost (est.)" : "Chart · Purchase cost"} report={chartFrame.coverage} />
           </div>}
           {chartFrame && <ShopComparisonCharts rows={chartFrame.days} directory={reportStores} collections={chartFrame.dailySales}
@@ -274,16 +263,16 @@ function Dashboard() {
             transactionHours={chartFrame.hours} profitHours={chartFrame.hours}
             financialRows={graphFinancial}
             billAction={confirmedCharts && <HomeBills sales={confirmedCharts.dailySales} label={periodLabel(period)}/>}>
-            {chartSponsorship && graphDaily.some(row => Math.abs(row.total) >= 0.005) && <TradingChartCard
-              title={chartSponsorship ? "Sales value including sponsorship" : "Sales collected"}
-              description={chartSponsorship ? "Sponsorship is product value, not money collected." : "Final collected bill totals for the selected dates."}>
+            {includeSponsorship && graphDaily.some(row => Math.abs(row.total) >= 0.005) && <TradingChartCard
+              title="Sales value including sponsorship"
+              description="Sponsorship is product value, not money collected.">
               <ChartPlotStage phase={firstTransition.phase} stamp={firstTransition.stamp} previousLabel={firstTransition.data?`${firstTransition.data.range.from} to ${firstTransition.data.range.to}`:undefined}><ResponsiveContainer width="100%" height="100%">{firstKind === "bar" ? <BarChart data={graphDaily}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" /><XAxis dataKey="day" fontSize={11} />
-                <YAxis fontSize={11} /><TradingTooltip /><Bar dataKey="total" name={chartSponsorship ? "Sales value" : "Sales collected"} fill="var(--primary)" radius={4} isAnimationActive={false} />
+                <YAxis fontSize={11} /><TradingTooltip /><Bar dataKey="total" name="Sales value" fill="var(--primary)" radius={4} isAnimationActive={false} />
               </BarChart> : <LineChart data={graphDaily}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" /><XAxis dataKey="day" fontSize={11} />
                 <YAxis fontSize={11} /><TradingTooltip /><Line strokeLinecap="round" strokeLinejoin="round" type="monotone" dataKey="total"
-                  name={chartSponsorship ? "Sales value" : "Sales collected"} stroke="var(--primary)" strokeWidth={2.5} dot={graphDaily.length === 1 ? {r:3} : false} isAnimationActive={false} />
+                  name="Sales value" stroke="var(--primary)" strokeWidth={2.5} dot={graphDaily.length === 1 ? {r:3} : false} isAnimationActive={false} />
               </LineChart>}</ResponsiveContainer></ChartPlotStage>
             </TradingChartCard>}
           </ShopComparisonCharts>}
