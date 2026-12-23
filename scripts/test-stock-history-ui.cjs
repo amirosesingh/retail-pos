@@ -35,6 +35,7 @@ const response=(r)=>{const base={status:model.kind,reasons:[],cutoff:r.closedShi
  return{...base,rows:r.after?[row(second,'-2')]:[row(first,'9007199254740993')],next:r.after?null:first};};
 export const loadStockHistoryPage=async(r)=>{calls.push(r);const page=response(r);if(defer){defer=false;return new Promise(resolve=>pending.push(()=>resolve(page)));}return page;};
 export const loadStockHistoryMovements=async()=>{throw new Error('Movement details are outside this fixture');};
+export const loadStockActivityBalances=async()=>{throw new Error('Unexpected activity balance read in history-only fixture');};
 export const loadStockActivityPage=async({cursor,limit,...scope})=>({...scope,rows:[],next:null});
 export const deferNext=()=>defer=true;export const resolve=()=>pending.shift()?.();export const xlsx={utils:{book_new:()=>({sheets:[]}),aoa_to_sheet:rows=>rows,json_to_sheet:rows=>rows,book_append_sheet:(book,sheet,name)=>book.sheets.push({name,sheet})},writeFile:(book,name)=>exports.push({book,name})};
 `);

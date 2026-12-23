@@ -129,21 +129,17 @@ function AsOfBalanceTable({ rows, verified, opening, period, paginate, empty, ch
         <TableHeader><TableRow>
           <TableHead>Product</TableHead>
           <TableHead>Barcode</TableHead>
-          {period && <>
-            <TableHead className="text-right">Opening stock</TableHead>
-            <TableHead className="text-right">Stock in</TableHead>
-            <TableHead className="text-right">Stock out</TableHead>
-          </>}
+          {period && <TableHead className="text-right">Opening stock</TableHead>}
+          {period && <TableHead className="text-right">Stock in</TableHead>}
+          {period && <TableHead className="text-right">Stock out</TableHead>}
           <TableHead className="text-right">{period ? "Closing stock" : opening ? "Opening balance" : "Stock quantity"}</TableHead>
         </TableRow></TableHeader>
         <TableBody>{visible.length ? visible.map(row => <TableRow key={row.productId}>
           <TableCell className="min-w-36 whitespace-normal break-words">{row.name}</TableCell>
           <TableCell className="whitespace-nowrap">{row.barcode || "—"}</TableCell>
-          {period && <>
-            <TableCell className="numeric text-right">{row.openingQuantity}</TableCell>
-            <TableCell className="numeric text-right">{row.inQuantity}</TableCell>
-            <TableCell className="numeric text-right">{row.outQuantity}</TableCell>
-          </>}
+          {period && <TableCell className="numeric text-right">{row.openingQuantity}</TableCell>}
+          {period && <TableCell className="numeric text-right">{row.inQuantity}</TableCell>}
+          {period && <TableCell className="numeric text-right">{row.outQuantity}</TableCell>}
           <TableCell className="numeric whitespace-nowrap text-right">
             {row.quantity !== null ? <>{row.quantity}
               {row.supportedAt && evidenceScope && <span className="block text-xs text-muted-foreground">
