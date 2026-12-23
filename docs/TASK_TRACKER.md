@@ -1,3 +1,8 @@
+### 23 December 2026 — Audit follow-up for synchronization
+
+- [x] UUID mock initially failed with EHISTORY_INDEX_PROTOCOL. Updated protected headers and checked missing headers, empty continuation, stale cursor and retry. All 133 Node tests passed. Disposable SQL Server passed daily-sync-two-tills, registry-expiry and three legacy-pending runs. Core setup took 16.6–17.8 s. The earlier timeout did not recur. Phase timings now identify future failures. No runtime or connection changes. Revert these test changes to roll back.
+- [ ] From Beta 208b8e270, reproduce the UUID feed failure, test rejected protocol and retry, and isolate the intermittent legacy pending test timeout. Verify two-till recovery without changing application timeouts or deleting work. Financial reports, checkout, historical costs, browser suites and warnings are separate audit batches.
+
 ## 23 December 2026 — POS bug and warning review
 
 - [x] Define how to investigate warnings, prioritize confirmed POS defects, verify scoped fixes and record gaps. Keep existing approval, data and release boundaries. This documents the workflow only. No application audit or fixes are included.
