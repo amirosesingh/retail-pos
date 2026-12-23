@@ -36,10 +36,15 @@ it("reviews, commits and replays dated cost corrections in disposable PostgreSQL
       CREATE FUNCTION has_perm(text) RETURNS boolean LANGUAGE sql AS $$ SELECT current_setting('fixture.allowed')='yes' $$;
       SET fixture.allowed='yes';
       GRANT SELECT ON products TO authenticated;
-      INSERT INTO products(id,cost_price) SELECT md5(i::text)::uuid,CASE WHEN i IN (2,3,7) THEN 0 ELSE 60 END FROM generate_series(1,9) i;
+      INSERT INTO products(id,cost_price) SELECT md5(i::text)::uuid,CASE WHEN i IN (2,3,7) THEN 0 ELSE 60 END FROM generate_series(1,11) i;
       INSERT INTO sales(id,store_id,created_at) VALUES(md5('bill1')::uuid,'A','2026-01-02'),(md5('bill2')::uuid,'A','2026-01-06'),
         (md5('bill3')::uuid,'B','2026-01-06'),(md5('bill4')::uuid,'A','2026-01-10');
       INSERT INTO sale_items(sale_id,product_id,unit_cost,quantity,variant_code) SELECT s.id,p.id,p.cost_price,1,NULL FROM sales s CROSS JOIN products p;
+      UPDATE sale_items SET unit_cost=0 WHERE product_id IN (md5('10')::uuid,md5('11')::uuid)
+        AND sale_id IN (md5('bill1')::uuid,md5('bill2')::uuid);
+      INSERT INTO change_history VALUES('products',md5('11')::uuid::text,'update','{"cost_price":0}','{"cost_price":60}','2026-01-08');
+      INSERT INTO item_activity_logs VALUES(md5('c')::uuid,md5('10')::uuid,'A','receive',4,'2026-01-03');
+      INSERT INTO stock_delta_applied VALUES(md5('c')::uuid,md5('10')::uuid,'A',4);
       UPDATE sale_items SET unit_cost=75 WHERE product_id=md5('6')::uuid AND sale_id=md5('bill4')::uuid;
       INSERT INTO change_history VALUES('products',md5('4')::uuid::text,'update','{"cost_price":10}','{"cost_price":60}','2026-01-08');
       INSERT INTO item_activity_logs VALUES(md5('a')::uuid,md5('1')::uuid,'A','receive',4,'2026-01-03'),
@@ -48,9 +53,10 @@ it("reviews, commits and replays dated cost corrections in disposable PostgreSQL
     `);
     const receipts = () => db.query("SELECT * FROM sales s JOIN sale_items i ON i.sale_id=s.id ORDER BY i.id");
     const original = (await receipts()).rows;
+    const cutoff = (await db.query<{t:Date}>("SELECT created_at t FROM sales WHERE id=md5('bill4')::uuid")).rows[0]!.t;
     for (const file of ["20261222033131_first_purchase_cost_evidence","20261222052609_scoped_cost_access","20261222053437_dated_purchase_costs","20261222053534_cost_feature_read_gate"])
       await db.exec(readFileSync("supabase/migrations/" + file + ".sql","utf8"));
-    const ids = (await db.query<{id:string}>("SELECT md5(i::text)::uuid id FROM generate_series(1,9) i")).rows;
+    const ids = (await db.query<{id:string}>("SELECT md5(i::text)::uuid id FROM generate_series(1,11) i")).rows;
     const change = (i:number, next=30, cost=60) => ({...ids[i-1], next, cost, price:100});
     const request = (mode:string, ...items:ReturnType<typeof change>[]) => ({ staff:"operator",items,mode,at:"2026-01-05T00:00:00.000Z" });
     const run = async (body:ReturnType<typeof request>, expected:unknown=null, op:string|null=null, branch="A") =>
@@ -58,6 +64,26 @@ it("reviews, commits and replays dated cost corrections in disposable PostgreSQL
         "SELECT review_purchase_costs($1,$2,$3,$4) AS data",[branch,JSON.stringify(body),op,expected && JSON.stringify(expected)])).rows[0]!.data;
     const read = async (i:number) => (await db.query<Product>("SELECT id,cost_price cost,initial_purchase_cost(p) AS \"initialPurchaseCost\" FROM products p WHERE id=$1",[ids[i-1]!.id])).rows[0]!;
     await db.exec("SET ROLE authenticated");
+    const historical = request("first", change(10), change(11));
+    const oldPlan = (await run(historical)).plan;
+    expect(oldPlan.find(w => w.id === ids[9]!.id)).toMatchObject({bills:2,keepCurrent:false});
+    await db.exec("RESET ROLE");
+    await db.exec(readFileSync("supabase/migrations/20261223033800_protect_known_purchase_costs.sql","utf8"));
+    expect((await receipts()).rows).toEqual(original);
+    await db.exec("SET ROLE authenticated");
+    const safe = (await run(historical)).plan;
+    const protectedWindow = safe.find(w => w.id === ids[9]!.id)!;
+    expect(protectedWindow).toMatchObject({bills:1,keepCurrent:true,source:"first"});
+    expect(safe.find(w => w.id === ids[10]!.id)?.bills).toBe(2);
+    expect(Date.parse(protectedWindow.until!)).toBe(cutoff.getTime());
+    const chosen = (await run(request("custom",change(10)))).plan[0]!;
+    expect(chosen).toMatchObject({bills:1,keepCurrent:true,until:protectedWindow.until});
+    const decision = crypto.randomUUID();
+    await expect(run(historical,oldPlan,decision)).rejects.toThrow(/data changed/);
+    const accepted = await run(historical,safe,decision);
+    expect(await run(historical,safe,decision)).toEqual(accepted);
+    expect(Number((await read(10)).cost)).toBe(60);
+    expect(Number((await read(11)).cost)).toBe(60);
     const batch = request("first", change(1),change(4),change(6));
     const {plan} = await run(batch);
     expect(plan.find(r=>r.id===ids[0]!.id)).toMatchObject({source:"first",bills:2,keepCurrent:false});
@@ -108,6 +134,6 @@ it("reviews, commits and replays dated cost corrections in disposable PostgreSQL
     expect((await read(1)).initialPurchaseCost).toBeNull();
     await db.exec("RESET ROLE");
     expect((await receipts()).rows).toEqual(original);
-    expect((await db.query("SELECT count(*)::int n FROM private.purchase_cost_decisions")).rows).toEqual([{n:6}]);
+    expect((await db.query("SELECT count(*)::int n FROM private.purchase_cost_decisions")).rows).toEqual([{n:7}]);
   } finally { await db.close(); }
 }, 45000);

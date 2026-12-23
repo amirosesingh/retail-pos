@@ -17,6 +17,11 @@
 - [ ] Check CI, Beta migration ledger and deployment. Hosted update saves remain separate. Roll back by reverting the feature and retaining audit records.
 - [ ] Keep #648 hosted QA645 cost verification pending by owner request. #648 and #649 merged with successful Beta checks and approved Beta migrations. No live catalogue edits or Production promotion for this work.
 
+### 23 December 2026 — Protect later known historical costs
+
+- [x] Reproduced the wrong two-bill preview and confirmed the corrected one-bill plan in PGlite. The known receipt and current cost stay at 60. Tested later edit evidence, replay, stale plans, denied access and unchanged receipt rows. 29 tests, scoped ESLint and TypeScript passed. Apply the approved Beta function only after checks. Rollback requires separate approval of the previous function definition.
+- [ ] Reproduce Jan 3–10 boundary with and without recorded changes in a disposable PostgreSQL fixture. Test first receipt, custom dates, existing known costs and stale previews. The new Beta migration needs exact-file approval before application.
+
 ## 22 December 2026 — Effective purchase costs
 
 - [x] Add individual and bulk purchase cost periods on Beta from 30e78ffd3. Existing prices default to now. Missing prices should fill earlier gaps unless the administrator chooses now. Support first verified stock received with labelled creation fallback and custom branch date/time. Protect later changes, shared catalogue scope and original records.
