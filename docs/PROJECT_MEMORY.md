@@ -1,3 +1,7 @@
+### 23 December 2026 — Audit follow-up for synchronization
+
+Fix audit findings in separate tested Beta PRs. Preserve the session, branch, journal and saved receipts. The stale transport fixture must follow the protected feed contract. Live database changes and Production releases stay separate.
+
 ## 23 December 2026 — POS bug and warning review
 
 Use the Code Review Rules at the start of AGENTS.md for diagnosis, authorized fixes and final review. Compare warnings with a known baseline, document evidence and record unverified paths in the existing tracker. Model choice does not change approval or testing requirements.
