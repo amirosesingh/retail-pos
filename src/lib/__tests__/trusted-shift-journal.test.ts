@@ -228,7 +228,7 @@ describe("protected shift closing durable journal", () => {
     return{assertCurrent:guard,sign:(facts:Row)=>{
       guard();const unsigned={version:1,algorithm:"Ed25519",keyId:uuid(90),projectOrigin:"https://fixture.supabase.co",terminalId:terminal,authorId:uuid(91),subject:"verified.author",...facts};
       return protocol.normalizeAttestation({...unsigned,signature:sign(null,Buffer.from(protocol.intentMessage(unsigned)),pair.privateKey).toString("base64url")});
-    },save:async(transaction:any,proof:Row)=>{guard();await new(h.connectionManager.sql().Request)(transaction).input("intent",proof.intentId).input("proof",JSON.stringify(proof)).query("INSERT dbo.pos_sync_shift_authors(intent_id,attestation_json) VALUES(@intent,@proof);");}};
+    },save:async(transaction:InstanceType<ReturnType<typeof h.connectionManager.sql>["Transaction"]>,proof:Row)=>{guard();await new(h.connectionManager.sql().Request)(transaction).input("intent",proof.intentId).input("proof",JSON.stringify(proof)).query("INSERT dbo.pos_sync_shift_authors(intent_id,attestation_json) VALUES(@intent,@proof);");}};
   };
   it("associates A's start proof only with ORIGINAL, leaving later RECOUNT and VARIANCE separate", async () => {
     const h = fixture(), parent = h.data().tables.shifts[0];

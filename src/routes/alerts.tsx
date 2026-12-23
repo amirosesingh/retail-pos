@@ -145,10 +145,11 @@ function AlertsHistory() {
     user?.staffId,
   ]);
 
+  const cancelPendingRead = useCallback(() => { requestSequence.current++; }, []);
   useEffect(() => {
     if (mayViewAudit) void load();
-    return () => { requestSequence.current++; };
-  }, [mayViewAudit, load]);
+    return cancelPendingRead;
+  }, [mayViewAudit, load, cancelPendingRead]);
   useEffect(() => {
     setRows([]);
     setSelected(null);

@@ -1,5 +1,6 @@
 import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
-import { CampaignListRow, campaignState, campaignSchedule } from "./CampaignListRow";
+import { campaignState, campaignSchedule } from "@/lib/campaign-display";
+import { CampaignListRow } from "./CampaignListRow";
 import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { ClearanceItemImport } from "./ClearanceItemImport";
 import { Button } from "./ui/button";

@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { matchesInventorySearch } from "@/lib/inventory-page-search";
 import { money } from "@/lib/pos-store";
 import {
-  termLabels, applyPricing, priceEntries, unitPrice, type InvoiceDraft, type InvoiceEntry,
+  termLabels, draftUnits, applyPricing, priceEntries, unitPrice, type InvoiceDraft, type InvoiceEntry,
   type PriceEntry, type PriceMode, type WholesaleDocument, type WholesaleWorkspaceData,
 } from "@/lib/wholesale-documents";
 import { InventoryHeader, InventorySearch } from "./InventoryWorkspace";
@@ -186,7 +186,8 @@ export function WholesaleEditor({ data, initial, onCancel, onIssued }: {
               </label></TableCell>
               <TableCell>{linked ? line.quantity : <Input className="w-20" inputMode="numeric" aria-label={"Units for " + p?.sku}
                 value={line.quantity || ""} onChange={e => {
-                  if (/^\d{0,8}$/.test(e.target.value)) edit(id, { quantity: Number(e.target.value) });
+                  const quantity = draftUnits(e.target.value, 8);
+                  if (quantity !== null) edit(id, { quantity });
                 }} />}</TableCell>
               <TableCell><PriceField name={p?.sku ?? id} price={line} setPrice={entry => edit(id, entry)} /></TableCell>
               <TableCell>{unit === null ? "—" : money(unit / 100)}</TableCell>

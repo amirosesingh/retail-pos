@@ -7,7 +7,7 @@ const { ChangeReader } = require("../../../electron/sync/change-reader.cjs");
 const { PullWorker } = require("../../../electron/sync/pull-worker.cjs");
 const { refreshTable, runBootstrap } = require("../../../electron/jobs/bootstrap.cjs");
 const { loadRegistry } = require("../../../electron/db/schema-registry.cjs");
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
 const branch = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const foreign = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const uuid = (n: number) => `11111111-1111-4111-8111-${String(n).padStart(12, "0")}`;
@@ -15,7 +15,7 @@ const shift = uuid(1), count = uuid(2), reconciliation = uuid(3);
 const graphNames = ["shifts", "shift_cash_counts", "shift_reconciliations", "shift_close_events", "shift_notifications", "shift_variance_alerts"];
 const clone = <T>(value: T): T => structuredClone(value);
 const key = (id: string) => JSON.stringify({ id });
-const change = (table: string, row: Row, cursor = 1) => ({ table_name: table, entity_id: key(row.id), row_data: clone(row), cursor, tombstone: false });
+const change = (table: string, row: Row, cursor = 1) => ({ table_name: table, entity_id: key(row.id as string), row_data: clone(row), cursor, tombstone: false });
 const open = (version = 99) => ({ id: shift, store_id: branch, status: "OPEN", state: "ACTIVE", closed_at: null, row_version: version });
 const closed = (version = 5, cash = 100) => ({ ...open(version), status: "CLOSED", state: "CLOSED", closed_at: "2026-11-02T01:00:00.000Z", counted_cash: cash });
 
@@ -47,16 +47,16 @@ function fixture(parent: Row | null = open()) {
       statements.push(text);
       const rows = this.owner instanceof Transaction ? this.owner.image : data;
       if (text.includes("SELECT CHANGE_TRACKING_CURRENT_VERSION()")) return { recordset: [{ current_version: 30 }] };
-      if (text.includes("AS checkpoint_version")) return { recordset: [clone(bounds[this.inputs.entity])] };
+      if (text.includes("AS checkpoint_version")) return { recordset: [clone(bounds[this.inputs.entity as string])] };
       if (text.includes("CHANGETABLE(CHANGES")) {
         const name = /CHANGES dbo\.\[([^\]]+)\]/.exec(text)![1];
-        const ids = JSON.parse(this.inputs.ids);
-        return { recordset: tracked.filter(row => row.table === name && row.version > this.inputs.since && row.context !== "CLOUD" && (ids.includes(row.id) || row.operation === "D")) };
+        const ids = JSON.parse(this.inputs.ids as string);
+        return { recordset: tracked.filter(row => row.table === name && (row.version as number) > (this.inputs.since as number) && row.context !== "CLOUD" && (ids.includes(row.id) || row.operation === "D")) };
       }
       if (text.includes("journal.entity_id")) {
-        const ids = JSON.parse(this.inputs.ids);
-        return { recordset: journal.filter(row => row.table === this.inputs.entity && [branch, "global"].includes(row.branch) &&
-          (ids.includes(row.id) || !rows[row.table].some(saved => saved.id === row.id))).slice(0, 1) };
+        const ids = JSON.parse(this.inputs.ids as string);
+        return { recordset: journal.filter(row => row.table === this.inputs.entity && [branch, "global"].includes(row.branch as string) &&
+          (ids.includes(row.id) || !rows[row.table as string].some(saved => saved.id === row.id))).slice(0, 1) };
       }
       if (text.includes("FROM dbo.pos_sync_shift_intents") && text.includes("ack_coverage_json IS NOT NULL")) {
         expect(text).toContain("intent_sequence<CONVERT(bigint,@before) ORDER BY intent_sequence DESC");
@@ -74,7 +74,7 @@ function fixture(parent: Row | null = open()) {
         if (fault.merge) throw fault.merge;
         const row = Object.fromEntries([...text.matchAll(/@(v\d+) AS \[([^\]]+)\]/g)].map(match => [match[2], this.inputs[match[1]]]));
         const prior = rows[name].find(saved => saved.id === row.id);
-        let applied = !prior || !text.includes("WHEN MATCHED AND source.[row_version]>=target.[row_version]") || row.row_version >= prior.row_version;
+        let applied = !prior || !text.includes("WHEN MATCHED AND source.[row_version]>=target.[row_version]") || (row.row_version as number) >= (prior.row_version as number);
         if (fault.zeroMerge) applied = false;
         if (applied && !fault.falseOutput) { if (prior) Object.assign(prior, row); else rows[name].push(row); }
         return { recordset: applied ? [{ sync_action: prior ? "UPDATE" : "INSERT" }] : [], rowsAffected: [applied ? 1 : 0] };
@@ -84,8 +84,8 @@ function fixture(parent: Row | null = open()) {
         if (index >= 0) rows[name].splice(index, 1);
         return { rowsAffected: [index >= 0 ? 1 : 0] };
       }
-      if (this.inputs.shifts) return { recordset: clone(rows[name].filter(row => JSON.parse(this.inputs.shifts).includes(name === "shifts" ? row.id : row.shift_id))) };
-      if (this.inputs.ids) return { recordset: clone(rows[name].filter(row => JSON.parse(this.inputs.ids).includes(row.id))) };
+      if (this.inputs.shifts) return { recordset: clone(rows[name].filter(row => JSON.parse(this.inputs.shifts as string).includes(name === "shifts" ? row.id : row.shift_id))) };
+      if (this.inputs.ids) return { recordset: clone(rows[name].filter(row => JSON.parse(this.inputs.ids as string).includes(row.id))) };
       const parameter = /\[id\]=@(v\d+)/.exec(text)?.[1];
       if (parameter) return { recordset: clone(rows[name].filter(row => row.id === this.inputs[parameter])) };
       throw new Error(`Unexpected isolated SQL: ${text}`);
@@ -102,10 +102,10 @@ function fixture(parent: Row | null = open()) {
     tables: graphNames.map(table => ({ table, rows: table === "shifts" ? [{ ...open(1), id: shiftId, store_id: branchId }] : [] })),
   }));
   cloud.pullBatch = vi.fn(async () => clone(pages.shift() ?? { rows: [], tombstones: [], cursor: committedCursor, count: 0 }));
-  const checkpoints = { get: vi.fn(async () => ({ committed_cursor: committedCursor })), save: vi.fn(async (_branch: string, _table: string, _direction: string, patch: Row, tx?: Transaction) => { if (tx) tx.cursor = patch.committed_cursor; }) };
+  const checkpoints = { get: vi.fn(async () => ({ committed_cursor: committedCursor })), save: vi.fn(async (_branch: string, _table: string, _direction: string, patch: Row, tx?: Transaction) => { if (tx) tx.cursor = patch.committed_cursor as number; }) };
   const conflicts = { reconcileAcknowledged: vi.fn(), record: vi.fn() }, publish = vi.fn();
   const worker = new PullWorker({ connectionManager: manager, cloud, reader, registry, checkpoints, conflicts, publish });
-  const page = (...changes: Row[]) => pages.push({ rows: changes, tombstones: [], cursor: Math.max(...changes.map(row => row.cursor)), count: changes.length });
+  const page = (...changes: Row[]) => pages.push({ rows: changes, tombstones: [], cursor: Math.max(...changes.map(row => row.cursor as number)), count: changes.length });
   const apply = async (name: string, row: Row) => {
     const tx = new Transaction(); await tx.begin(4);
     return cloud.applyLocalBatch(tx, registry.tables.find((table: Row) => table.cloudTable === name), { rows: [change(name, row)], tombstones: [], branchId: branch });

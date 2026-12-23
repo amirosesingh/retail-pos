@@ -5,6 +5,7 @@ import { useAuth } from "@/lib/pos-auth";
 import { money, usePos } from "@/lib/pos-store";
 import { formatDateTime } from "@/lib/time-zone";
 import { matchesInventorySearch } from "@/lib/inventory-page-search";
+import { draftUnits } from "@/lib/wholesale-documents";
 import type {
   CardMachine,
   InvoiceDraft,
@@ -347,8 +348,8 @@ function Till({ source, bridge }: { source: string; bridge: Bridge }) {
                           inputMode="numeric"
                           value={row.quantity || ""}
                           onChange={(e) => {
-                            if (/^\d{0,6}$/.test(e.target.value))
-                              setUnits({ ...units, [row.productId]: Number(e.target.value) });
+                            const quantity = draftUnits(e.target.value, 6);
+                            if (quantity !== null) setUnits({ ...units, [row.productId]: quantity });
                           }}
                         />
                         <Button

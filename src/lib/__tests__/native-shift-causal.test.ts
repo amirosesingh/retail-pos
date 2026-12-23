@@ -19,7 +19,7 @@ const { PushWorker } = require("../../../electron/sync/push-worker.cjs");
 const { readPage } = require("../../../electron/sync/page-policy.cjs");
 const { refreshTable } = require("../../../electron/jobs/bootstrap.cjs");
 const { matchingCoverage } = require("../../../scripts/lib/shift-coverage-fixture.cjs");
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
 const registry = loadRegistry(),
   branch = "branch-a",
   other = "branch-b",
@@ -114,7 +114,8 @@ function graphFixture() {
   };
 }
 function fixture() {
-  let state: Row = {
+  type Replica = {tables:Record<string,Row[]>;baselines:Row[];intents:Row[]};
+  let state: Replica = {
     tables: Object.fromEntries(registry.tables.map((table: Row) => [table.cloudTable, []])),
     baselines: [],
     intents: [],
@@ -129,7 +130,7 @@ function fixture() {
   const queries: string[] = [];
   let fault: string | null = null;
   class Transaction {
-    image!: Row;
+    image!: Replica;
     async begin() {
       this.image = copy(state);
     }
@@ -171,10 +172,10 @@ function fixture() {
               row.branch_id === this.inputs.branch &&
               row.acknowledged_at &&
               row.ack_coverage_json &&
-              row.intent_sequence < Number(this.inputs.before) &&
+              (row.intent_sequence as number) < Number(this.inputs.before) &&
               ids.includes(row.shift_id),
           )
-          .sort((a: Row, b: Row) => b.intent_sequence - a.intent_sequence))
+          .sort((a: Row, b: Row) => (b.intent_sequence as number) - (a.intent_sequence as number)))
           if (!latest.has(row.shift_id)) latest.set(row.shift_id, row);
         return { recordset: copy([...latest.values()]) };
       }
@@ -211,7 +212,7 @@ function fixture() {
             data.tables[table].filter((row: Row) =>
               this.inputs.ids
                 ? row.store_id === this.inputs.branch &&
-                  JSON.parse(this.inputs.ids).includes(row.id)
+                  JSON.parse(this.inputs.ids as string).includes(row.id)
                 : (table === "shifts" ? row.id : row.shift_id) === this.inputs.shift,
             ),
           ),
@@ -222,7 +223,7 @@ function fixture() {
   const sql = { Request, Transaction, ISOLATION_LEVEL: { SERIALIZABLE: 4 } },
     manager = { sql: () => sql, pool: { request: () => new Request({}) } },
     reader = { unacknowledged: vi.fn(async () => new Set()) };
-  const adopt = async (graph: Row = graphFixture()) => {
+  const adopt = async (graph = graphFixture()) => {
     const tx = new Transaction();
     await tx.begin();
     try {
@@ -247,7 +248,7 @@ function fixture() {
     adopt,
     queries,
     data: () => state,
-    assumeReceipt: (graph: Row, sequence: number, omitted: Row = {}) => {
+    assumeReceipt: (graph: ReturnType<typeof graphFixture>, sequence: number, omitted: Row = {}) => {
       const receiptId = `99999999-9999-4999-8999-${String(sequence).padStart(12, "0")}`;
       const operations = graph.tables.map((entry: Row) => ({
         table: entry.table,
@@ -364,7 +365,7 @@ describe("native causal closing transfer", () => {
     "refuses malformed atomic graph: %s",
     async (invalid) => {
       const f = fixture(),
-        graph: Row = graphFixture();
+        graph = graphFixture();
       if (invalid === "owner") graph.tables[1].rows[0].store_id = other;
       if (invalid === "token") graph.graphToken = "js-rounded-time";
       if (invalid === "tables") graph.tables.pop();
@@ -432,7 +433,7 @@ describe("native causal closing transfer", () => {
   it("bootstrap graph retry retains a mutating row filter's selected key", async () => {
     const f = fixture(),
       graph = graphFixture(),
-      missing = new Set([shift]),
+      missing = new Set<unknown>([shift]),
       filter = vi.fn((row: Row) => {
         const selected = missing.has(row.id);
         missing.delete(row.id);
@@ -465,7 +466,7 @@ describe("native causal closing transfer", () => {
     expect(f.data().baselines).toHaveLength(1);
   });
   it("uses legacy guarded nonclosed path only with explicit null token/raw time and an unequivocal nonclosed parent", async () => {
-    const graph: Row = graphFixture();
+    const graph = graphFixture();
     Object.assign(graph, { graphToken: null, closedAtRaw: null });
     Object.assign(graph.tables[0].rows[0], {
       state: "VARIANCE_REVIEW_REQUIRED",
@@ -676,7 +677,7 @@ describe("native causal closing transfer", () => {
       rows: async (_metadata: Row, changes: Row[]) =>
         f
           .data()
-          .tables.shifts.filter((row: Row) => changes.some((change) => change.key.id === row.id)),
+          .tables.shifts.filter((row: Row) => changes.some((change) => (change.key as Row).id === row.id)),
     };
     const worker = new PushWorker({
       reader,
@@ -910,7 +911,7 @@ describe("native v3 closing proof/wire binding", () => {
   it("omits outer operations and preserves exact payloadJson bytes on transport", async () => {
     const f = fixture(),
       client = new CloudClient({}),
-      request = vi.fn(async (_payload: Row) => ({ ok: true }));
+      request = vi.fn(async (_payload: {sqlServerAggregate:{operations?:unknown;shiftIntent:{payloadJson:string}}}) => ({ ok: true }));
     client.request = request;
     await client.pushAggregate({
       batchId: intentId,
@@ -960,7 +961,7 @@ describe('separate immutable closing-start metadata',()=>{
     const query=vi.fn(async(_tx:unknown,statement:string,p:Row)=>{
       if(statement.startsWith('INSERT dbo.pos_sync_shift_intents')){saved={payload_json:p.payload,payload_hash:p.hash};return {recordset:[]};}
       if(statement.includes('FROM dbo.pos_sync_shift_closing_starts'))return{recordset:[{proof_json:JSON.stringify(f.proof)}]};
-      if(statement.startsWith('INSERT dbo.pos_sync_shift_intent_starts')){frozenProof=p.proof;return{recordset:[]};}
+      if(statement.startsWith('INSERT dbo.pos_sync_shift_intent_starts')){frozenProof=p.proof as string;return{recordset:[]};}
       if(statement.includes('FROM dbo.pos_sync_shift_intents'))return{recordset:[saved]};
       if(statement.includes('FROM dbo.pos_sync_shift_intent_starts'))return{recordset:frozenProof?[{proof_json:frozenProof}]:[]};
       if(statement.includes('FROM dbo.pos_sync_shift_authors'))return{recordset:[]};

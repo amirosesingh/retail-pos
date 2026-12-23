@@ -38,6 +38,11 @@
 - [x] Local verification included 370 tests in 49 Vitest files covering products, inventory, effective costs, report sales, profit, permissions and related stock paths. TypeScript and scoped lint passed. Isolated Chrome with synthetic responses exercised the editor at 320, 390, 768 and 1280 pixels. An isolated Chrome session with PGlite also confirmed all three timing choices, replay after lost responses and unchanged receipt costs.
 - [ ] Verify CI and the exact schema on Beta, then compare individual and bulk saves on the two authorized QA645 products. No Production or installer release. Revert the feature PR if needed, preserving the append-only evidence and original receipts. No installed or offline acceptance claimed.
 
+### 23 December 2026 — Audit warning cleanup
+
+- [x] From Beta 208b8e270, remove 116 ESLint and two quantity-scan warnings. TypeScript, lint and 810 focused cases passed, including campaign schedule changes and unsavable empty wholesale quantities. Web build and approval boundary passed. Keep release and data operations separate. Revert the warning cleanup as a unit if necessary.
+- [ ] Check GitHub runtime warnings separately. Check the generated Wrangler entry against the direct deploy path before changing it. The web entry size is a performance risk to measure. Preserve the npm version pin and avoid authorizing extra package scripts.
+
 ## 22 December 2026 — Catalogue timeout during sign-in
 
 Production 57014 at 13:22:21 Brunei traced to the full product list inside first-cost access. Prioritize a standalone Beta policy fix from 30e78ffd3. Require the same verified branch, staff, cost, product and purchase evidence. Check authorized and denied reads at catalogue scale before exact-target approval. Keep #648 separate.

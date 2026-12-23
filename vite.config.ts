@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { disconnectedRequestRecovery } from "./scripts/dev-request-abort";
+import { disconnectedRequestRecovery } from "./scripts/dev-request-abort.ts";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
@@ -8,7 +8,7 @@ import { defineConfig, searchForWorkspaceRoot } from "vite";
 import type { Plugin } from "vite";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { shellAliases, enforceShellBoundary } from "./scripts/platform-build-boundaries";
+import { shellAliases, enforceShellBoundary } from "./scripts/platform-build-boundaries.ts";
 import { popupRuntimeAliases } from "./scripts/popup-runtime-aliases.mjs";
 import { shiftProtocolDevInterop } from "./scripts/shift-protocol-dev-interop.mjs";
 import webOnlyEnv from "./scripts/web-only-env-names.json" with { type: "json" };
