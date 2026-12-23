@@ -47,6 +47,10 @@ Inventory margin review uses the current branch catalogue, including
 archived items. Compare the actual displayed selling price with configured
 Total Unit Cost. Keep missing costs and negative stock separate.
 
+### 23 December 2026 — Audit follow-up for checkout discounts
+
+Apply the audited decimal half-up convention to discount amounts, independently of settlement rounding. Retain saved totals and original approval evidence.
+
 ## 22 December 2026 — Gross profit comparison
 
 The default Home period runs from the first of the shop’s current month through today. Keep report defaults and the separate daily cards unchanged.

@@ -70,6 +70,11 @@ Production 57014 at 13:22:21 Brunei traced to the full product list inside first
   used to round to zero. All 251 focused tests, TypeScript and changed-file
   lint passed. Local preview only, with no hosted or schema changes.
 
+### 23 December 2026 — Audit follow-up for checkout discounts
+
+- [x] Correct the 271 disagreements in 10,000 half-price tests on Beta 208b8e270. Verify cart, credits, promotions, approval and clearance, including 893 focused checks, 628 rerun after cleanup, TypeScript, scoped lint and three isolated SQL Server approval suites. No reprocessing of stored receipts.
+- [ ] Verify hosted Beta and installed tills before any promotion. Revert this PR independently if needed.
+
 ## 22 December 2026 — Gross profit comparison
 
 - [x] Default Gross profit to Total unit cost on all three Home views
