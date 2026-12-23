@@ -226,6 +226,9 @@ describe("fourth adoption preparation safety", () => {
     expect(fixture).toContain("Fourth54Fixture_");
     expect(fixture).not.toContain("config-store.cjs");
     expect(fixture).not.toContain("terminal-store.cjs");
+    // The generated batch is submitted in memory, even on a fresh checkout.
+    expect(fixture).not.toContain("writeFileSync");
+    expect(fixture).toContain(".batch(source)");
   });
 });
 it.skipIf(process.platform !== "win32" || process.env.POS_RUN_ISOLATED_SQLSERVER !== "1")(

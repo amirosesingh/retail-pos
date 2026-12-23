@@ -1,3 +1,7 @@
+### 23 December 2026 — Clean checkout SQL Server regression
+
+Keep the disposable fourth-shift test independent of local preview directories. Execute its synthetic SQL batch directly on the test-owned database without writing a shared debug file.
+
 ### 23 December 2026 — Preserve receipt discount rounding
 
 Use the current half-up calculation for new tickets. For saved sales the POS keeps a percentage and one combined discount. When current line discounts exceed the saved amount after a separately recorded bill coupon, consider the earlier rule only if it reconciles the complete receipt subtotal and discount exactly. Never infer receipt versions from timestamps or change saved rows. Extra bill discounts can make an older split ambiguous.

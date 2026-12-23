@@ -1,3 +1,8 @@
+### 23 December 2026 — Clean checkout SQL Server regression
+
+- [x] Reproduced ENOENT on the first isolated fourth-shift fixture because a debug dump depended on a pre-existing .tmp folder. Removed the unused write. All four cases passed without the directory, including the SQL Server rollback and retry checks. Scoped lint passed.
+- [ ] Repeat the optional suite on the combined Beta head. Revert only the test change if needed. The application's recovery logic, SQL files, live records and connection settings are unchanged.
+
 ### 23 December 2026 — Preserve receipt discount rounding
 
 - [x] Reproduced the one-cent difference on a saved 20.15 receipt with a 10.07 discount. Keep the earlier 10.08 exchange credit and report the original discount. A fresh half-price sale still gives 10.08 off. Use a single pricing rule per bill. Preserve the combined discount when line and header evidence cannot be reconciled.
