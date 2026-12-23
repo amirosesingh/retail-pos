@@ -1,3 +1,7 @@
+## 23 December 2026 — POS bug and warning review
+
+Use the Code Review Rules at the start of AGENTS.md for diagnosis, authorized fixes and final review. Compare warnings with a known baseline, document evidence and record unverified paths in the existing tracker. Model choice does not change approval or testing requirements.
+
 ## 23 December 2026 — Live Dashboard cleanup
 
 On Live Dashboard remove the fallback period gross profit card and the date picker above the graphs. Keep the daily profit card and the chart coverage information. Live graphs and their bills use the shop month through today even when arriving from a tab with a custom range. All Shops and Live Business Board keep their period controls.
