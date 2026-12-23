@@ -1,6 +1,7 @@
 import type { CostedBills } from "./profit-report";
 import { indexProducts, lineCost, profitLineRevenues } from "@/core/pricing/profit";
-import { lineDiscountTotal, type Product, type Sale, type Store } from "@/core/types/pos-types";
+import { receiptDiscount } from "@/core/pricing/receipt-discounts";
+import { type Product, type Sale, type Store } from "@/core/types/pos-types";
 import type { BoardData } from "./analytics-board";
 import { canonicalBranchId } from "./branch-id";
 import { comparisonSalesDays, comparisonSalesHours } from "./shop-comparison";
@@ -30,6 +31,7 @@ export function timedBoard(
     const store_id = canonicalBranchId(s.storeId);
     const sale_day = posDayKey(s.createdAt);
     const day = byDay.get(JSON.stringify([sale_day, store_id]))!;
+    const discount = receiptDiscount(s);
     const amounts = profitLineRevenues(s);
     const priced = costed ? costed.get(s) : s;
     let couponLeft = Math.max(0, s.couponDiscount ?? 0);
@@ -46,7 +48,7 @@ export function timedBoard(
         giftCoupons += coupon;
         if (!gift) day.unpricedGifts = (day.unpricedGifts ?? 0) + line.qty;
       }
-      day.discount += line.foc ? gift : (lineDiscountTotal(line) - coupon) * Math.sign(line.qty);
+      day.discount += line.foc ? gift : (discount(line) - coupon) * Math.sign(line.qty);
       day.foc_value += gift;
       day.units += line.qty;
       itemDays.push({

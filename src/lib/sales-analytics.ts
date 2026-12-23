@@ -3,7 +3,8 @@ import type { CostedBills } from "./profit-report";
  * One shared margin engine so the item report and the analytics board can
  * never disagree on revenue, cost or profit.
  */
-import { lineDiscountTotal, lineUnitDiscount, r2, type CartLine, type Product, type Sale } from "@/core/types/pos-types";
+import { receiptDiscount, receiptUnitDiscount, type ReceiptDiscount } from "@/core/pricing/receipt-discounts";
+import { r2, type CartLine, type Product, type Sale } from "@/core/types/pos-types";
 import { indexProducts, lineCost, profitLineRevenues, saleLineTaxes, type ProductLookup } from "@/core/pricing/profit";
 
 export type SoldLine = {
@@ -44,9 +45,10 @@ const lineOf = (
   products: ProductLookup,
   revenue: number,
   tax: number,
+  discount: ReceiptDiscount,
 ): SoldLine => {
   const p = products.get(l.productId);
-  const unitDiscount = lineUnitDiscount(l);
+  const unitDiscount = receiptUnitDiscount(l, discount);
   const estimatedCost = l.cost == null;
   const unitCost = l.cost ?? p?.cost ?? 0;
   const cost = lineCost(l, products);
@@ -66,7 +68,7 @@ const lineOf = (
     qty: l.qty,
     price: l.price,
     unitDiscount,
-    discount: lineDiscountTotal(l) * (l.qty < 0 ? -1 : 1),
+    discount: discount(l) * (l.qty < 0 ? -1 : 1),
     couponDiscount: Math.min(Math.abs(l.price * l.qty), Math.abs(l.couponDiscount || 0)) * (l.qty < 0 ? -1 : 1),
     taxRate: l.taxRate ?? 0,
     tax,
@@ -85,11 +87,12 @@ const lineOf = (
 export const soldLines = (sales: Sale[], products: Product[], costed?: CostedBills): SoldLine[] => {
   const byId = indexProducts(products);
   return sales.flatMap((sale) => {
+    const discount = receiptDiscount(sale);
     const revenues = profitLineRevenues(sale);
     const taxes = saleLineTaxes(sale);
     const priced = costed ? costed.get(sale) : sale;
     return (priced ?? sale).lines.map((line, index) => {
-      const row = lineOf(sale, line, byId, revenues[index] ?? 0, taxes[index] ?? 0);
+      const row = lineOf(sale, line, byId, revenues[index] ?? 0, taxes[index] ?? 0, discount);
       if (!priced) row.profitExcluded = true;
       return row;
     });

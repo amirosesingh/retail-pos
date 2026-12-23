@@ -1,4 +1,5 @@
 import { formatTime as systemTime } from "@/lib/time-zone";
+import { receiptDiscount, receiptLineRevenue } from "@/core/pricing/receipt-discounts";
 import { posCurrency } from "./currency";
 import { formatDate as posDisplayDate, formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { receiptBarcode } from "./receipt-barcode";
@@ -450,6 +451,7 @@ function saleBody(sale: Sale, member: Member | null, kind: ReceiptKind) {
             ? "KITCHEN ORDER TICKET"
             : undefined;
   const sign = kind === "refund" ? -1 : 1;
+  const discount = receiptDiscount(sale);
   const receiptLines = sale.exchangeOfReceiptNo
     ? [...sale.lines.filter(line => line.credit), ...sale.lines.filter(line => !line.credit)]
     : sale.lines;
@@ -464,7 +466,7 @@ function saleBody(sale: Sale, member: Member | null, kind: ReceiptKind) {
         }</div></td>${
           hidePrices || !layout.showLineTotals
             ? ""
-            : `<td class="r">${fmt(sign * (l.price - lineUnitDiscount(l)) * l.qty)}</td>`
+            : `<td class="r">${fmt(sign * receiptLineRevenue(l, discount))}</td>`
         }</tr>`,
     )
     .join("");

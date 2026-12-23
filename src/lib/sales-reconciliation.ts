@@ -1,4 +1,5 @@
-import { lineDiscountTotal, r2, type Sale } from "@/core/types/pos-types";
+import { receiptDiscount } from "@/core/pricing/receipt-discounts";
+import { r2, type Sale } from "@/core/types/pos-types";
 import { saleNetRevenue } from "@/core/pricing/profit";
 import { uniqueSales } from "./sale-identity";
 
@@ -17,9 +18,10 @@ export function salesReconciliation(sales: Sale[]) {
     const taxBasis = r2(sale.subtotal - sale.discount - saleNetRevenue(sale));
     if (taxBasis === r2(sale.tax)) includedTax += sale.tax;
     else if (taxBasis !== 0) recordDifference += taxBasis;
+    const discount = receiptDiscount(sale);
     const lineSubtotal = r2(sale.lines.reduce((sum, line) => sum + line.price * line.qty, 0));
-    const lineDiscount = r2(sale.lines.reduce((sum, line) => sum + lineDiscountTotal(line) * (line.qty < 0 ? -1 : 1), 0));
-    if (Math.abs(lineSubtotal - sale.subtotal) > 0.011 || !Number.isFinite(lineDiscount) || r2(sale.discount - lineDiscount) < -0.011) splitDiscounts = false;
+    const lineDiscount = r2(sale.lines.reduce((sum, line) => sum + discount(line) * (line.qty < 0 ? -1 : 1), 0));
+    if (lineSubtotal !== r2(sale.subtotal) || !Number.isFinite(lineDiscount) || r2(sale.discount - lineDiscount) < 0) splitDiscounts = false;
     itemDiscounts += lineDiscount;
   }
   return {

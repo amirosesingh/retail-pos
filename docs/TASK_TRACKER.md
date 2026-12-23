@@ -1,3 +1,9 @@
+### 23 December 2026 — Preserve receipt discount rounding
+
+- [x] Reproduced the one-cent difference on a saved 20.15 receipt with a 10.07 discount. Keep the earlier 10.08 exchange credit and report the original discount. A fresh half-price sale still gives 10.08 off. Use a single pricing rule per bill. Preserve the combined discount when line and header evidence cannot be reconciled.
+- [x] Verified synthetic old and new discounts across 10,000 prices, reprints, message previews, exchanges, multiple items and bill coupons. 1,915 focused tests, lint and TypeScript passed. Two optional cases run separately.
+- [ ] Verify hosted Beta before any promotion. No correction to financial records, payment, authorization or database configuration. Revert the saved-receipt compatibility change as one unit if needed.
+
 ### 23 December 2026 — Web startup and Stock Report
 
 - [x] Split Stock Report at the existing route boundary. Local web entry fell from 950 to 404 kB. The compressed static import graph fell from 913,306 to 757,557 bytes without import cycles. These are build sizes, not device timing. Verified the compiled route loads its own chunk and the start page omits it with an isolated Worker and outbound requests blocked. No authenticated session was used.
