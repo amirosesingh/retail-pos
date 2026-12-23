@@ -14,6 +14,11 @@
 - [x] From Beta 400201cde, Windows local Vitest passed 223 tests across 30 files including a rendered route with isolated data for a quiet day, a trading day and restricted cost access. Scoped ESLint and TypeScript passed.
 - [ ] Check exact-head CI and verify the hosted Beta dashboard after deployment. Record results on the PR. No database changes, installer publication or Production release. Roll back by reverting this dashboard change.
 
+### 23 December 2026 — Audit of CI runtimes
+
+- [x] Pin Node 24 actions in validation workflows. Manifests verified, only action references changed in YAML, 12 workflow and configuration tests and 8 publication tests passed locally.
+- [ ] Verify all validation jobs and annotations on GitHub. Keep publication workflows unchanged. Revert the action pins and their test together if the runners regress.
+
 ## 22 December 2026 — Catalogue updates from Excel
 
 - [x] Beta from 68f3874ff. Add a downloadable update workbook for existing catalogue items, matching by barcode or unique current name. Support rename, prices and editable details with row-level change review. Skip blanks, never create or adjust stock. Verify ambiguous, duplicate, stale, denied and out-of-scope rows in isolation. Preserve normal import.
