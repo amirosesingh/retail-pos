@@ -14,6 +14,10 @@ Use the actual Columns dialog and phone labels in browser checks. Keep branch ch
 
 On Live Dashboard remove the fallback period gross profit card and the date picker above the graphs. Keep the daily profit card and the chart coverage information. Live graphs and their bills use the shop month through today even when arriving from a tab with a custom range. All Shops and Live Business Board keep their period controls.
 
+### 23 December 2026 — Audit of CI runtimes
+
+Use reviewed Node 24 action revisions in the validation workflows. Retain the test shards, Windows smoke test, Android compilation and permission gates. Installer publication is independent.
+
 ## 22 December 2026 — Catalogue updates from Excel
 
 Inventory needs an Excel template for bulk updates by current barcode or name. Preserve the existing creation workflow and limit changes to reviewed, explicitly supplied fields on the matching products. Keep existing grants and branch boundaries. Choose shared or current-branch pricing on each import and review purchase costs separately with effective dates.
