@@ -15,8 +15,8 @@ export function salesReconciliation(sales: Sale[]) {
     rounding += sale.roundingAdjustment ?? 0;
     collected += sale.total;
     const taxBasis = r2(sale.subtotal - sale.discount - saleNetRevenue(sale));
-    if (Math.abs(taxBasis - sale.tax) <= 0.011) includedTax += sale.tax;
-    else if (Math.abs(taxBasis) > 0.011) recordDifference += taxBasis;
+    if (taxBasis === r2(sale.tax)) includedTax += sale.tax;
+    else if (taxBasis !== 0) recordDifference += taxBasis;
     const lineSubtotal = r2(sale.lines.reduce((sum, line) => sum + line.price * line.qty, 0));
     const lineDiscount = r2(sale.lines.reduce((sum, line) => sum + lineDiscountTotal(line) * (line.qty < 0 ? -1 : 1), 0));
     if (Math.abs(lineSubtotal - sale.subtotal) > 0.011 || !Number.isFinite(lineDiscount) || r2(sale.discount - lineDiscount) < -0.011) splitDiscounts = false;

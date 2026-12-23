@@ -26,6 +26,10 @@ Revenue-only comparisons include all valid receipts. Restrict both revenue and e
 
 Read immutable original cost evidence through an authorized product projection only. This cloud-only evidence is not part of the replicated business payload. Without it, leave unpriced bills out of profit. First costs never replace positive receipt costs or any receipt rows. Do not assume historical charges were saved.
 
+### 23 December 2026 — Audit follow-up for sales reports
+
+Use verified payment amounts independently of recorded revenue. Reconcile item and category allocations to final ex-tax takings, count each coupon once and distinguish estimated charges from historical purchase costs. Never invent a gift valuation or change saved bills.
+
 ## 22 December 2026 — Inventory and profit release checks
 
 Round cost and charges together at unit level and reverse signed credits

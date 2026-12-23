@@ -42,6 +42,11 @@ Production 57014 at 13:22:21 Brunei traced to the full product list inside first
 - [x] Test initial missing-cost intervals in isolated PostgreSQL and receipt projections.
 - [ ] Keep as draft until exact migration approval and hosted checks. Verify stale and offline scope. No live changes.
 
+### 23 December 2026 — Audit follow-up for sales reports
+
+- [x] Seven failing cases reproduced locally. Corrected the payment detail, summaries and export, discount categories, small exclusive tax, item remainder, gift quantity and estimate wording. Vitest passed 9,672 tests with 11 opt-ins deferred to their own run. Scoped ESLint and TypeScript passed. Check CI and hosted Beta separately. Revert this report change to roll back.
+- [ ] Test the audited payment, allocation, small tax, coupon, gift and historical estimate cases on Beta 208b8e270. Preserve sale, tax, approval, return and scope evidence. Checkout rounding and historical cost corrections are separate.
+
 ## 22 December 2026 — Inventory and profit release checks
 
 - [x] Verified decimal rounding including 30,000 combinations, signed credits,
