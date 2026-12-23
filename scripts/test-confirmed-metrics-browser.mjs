@@ -10,6 +10,17 @@ assert.deepEqual(process.argv.slice(2), ["--run"]);
 const root = process.cwd(), fixture = resolve(root, ".tmp/confirmed-metrics-browser");
 await mkdir(fixture, { recursive: true });
 await writeFile(resolve(fixture, "context.ts"), `
+export {isRedirect} from "@tanstack/router-core";
+export const readBranch=()=>({branchId:window.fixture.branch,branchName:"Airport"});
+export const sessionEpoch=()=>window.fixture.epoch;
+export const isCurrentEpoch=epoch=>epoch===window.fixture.epoch;
+export const resetExternalClient=()=>{};
+export const subscribeExternalClientReset=()=>()=>{};
+export const authenticatedExternalClientSnapshot=async()=>supabaseExternal;
+export const externalClientSnapshot=()=>supabaseExternal;
+export const createServerFn=()=>({inputValidator(){return this},validator(){return this},handler(){return ()=>{throw new Error('No hosted function calls in this fixture')}}});
+export const createTenantClient = () => { throw new Error("Unexpected external database request"); };
+export const useRouter = () => ({preloadRoute:async()=>undefined});
 const directory=[{id:'A',name:'Airport'}],products=[],empty=[];
 const reportRows=Array.from({length:2},(_,n)=>({id:'sale'+n,storeId:'A',receiptNo:'R1',cashier:'Fixture',createdAt:new Date(Date.now()-n*7*86400000).toISOString(),subtotal:100,discount:10,tax:0,total:90,paid:90,change:0,method:'cash',lines:Array.from({length:10},(_,i)=>({productId:'p'+i,name:'Item '+i,qty:1,price:10,cost:3,discount:1,taxRate:0}))}));
 export const money=(v:number)=>'B$'+v.toFixed(2);
@@ -21,8 +32,20 @@ export const useSponsorshipTotals=()=>({total:25,loading:!!window.fixture.sponso
 const boardData={storeDays:[{store_id:'A',sale_day:new Date().toISOString().slice(0,10),sale_month:new Date().toISOString().slice(0,7),revenue:100,cost:40,profit:60,bills:1,discount:20,foc_value:5,units:3}],itemDays:[],bills:[{store_id:'A',store_name:'Airport',created_at:new Date().toISOString(),total:100,discount_amount:40,coupon_discount:5}],storeNames:{A:'Airport'},liveStoreIds:['A'],hourlyRows:[]};
 export const useQuery=()=>({data:boardData,isLoading:false,isFetching:false,isError:false,error:null,refetch:()=>{}});
 export const PAGE_DATA_CACHE={};
+export const createOfflineGateContent=()=>null,createOfflineGatePortal=()=>null;
+export const readLocalSetting=async()=>null;
+export const writeLocalSetting=()=>{throw new Error('Unexpected settings write')};
+export const discardRejectedExternalAuthSession=()=>{throw new Error('Unexpected session rejection')};
+export const canRuntimeClaimToken=()=>false,tokenPlatformForRuntime=()=>'web';
+export const noteConnectionLost=()=>{},noteConnectionRestored=()=>{},setCloudDirect=()=>{};
+export const showNotification=()=>{throw new Error('Unexpected notification')};
+export class AllTargetsFailed extends Error {}
+export const isCloudDirect=()=>true;
+export const isConnectionError=()=>false;
+export const subscribeDatabaseMode=()=>()=>{};
+export const localConfigurationBridge=()=>null;
 export const localDb=()=>null,effectiveDatabaseMode=()=>'online';
-export const loadHourlyTrading=()=>{throw new Error('Unexpected hourly backend fixture call')},hostedFunction=()=>{throw new Error('Unexpected hosted fixture call')},getPosCallerAuth=()=>{throw new Error('Unexpected credential fixture call')};
+export const loadHourlyTrading=()=>{throw new Error('Unexpected hourly backend fixture call')},hostedFunction=()=>()=>{throw new Error('Unexpected hosted fixture call')},getPosCallerAuth=()=>{throw new Error('Unexpected credential fixture call')};
 export const supabaseExternal=new Proxy({}, {get(){throw new Error('Unexpected backend request in fixture')}});
 export const useDrawerEvents=()=>empty;
 export const terminalRuntimePlatform=()=>'web';
@@ -69,7 +92,7 @@ let server, browser;
 try {
   server = await createServer({ configFile: false, envDir: false, root: fixture,
     cacheDir: resolve(fixture, "vite-cache"), plugins: [tailwind(), react()],
-    resolve: { alias: ["@/lib/pos-auth", "@/lib/pos-store", "@/lib/page-data-cache", "@/lib/notify", "@/components/ui/table", "./AppShell", "@/platforms/web/components/pos/AppShell", "@/lib/use-report-sales", "@tanstack/react-router", "@/lib/use-sponsorship-totals", "@/lib/use-viewed-branch-shift", "@/lib/ui-visibility", "./SellingShortcuts", "@/platforms/web/components/pos/SalesReportWorkspace", "@/platforms/web/components/pos/ReportReceiptLink", "@/lib/sales-report-context", "@/lib/drawer-events", "@/core/activation/terminal-platform", "@/platforms/web/components/pos/HomeShortcuts", "@/platforms/web/components/pos/CashierBillList", "@tanstack/react-query", "@/core/local-db/local-db", "@/core/local-db/db-mode", "@/integrations/supabase/external-client", "./trading-hours.functions", "./hosted-function-client", "./pos-caller-auth"].map(find => ({ find, replacement: resolve(fixture, "context.ts") })).concat([{ find: "@", replacement: resolve(root, "src") }]) },
+    resolve: { alias: ["@tanstack/react-start", "@/lib/pos-auth", "@/lib/pos-store", "@/lib/page-data-cache", "@/lib/notify", "@/components/ui/table", "./AppShell", "@/platforms/web/components/pos/AppShell", "@/lib/use-report-sales", /^@tanstack\/react-router$/, "@/lib/use-sponsorship-totals", "@/lib/use-viewed-branch-shift", "@/lib/ui-visibility", "./SellingShortcuts", "@/platforms/web/components/pos/SalesReportWorkspace", "@/platforms/web/components/pos/ReportReceiptLink", "@/lib/sales-report-context", "@/lib/drawer-events", "@/core/activation/terminal-platform", "@/platforms/web/components/pos/HomeShortcuts", "@/platforms/web/components/pos/CashierBillList", "@tanstack/react-query", "@/core/local-db/local-db", "@/core/local-db/db-mode", "@/integrations/supabase/external-client", "./trading-hours.functions", "./hosted-function-client", "./pos-caller-auth"].map(find => ({ find, replacement: resolve(fixture, "context.ts") })).concat([{ find: "@", replacement: resolve(root, "src") }]) },
     server: { host: "127.0.0.1", port: 0, fs: { allow: [resolve(root, "../.."), root, fixture] } },
   });
   await server.listen(); const url = server.resolvedUrls.local[0];
@@ -152,16 +175,21 @@ try {
   await update({showBills:false,showDashboard:true,includeSponsor:false,ready:true,reportError:'',trackRequests:true,lastRequestKey:null,readRequests:[],hidden:[]});
   const graphHeading=page.getByRole('heading',{name:'Trading performance',exact:true});await graphHeading.waitFor();
   const collected=page.locator('section[aria-label="Revenue summary"]').getByText('Sales collected',{exact:true}),period=page.getByRole('button',{name:/^Trading period ·/}),grouping=page.getByLabel('Shop chart grouping',{exact:true}),kind=page.getByLabel('Shop comparison chart',{exact:true});
-  await collected.waitFor();const originalKpi=await collected.elementHandle(),originalPeriod=await period.elementHandle(),originalHeading=await graphHeading.elementHandle();
+  await collected.waitFor();const originalKpi=await collected.elementHandle(),originalHeading=await graphHeading.elementHandle();
   const requestCount=()=>page.evaluate(()=>window.fixture.readRequests.length);
   assert.equal(await requestCount(),1);
   await grouping.selectOption('monthly');await kind.getByRole('button',{name:'Bar chart'}).click();assert.equal(await requestCount(),1,'presentation controls do not request another report');
-  await period.click();await page.getByRole('button',{name:'7 days',exact:true}).click();assert.equal(await requestCount(),2);assert(await collected.isVisible(),'Today KPI stays visible during graph-only request');
-  assert(await originalKpi.evaluate(node=>node.isConnected));assert(await originalPeriod.evaluate(node=>node.isConnected));assert(await originalHeading.evaluate(node=>node.isConnected));
+  assert.equal(await period.count(),0,'Dashboard is fixed to this month');
+  assert(await originalKpi.evaluate(node=>node.isConnected));assert(await originalHeading.evaluate(node=>node.isConnected));
+  await update({showDashboard:false,showBoard:true,ready:true,lastRequestKey:null,readRequests:[]});
+  const originalPeriod=await period.elementHandle();
+  await grouping.selectOption('monthly');await kind.getByRole('button',{name:'Bar chart'}).click();
+  await period.click();await page.getByRole('button',{name:'7 days',exact:true}).click();assert.equal(await requestCount(),2);
+  assert(await originalPeriod.evaluate(node=>node.isConnected));
   assert.equal(await grouping.inputValue(),'monthly');assert.equal(await kind.getByRole('button',{name:'Bar chart'}).getAttribute('aria-pressed'),'true');
   await period.click();await page.getByRole('button',{name:'90 days',exact:true}).click();assert.equal(await requestCount(),3);
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-chart-phase]')].every(node=>node.getAttribute('data-chart-phase')==='waiting'));
-  assert(await collected.isVisible());assert.equal(await page.getByRole('list',{name:'Gross margin by shop',exact:true}).count(),0,'pending graph range does not label old margin as current');await update({ready:true});
+  await period.waitFor({timeout:4500});assert.equal(await page.getByRole('list',{name:'Gross margin by shop',exact:true}).count(),0,'pending graph range does not label old margin as current');await update({ready:true});
   assert(await page.locator('[data-chart-phase="enter"]').count(),"confirmed plots enter visually without interpolating values");
   assert(await page.evaluate(()=>document.getAnimations().some(animation=>animation.effect?.getKeyframes().some(frame=>String(frame.transform).includes('scaleY')))),"actual graph pixels animate");
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-chart-phase]')].every(node=>node.getAttribute('data-chart-phase')==='ready'));
@@ -174,7 +202,9 @@ try {
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-chart-phase]')].every(node=>node.getAttribute('data-chart-phase')==='ready'));
   for(const dark of [false,true]){
     await page.evaluate(dark=>document.documentElement.classList.toggle('dark',dark),dark);
-    const fills=await giveaways.locator('.recharts-bar').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node.querySelector('.recharts-rectangle')).fill));
+    // Zero-value series have a legend entry but no drawn rectangle.
+    await giveaways.locator('.recharts-bar .recharts-rectangle').first().waitFor();
+    const fills=await giveaways.locator('.recharts-legend-item path').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).fill));
     assert.equal(fills.length,5);assert.equal(new Set(fills).size,5,'actual Board giveaway measures use five distinct colors in either theme');
   }
   await update({user:{staffId:'admin',permissions:{cost:false}}});

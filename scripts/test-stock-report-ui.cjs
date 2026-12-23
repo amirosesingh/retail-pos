@@ -282,8 +282,18 @@ window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEff
   for(const width of[1440,390])for(const dark of[false,true]){
    const page=await fresh(width,dark);assert.equal(await page.evaluate(()=>window.fixture.calls.length),0);
    await page.getByLabel('Stock report date and time').fill('2026-11-06T08:00');await explain(page).check();await show(page).click();
-   await page.getByRole('columnheader',{name:/^Closing stock/}).waitFor();await page.getByText('9007199254740993',{exact:true}).waitFor();
-   for(const label of['Opening stock','Stock in','Stock out'])assert.equal(await page.getByRole('columnheader',{name:new RegExp('^'+label)}).count(),1);
+   await page.getByText('9007199254740993',{exact:true}).waitFor();
+   for (const label of ['Opening stock','Stock in','Stock out','Closing stock']) {
+     if (width === 390) {
+       const cell=page.locator('tbody tr').first().locator('td[data-label="'+label+'"]');
+       await cell.waitFor();
+       assert.equal(await cell.evaluate(node=>getComputedStyle(node,'::before').content),JSON.stringify(label));
+     } else {
+       const header=page.getByRole('columnheader',{name:new RegExp('^'+label)});
+       await header.waitFor();
+       assert.equal(await header.count(),1);
+     }
+   }
    const cells=await page.locator('tbody tr').first().locator('td').evaluateAll(nodes=>nodes.map(node=>({label:node.getAttribute('data-label'),value:node.textContent})));
    assert.deepEqual(cells.map(cell=>cell.label),['Product','SKU / barcode','Opening stock','Stock in','Stock out','Closing stock','Last recorded change','Balance status']);
    assert.deepEqual(cells.slice(2,6).map(cell=>cell.value),['9007199254740991','5','3','9007199254740993']);
@@ -545,7 +555,8 @@ window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEff
    await page.getByRole('switch',{name:/Show opening and closing balances/}).check();
    await page.getByRole('button',{name:'Generate Report',exact:true}).click();
    const balances=page.getByRole('table',{name:'Stock at selected time'});
-   await balances.getByRole('columnheader',{name:'Closing stock'}).waitFor();
+   await balances.locator('td[data-label="Closing stock"]').filter({hasText:'9007199254740993'}).waitFor();
+   assert.deepEqual(await balances.locator('tbody tr').first().locator('td').evaluateAll(cells=>cells.map(cell=>cell.dataset.label)),['Product','Barcode','Opening stock','Stock in','Stock out','Closing stock']);
    const amounts=await balances.getByRole('row',{name:/Fixture A product/}).getByRole('cell').allTextContents();
    assert.deepEqual(amounts.slice(2),['9007199254740991','5','3','9007199254740993']);
    passed++;console.log('PASS standard As of Date shows verified opening, stock in, stock out and closing quantities');await page.close();
@@ -578,8 +589,8 @@ window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEff
    await page.getByRole('button',{name:'Generate Report',exact:true}).click();
    await page.getByRole('button',{name:'View movements',exact:true}).click();
    const table=page.getByRole('table',{name:'Verified movement records'});
-   await table.getByRole('columnheader',{name:/^Before/}).waitFor();
-   await table.getByRole('columnheader',{name:/^After/}).waitFor();
+   await table.getByRole('columnheader',{name:/^Before/}).or(table.locator('td[data-label^="Before"]:visible')).first().waitFor();
+   await table.getByRole('columnheader',{name:/^After/}).or(table.locator('td[data-label^="After"]:visible')).first().waitFor();
    const values=await table.locator('tbody tr').evaluateAll(rows=>rows.map(row=>Array.from(row.cells).slice(-3).map(cell=>cell.textContent)));
    assert.deepEqual(values,[['+2','0','2'],['-2','2','0']]);
    const recorded=page.getByRole('table',{name:'Recorded stock movements by date'}).getByRole('row',{name:/SALE-1/});
@@ -617,7 +628,7 @@ window.fixture=f;const noop=()=>{};function App(){const m=f.watch();useLayoutEff
    await page.getByRole('button',{name:'View balances at saved opening time'}).click();
    await page.getByText('Opening balance verified by physical count.',{exact:true}).waitFor();
    const table=page.getByRole('table',{name:'Stock at selected time'});
-   await table.getByText('Opening balance',{exact:true}).waitFor();
+   await table.locator('td[data-label="Opening balance"]').first().waitFor();
    await table.getByRole('row',{name:/Stocked at opening/}).getByText('5',{exact:true}).waitFor();
    await table.getByRole('row',{name:/Zero at opening/}).getByText('0',{exact:true}).waitFor();
    const baseline='2026-11-05T03:35:00.3858070Z';

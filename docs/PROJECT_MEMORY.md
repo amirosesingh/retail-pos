@@ -6,6 +6,10 @@ Fix audit findings in separate tested Beta PRs. Preserve the session, branch, jo
 
 Use the Code Review Rules at the start of AGENTS.md for diagnosis, authorized fixes and final review. Compare warnings with a known baseline, document evidence and record unverified paths in the existing tracker. Model choice does not change approval or testing requirements.
 
+### 23 December 2026 — Restore standalone browser coverage
+
+Use the actual Columns dialog and phone labels in browser checks. Keep branch changes, stock read checks and confirmed metrics isolated from live sessions.
+
 ## 23 December 2026 — Live Dashboard cleanup
 
 On Live Dashboard remove the fallback period gross profit card and the date picker above the graphs. Keep the daily profit card and the chart coverage information. Live graphs and their bills use the shop month through today even when arriving from a tab with a custom range. All Shops and Live Business Board keep their period controls.
@@ -25,6 +29,10 @@ Historical corrections may fill prior missing costs. Stop at a later positive re
 ## 22 December 2026 — Effective purchase costs
 
 An explicit administrator correction may change reported purchase cost for a selected historical period in one branch. Keep original sales and payments immutable. Use the first verified receipt or label the creation date fallback. Respect subsequent cost boundaries. Preserve automatic evidence for missing costs by default. Choosing now explicitly must leave earlier gaps alone. No changes to native queues or Membership.
+
+### 23 December 2026 — Audit warning cleanup
+
+Address confirmed warnings without suppressing diagnostics or weakening permission, retry or financial verification. Keep unrelated release changes separate.
 
 ## 22 December 2026 — Catalogue timeout during sign-in
 

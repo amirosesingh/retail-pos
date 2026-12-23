@@ -108,7 +108,7 @@ async function harness(mode: Mode = "current-operations", count = 53, dbMinimum 
   });
   vi.stubGlobal("fetch", fetchMock);
   const Client = mode === "1.4.79-management" ? LegacyClient : CurrentClient;
-  const connectionManager:any={};
+  const connectionManager:Record<string,unknown>={};
   const cloud = new Client({ connectionManager, configStore: { get: () => "https://pos.test" }, terminalStore: { read: () => ({ tokenId: terminal,
     deviceUse: management ? "management" : "operations", locationId: management ? undefined : branch, deviceBindingProof: proof, deviceClaimProof: claim }) } });
   const context = { job: { dependency_index: 0, completed_rows: 0, batch_number: 0, last_committed_cursor: null as string | null },

@@ -51,6 +51,13 @@ export function hundredths(text: string): number | null {
   return Number.isSafeInteger(result) ? result : null;
 }
 
+/** Empty is an unfinished quantity. Keep invalid input out of the draft. */
+export function draftUnits(text: string, maxDigits: 6 | 8): number | null {
+  if (text === "") return 0;
+  if (text.length > maxDigits || /[^0-9]/.test(text)) return null;
+  return Number(text);
+}
+
 export function unitPrice(retail: number, entry: PriceEntry): number | null {
   const value = hundredths(entry.value);
   if (value === null || !Number.isSafeInteger(retail) || retail < 0) return null;

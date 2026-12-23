@@ -6,22 +6,22 @@ const {PROJECTION}=require('../../../electron/sync/history-index-protocol.cjs');
 const {createHash}=require('node:crypto');
 const id=(n:number)=>'aaaaaaaa-aaaa-4aaa-8aaa-'+String(n).padStart(12,'0'),branch=id(9000),terminal=id(9001);
 function fixture(){
- let state={rows:new Map<string,any>(),pending:new Set<string>(),job:{dependency_index:0,last_committed_cursor:null,completed_rows:0,batch_number:0}},inTransaction=false,failCheckpoint=false;
+ let state={rows:new Map<string,Omit<typeof exact,"scope_id">&{scope_id:string|null}>(),pending:new Set<string>(),job:{dependency_index:0,last_committed_cursor:null,completed_rows:0,batch_number:0}},inTransaction=false,failCheckpoint=false;
  const table={cloudTable:'change_history',sqlServerTable:'change_history',dependencyOrder:0,columns:[{cloudColumn:'id',sqlServerColumn:'id',primaryKey:true}]},registry={tables:[table]};
  const exact={id:id(1),organization_id:'default',entity_type:'fixture',entity_id:'1',action:'insert',old_value_json:null,new_value_json:'{"exact":9007199254740993.1234567}',revision:'9007199254740993',scope_type:'BRANCH',scope_id:branch,changed_by:null,source_application:'fixture',device_id:null,terminal_id:null,server_timestamp:'2026-11-06T01:02:03.1234567Z'};
  const raw={...exact,revision:9007199254740992,new_value:{exact:9007199254740994},old_value:null};
- const cm:any={pool:{request:()=>({query:async()=>({recordset:[{current_version:12}]})})}};
- class Transaction{state:any;async begin(){inTransaction=true;this.state=structuredClone(state);}async commit(){state=this.state;inTransaction=false;}async rollback(){inTransaction=false;}}
- cm.sql=()=>({Transaction,ISOLATION_LEVEL:{SERIALIZABLE:4}});
- const store={guid:async()=>id(9999),present:async(ids:string[],tx?:any)=>new Set(ids.filter(value=>(tx?.state??state).rows.has(value))),pending:async(tx:any)=>new Set(tx.state.pending),insert:async(tx:any,row:any)=>tx.state.rows.set(row.id,structuredClone(row))};
- for(const key of ['guid','present','pending','insert'] as const)vi.spyOn(HistoryIndexStore.prototype,key).mockImplementation((...args:any[])=>Reflect.apply(store[key],store,args));
+ const cm={sql:()=>({Transaction,ISOLATION_LEVEL:{SERIALIZABLE:4}}),pool:{request:()=>({query:async()=>({recordset:[{current_version:12}]})})}};
+ class Transaction{state!:typeof state;async begin(){inTransaction=true;this.state=structuredClone(state);}async commit(){state=this.state;inTransaction=false;}async rollback(){inTransaction=false;}}
+
+ const store={guid:async()=>id(9999),present:async(ids:string[],tx?:Transaction)=>new Set(ids.filter(value=>(tx?.state??state).rows.has(value))),pending:async(tx:Transaction)=>new Set(tx.state.pending),insert:async(tx:Transaction,row:typeof exact)=>tx.state.rows.set(row.id,structuredClone(row))};
+ for(const key of ['guid','present','pending','insert'] as const)vi.spyOn(HistoryIndexStore.prototype,key).mockImplementation((...args:unknown[])=>Reflect.apply(store[key],store,args));
  const common={projection:PROJECTION,policy:'branch-history-v1',history_scope:'branch',organization_id:'default',branch_id:branch,terminal_id:terminal,keep_commerce:false};
  const cloud={terminalId:()=>terminal,terminalStore:{read:()=>({tokenId:terminal,deviceUse:'operations',locationId:branch})},requestContext:()=>({pool:cm.pool,fingerprint:createHash('sha256').update('scope').digest('hex')}),
   bootstrapPage:vi.fn(async()=>{expect(inTransaction).toBe(false);return{rows:[raw],cursor:null as string|null};}),
   historyIndex:vi.fn(async()=>{expect(inTransaction).toBe(false);return{...common,protocol:'history-index-v2',action:'begin',upper_id:exact.id,after_id:null,ids:[exact.id],next_id:null,complete:true,range_count:null};}),
   historyMissingRows:vi.fn(async()=>{expect(inTransaction).toBe(false);return{...common,protocol:'history-rows-v2',requested_ids:[exact.id],rows:[exact],remaining_ids:[]};}),
   applyLocalBatch:vi.fn(async()=>{throw Error('generic MERGE must not receive history');})};
- const checkpoints={save:vi.fn()},context=()=>({job:structuredClone(state.job),waitWhilePaused:async()=>{},checkpoint:async(patch:any,tx?:any)=>{if(tx&&failCheckpoint)throw Error('owned checkpoint failure');Object.assign((tx?.state??state).job,patch);}});
+ const checkpoints={save:vi.fn()},context=()=>({job:structuredClone(state.job),waitWhilePaused:async()=>{},checkpoint:async(patch:Partial<typeof state.job>,tx?:Transaction)=>{if(tx&&failCheckpoint)throw Error('owned checkpoint failure');Object.assign((tx?.state??state).job,patch);}});
  return{cm,cloud,registry,table,exact,raw,checkpoints,get state(){return state;},failCheckpoint:()=>failCheckpoint=true,
   run:()=>runBootstrap({cloud,connectionManager:cm,registry,branchId:branch,checkpoints,context:context(),reader:{unacknowledged:async()=>[]}}),
   refresh:()=>refreshTable({cloud,connectionManager:cm,registry,branchId:branch,tableName:'change_history',reader:{unacknowledged:async()=>[]}})};

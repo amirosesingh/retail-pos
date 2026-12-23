@@ -44,11 +44,11 @@ async function seed(extra:[string,string][]=[]){
  }
 }
 const read=async({actor='cashier',branch='a',at=cutoff,periodStart=start,after=null,revision=null,exporting=false,shift=null}:
- {actor?:string;branch?:string;at?:string;periodStart?:string;after?:string|null;revision?:string|null;exporting?:boolean;shift?:string|null}={})=>scalar('SELECT public.pos_stock_history_period_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[actor,terminal,branch,at,'UTC',after,1,revision,exporting,shift,periodStart]) as Promise<any>;
+ {actor?:string;branch?:string;at?:string;periodStart?:string;after?:string|null;revision?:string|null;exporting?:boolean;shift?:string|null}={})=>scalar('SELECT public.pos_stock_history_period_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[actor,terminal,branch,at,'UTC',after,1,revision,exporting,shift,periodStart]) as Promise<import("../stock-history-report").StockHistoryPage>;
 const readMovements=async(revision:string,{branch='a',productId=product,after=null,limit=1,at=cutoff}:
  {branch?:string;productId?:string;after?:{effectiveAt:string;id:string}|null;limit?:number;at?:string}={})=>
  scalar('SELECT public.pos_stock_history_movements_v1($1,$2,$3,$4,$5,$6,$7,$8,NULL,$9,$10,$11)',
-  ['cashier',terminal,branch,productId,at,'UTC',revision,start,after?.effectiveAt??null,after?.id??null,limit]) as Promise<any>;
+  ['cashier',terminal,branch,productId,at,'UTC',revision,start,after?.effectiveAt??null,after?.id??null,limit]) as Promise<import("../stock-history-movements").StockHistoryMovementPage>;
 describe('one authorized source revision for selected-time stock and explanatory movements',()=>{
  it('takes today’s permitted cutoff from the database clock and preserves exact completed-day cutoffs',async()=>{
   const timeZone='Asia/Brunei';
@@ -71,26 +71,26 @@ describe('one authorized source revision for selected-time stock and explanatory
  it('returns exact selected-time balance and same-revision signed inventory terms, excluding the next100ns',async()=>{
   await seed();const first=await read();expect(first).toMatchObject({status:'complete',cutoff,period:{start,through:cutoff,fullDay:false},rows:[{productId:product,openingQuantity:'9007199254740996',inQuantity:'2',outQuantity:'1',quantity:'9007199254740997'}],next:product});
   expect(await read({after:product,revision:first.sourceRevision})).toMatchObject({status:'complete',rows:[{productId:zero,openingQuantity:'0',inQuantity:'0',outQuantity:'0',quantity:'0'}],next:null});
-  const point=await scalar('SELECT public.pos_stock_history_page($1,$2,$3,$4,$5,NULL,100,NULL,false,NULL)',['cashier',terminal,'a',cutoff,'UTC']) as any;
+  const point=await scalar('SELECT public.pos_stock_history_page($1,$2,$3,$4,$5,NULL,100,NULL,false,NULL)',['cashier',terminal,'a',cutoff,'UTC']) as import("../stock-history-report").StockHistoryPage;
   expect(point.rows[0].quantity).toBe(first.rows[0].quantity);expect(point.rows[0]).not.toHaveProperty('openingQuantity');
   await expect(read({revision:point.sourceRevision})).rejects.toThrow('STOCK_HISTORY_SOURCE_CHANGED');
  });
  it('pages verified product movements by exact tick and UUID without expanding the requested interval or scope',async()=>{
   await seed([[cutoff,'5']]);const {sourceRevision}=await read();
-  const first=await readMovements(sourceRevision);
+  const first=await readMovements(sourceRevision!);
   expect(first).toMatchObject({status:'complete',branchId:'a',productId:product,baselineAt:opening,cutoff,periodStart:start,sourceRevision,
    rows:[{effectiveAt:start,delta:'2',kind:'stock'}],next:{effectiveAt:start,id:first.rows[0].id}});
   expect(Object.keys(first.rows[0]).sort()).toEqual(['delta','effectiveAt','id','kind','recordedAt']);
-  const second=await readMovements(sourceRevision,{after:first.next});
-  const third=await readMovements(sourceRevision,{after:second.next});
+  const second=await readMovements(sourceRevision!,{after:first.next});
+  const third=await readMovements(sourceRevision!,{after:second.next});
   expect([second.rows[0].delta,third.rows[0].delta].sort()).toEqual(['-1','5']);
   expect(second.rows[0].effectiveAt).toBe(cutoff);expect(third.rows[0].effectiveAt).toBe(cutoff);
   expect(second.rows[0].id<third.rows[0].id).toBe(true);expect(third.next).toBeNull();
-  await expect(readMovements(sourceRevision,{branch:'b'})).rejects.toThrow();
-  await expect(readMovements(sourceRevision,{productId:baseline})).rejects.toThrow('STOCK_HISTORY_PRODUCT_UNAVAILABLE');
-  await expect(readMovements(sourceRevision,{after:{effectiveAt:start,id:baseline}})).rejects.toThrow('STOCK_HISTORY_MOVEMENT_CURSOR_INVALID');
+  await expect(readMovements(sourceRevision!,{branch:'b'})).rejects.toThrow();
+  await expect(readMovements(sourceRevision!,{productId:baseline})).rejects.toThrow('STOCK_HISTORY_PRODUCT_UNAVAILABLE');
+  await expect(readMovements(sourceRevision!,{after:{effectiveAt:start,id:baseline}})).rejects.toThrow('STOCK_HISTORY_MOVEMENT_CURSOR_INVALID');
   await db.exec("UPDATE stock_history_heads SET coverage_generation=coverage_generation+1 WHERE store_id='a'");
-  await expect(readMovements(sourceRevision)).rejects.toThrow('STOCK_HISTORY_SOURCE_CHANGED');
+  await expect(readMovements(sourceRevision!)).rejects.toThrow('STOCK_HISTORY_SOURCE_CHANGED');
  });
  it.each(['permission','inactive','page','branch','revoked','export','shift'])('retains current %s denial',async mode=>{
   await seed();if(mode==='permission')await db.exec("UPDATE app_users SET permissions='{}' WHERE user_id='cashier'");if(mode==='inactive')await db.exec("UPDATE app_users SET is_active=false WHERE user_id='cashier'");
@@ -114,7 +114,7 @@ describe('one authorized source revision for selected-time stock and explanatory
   expect(page).toMatchObject({status:'complete',cutoff:at,period:{start,through:at,endExclusive:afterCutoff,fullDay:true},
    rows:[{productId:product,openingQuantity:'9007199254740996',inQuantity:'9',outQuantity:'5',quantity:'9007199254741000'}],next:product});
   expect(await read({at,after:product,revision:page.sourceRevision})).toMatchObject({status:'complete',next:null,rows:[{productId:zero,quantity:'0'}]});
-  expect(await readMovements(page.sourceRevision,{at,limit:10})).toMatchObject({status:'complete',rows:[
+  expect(await readMovements(page.sourceRevision!,{at,limit:10})).toMatchObject({status:'complete',rows:[
    {effectiveAt:start,delta:'2'},{effectiveAt:cutoff,delta:'-1'},{effectiveAt:c.utc(c.instant(cutoff)+1n),delta:'-4'},{effectiveAt:at,delta:'7'},
   ],next:null});
   await expect(read({revision:page.sourceRevision})).rejects.toThrow('STOCK_HISTORY_SOURCE_CHANGED');

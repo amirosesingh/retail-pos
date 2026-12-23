@@ -3,11 +3,13 @@ import { useEffect, useMemo, useState } from "react";
 import type { Promotion } from "@/core/types/pos-types";
 
 export function useCampaignTime(rules: Promotion[], { includeRuleDates = false } = {}) {
-  const [generation, refresh] = useState(0);
-  const now = useMemo(() => Date.now(), [rules, generation]);
+  // Tag each wake with its schedule so an older timer cannot date new rules.
+  const schedule = useMemo(() => ({rules, now: Date.now()}), [rules]);
+  const [tick, refresh] = useState(() => ({schedule, now: schedule.now}));
+  const now = tick.schedule === schedule ? tick.now : schedule.now;
   useEffect(() => {
     let boundary = Infinity;
-    if (includeRuleDates && rules.some((rule) => rule.active && (rule.startDate || rule.endDate))) {
+    if (includeRuleDates && schedule.rules.some((rule) => rule.active && (rule.startDate || rule.endDate))) {
       // Refresh the list and its live count when the next trading day begins.
       try {
         boundary = Date.parse(posDateTimeToIso(shiftCalendarDay(posDayKey(now), 1) + "T00:00"));
@@ -16,7 +18,7 @@ export function useCampaignTime(rules: Promotion[], { includeRuleDates = false }
         boundary = now + 60_000;
       }
     }
-    for (const rule of rules) {
+    for (const rule of schedule.rules) {
       if (!rule.active || !rule.saleCampaign) continue;
       for (const iso of [rule.saleCampaign.startsAt, rule.saleCampaign.endsAt]) {
         const ms = iso ? Date.parse(iso) : NaN;
@@ -24,7 +26,7 @@ export function useCampaignTime(rules: Promotion[], { includeRuleDates = false }
       }
     }
     if (!Number.isFinite(boundary)) return;
-    const wake = () => refresh((n) => n + 1);
+    const wake = () => refresh({schedule, now: Date.now()});
     const visible = () => {
       if (document.visibilityState === "visible") wake();
     };
@@ -34,6 +36,6 @@ export function useCampaignTime(rules: Promotion[], { includeRuleDates = false }
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [rules, now, includeRuleDates]);
+  }, [schedule, now, includeRuleDates]);
   return now;
 }
