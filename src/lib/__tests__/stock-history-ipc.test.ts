@@ -5,18 +5,18 @@ const actorId = "00000000-0000-4000-8000-000000000001", databaseGuid = "00000000
 const request = { branchId: "a", cutoff: "2026-11-06T00:00:00.0000000Z", timeZone: "Asia/Brunei" };
 function fixture() {
   let epoch = 1, active = true, touched = 0, reads = 0;
-  const person: any = { id: actorId, user_id: "cashier", role: "staff", role_slug: "cashier", store_id: "a", is_active: true, permissions: { can_view_inventory: true } };
-  const terminal: any = { tokenId: "terminal-a", deviceUse: "operations", locationId: "a" }, events: string[] = [];
+  const person = { id: actorId, user_id: "cashier", role: "staff", role_slug: "cashier" as string|null, store_id: "a", is_active: true, permissions: { can_view_inventory: true } as Record<string,boolean>|null };
+  const terminal = { tokenId: "terminal-a", deviceUse: "operations", locationId: "a" as string|null, storeId: undefined as string|undefined }, events: string[] = [];
   let afterRead: (() => void) | null = null;
-  const pool: any = {config:{},acquire:(_parent:unknown,callback:(error:null,connection:object)=>void)=>callback(null,{}),release(){},
-    request: () => ({ input() { return this; }, async query() { reads++; const value = structuredClone(person); afterRead?.(); return { recordset: [value] }; } }) };
+  const pool = {config:{},acquire:(_parent:unknown,callback:(error:null,connection:object)=>void)=>callback(null,{}),release(){},
+    request: (): {input():unknown;query(sql:string):Promise<{recordset:unknown[]}>} => ({ input() { return this; }, async query() { reads++; const value = structuredClone(person); afterRead?.(); return { recordset: [value] }; } }) };
   class Request { input() { return this; } async query(sql: string) {
     if(sql.includes('stock-history-read:session'))return{recordset:[{transaction_count:0,session_options:0}]};
     if(sql.includes('BEGIN TRANSACTION'))events.push('begin');if(sql.includes('COMMIT TRANSACTION'))events.push('commit');if(sql.includes('ROLLBACK TRANSACTION'))events.push('rollback');
     return { recordset: sql.includes("database_guid") ? [{ database_guid: databaseGuid, schema_generation: "24:absent" }] : [] }; } }
   const manager = { pool, sql: () => ({ Request }) }, session = { hasPosAuthority: () => active, epoch: () => epoch,
     identity: () => ({ authorId: actorId, subject: "cashier", canonicalSubject: "cashier", source: "pos" }), touch: () => { touched++; } };
-  const options = { manager, session, terminal: () => terminal, branch: () => "a", isPosSender: (event: any) => event === "pos", context: () => ["https://fixture.invalid"] };
+  const options = { manager, session, terminal: () => terminal, branch: () => "a", isPosSender: (event: unknown) => event === "pos", context: () => ["https://fixture.invalid"] };
   const read = createStockHistoryReader(options), readMovements = createStockHistoryReader(options,true);
   return { read, readMovements, person, terminal, manager, options, events, revoke: () => { active = false; epoch++; }, after: (fn: () => void) => { afterRead = fn; }, counts: () => ({ reads,touched }) };
 }
@@ -48,11 +48,11 @@ describe("Main-owned stock history read admission", () => {
     expect(await f.readMovements('pos',details)).toMatchObject({ok:true,page:{...details,status:'unavailable',reasons:['SCHEMA_NOT_INSTALLED'],rows:[],next:null}});
   });
   it.each(["branch", "inactive", "permission", "page", "export", "identity", "management", "extra field", "shift"])("denies current %s", async change => {
-    const f = fixture(), input: any = { ...request };
+    const f = fixture(), input: Record<string,unknown> = { ...request };
     if (change === "branch") { f.person.role = "admin"; f.person.role_slug = "admin"; input.branchId = "b"; }
     if (change === "inactive") f.person.is_active = false;
     if (change === "permission") f.person.permissions = {};
-    if (change === "page") f.person.permissions["page:inventory"] = false;
+    if (change === "page") f.person.permissions!["page:inventory"] = false;
     if (change === "export") input.export = true;
     if (change === "identity") f.person.user_id = "another-cashier";
     if (change === "management") f.terminal.deviceUse = "management";
@@ -126,7 +126,7 @@ describe("Main-owned stock history read admission", () => {
     expect(statement.query.mock.calls[1]?.[0]).not.toContain(databaseGuid);
     statement.query.mockImplementation(async sql => {
       if (sql.includes("dbo.app_users")) return { recordset: [f.person] };
-      f.person.permissions.can_view_inventory = false;
+      f.person.permissions!.can_view_inventory = false;
       return { recordset: [row] };
     });
     await expect(readBalances("pos", batch)).resolves.toMatchObject({ ok: false, code: "PERMISSION_DENIED" });

@@ -11,17 +11,23 @@ const hashes:Record<string,string>={
  'electron/db/branch-scope.cjs':'c8a80e31039d927826408c3dec8dc6981e75a883441561c771db0f29b9276717',
  'electron/main.cjs:prepareLocalData':'cf7a8735814c0a6332a606f0911c07d3dc99e0e5d383e41b716254ce99c07cc2',
 };
-const modules=new Map<string,any>();
-function legacy(path:string):any{
- if(modules.has(path))return modules.get(path);
+type ControllerType = new(options:object) => {
+ preserveCachedReady():boolean; pushWithGapRecovery?:()=>Promise<unknown>; retain:()=>Promise<unknown>;
+ ensure(options:object):Promise<Record<string,unknown>>; historyIndexRecovery:{step:()=>Promise<unknown>};historyPending(branch:string):boolean;historyStep(branch:string):Promise<unknown>;
+ recoverChangeTrackingGap:unknown;jobManager:{paused:boolean}; bootstrap:()=>Promise<unknown>;
+};
+type LegacyExports={LocalDataLifecycle:ControllerType};
+const modules=new Map<string,LegacyExports>();
+function legacy(path:string):LegacyExports{
+ if(modules.has(path))return modules.get(path)!;
  const input=fixture.sources[path];expect(fixture.revision).toBe('980d6b2f1c18867518b08243c7eb72083230f53a');expect(createHash('sha256').update(input.source).digest('hex')).toBe(hashes[path]);
- const module={exports:{}},filename=resolve(path),nativeRequire=createRequire(filename);
+ const module={exports:{} as LegacyExports},filename=resolve(path),nativeRequire=createRequire(filename);
  const require=(name:string)=>name==='../sync/reconciliation.cjs'?legacy('electron/sync/reconciliation.cjs'):name==='../db/branch-scope.cjs'?legacy('electron/db/branch-scope.cjs'):nativeRequire(name);
  runInNewContext('(function(require,module,exports){'+input.source+'\n})',{Buffer,URL,setTimeout,clearTimeout})(require,module,module.exports);
  modules.set(path,module.exports);return module.exports;
 }
 const id=(n:number)=>'aaaaaaaa-aaaa-4aaa-8aaa-'+String(n).padStart(12,'0'),branch=id(1),terminal=id(2);
-function scenario(Controller:any,qualified=true){
+function scenario(Controller:ControllerType,qualified=true){
  const queries:string[]=[],physical=[{organization_id:'default',scope_type:'BRANCH',scope_id:branch},{organization_id:'default',scope_type:'GLOBAL',scope_id:null},{organization_id:'default',scope_type:'BRANCH',scope_id:id(3)}];
  const request={input(){return this;},query:async(sql:string):Promise<{recordset:Array<Record<string,unknown>>}>=>{queries.push(sql);return{recordset:sql.includes('COUNT_BIG')?[{table_name:'change_history',row_count:sql.includes('source.[scope_type]')?'1':'3'}]:[{id:branch}]};}};
  const cm={pool:{request:()=>request}},state={enabled:true,configured:true,connected:true,tradingReady:true,profile:{database:'owned-readiness'},state:'enabled_connecting'};

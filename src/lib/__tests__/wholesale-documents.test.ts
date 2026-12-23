@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Transfer } from "@/core/types/pos-types";
 import {
-  applyPricing, checkShipment, crossClusterShipment, dispatchDraft, hundredths, pairMode,
+  applyPricing, draftUnits, checkShipment, crossClusterShipment, dispatchDraft, hundredths, pairMode,
   priceEntries, quoteDocument, unitPrice, type ClusterRule, type InvoiceDraft, type InvoiceEntry,
 } from "../wholesale-documents";
 
@@ -22,6 +22,14 @@ const data = { products: () => [product], rules, sources: [from, to], shipments:
 const stamp = { reference: "IT-1", delivery: "DO-1", issuedAt: transfer.updatedAt, operator: "Demo" };
 
 describe("wholesale pricing", () => {
+  it.each([6, 8] as const)("keeps cleared quantities unsavable and limits input to %i digits", limit => {
+    const quantity = draftUnits("", limit);
+    expect(quantity).toBe(0);
+    expect(() => priceEntries([{productId:"a", quantity:quantity!, method:"price", value:"10"}],new Map([["a",product]]))).toThrow(/positive whole/);
+    expect(draftUnits("000012",limit)).toBe(12);
+    expect(draftUnits("9".repeat(limit),limit)).toBe(10 ** limit - 1);
+    for(const invalid of ["2.5","1e2"," 1","-1","2\n","9".repeat(limit+1)]) expect(draftUnits(invalid,limit)).toBeNull();
+  });
   it("rejects malformed amounts and discounts outside 0–100%", () => {
     for (const value of ["", "1.123", "-5", "10x", "1e3", "1,00", "123456789012345678"])
       expect(hundredths(value)).toBeNull();
