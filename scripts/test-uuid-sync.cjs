@@ -5,6 +5,11 @@ const { rowsForBranch } = require('../electron/sync/push-worker.cjs');
 const { normalizeSyncPayload } = require('../electron/sync/uuid-payload.cjs');
 const id = 'A1234567-1234-7234-8234-123456789ABC';
 const branch = 'B1234567-1234-4234-8234-123456789ABC';
+const feedHeaders = {
+  'X-POS-Scoped-History-Transport': '1',
+  'X-POS-Feed-Projection': '1',
+  'X-POS-Feed-Continue': '0',
+};
 
 test('uploads and retries lowercase UUIDs, including JSON delete keys, without changing codes or proofs', async () => {
   const originalFetch = global.fetch;
@@ -29,15 +34,47 @@ test('pulls normalized UUID links and tombstones with the original cursor and ro
   global.fetch=async()=>Response.json([
     {entity_id:JSON.stringify({id}),row_data:{id,store_id:branch,lines:[{productId:id}],stock_by_store:{[branch]:4}},row_version:7,cursor:10,tombstone:false},
     {entity_id:JSON.stringify({id}),row_data:null,row_version:8,cursor:11,tombstone:true},
-  ]);
+  ], {headers:feedHeaders});
   try {
     const cloud=new CloudClient({configStore:{get:()=> 'https://pos.example.test'},terminalStore:{read:()=>({tokenId:id})}});
     const pulled=await cloud.pullBatch({branchId:branch,cursor:0,limit:100});
     assert.equal(pulled.cursor,11);assert.equal(pulled.count,2);
+    assert.equal(pulled.continuation,false);
     assert.deepEqual(pulled.rows[0].row_data,{id:id.toLowerCase(),store_id:branch.toLowerCase(),lines:[{productId:id.toLowerCase()}],stock_by_store:{[branch.toLowerCase()]:4}});
     assert.equal(pulled.rows[0].row_version,7);assert.equal(pulled.tombstones[0].row_version,8);
     assert.equal(pulled.tombstones[0].entity_id,JSON.stringify({id:id.toLowerCase()}));
   } finally { global.fetch=originalFetch; }
+});
+
+test('a rejected scoped feed can retry from the same branch and cursor', async (t) => {
+  const cloud = new CloudClient({
+    configStore: { get: () => 'https://pos.example.test' },
+    terminalStore: { read: () => ({ tokenId: id }) },
+  });
+  const requests = [];
+  const replies = [
+    [{}, []],
+    [{ 'X-POS-Scoped-History-Transport': '1' }, []],
+    [{ ...feedHeaders, 'X-POS-Feed-Continue': '1' }, []],
+    [feedHeaders, [{ cursor: 9, tombstone: true }]],
+    [feedHeaders, [{ cursor: 10, tombstone: true, row_version: 8, entity_id: JSON.stringify({id}) }]],
+  ];
+  t.mock.method(global, 'fetch', async (_url, options) => {
+    requests.push(JSON.parse(options.body).sqlServerScopedHistory);
+    const [headers, rows] = replies.shift();
+    return Response.json(rows, {headers});
+  });
+  const pull = () => cloud.pullBatch({branchId: branch, cursor: 9, limit: 100});
+  for (const code of ['EHISTORY_INDEX_PROTOCOL', 'EFEED_PROTOCOL', 'EFEED_PROTOCOL', 'ESYNC_CURSOR'])
+    await assert.rejects(pull(), {code});
+  const result = await pull();
+  assert.equal(result.cursor, 10);
+  assert.equal(result.tombstones.length, 1);
+  assert.equal(requests.length, 5);
+  for (const request of requests) {
+    assert.equal(request.branchId, branch.toLowerCase());
+    assert.equal(request.cursor, 9);
+  }
 });
 
 test('UUID branch aliases canonicalize while differently cased branch codes are not rewritten', () => {

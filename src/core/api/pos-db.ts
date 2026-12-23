@@ -889,6 +889,7 @@ export const rowToSale = (r: Row): Sale => normalizeUuidFields({
   paid: num(r.paid_amount),
   change: num(r.change_amount),
   method: (r.payment_type ?? "cash") as PaymentMethod,
+  ...(!r.payment_type ? { paymentMethodMissing: true as const } : {}),
   payments: (() => {
     let payments: unknown = r.payments;
     if (typeof payments === "string") {

@@ -265,7 +265,8 @@ function AnalyticsBoard() {
                 value={money(savings.billDiscount)}
               />
               <StatCard tone="discount" label="Coupons & vouchers" metricValue={savings.coupon} moneyValue value={money(savings.coupon)} />
-              <StatCard tone="discount" label="Free items" metricValue={savings.focValue} moneyValue value={money(savings.focValue)} />
+              <StatCard tone="discount" label="Recorded free-item value" metricValue={savings.focValue} moneyValue value={money(savings.focValue)} />
+              {savings.unpricedGifts > 0 && <StatCard tone="discount" label="Free units without a saved value" metricValue={savings.unpricedGifts} value={String(savings.unpricedGifts)} />}
             </ConfirmedMetricCards>
         {graphs && <ChartPlotScope phase={graphTransition.phase} stamp={graphTransition.stamp} previousLabel={graphTransition.data?`${graphTransition.data.range.from} to ${graphTransition.data.range.to}`:undefined}>
         <TradingChartGrid label="Business analytics graphs">
@@ -452,7 +453,7 @@ function AnalyticsBoard() {
             )}
           </ResponsiveContainer>
           </TradingChartCard>}
-          {Math.abs(graphs.savings.total) >= 0.005 && <TradingChartCard title="What we gave away" description="Discounts, coupons and free items for the selected dates.">
+          {Math.abs(graphs.savings.total) >= 0.005 && <TradingChartCard title="What we gave away" description="Discounts, coupons and recorded free-item values for the selected dates.">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={[

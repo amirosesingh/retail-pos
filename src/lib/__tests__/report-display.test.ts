@@ -32,7 +32,10 @@ describe("report-only cohort and wording",()=>{
   expect(source.indexOf('aria-label="Per cashier"')).toBeLessThan(source.indexOf('aria-label="Payments"'));
   expect(source).toContain("for (const s of completedRows)");
   expect(source).toContain("...rows.map((s)");
-  expect(source).toContain('s.refunded ? "Refunded" : "Completed"');
+  expect(source).toContain('s.refunded ? "Refunded" :');
+  expect(source).toContain('receivedAmount(payments) !== s.total ? "Check payment" : "Completed"');
+  expect(source.match(/paymentState\(s, payments\)/g)).toHaveLength(2);
+  expect(source).toContain('methods.join(" + ") || "Unrecorded", receivedAmount(payments)');
   expect(source).toContain('tendersOf(s).some((p) => tenderKey(p) === tender)');
   const workspace=readFileSync("src/platforms/web/components/pos/SalesReportWorkspace.tsx","utf8");
   expect(workspace).toContain("reportStoreIds: storeIds");

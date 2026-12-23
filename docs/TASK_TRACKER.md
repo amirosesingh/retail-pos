@@ -1,3 +1,8 @@
+### 23 December 2026 — Audit follow-up for synchronization
+
+- [x] UUID mock initially failed with EHISTORY_INDEX_PROTOCOL. Updated protected headers and checked missing headers, empty continuation, stale cursor and retry. All 133 Node tests passed. Disposable SQL Server passed daily-sync-two-tills, registry-expiry and three legacy-pending runs. Core setup took 16.6–17.8 s. The earlier timeout did not recur. Phase timings now identify future failures. No runtime or connection changes. Revert these test changes to roll back.
+- [ ] From Beta 208b8e270, reproduce the UUID feed failure, test rejected protocol and retry, and isolate the intermittent legacy pending test timeout. Verify two-till recovery without changing application timeouts or deleting work. Financial reports, checkout, historical costs, browser suites and warnings are separate audit batches.
+
 ## 23 December 2026 — POS bug and warning review
 
 - [x] Define how to investigate warnings, prioritize confirmed POS defects, verify scoped fixes and record gaps. Keep existing approval, data and release boundaries. This documents the workflow only. No application audit or fixes are included.
@@ -46,6 +51,11 @@ Production 57014 at 13:22:21 Brunei traced to the full product list inside first
 
 - [x] Test initial missing-cost intervals in isolated PostgreSQL and receipt projections.
 - [ ] Keep as draft until exact migration approval and hosted checks. Verify stale and offline scope. No live changes.
+
+### 23 December 2026 — Audit follow-up for sales reports
+
+- [x] Seven failing cases reproduced locally. Corrected the payment detail, summaries and export, discount categories, small exclusive tax, item remainder, gift quantity and estimate wording. Vitest passed 9,672 tests with 11 opt-ins deferred to their own run. Scoped ESLint and TypeScript passed. Check CI and hosted Beta separately. Revert this report change to roll back.
+- [ ] Test the audited payment, allocation, small tax, coupon, gift and historical estimate cases on Beta 208b8e270. Preserve sale, tax, approval, return and scope evidence. Checkout rounding and historical cost corrections are separate.
 
 ## 22 December 2026 — Inventory and profit release checks
 

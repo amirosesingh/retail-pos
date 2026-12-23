@@ -1,3 +1,7 @@
+### 23 December 2026 — Audit follow-up for synchronization
+
+Fix audit findings in separate tested Beta PRs. Preserve the session, branch, journal and saved receipts. The stale transport fixture must follow the protected feed contract. Live database changes and Production releases stay separate.
+
 ## 23 December 2026 — POS bug and warning review
 
 Use the Code Review Rules at the start of AGENTS.md for diagnosis, authorized fixes and final review. Compare warnings with a known baseline, document evidence and record unverified paths in the existing tracker. Model choice does not change approval or testing requirements.
@@ -29,6 +33,10 @@ Revenue-only comparisons include all valid receipts. Restrict both revenue and e
 ## 22 December 2026 — First recorded cost (draft)
 
 Read immutable original cost evidence through an authorized product projection only. This cloud-only evidence is not part of the replicated business payload. Without it, leave unpriced bills out of profit. First costs never replace positive receipt costs or any receipt rows. Do not assume historical charges were saved.
+
+### 23 December 2026 — Audit follow-up for sales reports
+
+Use verified payment amounts independently of recorded revenue. Reconcile item and category allocations to final ex-tax takings, count each coupon once and distinguish estimated charges from historical purchase costs. Never invent a gift valuation or change saved bills.
 
 ## 22 December 2026 — Inventory and profit release checks
 
