@@ -50,7 +50,8 @@ vi.mock("react", () => ({
   },
 }));
 const load = vi.hoisted(() => vi.fn());
-vi.mock("@/core/api/pos-db", () => ({ loadSalesPage: (...args: unknown[]) => load(...args), rowToSale: (row: Sale) => row }));
+const multi = vi.hoisted(() => vi.fn());
+vi.mock("@/core/api/pos-db", () => ({ loadCloudReportSalesPage: multi, loadSalesPage: (...args: unknown[]) => load(...args), rowToSale: (row: Sale) => row }));
 const managementRead = vi.hoisted(() => vi.fn());
 vi.mock("../management-device", () => ({ isManagementDevice: () => harness.management }));
 vi.mock("@/core/local-db/db-mode", () => ({ effectiveDatabaseMode: () => harness.mode }));
@@ -72,11 +73,11 @@ const sale = {
   total: 71,
 } as Sale;
 const page: { rows: Sale[]; hasMore: boolean; cursor: { ts: string; id: string } | null } = { rows: [sale], hasMore: false, cursor: null };
-function render(branch = "branch-a", from = "2026-10-12", to = from, source: "auto" | "cloud" = "auto", seed: Sale[] = []) {
+function render(branch: string | string[] = "branch-a", from = "2026-10-12", to = from, source: "auto" | "cloud" = "auto", seed: Sale[] = []) {
   harness.cursor = 0;
   harness.effectCursor = 0;
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Deterministic hook dispatcher for refresh regression tests.
-  const result = useReportSales(seed, [branch], from, to, true, source);
+  const result = useReportSales(seed, Array.isArray(branch) ? branch : [branch], from, to, true, source);
   const effects = harness.pending.splice(0);
   effects.forEach((fn) => fn());
   return result;
@@ -86,6 +87,7 @@ beforeEach(() => {
   harness.auth = { ready: true, user: { staffId: "operator" } };
   harness.management = false; harness.mode = "online";
   managementRead.mockReset();
+  multi.mockReset();
   harness.values = [];
   harness.effects = [];
   harness.pending = [];
@@ -317,14 +319,28 @@ describe("report refresh stability", () => {
     await vi.waitFor(() => { render(); expect(load).toHaveBeenCalledTimes(2); });
     await vi.waitFor(() => expect(render().sales).toEqual([sale]));
   });
+  it("keeps store IDs intact, completes grouped pages and retains equal-time order", async () => {
+    const shops = ["branch-a", "branch-b", "branch|c"];
+    const other = { ...sale, id: "b", storeId: shops[1] };
+    const legacy = { ...sale, id: "c", storeId: shops[2] };
+    const cursor = {ts:other.createdAt,id:"b"};
+    multi.mockResolvedValueOnce({rows:[other],hasMore:true,cursor}).mockResolvedValueOnce(page);
+    load.mockResolvedValueOnce({...page,rows:[legacy]});
+    render(shops);
+    await vi.waitFor(() => expect(render(shops).sales).toEqual([sale,other,legacy]));
+    expect(multi.mock.calls.map(args => args.slice(0,2))).toEqual([[shops.slice(0,2),null],[shops.slice(0,2),cursor]]);
+    expect(load.mock.calls.map(args => args[0])).toEqual(["branch|c"]);
+  });
   it("ignores an old branch response that arrives after switching branches", async () => {
     let finish!: (value: typeof page) => void;
     load.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     render();
     const other = { ...sale, id: "sale-b", storeId: "branch-b" };
     load.mockResolvedValueOnce({ ...page, rows: [other] });
-    render("branch-b"); await Promise.resolve(); await Promise.resolve();
-    finish(page); await Promise.resolve(); await Promise.resolve();
+    expect(render("branch-b").sales).toEqual([]);
+    await vi.waitFor(() => expect(render("branch-b").sales).toEqual([other]));
+    finish(page);
+    await new Promise(resolve => setTimeout(resolve, 0));
     expect(render("branch-b").sales).toEqual([other]);
   });
   it("keeps the last valid rows and reports an unsuccessful refresh", async () => {

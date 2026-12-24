@@ -1,10 +1,18 @@
+### 24 December 2026 — Beta performance follow-up
+
+- [x] #671 deployed from 8cf3b36ae. All nine merged checks and 9,716 local tests passed, with 11 opt-in skips. Three live Beta reloads each read the catalogue once plus an end probe. Checked six branch products, both searches, 15 shops and matching fingerprints on 15 tables.
+- [x] Grouped mixed IDs and bounded web reads. Of 15 Beta shop IDs, 13 previously prevented batching. 255 focused tests passed (one environment skip), including 728 shops, denied/partial pages, branch switch, equal timestamps and native routes. Verify the deployed report against six bills and the live query count.
+- [ ] Trace repeated staff lookups and share only redundant work within the same authorized context. Keep revocation and later authority checks fresh. Test isolation and live startup.
+- [ ] Batch catalogue receipt and cost work under the same visibility rules. Compare a large isolated catalogue with baseline, including denied access. Verify against live Beta after any necessary exact-file approval.
+- [ ] Use separate reviewed PRs against Beta. Confirm each applicable check and deployed workflow. Revert by scoped PR if needed. No Production change, business data edits or installer release.
+
 ### 24 December 2026 — Catalogue startup and retry
 
 - [x] Production v1.4.109 showed all 2,285 visible products. A full paged load took about 18 seconds. Another read followed and the 15-second retry screen appeared before the dashboard. No 57014 in the first post-release sample.
 - [x] A store retry could start another load while the previous reader continued. An ancillary transient failure could replay a successful catalogue. The request trace does not identify the exact trigger of a second session startup. Each read now owns its retries. The workspace cancels obsolete catalogue requests and checks the session through final publication. The progress line remains while pages advance. An actual failure or 60 seconds without progress allows a retry.
 - [x] Large counted web catalogues use at most two disjoint UUID ranges, preserving permissions, first costs, receipt membership, ordering, shared limits and final probes. The 2,285-row simulated delay was 17.395 s sequential and 10.744 s split. This is a model, not a live benchmark. The isolated PostgreSQL test checked 2,300 rows and denied access.
 - [x] 877 focused tests passed across 88 files. Web build and approval checks passed. Offline Chrome exercised progress for 66 simulated seconds, idle expiry, denial, retry and separate connection recovery at 360, 820 and 1440 px. Live Beta baseline had one catalogue read and reached All Shops in 3.4 s.
-- [ ] Confirm full regression and hosted checks on the final revision. Recheck the deployed Beta register, Inventory, navigation and Supabase requests. Rollback by scoped revert. No live data edits, schema changes, installers or Production release.
+- [x] Confirmed final checks and deployed Beta register, Inventory, navigation and Supabase requests in #671. Rollback by scoped revert. No live data edits, schema changes, installers or Production release.
 
 ### 24 December 2026 — Fixed clearance across selling client versions
 

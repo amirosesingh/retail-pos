@@ -5,7 +5,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { PAGE_DATA_CACHE, pageDataScope } from "./page-data-cache";
 import { loadCloudReportSalesPage, loadSalesPage, rowToSale } from "@/core/api/pos-db";
 import { isTerminalApp } from "@/platform-config/platform";
-import { reportSalesGroups } from "./report-sales-groups";
+import { readReportGroups } from "./report-sales-groups";
 import { isManagementDevice } from "./management-device";
 import { readManagementReport } from "./management-report-client";
 import { effectiveDatabaseMode } from "@/core/local-db/db-mode";
@@ -53,11 +53,12 @@ export function useReportSales(
   const reportZone = effectiveTimeZone();
   const managementReplica = source === "auto" && isManagementDevice();
   const offlineRead = source === "auto" && (managementReplica || effectiveDatabaseMode() === "local");
-  const storeKey = [...new Set(storeIds.filter(Boolean).map(canonicalBranchId))].sort().join("|");
+  const selected = [...new Set(storeIds.map(canonicalBranchId).filter(Boolean))].sort();
+  const storeKey = selected.length ? JSON.stringify(selected) : "";
   const { start, end } = useMemo(() => reportSalesBounds(from, to, reportZone), [from, to, reportZone]);
   const seedRows = useMemo(() => {
     if (!enabled || source === "cloud" || managementReplica) return [];
-    const stores = new Set(storeKey ? storeKey.split("|") : []);
+    const stores = new Set(storeKey ? (JSON.parse(storeKey) as string[]) : []);
     return seed.filter((sale) => {
       const at = Date.parse(sale.createdAt);
       return (
@@ -76,7 +77,7 @@ export function useReportSales(
   useEffect(() => {
     if (!enabled) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const scopedStores = new Set(storeKey ? storeKey.split("|") : []);
+    const scopedStores = new Set(storeKey ? (JSON.parse(storeKey) as string[]) : []);
     const off = subscribeSalesChange((change) => {
       // A sale in another branch cannot change this report. Management's
       // unscoped view (empty storeKey) still accepts every branch hint.
@@ -106,7 +107,7 @@ export function useReportSales(
     let cancelled = false;
     if (!enabled) return;
     const releaseRead = retainReportRead(queryClient, rangeKey);
-    const ids = storeKey ? storeKey.split("|") : [""];
+    const ids = storeKey ? (JSON.parse(storeKey) as string[]) : [""];
     const work = { running: true, queued: false };
     refreshState.current = work;
     setReadState({ key: rangeKey, loading: true, error: "" });
@@ -140,24 +141,24 @@ export function useReportSales(
                 cursor = page.cursor;
               }
             }
-            const groups = reportSalesGroups(ids, !offlineRead && !isTerminalApp());
-            for (const group of groups) {
+            return readReportGroups<Sale>(ids, !offlineRead && !isTerminalApp(), signal, async (group, check) => {
+              const groupRows: Sale[] = [];
               const storeId = group[0]!;
               const grouped = group.length > 1;
               const branches = new Map(group.map(id => [id, [] as Sale[]]));
               let cursor: { ts: string; id: string } | null = null;
               for (;;) {
-                if (signal.aborted) throw new Error("Report read cancelled");
+                check();
                 const page: Awaited<ReturnType<typeof loadSalesPage>> = grouped ? await loadCloudReportSalesPage(group, cursor, {
                   from: new Date(start).toISOString(), to: new Date(end).toISOString(),
                 }) : await loadSalesPage(storeId, cursor, 500, {
                   from: new Date(start).toISOString(), to: new Date(end).toISOString(), source,
                 });
-                if (signal.aborted) throw new Error("Report read cancelled");
+                check();
                 for (const sale of page.rows) {
                   const at = Date.parse(sale.createdAt);
                   if (at >= start && at <= end && inPosDayRange(sale.createdAt, from, to, reportZone)) {
-                    if (!storeId) found.push(sale);
+                    if (!storeId) groupRows.push(sale);
                     else branches.get(canonicalBranchId(sale.storeId))?.push(sale);
                   }
                 }
@@ -169,9 +170,9 @@ export function useReportSales(
                 cursor = page.cursor;
               }
               // Preserve the original branch ordering for equal timestamps.
-              for (const branchRows of branches.values()) for (const sale of branchRows) found.push(sale);
-            }
-            return found;
+              for (const branchRows of branches.values()) for (const sale of branchRows) groupRows.push(sale);
+              return groupRows;
+            });
           },
         });
         if (!cancelled) {
