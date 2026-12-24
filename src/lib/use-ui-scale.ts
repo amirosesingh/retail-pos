@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { isTerminalApp, usesMobileTypography } from "@/platform-config/platform";
 import { INTERFACE_PREFERENCES_RESTORED } from "./theme-storage";
 
@@ -151,8 +151,10 @@ export function computeUiTextSize(width: number, textScale: number, terminal = f
 /** Applies the effective scale + density to the document root. */
 export function useUiScale(): number {
   const { mode, scale: manual, textScale, density } = useUiScalePrefs();
-  const [auto, setAuto] = useState(1);
-  const [viewportWidth, setViewportWidth] = useState(1440);
+  // A route can mount a second scale owner during sign-in. Start with the
+  // actual viewport so it never briefly applies a desktop text size on mobile.
+  const [auto, setAuto] = useState(() => typeof window === "undefined" ? 1 : computeUiScale(window.innerWidth, window.innerHeight));
+  const [viewportWidth, setViewportWidth] = useState(() => typeof window === "undefined" ? 1440 : window.innerWidth);
 
   useEffect(() => {
     const apply = () => {
@@ -169,7 +171,7 @@ export function useUiScale(): number {
   const phoneWeb = !terminal && (viewportWidth < 768 ||
     (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.style.setProperty("--pos-scale", String(scale));
     document.documentElement.style.setProperty("--pos-text-scale", String(textScale));
     // Text size drives the root font size, so headings, tables, dialogs and

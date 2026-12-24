@@ -9,7 +9,7 @@ const cache = path.join(root, "node_modules", ".cache");
 fs.mkdirSync(cache, { recursive: true });
 const dir = fs.mkdtempSync(path.join(cache, "terminal-login-view-"));
 const save = (name, text) => fs.writeFileSync(path.join(dir, name), text);
-save("index.html", '<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><div id="root"></div><script type="module" src="./main.tsx"></script>');
+save("index.html", '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><div id="root"></div><script type="module" src="./main.tsx"></script>');
 save("identity.ts", `
 let calls=0;const pending=new Map();
 export function login(username,password){
@@ -18,6 +18,9 @@ export function login(username,password){
 }
 export const useAuth=()=>({login,cashierLogin:async()=>{throw new Error('Fixture must not submit a cashier PIN')}});
 export const fail=(id,error='Synthetic sign-in service unavailable. Check connection.')=>{const finish=pending.get(id);if(!finish)throw new Error('Unknown fixture request');pending.delete(id);finish({ok:false,code:'cloud-unreachable',error})};
+export const succeed=()=>{const finish=pending.get(calls);if(!finish)throw new Error('No pending login');pending.delete(calls);finish({ok:true})};
+export const isOnlineOnly=()=>!window.pos;
+export const lastHealth=()=>({cloud:true,local:true}),subscribeHealth=()=>()=>{};
 export const stats=()=>({calls,pending:[...pending.keys()]});
 export const useBranding=()=>({company:'Synthetic terminal login fixture'});
 export const hasNativePasswordManager=['android','ios'].includes(new URLSearchParams(location.search).get('platform'));
@@ -35,13 +38,23 @@ import React,{useState} from 'react';import {createRoot} from 'react-dom/client'
 import {createMemoryHistory,createRootRoute,createRoute,createRouter,RouterProvider} from '@tanstack/react-router';
 import {TerminalLogin} from '@/platforms/web/components/pos/TerminalLogin';
 import {createLoginView} from '@/lib/login-view';import {recoverySearch} from '@/lib/recovery-section';
-import {fail,stats} from '@/lib/pos-auth';import '@/styles.css';
+import {TillLoader} from '@/components/shared/TillLoader';
+import {useUiScale,setUiScalePrefs} from '@/lib/use-ui-scale';
+import {fail,stats,succeed} from '@/lib/pos-auth';import '@/styles.css';
 const platform=new URLSearchParams(location.search).get('platform')||'android';
 if(platform==='electron')window.pos={};
 else if(platform!=='web')window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>platform};
+function WorkspaceScale(){
+  useUiScale();
+  React.useLayoutEffect(()=>{window.firstWorkspaceSize=getComputedStyle(document.documentElement).fontSize},[]);
+  return null;
+}
 function App(){
   const [view]=useState(createLoginView);const [online,setOnline]=useState(true);
-  window.fixtureControl={offline:()=>setOnline(false),online:()=>setOnline(true),fail,reset:()=>view.reset(),chooseCashier:()=>view.chooseMode('cashier'),stats:()=>({...stats(),...view.getSnapshot()})};
+  useUiScale();
+  const [phase,setPhase]=useState("");
+  window.fixtureControl={succeed:()=>{succeed();setPhase("Loading store data…")},settings:()=>setPhase("Loading store settings…"),enlarge:()=>setUiScalePrefs({textScale:1.4}),offline:()=>setOnline(false),online:()=>setOnline(true),fail,reset:()=>view.reset(),chooseCashier:()=>view.chooseMode('cashier'),stats:()=>({...stats(),...view.getSnapshot()})};
+  if(phase)return <>{phase==="Loading store settings…" && <WorkspaceScale/>}<TillLoader message={phase} onRetry={()=>setPhase('Retrying fixture…')}/></>;
   return online?<TerminalLogin view={view}/>:<div role="status" data-testid="fixture-gate">Synthetic connection gate; login component unmounted</div>;
 }
 const rootRoute=createRootRoute({component:App});
@@ -65,7 +78,7 @@ async function main() {
         include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime", "@tanstack/react-router", "@radix-ui/react-tabs", "@radix-ui/react-label", "@radix-ui/react-slot", "@radix-ui/react-collapsible", "lucide-react", "class-variance-authority", "clsx", "tailwind-merge"],
       },
       resolve: { alias: [
-        ...["@/lib/pos-auth", "@/lib/branding", "@/lib/staff-admin", "@/lib/active-branch", "@/lib/pin-lockout", "@/core/activation/connection-health", "@/core/local-db/local-staff", "@/platform-config/password-manager", "@/platform-config/approval-token"].map(find => ({ find, replacement: synthetic })),
+        ...["@/lib/live-mode", "@/lib/pos-auth", "@/lib/branding", "@/lib/staff-admin", "@/lib/active-branch", "@/lib/pin-lockout", "@/core/activation/connection-health", "@/core/local-db/local-staff", "@/platform-config/password-manager", "@/platform-config/approval-token"].map(find => ({ find, replacement: synthetic })),
         { find: "@", replacement: path.join(root, "src") },
       ] }, server: { host: "127.0.0.1", port: 0, fs: { allow: [root] } } });
     await server.listen();
@@ -107,6 +120,120 @@ async function main() {
     async function noOverflow(page) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     }
+    const metrics = (page) =>
+      page.locator(".till-entry > div").evaluate((card) => {
+        const box = card.getBoundingClientRect();
+        const field = card.querySelector("input[name=username]");
+        return {
+          width: box.width,
+          height: box.height,
+          top: box.top,
+          root: getComputedStyle(document.documentElement).fontSize,
+          field: field && parseFloat(getComputedStyle(field).fontSize),
+          label: card.querySelector("label")?.getBoundingClientRect().height,
+          button: card.querySelector("button[type=submit]")?.getBoundingClientRect().height,
+        };
+      });
+    for (const [platform, width, height, large] of [
+      ["web", 320, 568],
+      ["web", 390, 844],
+      ["android", 360, 780],
+      ["android", 412, 915],
+      ["web", 820, 1180],
+      ["electron", 1024, 768],
+      ["web", 1440, 900],
+      ["web", 2560, 1440],
+      ["web", 390, 844, true],
+      ["web", 820, 960, true],
+      ["android", 844, 390],
+      ["web", 844, 390],
+      ["android", 320, 568],
+      ["android", 360, 326],
+      ["web", 390, 360],
+      ["web", 320, 568, true],
+      ["web", 320, 320],
+      ["android", 320, 320],
+    ]) {
+      currentScenario = `${platform}-${width}x${height}-sign-in-to-loading${large ? "-large" : ""}`;
+      const page = await pageFor(width, platform);
+      await page.setViewportSize({ width, height });
+      if (large) await page.evaluate(() => window.fixtureControl.enlarge());
+      const stalled = platform === "web" && width === 320 && large;
+      if (stalled) {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.clock.install();
+      }
+      if (platform !== "web") await page.getByRole("tab", { name: "Supervisor / Admin" }).click();
+      await page.getByLabel("Password", { exact: true }).waitFor();
+      await page.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((a) => a.effect?.getTiming().iterations === 1)
+            .map((a) => a.finished),
+        ),
+      );
+      await noOverflow(page);
+      const before = await metrics(page);
+      if (!large && height > 540 && [390, 1440, 360].includes(width))
+        await page.screenshot({ path: path.join(dir, `${width}-entry.png`) });
+      await administrator(page, width);
+      const busy = await metrics(page);
+      await page.evaluate(() => window.fixtureControl.succeed());
+      await page.getByRole("progressbar").waitFor();
+      const loading = await metrics(page);
+      if (!large && height > 540 && [390, 1440, 360].includes(width))
+        await page.screenshot({ path: path.join(dir, `${width}-loading.png`) });
+      await noOverflow(page);
+      assert.equal(await page.locator("input[type=password]").count(), 0);
+      assert.equal(await page.getByRole("progressbar").count(), 1);
+      assert.equal(await page.getByLabel("Database connections").count(), platform === "web" ? 0 : 1);
+      await page.evaluate(() => window.fixtureControl.settings());
+      await page.getByText("Loading store settings…").waitFor();
+      await noOverflow(page);
+      const settings = await metrics(page);
+      assert.equal(
+        await page.evaluate(() => window.firstWorkspaceSize),
+        before.root,
+        currentScenario + " first workspace frame",
+      );
+      if (stalled) {
+        assert.equal(await page.locator(".till-progress").evaluate((el) => getComputedStyle(el).animationName), "none");
+        const retry = page.getByRole("button", { name: "Try again" });
+        assert.equal(await retry.count(), 0);
+        await page.clock.fastForward(13000);
+        await retry.waitFor();
+        await noOverflow(page);
+        await retry.tap();
+        await page.getByText("Retrying fixture…").waitFor();
+      }
+      results.push({
+        scenario: currentScenario,
+        width,
+        height,
+        platform,
+        large,
+        before,
+        busy,
+        loading,
+        settings,
+        passed: true,
+      });
+      await page.close();
+    }
+    for (const sample of results.filter((r) => r.before)) {
+      const { before, busy, loading, settings, scenario, height } = sample;
+      assert.ok(before.field >= (sample.large ? 20 : 16), scenario + " input text");
+      assert.ok(before.button >= 44, scenario + " tap target");
+      for (const stage of [busy, loading, settings]) {
+        assert.equal(stage.root, before.root, scenario + " root scale");
+        assert.ok(Math.abs(stage.width - before.width) <= 1, scenario + " card width");
+        assert.ok(Math.abs(stage.height - before.height) <= 1, scenario + " card height");
+        if (height > 540) assert.ok(Math.abs(stage.top - before.top) <= 1, scenario + " card position");
+      }
+    }
+    const at = (w) => results.find((r) => r.width === w && r.platform === "web").before;
+    assert.ok(at(390).label < at(1440).label && at(390).field < at(2560).field);
     for (const [width, height, top, bottom, side] of [
       [360, 780, 28, 24, 0], [384, 824, 32, 48, 0], [412, 915, 36, 24, 0], [844, 390, 0, 20, 42],
     ]) {

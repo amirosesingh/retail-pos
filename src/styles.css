@@ -7,6 +7,52 @@
 .till-entry {
   background-color: var(--background);
   background-image: radial-gradient(ellipse at 50% 0%, color-mix(in oklab, var(--primary) 9%, transparent), transparent 65%);
+  --till-panel-height: 26.25rem;
+  --till-copy: clamp(.9rem, calc(.85rem + .15vw), 1rem);
+  overflow-wrap: anywhere;
+}
+
+/* Reserve the same space from sign-in through workspace preparation. Use
+   minimums so large text, validation and recovery can grow vertically. */
+.till-entry[data-terminal] { --till-panel-height: 30rem; }
+.till-entry .till-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-block-size: var(--till-panel-height);
+  padding: clamp(1rem, 3.5vw, 1.75rem);
+}
+.till-password :is(label, button), .till-loading .till-status {
+  font-size: var(--till-copy);
+}
+.till-password :is(input, button) {
+  min-height: max(44px, 2.75rem);
+  height: auto;
+  white-space: normal;
+}
+.till-password input {
+  font-size: max(16px, 1rem);
+  scroll-margin-block: 1rem;
+}
+.till-hint {
+  font-size: clamp(.8rem, calc(.76rem + .12vw), .875rem);
+  line-height: 1.45;
+}
+.till-loading .till-status { margin-top: .375rem; }
+@media (max-height: 540px) {
+  .till-entry { --till-panel-height: 23rem; padding-block: .375rem; }
+  .till-entry[data-terminal] { --till-panel-height: 24rem; }
+  .till-entry .till-panel [role="tabpanel"] { padding-top: 0; margin-top: .375rem; }
+  .till-entry .till-panel {
+    padding-block: .75rem;
+  }
+  .till-entry .till-panel > :not(:last-child),
+  .till-password > :not(:last-child) { margin-block-end: .5rem; }
+}
+
+@media (max-height: 540px) and (max-width: 500px) {
+  /* Keep room for a wrapped heading when the phone keyboard opens. */
+  .till-entry[data-terminal] { --till-panel-height: 26rem; }
 }
 
 /* Android's contained WebView already excludes system bars. Respect any
@@ -21,10 +67,6 @@
   .till-entry[data-android] {
     padding-block: max(.375rem, var(--safe-top)) max(.375rem, var(--safe-bottom));
   }
-  .till-entry[data-android] > div {
-    padding-block: .75rem;
-  }
-  .till-entry[data-android] > div > :not(:last-child) { margin-block-end: .5rem; }
   .till-entry[data-android] input { scroll-margin-block: 1rem; }
 }
 @keyframes till-rotate {

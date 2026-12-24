@@ -88,18 +88,19 @@ export function TillLoader({
   const local = sqlConnecting ? undefined : database?.connected ?? health?.local;
   const active = !startup || startup.active;
   const heading = startup?.message ?? message;
+  const fullPage = !compact && !startup;
 
   return (
-    <div data-android={terminal && isAndroid() || undefined} className={cn("flex w-full items-center justify-center px-3 py-5 sm:px-6", !compact && "till-entry min-h-dvh")}>
-      <div className="w-full min-w-0 max-w-md space-y-5 rounded-3xl border border-border/75 bg-card p-5 text-card-foreground shadow-lg shadow-foreground/5 sm:p-7">
-        <div className="flex items-center gap-3">
+    <div data-android={terminal && isAndroid() || undefined} data-terminal={terminal || undefined} className={cn("flex w-full items-center justify-center px-3 py-5 sm:px-6", !compact && "till-entry min-h-dvh")}>
+      <div className={cn("w-full min-w-0 max-w-md space-y-5 rounded-3xl border border-border/75 bg-card p-5 text-card-foreground shadow-lg shadow-foreground/5 sm:p-7", fullPage && "till-panel till-loading")}>
+        <div className={cn("flex items-center gap-3", fullPage && "flex-col text-center")}>
           <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground"><ReceiptText className="size-6" aria-hidden /></span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 max-w-full flex-1">
             <p className="text-xl font-semibold tracking-tight">Retail</p>
-            <p role="status" aria-live="polite" className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{heading}</p>
+            <p role="status" aria-live="polite" className="till-status text-sm text-muted-foreground [overflow-wrap:anywhere]">{heading}</p>
           </div>
           {active && <span role="progressbar" aria-label={heading} className="shrink-0">
-            <StartupRing className="size-9 text-primary" />
+            <StartupRing className={fullPage ? "size-12 text-primary" : "size-9 text-primary"} />
           </span>}
         </div>
         {(startup?.detail || startup?.notice) && <div className="space-y-3 [overflow-wrap:anywhere]">
