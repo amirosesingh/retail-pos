@@ -79,6 +79,7 @@ import { hydrateConnectionProfile, isConnectionProfileHydrated } from "@/lib/con
 import { CloudSetupGate } from "@/platforms/web/components/pos/CloudSetupGate";
 import { OfflineStatus } from "@/platforms/mobile/components/OfflineGate";
 import { TillLoader } from "@/components/shared/TillLoader";
+import { WorkspaceRetry } from "@/components/shared/WorkspaceScreen";
 import { LocationBootGuard } from "@/platforms/web/components/pos/LocationBootGuard";
 import { activeLocations } from "@/lib/locations";
 import { catalogueCountLocations } from "@/lib/inventory-catalogue-locations";
@@ -420,29 +421,30 @@ function AppShellFrame({ children }: { children: ReactNode }) {
   if (!dataReady && !confirmedShell) {
     if (catalogueDuringStartup) return catalogueDuringStartup;
     if (loadPhase === "failed" || loadPhase === "stalled")
-      return <div className="flex min-h-dvh items-center justify-center p-6">
-        <div className="w-full max-w-md space-y-4 rounded-lg border border-border bg-surface-1 p-6 text-center">
-          <h1 className="text-lg font-semibold">{loadPhase === "stalled" ? "Store data is taking longer to load" : "Could not load store data"}</h1>
-          <p className="text-sm text-muted-foreground">{locationLoadError || "The complete store data has not arrived. Retry without clearing your saved connection."}</p>
-          <Button onClick={retryLoad}>Try again</Button>
+      return (
+        <WorkspaceRetry
+          title={loadPhase === "failed" ? "Could not load store data" : undefined}
+          message={locationLoadError || (loadPhase === "failed"
+            ? "The complete store data has not arrived. Retry without clearing your saved connection."
+            : undefined)}
+          failed={loadPhase === "failed"}
+          onRetry={retryLoad}
+        >
           {canReadCatalogue && !inventoryRoute && catalogueLocations.length > 0 &&
-            <Button asChild variant="outline"><Link to="/inventory">View catalogue totals</Link></Button>}
-          {isAdmin && <Button asChild variant="outline"><Link to="/recovery">Connection recovery</Link></Button>}
-        </div>
-      </div>;
-    return <TillLoader onRetry={retryLoad} />;
+            <Button asChild variant="outline" className="mt-3"><Link to="/inventory">View catalogue totals</Link></Button>}
+          {isAdmin && <Button asChild variant="outline" className="mt-3"><Link to="/recovery">Connection recovery</Link></Button>}
+        </WorkspaceRetry>
+      );
+    return <TillLoader key="store-data" onRetry={retryLoad} />;
   }
   if (settingsScopeLoading && !confirmedShell) {
     if (settingsScopeError)
-      return <div className="flex min-h-dvh items-center justify-center p-6">
-        <div className="w-full max-w-md space-y-4 rounded-lg border border-border bg-surface-1 p-6 text-center" role="alert">
-          <h1 className="text-lg font-semibold">Could not load store settings</h1>
-          <p className="text-sm text-muted-foreground">{settingsScopeError}</p>
-          <Button onClick={retrySettingsScope}>Try again</Button>
-          {isAdmin && <Button asChild variant="outline"><Link to="/recovery">Connection recovery</Link></Button>}
-        </div>
-      </div>;
-    return <TillLoader message="Loading store settings…" onRetry={retrySettingsScope} />;
+      return (
+        <WorkspaceRetry title="Could not load store settings" message={settingsScopeError} failed onRetry={retrySettingsScope}>
+          {isAdmin && <Button asChild variant="outline" className="mt-3"><Link to="/recovery">Connection recovery</Link></Button>}
+        </WorkspaceRetry>
+      );
+    return <TillLoader key="store-settings" message="Loading store settings…" onRetry={retrySettingsScope} />;
   }
   // Nothing can be sold, received or moved without somewhere to book it to.
   if (!activeLocations(stores).length && !isLocationSetupRoute(location.pathname))

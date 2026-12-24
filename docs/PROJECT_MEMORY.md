@@ -1,3 +1,7 @@
+### 24 December 2026 — Horizontal workspace loading and retry
+
+Use a horizontal indeterminate line on the full-page workspace loader without a white card. On delay, replace progress and connection indicators with the retry message. Try again is the last control. Preserve the existing operator permissions, retry targets, emergency access and native recovery paths. Keep the actual sign-in form and controlled Windows preparation separate.
+
 ### 24 December 2026 — Responsive sign-in and loading
 
 Use the real viewport size on first render. Keep password sign-in and workspace preparation visually stable on phones, tablets and computers. Honor saved Appearance preferences, native safe areas and keyboard access. Keep native connection indicators separate from web progress. Preserve the existing authentication and recovery workflow.

@@ -53,8 +53,9 @@ function App(){
   const [view]=useState(createLoginView);const [online,setOnline]=useState(true);
   useUiScale();
   const [phase,setPhase]=useState("");
-  window.fixtureControl={succeed:()=>{succeed();setPhase("Loading store data…")},settings:()=>setPhase("Loading store settings…"),enlarge:()=>setUiScalePrefs({textScale:1.4}),offline:()=>setOnline(false),online:()=>setOnline(true),fail,reset:()=>view.reset(),chooseCashier:()=>view.chooseMode('cashier'),stats:()=>({...stats(),...view.getSnapshot()})};
-  if(phase)return <>{phase==="Loading store settings…" && <WorkspaceScale/>}<TillLoader message={phase} onRetry={()=>setPhase('Retrying fixture…')}/></>;
+  window.fixtureControl={startup:()=>setPhase('Restoring your workspace…'),succeed:()=>{succeed();setPhase("Loading store data…")},settings:()=>setPhase("Loading store settings…"),enlarge:()=>setUiScalePrefs({textScale:1.4}),offline:()=>setOnline(false),online:()=>setOnline(true),fail,reset:()=>view.reset(),chooseCashier:()=>view.chooseMode('cashier'),stats:()=>({...stats(),...view.getSnapshot()})};
+  if(phase==="Restoring your workspace…")return <TillLoader message={phase}/>;
+  if(phase)return <>{phase==="Loading store settings…" && <WorkspaceScale/>}<TillLoader key={phase==="Loading store data…"?"store-data":"store-settings"} message={phase} onRetry={()=>{window.retryCount=(window.retryCount||0)+1;setPhase('Retrying fixture…')}}/></>;
   return online?<TerminalLogin view={view}/>:<div role="status" data-testid="fixture-gate">Synthetic connection gate; login component unmounted</div>;
 }
 const rootRoute=createRootRoute({component:App});
@@ -158,11 +159,9 @@ async function main() {
       const page = await pageFor(width, platform);
       await page.setViewportSize({ width, height });
       if (large) await page.evaluate(() => window.fixtureControl.enlarge());
-      const stalled = platform === "web" && width === 320 && large;
-      if (stalled) {
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.clock.install();
-      }
+      const stalled = Boolean(large || [360, 390, 1024, 1440].includes(width));
+      if (large) await page.emulateMedia({ reducedMotion: "reduce" });
+      if (stalled) await page.clock.install();
       if (platform !== "web") await page.getByRole("tab", { name: "Supervisor / Admin" }).click();
       await page.getByLabel("Password", { exact: true }).waitFor();
       await page.evaluate(() =>
@@ -182,12 +181,35 @@ async function main() {
       await page.evaluate(() => window.fixtureControl.succeed());
       await page.getByRole("progressbar").waitFor();
       const loading = await metrics(page);
+      const line = await page.getByRole("progressbar").evaluate(el => ({
+        width: el.getBoundingClientRect().width,
+        height: el.getBoundingClientRect().height,
+        animated: getComputedStyle(el.firstElementChild).animationName,
+        value: el.getAttribute("aria-valuenow"),
+        card: Boolean(el.closest(".bg-card, .till-panel")),
+      }));
+      assert.ok(line.width > 100 && line.width < width && line.height >= 4 && line.height <= 6);
+      assert.equal(line.animated, large ? "none" : "till-sweep");
+      assert.equal(line.value, null);
+      assert.equal(line.card, false);
+      assert.equal(await page.locator(".till-progress").count(), 0);
+      await page.evaluate(() => Promise.all(document.getAnimations()
+        .filter(a => a.effect?.getTiming().iterations === 1).map(a => a.finished)));
       if (!large && height > 540 && [390, 1440, 360].includes(width))
         await page.screenshot({ path: path.join(dir, `${width}-loading.png`) });
       await noOverflow(page);
       assert.equal(await page.locator("input[type=password]").count(), 0);
       assert.equal(await page.getByRole("progressbar").count(), 1);
       assert.equal(await page.getByLabel("Database connections").count(), platform === "web" ? 0 : 1);
+      if (platform !== "web") {
+        const icons = page.getByLabel("Database connections").locator("svg[data-connected]");
+        assert.equal(await icons.count(), platform === "electron" ? 2 : 1);
+        for (const icon of await icons.all()) {
+          const style = await icon.evaluate(el => [getComputedStyle(el).strokeWidth, getComputedStyle(el).color]);
+          assert.deepEqual(style, ["2px", "rgb(4, 120, 87)"]);
+        }
+      }
+      if (stalled) await page.clock.fastForward(6000);
       await page.evaluate(() => window.fixtureControl.settings());
       await page.getByText("Loading store settings…").waitFor();
       await noOverflow(page);
@@ -198,14 +220,38 @@ async function main() {
         currentScenario + " first workspace frame",
       );
       if (stalled) {
-        assert.equal(await page.locator(".till-progress").evaluate((el) => getComputedStyle(el).animationName), "none");
         const retry = page.getByRole("button", { name: "Try again" });
+        const progress = page.getByRole("progressbar");
+        const verifyDelay = async () => {
+          await retry.waitFor();
+          await noOverflow(page);
+          assert.equal(await progress.count(), 0);
+          assert.equal(await page.getByLabel("Database connections").count(), 0);
+          assert.equal(await page.locator(".till-progress-track, .till-connecting, .till-progress").count(), 0);
+          assert.equal(await page.getByText("Taking longer than usual").count(), 1);
+          assert.ok(await retry.evaluate(el => el.nextElementSibling === null && el.getBoundingClientRect().height >= 44));
+        };
+        // Loading the next resource gets its own deadline, even on a slow start.
+        await page.clock.fastForward(7000);
         assert.equal(await retry.count(), 0);
-        await page.clock.fastForward(13000);
-        await retry.waitFor();
-        await noOverflow(page);
-        await retry.tap();
+        await page.clock.fastForward(6000);
+        await verifyDelay();
+        if (!large && height > 540) {
+          await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)));
+          await page.screenshot({ path: path.join(dir, width + "-retry.png") });
+        }
+        await activate(page, retry, width);
         await page.getByText("Retrying fixture…").waitFor();
+        assert.equal(await progress.count(), 1);
+        assert.equal(await retry.count(), 0);
+        assert.equal(await page.getByLabel("Database connections").count(), platform === "web" ? 0 : 1);
+        await page.clock.fastForward(10000);
+        assert.equal(await retry.count(), 0);
+        await page.clock.fastForward(3000);
+        await verifyDelay();
+        await activate(page, retry, width);
+        await progress.waitFor();
+        assert.equal(await page.evaluate(() => window.retryCount), 2);
       }
       results.push({
         scenario: currentScenario,
@@ -225,15 +271,40 @@ async function main() {
       const { before, busy, loading, settings, scenario, height } = sample;
       assert.ok(before.field >= (sample.large ? 20 : 16), scenario + " input text");
       assert.ok(before.button >= 44, scenario + " tap target");
-      for (const stage of [busy, loading, settings]) {
-        assert.equal(stage.root, before.root, scenario + " root scale");
-        assert.ok(Math.abs(stage.width - before.width) <= 1, scenario + " card width");
-        assert.ok(Math.abs(stage.height - before.height) <= 1, scenario + " card height");
-        if (height > 540) assert.ok(Math.abs(stage.top - before.top) <= 1, scenario + " card position");
+      assert.ok(Math.abs(busy.width - before.width) <= 1 && Math.abs(busy.height - before.height) <= 1, scenario + " form size");
+      assert.ok(Math.abs(busy.top - before.top) <= 1 || height <= 540, scenario + " form position");
+      for (const stage of [busy, loading, settings]) assert.equal(stage.root, before.root, scenario + " root scale");
+      // The workspace has no card. Its content stays centered through both stages.
+      for (const stage of [loading, settings]) {
+        assert.ok(Math.abs(stage.top + stage.height / 2 - height / 2) <= 1, scenario + " center");
+        assert.ok(Math.abs(stage.width - loading.width) <= 1, scenario + " content width");
       }
     }
     const at = (w) => results.find((r) => r.width === w && r.platform === "web").before;
     assert.ok(at(390).label < at(1440).label && at(390).field < at(2560).field);
+    for (const [platform, width] of [["web", 390], ["android", 360], ["electron", 1024]]) {
+      currentScenario = platform + "-before-sign-in-retry";
+      const page = await pageFor(width, platform);
+      await page.clock.install();
+      await page.evaluate(() => window.fixtureControl.startup());
+      await page.getByRole("progressbar", { name: "Restoring your workspace…" }).waitFor();
+      assert.equal(await page.locator('input[type="password"]').count(), 0);
+      assert.equal(await page.getByRole("img").count(), platform === "web" ? 0 : platform === "electron" ? 2 : 1);
+      await page.clock.fastForward(13000);
+      const retry = page.getByRole("button", { name: "Try again" });
+      await retry.waitFor();
+      assert.equal(await page.getByRole("progressbar").count(), 0);
+      assert.equal(await page.getByRole("img").count(), 0);
+      assert.ok(await retry.evaluate(el => el.nextElementSibling === null));
+      const navigation = page.waitForEvent("domcontentloaded");
+      await activate(page, retry, width);
+      await navigation;
+      await page.waitForFunction(() => Boolean(window.fixtureControl));
+      assert.equal(await page.evaluate(() => window.fixtureControl.stats().calls), 0);
+      await page.getByText(platform === "web" ? "Back office sign in" : "Terminal sign in", { exact: true }).waitFor();
+      results.push({ width, platform, scenario: currentScenario, passed: true });
+      await page.close();
+    }
     for (const [width, height, top, bottom, side] of [
       [360, 780, 28, 24, 0], [384, 824, 32, 48, 0], [412, 915, 36, 24, 0], [844, 390, 0, 20, 42],
     ]) {

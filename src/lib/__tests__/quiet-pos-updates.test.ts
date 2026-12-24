@@ -16,10 +16,11 @@ describe("quiet POS updates",()=>{
     expect(next).not.toHaveProperty("removed");
     expect(next.products).toBe(previous.products);
   });
-  it("keeps exactly one original progress indicator on the startup screen",()=>{
+  it("uses one indeterminate horizontal line without a card or spinner on the full-page loader",()=>{
     const html=renderToStaticMarkup(h(TillLoader));
     expect(html.match(/role="progressbar"/g)).toHaveLength(1);
-    expect(html).toContain("till-progress");
+    expect(html).toContain('class="till-progress-track"');
+    expect(html).not.toMatch(/till-panel|bg-card|<circle|Try again/);
     expect(html).not.toContain("aria-valuenow");
     expect(html).not.toContain("Central database");
     expect(html).not.toContain("Connected");

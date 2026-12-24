@@ -21,6 +21,8 @@ describe("location boot recovery", () => {
     const html = render();
     expect(html).toContain("Locations are taking longer");
     expect(html).toContain("Try again");
+    expect(html).not.toMatch(/role="progressbar"|Database connections|bg-card/);
+    expect(html.slice(html.indexOf("Try again"))).toMatch(/^Try again<\/button>(<\/div>)+$/);
     expect(html).toContain("Check database connection");
     expect(html).not.toContain("Protected inventory");
     expect(html).not.toContain("No active location");
@@ -31,6 +33,8 @@ describe("location boot recovery", () => {
     expect(html).toContain("Could not load locations");
     expect(html).toContain("The data service did not respond");
     expect(html).toContain("Try again");
+    expect(html).not.toMatch(/role="progressbar"|Database connections|bg-card/);
+    expect(html.slice(html.indexOf("Try again"))).toMatch(/^Try again<\/button>(<\/div>)+$/);
     expect(html).not.toContain("Check database connection");
     expect(html).not.toContain("Protected inventory");
   });

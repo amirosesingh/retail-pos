@@ -1,8 +1,14 @@
+### 24 December 2026 — Horizontal workspace loading and retry
+
+- [x] Match the approved full-page preview before and after sign-in. Keep the form, real connection signals and protected startup checks. Replace progress with one retry view after a delay. Preserve recovery and offline actions above the retry button.
+- [x] Verified 35 isolated browser scenarios with the compiled stylesheet, including reduced motion and repeated delays. All 13 branch-switch groups passed. The full suite passed 9,689 tests with 11 opt-in skips. TypeScript, scoped lint, the web build and approval bundle check passed.
+- [ ] Check the Beta build and hosted sign-in before Production. Revert the scoped PR to restore the previous presentation.
+
 ### 24 December 2026 — Responsive sign-in and loading
 
 - [x] Reproduced the post-password collapse on Beta 0f6c684c3. At 390 px wide the panel dropped from 349 px to 79 px. The revised panel held at 385 px through both loading stages. All 18 tested transitions held their height, including small windows and enlarged text. All 32 synthetic Chrome scenarios passed, including keyboard insets, offline recovery and retry. No live credentials or business records were used.
 - [x] Verified 444 focused tests, TypeScript, scoped lint, the web build and the web approval bundle boundary. The existing Nitro notice about the Wrangler entry remains.
-- [ ] Verify CI and the deployed Beta login on the PR. Installed-device and operator-session acceptance are separate. Roll back only this presentation change if needed.
+- [x] PR #665 passed its applicable checks and the deployed signed-out Beta login fit all three tested widths. Installed-device and operator-session acceptance are separate. Roll back only this presentation change if needed.
 
 ### 23 December 2026 — Clean checkout SQL Server regression
 
