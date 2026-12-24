@@ -1,3 +1,7 @@
+### 24 December 2026 — Exchange preview
+
+Show the original receipt's per-unit exchange credit and selected quantity credit using the cart's existing calculation, including bill discounts and saved cent rounding. Preserve eligibility, permissions, stock, checkout and the old POS entry workflow. Use the live Beta preview only and complete exchange transactions in isolation.
+
 ### 24 December 2026 — Horizontal workspace loading and retry
 
 Use a horizontal indeterminate line on the full-page workspace loader without a white card. On delay, replace progress and connection indicators with the retry message. Try again is the last control. Preserve the existing operator permissions, retry targets, emergency access and native recovery paths. Keep the actual sign-in form and controlled Windows preparation separate.
