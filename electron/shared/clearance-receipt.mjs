@@ -140,8 +140,8 @@ export function clearanceMaterial(bill, terms) {
   ]);
 }
 
-export function requiredClearancePercent(bill, terms) {
-  const result = clearanceBreaches(bill, terms);
+export function requiredClearancePercent(bill, terms, previousFixed) {
+  const result = clearanceBreaches(bill, terms, previousFixed);
   if (!result) invalid();
   return Math.max(0, ...result.map((row) => row.percent));
 }

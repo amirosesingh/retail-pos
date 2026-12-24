@@ -75,8 +75,13 @@ export async function commitReviewedClearanceSale(
     if (!Array.isArray(choices)) throw new Error("Review the clearance percentage choices.");
     if (context === null && (proof || choices.length))
       throw new Error("The clearance campaign changed. Review the bill before charging.");
-    const review =
-      context === null ? { required: 0 } : assessClearanceSale(sale, items, context, choices);
+    // Already-installed clients predate the rounding marker. This metadata is
+    // only for the relay. Never change the financial graph or the replay key.
+    const version = args._clearance_rounding;
+    if (version !== undefined && version !== 2)
+      throw new Error("Refresh the app to use the current clearance rounding rules.");
+    const review = context === null ? { required: 0 } :
+      assessClearanceSale(sale, items, context, choices, Date.now(), version === undefined ? 1 : 2);
     if (review.required && "bill" in review && review.bill) {
       if (
         !proof?.grantToken ||

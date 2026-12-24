@@ -6,4 +6,5 @@ export function assessClearanceSale(
   context: unknown,
   choices?: { index: number; campaignId: string; revision: string; percent: number }[],
   now?: number,
+  roundingVersion?: 1 | 2,
 ): { bill?: ClearanceBill; terms: ClearanceTerm[]; required: number };

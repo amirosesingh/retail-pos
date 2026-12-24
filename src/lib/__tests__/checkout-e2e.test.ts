@@ -311,10 +311,16 @@ describe("checkout commit", () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it("marks current fixed clearance even without a manager permit or receipt callback", async () => {
+    await db.commitSale(sale(), [], null, undefined, undefined, []);
+    expect(saleArgs()).toMatchObject({ _clearance_choices: [], _clearance_rounding: 2 });
+  });
+
   it("online checkout does not require catalogue-edit permissions after committing payment", async () => {
     const product: Product = { id: "p1", name: "Racket", sku: "R1", barcode: "10001", category: "Sports", cost: 60, price: 100, reorderLevel: 0, taxRate: 0, stockByStore: { "store-1": 0 }, archived: true };
     await expect(db.commitSale(sale(), [product], null)).resolves.toBe("cloud");
     expect(live).toHaveBeenCalledTimes(1);
+    expect(saleArgs()).not.toHaveProperty("_clearance_rounding");
     expect(saleArgs()?.["_movements"]).toHaveLength(1);
     expect(opsSent().some(op => op.table === "products")).toBe(false);
   });
@@ -328,6 +334,7 @@ describe("checkout commit", () => {
       const permit = {grantToken: "limited-grant", amount: 21, snapshotHash: "h", payload: {discount_scope:"clearance"}};
       await expect(db.commitSale(original, [], null, undefined, permit, [], check => { reconcile = check; })).rejects.toThrow(/lost/);
       const sent = structuredClone(live.mock.calls[0][1].args);
+      expect(sent._clearance_rounding).toBe(2);
       delete sent._clearance;
       original.createdAt = new Date().toISOString();
       original.lines[0].price = 99;
@@ -381,6 +388,7 @@ describe("checkout commit", () => {
     expect(saleArgs()?.["_sale"]).toBeTruthy();
     expect(saleArgs()?.["_items"]).toHaveLength(1);
     expect(saleArgs()?.["_payments"]).toHaveLength(1);
+    expect(saleArgs()).not.toHaveProperty("_clearance_rounding");
     expect(saleArgs()?.["_movements"]).toHaveLength(1);
   });
 

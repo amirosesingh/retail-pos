@@ -644,7 +644,7 @@ export const submitAuthorizationRequest = createServerFn({ method: "POST" })
           }
         } else if (data.payload["discount_scope"] === "clearance") {
           const { clearanceApprovalPercent } = await import("../../electron/shared/clearance-approval.mjs");
-          const amount = clearanceApprovalPercent(data.snapshot, data.payload["clearance_terms"]);
+          const amount = clearanceApprovalPercent(data.snapshot, data.payload["clearance_terms"], data.requestedAmount);
           if (amount === null || data.requestedAmount !== amount || data.payload["requested_discounts"] !== undefined)
             return { ok: false as const, error: "Clearance approval must match the exact item prices and discounts on this bill." };
         } else if (data.payload["discount_scope"] === "ticket") {

@@ -17,7 +17,7 @@ export function makeClearanceProof(
     typeof serialized !== "string" ||
     typeof amount !== "number" ||
     !Number.isFinite(amount) ||
-    clearanceApprovalPercent(snapshot, serialized) !== amount
+    clearanceApprovalPercent(snapshot, serialized, amount) !== amount
   )
     throw new Error("The clearance approval must match the complete bill.");
   const bill = reviewedClearanceBill(snapshot, payload.coupon_code);
