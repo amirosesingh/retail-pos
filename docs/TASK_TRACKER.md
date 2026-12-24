@@ -1,8 +1,14 @@
+### 24 December 2026 — Fixed clearance across selling client versions
+
+- [x] Reproduced #667 review 5042187089 in isolation. At $20.15 and 50% fixed clearance, the previous $10.08 unit price was rejected by the new $10.07 maximum. Production is on hold. No live schema or sale change.
+- [x] Passed 609 focused tests, lint, types and web build. Disposable PostgreSQL accepted both prices once across retries and required approval for a further cent. The mixed approval regression passed. Compared 130,000 price and rate pairs per version against v1.4.106 and v1.4.108. The 966 divergent cases and 1,300 controls passed each checkout comparison. No installed device or live offer was changed.
+- [ ] Verify all checks and merge the exact passing Beta revision, then verify the deployment and update #667. Require renewed Production approval for the changed release. Roll back only through a reviewed revert.
+
 ### 24 December 2026 — Hosted catalogue timeouts
 
 - [x] Production logs showed three 57014 errors on the 1,000-product opening request with an exact count, receiving scope and purchase cost evidence. The Auth and Realtime services logged separate interruptions. No changes to data, permissions, provider settings or query deadlines.
 - [x] Request 250 opening rows and up to 500 later rows. Retry timeouts at the same ID with reduced limits. Reject partial results and stop across staff changes. Passed 548 focused Vitest cases including 2,300 protected PostgreSQL rows and 348 costs, a separate simulated 2,292-item read with short pages, timeouts, denials and session changes. Scoped lint, TypeScript, web build and the approval boundary passed.
-- [ ] Verify the deployed Beta catalogue, refresh the checks and release evidence for #667. Roll back through a scoped revert of the reader if needed. No Production deployment until all gates pass.
+- [x] Verified #669 on Beta. Both new page limits appeared in successful hosted reads and all 15 monitored tables matched. Updated #667. Roll back through a scoped revert of the reader if needed. No Production deployment until all gates pass.
 
 ### 24 December 2026 — Exchange preview
 

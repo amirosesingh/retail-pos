@@ -1,3 +1,7 @@
+### 24 December 2026 — Fixed clearance across selling client versions
+
+Preserve valid fixed-price checkout from previous selling clients when the web service moves to decimal half-up discount rounding. Keep the exact current price for new clients, manager approval for extra discounts, original receipt amounts and existing store and campaign checks. Do not change live offers or publish installers. Recheck the revised web promotion and obtain fresh release approval before publishing.
+
 ### 24 December 2026 — Hosted catalogue timeouts
 
 Investigate Production Supabase failures read-only, fix reproducible catalogue timeouts through a separate Beta change, verify on Beta and refresh the web promotion. Keep product scope, archived membership, historical costs, permissions and the complete-read requirement intact. Any live migration and Production promotion remain separately gated.

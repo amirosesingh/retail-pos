@@ -1,9 +1,17 @@
 import { r2, percentDiscount } from "./discount-math.mjs";
 import { snapshotManualDiscountPercent } from "./approval-ticket.mjs";
 
+// Before decimal half-up, a binary half-cent could round the discount down.
+// Only the higher historical unit price can match. Never permit an extra reduction.
+export function matchesPreviousFixedPrice(base, limit, unitPrice) {
+  const current = r2(base - percentDiscount(base, limit));
+  const previous = r2(base - r2((base * limit) / 100));
+  return unitPrice === previous && previous > current && previous === r2(current + 0.01);
+}
+
 // Use the same pre-tax bill discount allocation as cartTotals. The final
 // payment-method rounding adjustment is deliberately outside this calculation.
-export function clearanceBreaches(snapshot, terms) {
+export function clearanceBreaches(snapshot, terms, previousFixed) {
   if (
     !snapshot ||
     !Array.isArray(terms) ||
@@ -48,7 +56,10 @@ export function clearanceBreaches(snapshot, terms) {
     if (!line || line.sku !== term.sku || !(line.qty > 0)) return null;
     seen.add(term.index);
     const gross = r2(term.base * line.qty);
-    const floor = r2(r2(term.base - percentDiscount(term.base, term.limit)) * line.qty);
+    // A coupon or manual discount must still be checked against the exact
+    // price the previous client charged, even for a single additional cent.
+    const unit = previousFixed?.has(term.index) ? line.unitPrice : r2(term.base - percentDiscount(term.base, term.limit));
+    const floor = r2(unit * line.qty);
     const net = payable[term.index];
     const chosen = term.chosen ?? 0;
     if (!Number.isFinite(chosen) || chosen < 0 || chosen > 100) return null;
@@ -65,7 +76,7 @@ export function clearanceBreaches(snapshot, terms) {
   return breaches;
 }
 
-export function clearanceApprovalPercent(snapshot, serializedTerms) {
+export function clearanceApprovalPercent(snapshot, serializedTerms, requestedAmount) {
   if (typeof serializedTerms !== "string") return null;
   let terms;
   try {
@@ -74,8 +85,17 @@ export function clearanceApprovalPercent(snapshot, serializedTerms) {
     return null;
   }
   const breaches = clearanceBreaches(snapshot, terms);
-  if (!breaches?.length) return null;
+  if (!breaches) return null;
   const manual = snapshotManualDiscountPercent(snapshot);
   if (manual === null) return null;
-  return Math.max(manual, ...breaches.map((line) => line.percent));
+  const current = breaches.length ? Math.max(manual, ...breaches.map((line) => line.percent)) : null;
+  if (current !== null && !(Number.isFinite(requestedAmount) && requestedAmount > current)) return current;
+  // Old requests carry no version. Try only the stricter historical floor,
+  // including when a different line already needs approval. The caller checks
+  // the exact amount and checkout rechecks the actual offer against the bill.
+  const previous = terms.filter((t) =>
+    matchesPreviousFixedPrice(t.base, t.limit, snapshot.lines[t.index].unitPrice));
+  if (!previous.length) return current;
+  const prior = clearanceBreaches(snapshot, terms, new Set(previous.map((t) => t.index)));
+  return prior?.length ? Math.max(manual, ...prior.map((line) => line.percent)) : current;
 }

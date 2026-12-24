@@ -2290,7 +2290,9 @@ export function PosProvider({ children }: { children: ReactNode }) {
                   return original;
                 });
               } : undefined;
-              await db.commitSale(sale, touchedProducts, updatedMember, undefined, permit || undefined, choices, capture);
+              // An empty choice list identifies fixed clearance. Ordinary bills have no clearance metadata.
+              const clearanceChoices = review.terms.length || choices.length ? choices : undefined;
+              await db.commitSale(sale, touchedProducts, updatedMember, undefined, permit || undefined, clearanceChoices, capture);
             }
             break;
           } catch (error) {

@@ -1,5 +1,6 @@
 import { committedClearanceBill, requiredClearancePercent } from "./clearance-receipt.mjs";
 import { r2, percentDiscount } from "./discount-math.mjs";
+import { matchesPreviousFixedPrice } from "./clearance-approval.mjs";
 import { settleRoundedTotal } from "./rounding.mjs";
 
 const normalizeId = (value) => String(value ?? "").toLowerCase();
@@ -35,7 +36,7 @@ function clearanceCheckoutSettings(context) {
   return { tax, rounding };
 }
 
-export function assessClearanceSale(sale, items, context, choices = [], now = Date.now()) {
+export function assessClearanceSale(sale, items, context, choices = [], now = Date.now(), roundingVersion = 2) {
   const { campaigns, products, prices, promotions, day } = context;
   const ids = new Set(items.map((item) => normalizeId(item.product_id)));
   if (
@@ -153,6 +154,7 @@ export function assessClearanceSale(sale, items, context, choices = [], now = Da
     .sort((a, b) => Number(b.min_spend ?? 0) - Number(a.min_spend ?? 0));
   let freeCount = 0;
   const terms = [];
+  const previousFixed = new Set();
   for (const [index, line] of bill.lines.entries()) {
     const offer = offers.get(line.sku);
     if (!offer?.revision || line.qty <= 0) continue;
@@ -176,8 +178,12 @@ export function assessClearanceSale(sale, items, context, choices = [], now = Da
     if (!Number.isFinite(base) || base < 0)
       throw new Error("The clearance product price is unavailable.");
     if (!base) continue;
-    if (offer.fixed && line.unitPrice > r2(base - percentDiscount(base, offer.limit)))
-      throw new Error("Review the current fixed clearance price before charging.");
+    if (offer.fixed && line.unitPrice > r2(base - percentDiscount(base, offer.limit))) {
+      // Only an exact server reconstruction of the prior fixed price qualifies.
+      if (roundingVersion !== 1 || !matchesPreviousFixedPrice(base, offer.limit, line.unitPrice))
+        throw new Error("Review the current fixed clearance price before charging.");
+      previousFixed.add(index);
+    }
     const choice = choices.find((t) => t.index === index);
     if (
       choice &&
@@ -203,5 +209,5 @@ export function assessClearanceSale(sale, items, context, choices = [], now = Da
   const activeLines = new Set(terms.map((term) => term.index));
   if (choices.some((choice) => !activeLines.has(choice.index)))
     throw new Error("The selected clearance campaign changed. Review the bill.");
-  return { bill, terms, required: requiredClearancePercent(bill, terms) };
+  return { bill, terms, required: requiredClearancePercent(bill, terms, previousFixed) };
 }

@@ -15,4 +15,5 @@ export function clearanceBreaches(
 export function clearanceApprovalPercent(
   snapshot: unknown,
   serializedTerms: unknown,
+  requestedAmount?: unknown,
 ): number | null;

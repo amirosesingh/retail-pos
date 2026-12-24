@@ -3140,8 +3140,8 @@ export const db = {
       // archive status; checkout must not rewrite catalogue fields afterward.
       // Such a second write can fail on a cashier's inventory permissions even
       // though the financial transaction has already succeeded.
-      const graph = {...saleArgs, ...((retainReceiptCheck || clearanceChoices?.length)
-        ? {_clearance_choices: clearanceChoices ?? []} : {})};
+      const graph = {...saleArgs, ...((retainReceiptCheck || clearanceChoices || clearancePermit)
+        ? {_clearance_choices: clearanceChoices ?? [], _clearance_rounding: 2} : {})};
       // Both the first submission and its receipt lookup use the same detached
       // values. Credentials belong only to the first request.
       const original = retainReceiptCheck ? structuredClone(graph) : graph;

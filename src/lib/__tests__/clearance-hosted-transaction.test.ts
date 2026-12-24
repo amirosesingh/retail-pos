@@ -268,10 +268,10 @@ const effects = async (id: string) =>
   (SELECT count(*) FROM payment_transactions WHERE sale_id=$1),(SELECT (stock_by_store->>'A')::integer FROM products WHERE id=$2))`,
     [id, sku],
   );
-function approval(b: Bill, limit = 20, campaignId = campaign) {
+function approval(b: Bill, limit = 20, campaignId = campaign, base = 100) {
   const h = b._sale;
-  const terms = [{ index: 0, sku, base: 100, limit, campaign: campaignId, revision }];
-  const amount = 100 - h.total_amount;
+  const terms = [{ index: 0, sku, base, limit, campaign: campaignId, revision }];
+  const amount = Math.ceil(Math.round((base - h.total_amount) * 100) * 10000 / Math.round(base * 100)) / 100;
   const payload = {
     bill_no: h.bill_number,
     discount_scope: "clearance",
@@ -283,12 +283,12 @@ function approval(b: Bill, limit = 20, campaignId = campaign) {
     billNo: h.bill_number,
     storeId: "A",
     subtotal: h.subtotal_amount,
-    discount: 1,
+    discount: h.discount_amount,
     tax: 0,
     total: h.total_amount,
     cartDiscount: 0,
     cartDiscountType: "amount",
-    promoDiscount: 1,
+    promoDiscount: h.discount_amount,
     lines: [
       {
         sku,
@@ -360,6 +360,42 @@ it("keeps a campaign in its cluster and preserves the fixed selling price", asyn
   await expect(commit(sale(90))).rejects.toThrow(/fixed clearance/);
   await expect(commit(sale(80))).resolves.toEqual({ ok: true });
   await policy({ ...rule, active: false }, "clearance_campaigns_v1");
+});
+it("posts both generations of fixed clearance once and requires approval for an extra cent", async () => {
+  await db.exec("BEGIN");
+  try {
+    await db.query("UPDATE products SET selling_price=20.15,stock_by_store=jsonb_build_object('A',10) WHERE id=$1", [sku]);
+    await policy({ ...rule, percent: 50 }, "clearance_campaigns_v1");
+    const current = (b: Bill) =>
+      commitReviewedClearanceSale({ ...b, _clearance_choices: [], _clearance_rounding: 2 }, scope, post);
+    // A rejected checkout performs a receipt lookup which raises PCL01 when
+    // no payment was accepted. Isolate that expected SQL failure per request.
+    const rejected = async (run: () => Promise<unknown>, reason: RegExp) => {
+      await db.exec("SAVEPOINT rejected");
+      await expect(run()).rejects.toThrow(reason);
+      await db.exec("ROLLBACK TO SAVEPOINT rejected; RELEASE SAVEPOINT rejected");
+    };
+    const tooHigh = sale(10.08);
+    await rejected(() => current(tooHigh), /fixed clearance/);
+    expect(await effects(tooHigh._sale.id)).toEqual([0, 0, 0, 10]);
+    const previous = sale(10.08);
+    const modern = sale(10.07);
+    await expect(commit(previous)).resolves.toEqual({ ok: true });
+    await expect(commit(previous)).resolves.toEqual({ ok: true });
+    expect(await effects(previous._sale.id)).toEqual([1, 1, 1, 9]);
+    await expect(current(modern)).resolves.toEqual({ ok: true });
+    await expect(current(modern)).resolves.toEqual({ ok: true });
+    expect(await effects(modern._sale.id)).toEqual([1, 1, 1, 8]);
+    const extra = sale(10.08, 0.01);
+    await rejected(() => commit(extra), /Manager approval/);
+    expect(await effects(extra._sale.id)).toEqual([0, 0, 0, 8]);
+    const grant = approval(extra, 50, campaign, 20.15);
+    await expect(commit(extra, grant)).resolves.toEqual({ ok: true });
+    expect(await effects(extra._sale.id)).toEqual([1, 1, 1, 7]);
+    expect(await scalar("SELECT authorized_by FROM sales WHERE id=$1", [extra._sale.id])).toBe("manager");
+    await rejected(() => current(sale(10.07, 0.01)), /Manager approval/);
+    await rejected(() => commit(sale(10.09)), /fixed clearance/);
+  } finally { await db.exec("ROLLBACK"); }
 });
 it("honours the agreed booking and refuses changed clearance items at collection", async () => {
   async function handover(changed: boolean) {
