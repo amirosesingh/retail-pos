@@ -16,6 +16,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -30,6 +31,7 @@ import {
 } from "@/integrations/supabase/external-client";
 import { type MetaRole } from "@/lib/pos-users";
 import { clearStoredCredentials, readCredentials, saveCashierToken } from "@/lib/pos-credentials";
+import { createStaffStartupRead } from "./staff-startup-read";
 import { issueCashierSession } from "@/lib/pos-session.functions";
 import { startDeviceSession, endDeviceSession } from "@/lib/user-sessions-client";
 import { loadSessionToken, saveSessionToken } from "@/lib/pos-credentials";
@@ -298,6 +300,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profileReady, setProfileReady] = useState(false);
   const [authEnabled, setAuthEnabled] = useState(() => !isTerminalApp());
   const [authClientGeneration, setAuthClientGeneration] = useState(0);
+  const [initialProfile] = useState(() => createStaffStartupRead(() => supabase.rpc("current_app_user")));
   const [sessionTransition] = useState(createSessionTransition);
   const [terminalUser, setTerminalUser] = useState<TerminalUser | null>(null);
   const [appUser, setAppUser] = useState<AppUserProfile | null>(null);
@@ -540,9 +543,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setProfileReady(false);
     const profileEpoch = sessionEpoch();
-    void supabase.rpc("current_app_user" as never).then(
+    void initialProfile(userId, authClientGeneration).then(
       ({ data, error }) => {
-        if (cancelled) return;
+        if (cancelled || !isCurrentEpoch(profileEpoch)) return;
         if (error) {
           setAppUser(null);
           setProfileReady(true);
@@ -564,7 +567,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [userId, centralAuthVerified, terminalUser]);
+  }, [userId, centralAuthVerified, terminalUser, initialProfile, authClientGeneration]);
 
   const persist = useCallback((next: StaffMember[]) => {
     setStaff(next);
@@ -1322,6 +1325,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // An account switched off by a manager must lose the till straight away, not
   // at the next sign-in. Re-checked on a timer and whenever the screen is
   // brought back into view; with no connection the check simply does not run.
+  // Account details can finish loading while a status check is pending.
+  // Use the latest teardown callback without restarting that check.
+  const expireFromCheck = useEffectEvent((epoch: number, source: ExpirySource = "auth") =>
+    endSession("expired", epoch, source));
   const centralUserId = session?.user?.id ?? null;
   const terminalUserCode = terminalUser?.userCode ?? null;
   useEffect(() => {
@@ -1407,16 +1414,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // enforced by the signed device session, not by an authenticated-only RPC.
     if (!centralUserId || !centralAuthVerified || typeof window === "undefined") return;
     let alive = true;
-    const check = async () => {
+    const check = async (initial = false) => {
       if (document.visibilityState === "hidden") return;
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
       const startedAt = sessionEpoch();
       try {
-        const { data, error } = await supabase.rpc("current_app_user");
-        if (!alive || error) return;
+        const { data, error } = initial && !terminalUserCode
+          ? await initialProfile(centralUserId, authClientGeneration)
+          : await supabase.rpc("current_app_user");
+        if (!alive || !isCurrentEpoch(startedAt) || error) return;
         const profile = (Array.isArray(data) ? data[0] : null) as Record<string, unknown> | null;
         if (profile && profile["is_active"] === false) {
-          await endSession("expired", startedAt, "operator");
+          await expireFromCheck(startedAt, "operator");
           if (!isCurrentEpoch(startedAt)) return;
           void import("sonner").then(({ toast }) =>
             toast.error("Account deactivated", {
@@ -1429,15 +1438,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         /* advisory only — the row rules still guard every write */
       }
     };
-    void check();
-    const timer = window.setInterval(() => void check(), 60_000);
-    document.addEventListener("visibilitychange", check);
+    void check(true);
+    const recheck = () => void check();
+    const timer = window.setInterval(recheck, 60_000);
+    document.addEventListener("visibilitychange", recheck);
     return () => {
       alive = false;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", check);
+      document.removeEventListener("visibilitychange", recheck);
     };
-  }, [centralUserId, centralAuthVerified, endSession]);
+  }, [centralUserId, centralAuthVerified, terminalUserCode, authClientGeneration, initialProfile]);
 
   // Boot / resume check: before the dashboard trusts what it has, ask the
   // server whether this device's token is still live and its branch still
@@ -1487,7 +1497,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // session. If that browser token expires, keep the proven POS session
         // and let the server validate its revocable device/cashier proof below.
         if (authCheck.state === "rejected" && !hasIndependentPosProof) {
-          await endSession("expired", startedAt);
+          await expireFromCheck(startedAt);
           return;
         }
         if (!creds.sessionToken && !creds.cashierToken && !creds.terminalToken && !creds.accessToken) return;
@@ -1495,7 +1505,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const res = await verifySession({ data: creds, signal: AbortSignal.timeout(8_000) });
         if (!alive || res.ok || !isCurrentEpoch(startedAt)) return;
         if (res.reason === "revoked" || res.reason === "branch_missing") {
-          await endSession("expired", startedAt, "operator");
+          await expireFromCheck(startedAt, "operator");
         }
       } catch {
         /* a failed check is a connectivity problem, never a sign-out */
@@ -1517,7 +1527,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("online", onVisible);
       window.removeEventListener(APP_RESUME_EVENT, onVisible);
     };
-  }, [user?.staffId, authReady, authEnabled, endSession, setCentralSessionVerified]);
+  }, [centralUserId, centralAuthVerified, terminalUserCode, authClientGeneration, authReady, authEnabled, setCentralSessionVerified]);
 
   const isWarehouse =
     user?.role !== "admin" &&
