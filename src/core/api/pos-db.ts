@@ -8,6 +8,7 @@ import { productMergeRevision } from "@/lib/stock-history-product-merge";
 import { withoutWorkspacePurpose } from "@/lib/retired-workspace-settings";
 import { commitRowCount, runProgressBatch, yieldToUi } from "@/lib/commit-progress";
 import { readHostedCataloguePages } from "@/lib/catalogue-read";
+import { workspaceReader, type WorkspaceRead } from "@/lib/read-retry";
 import { normalizeUuidFields } from "@/lib/uuid-fields";
 import { isLegacyExchange } from "@/lib/legacy-exchange";
 import { redeemedPoints } from "@/lib/points-redemption";
@@ -1388,22 +1389,29 @@ async function loadCloudLocationDirectory(): Promise<LocationDirectoryResult> {
  * updates cannot move a row between pages, which avoids the omissions caused
  * by offset windows ordered by mutable updated_at values.
  */
-async function loadCompleteProductCatalogue(client: typeof supabase, showProgress = false): Promise<PagedRead<Row>> {
-  if (!showProgress) return readProductCatalogue(client, () => {});
-  const task = beginDataTask("Loading product catalogue");
-  try { return await readProductCatalogue(client, task.report); } finally { task.finish(); }
+async function loadCompleteProductCatalogue(client: typeof supabase, showProgress = false, attempt?: WorkspaceRead): Promise<PagedRead<Row>> {
+  const task = showProgress ? beginDataTask("Loading product catalogue") : null;
+  try {
+    return await readProductCatalogue(client, (completed, total) => {
+      attempt?.progress(completed);
+      task?.report(completed, total);
+    }, attempt);
+  } finally { task?.finish(); }
 }
-async function readProductCatalogue(client: typeof supabase, report: (completed: number, total: number | null) => void): Promise<PagedRead<Row>> {
+async function readProductCatalogue(client: typeof supabase, report: (completed: number, total: number | null) => void, attempt?: WorkspaceRead): Promise<PagedRead<Row>> {
   // Request the capacity check with the first bounded page. Do not introduce
   // a separate round trip before the first products can be displayed.
   const readProjection = createProductProjectionReader(`${productReadColumns()},${VERIFIED_RECEIVING_CATALOGUE},${INITIAL_COST}`);
-  return readHostedCataloguePages<Row>((afterId, limit, count) =>
+  return readHostedCataloguePages<Row>((afterId, limit, count, throughId) =>
     readProjection(async columns => {
       let query = client.from("products").select(columns, count ? { count: "exact" } : {})
         .is("deleted_at", null).order("id", { ascending: true }).limit(limit);
       if (afterId) query = query.gt("id", afterId);
+      if (throughId) query = query.lte("id", throughId);
+      if (attempt) query = query.abortSignal(attempt.signal);
       return await query;
-    }), report, hasStaffSession);
+    }), report, () => hasStaffSession() && (!attempt || (attempt.current() && !attempt.signal.aborted)),
+    { parallelRanges: attempt?.retryOnline === true });
 }
 
 export async function loadCloudState(
@@ -1411,7 +1419,9 @@ export async function loadCloudState(
   locationTask?: Promise<LocationDirectoryResult>,
   onCompanyName?: (name: string) => void,
   showProgress = false,
+  attempt?: WorkspaceRead,
 ): Promise<CloudSlice> {
+  const slice = workspaceReader(attempt);
   await hydrateTerminalConfig();
   // A Windows till with no network must not wait for a cloud timeout before
   // loading its durable SQL Server snapshot. Browser and mobile clients have
@@ -1430,7 +1440,9 @@ export async function loadCloudState(
   if (!hasStaffSession()) {
     throw new Error("No verified cloud staff session is active.");
   }
-  const authenticatedClient = await authenticatedExternalClientSnapshot();
+  const { client: authenticatedClient } = await slice(async () => ({
+    client: await authenticatedExternalClientSnapshot(), error: null,
+  }));
   if (!authenticatedClient) {
     throw new Error("The verified cloud staff session is still being restored.");
   }
@@ -1449,22 +1461,22 @@ export async function loadCloudState(
     stores,
     shifts,
   ] = await Promise.all([
-    authenticatedClient.from("membership_tiers").select("id, name").is("deleted_at", null),
-    loadCompleteProductCatalogue(authenticatedClient, showProgress),
-    authenticatedClient
+    slice(() => authenticatedClient.from("membership_tiers").select("id, name").is("deleted_at", null)),
+    loadCompleteProductCatalogue(authenticatedClient, showProgress, attempt),
+    slice(() => authenticatedClient
       .from("settings_scoped")
       .select("scope, scope_id, key, value")
       .like("key", "product_price:%")
-      .limit(5000),
-    authenticatedClient
+      .limit(5000)),
+    slice(() => authenticatedClient
       .from("members")
       .select("*")
       .is("deleted_at", null)
       .order("updated_at", { ascending: false })
       .order("id")
-      .limit(1000),
+      .limit(1000)),
 
-    (async () => {
+    slice(async () => {
       const read = () => {
         let query = authenticatedClient.from("sales").select(saleColumns());
         if (storeId) query = query.eq("store_id", storeId);
@@ -1476,30 +1488,30 @@ export async function loadCloudState(
         return await read();
       }
       return first;
-    })(),
-    readAllPages<Row>((from, to, withCount) => authenticatedClient.from("promotions")
+    }),
+    readAllPages<Row>((from, to, withCount) => slice(() => authenticatedClient.from("promotions")
       .select("*", withCount ? { count: "exact" } : {})
       .is("deleted_at", null)
-      .order("updated_at", { ascending: false }).order("id").range(from, to)),
+      .order("updated_at", { ascending: false }).order("id").range(from, to))),
 
-    readAllPages<Row>((from,to,count) => authenticatedClient.from("settings_scoped")
+    readAllPages<Row>((from,to,count) => slice(() => authenticatedClient.from("settings_scoped")
       .select("scope,scope_id,key,value", count ? {count:"exact"} : {}).in("key",CLEARANCE_BUCKETS)
-      .order("scope").order("scope_id").range(from,to)),
+      .order("scope").order("scope_id").range(from,to))),
     // Publish the small identity row as soon as it answers; the catalogue can
     // take many pages, and the shell should not show a placeholder meanwhile.
-    authenticatedClient
+    slice(() => authenticatedClient
       .from("pos_settings")
       .select("*")
       .eq("id", 1)
-      .maybeSingle()
+      .maybeSingle())
       .then((result) => {
-        if (!result.error && result.data)
+        if ((!attempt || attempt.current()) && !result.error && result.data)
           onCompanyName?.(settingsText((result.data as Row).company_name));
         return result;
       }),
     // A cloud snapshot must not route part of its settings through an
     // unconfigured/unpaired SQL replica during admin recovery.
-    authenticatedClient
+    slice(() => authenticatedClient
       .from("settings_scoped")
       .select("scope, scope_id, key, value, updated_at")
       .like("key", "pos_field:%")
@@ -1508,7 +1520,7 @@ export async function loadCloudState(
       .order("scope")
       .order("scope_id")
       .order("key")
-      .limit(5000),
+      .limit(5000)),
     locationTask ?? loadLocationDirectory(),
     (async (): Promise<{ data: Row[] | null }> => {
       try {
@@ -1583,6 +1595,7 @@ export async function loadPrimaryState(
   locationTask?: Promise<LocationDirectoryResult>,
   onCompanyName?: (name: string) => void,
   showProgress = false,
+  attempt?: WorkspaceRead,
 ): Promise<CloudSlice> {
   const bridge = localDb();
   if (effectiveDatabaseMode() === "local" && bridge?.snapshot) {
@@ -1591,7 +1604,7 @@ export async function loadPrimaryState(
     // must be able to discover the cloud directory before choosing a branch.
     const terminal = readTerminalConfig() ?? (await hydrateTerminalConfig());
     if (!terminal?.locationId && hasStaffSession()) {
-      return loadCloudState(storeId, locationTask, onCompanyName, showProgress);
+      return loadCloudState(storeId, locationTask, onCompanyName, showProgress, attempt);
     }
     if (status?.enabled && status.connected && (status.tradingReady ?? status.connected)) {
       return loadLocalState(
@@ -1605,7 +1618,7 @@ export async function loadPrimaryState(
       );
     }
   }
-  return loadCloudState(storeId, locationTask, onCompanyName, showProgress);
+  return loadCloudState(storeId, locationTask, onCompanyName, showProgress, attempt);
 }
 
 /** Refresh a settings notification without downloading the whole POS state. */

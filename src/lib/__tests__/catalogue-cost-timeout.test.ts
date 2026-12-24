@@ -62,11 +62,11 @@ it("does not re-enumerate the product list to project first costs at sign-in", a
     type ProductRow = { id: string; received: string[]; cost: unknown };
     const projection = "SELECT p.id, verified_receiving_catalogue_store_ids(p) received, initial_purchase_cost(p) AS cost FROM products p WHERE p.deleted_at IS NULL";
     const expected = (await db.query<ProductRow>(projection + " ORDER BY p.id")).rows;
-    const pages = await readHostedCataloguePages(async (after, limit, count) => {
+    const pages = await readHostedCataloguePages(async (after, limit, count, through) => {
       const data = (await db.query<ProductRow>(projection +
-        " AND ($1::uuid IS NULL OR p.id > $1) ORDER BY p.id LIMIT $2", [after || null, limit])).rows;
+        " AND ($1::uuid IS NULL OR p.id > $1) AND ($3::uuid IS NULL OR p.id <= $3) ORDER BY p.id LIMIT $2", [after || null, limit, through ?? null])).rows;
       return { data, count: count ? expected.length : null, error: null };
-    }, () => {}, () => true);
+    }, () => {}, () => true, { parallelRanges: true });
     expect(pages.total).toBe(2300);
     expect(pages.data).toEqual(expected);
     expect(pages.data!.filter(row => row.cost != null)).toHaveLength(348);

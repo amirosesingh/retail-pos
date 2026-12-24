@@ -16,7 +16,7 @@ describe("platform access and initial loading", () => {
 
   it("resolves the location query before presenting location setup", () => {
     const guard = read("src/platforms/web/components/pos/LocationBootGuard.tsx");
-    expect(guard).toContain('return <TillLoader message="Loading locations…" />');
+    expect(guard).toContain('return <TillLoader message="Loading locations…" waitForResult />');
     expect(guard.indexOf("!storesLoaded && loadPhase !== \"failed\"")).toBeLessThan(
       guard.indexOf("No active location"),
     );

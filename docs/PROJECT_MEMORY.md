@@ -1,3 +1,7 @@
+### 24 December 2026 — Catalogue startup and retry
+
+Keep the workspace progress line while the authorized catalogue and store data are still loading. This supersedes the 15-second retry screen for a working store read. Preserve real failure, deadline and reconnect recovery, operator and branch isolation, complete catalogue checks, native startup and emergency access. Avoid repeated reads of the same data during startup and verify live Beta before any separate Production decision.
+
 ### 24 December 2026 — Fixed clearance across selling client versions
 
 Preserve valid fixed-price checkout from previous selling clients when the web service moves to decimal half-up discount rounding. Keep the exact current price for new clients, manager approval for extra discounts, original receipt amounts and existing store and campaign checks. Do not change live offers or publish installers. Recheck the revised web promotion and obtain fresh release approval before publishing.

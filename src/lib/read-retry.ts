@@ -33,15 +33,78 @@ export async function retryDataRead<T>(read: () => PromiseLike<T>, isCurrent: ()
   }
 }
 
+export type WorkspaceRead = {
+  current: () => boolean;
+  signal: AbortSignal;
+  progress: (completed: number) => void;
+  retryOnline: boolean;
+};
+
+/** A transient error in one independent slice must not replay the whole catalogue.
+ * Return the final response to the existing platform-specific error handler. */
+export function workspaceReader(attempt?: WorkspaceRead) {
+  const epoch = sessionEpoch();
+  return async <T extends { error: unknown; status?: number }>(read: () => PromiseLike<T>): Promise<T> => {
+    if (!attempt?.retryOnline) return read();
+    const current = () => isCurrentEpoch(epoch) && attempt.current() && !attempt.signal.aborted;
+    let failed: T | undefined;
+    try {
+      return await retryDataRead(async () => {
+        failed = undefined;
+        const result = await read();
+        if (result.error) {
+          // Some SDK responses only carry the denial on the HTTP envelope.
+          if (result.status && result.status >= 400 && result.status < 500 &&
+              result.status !== 408 && result.status !== 429) return result;
+          failed = result;
+          throw result.error;
+        }
+        return result;
+      }, current);
+    } catch (error) {
+      if (failed && failed.error === error && current()) return failed;
+      throw error;
+    }
+  };
+}
+
 /** Bound a composite read too, including credential/client restoration before HTTP starts. */
 export async function withReadDeadline<T>(read: () => PromiseLike<T>, milliseconds = 45_000): Promise<T> {
+  return withProgressDeadline(() => read(), milliseconds);
+}
+
+/** Only a new, validated page extends the deadline. Polls and retries do not. */
+export async function withProgressDeadline<T>(
+  read: (progress: (rows: number) => void) => PromiseLike<T>,
+  milliseconds: number,
+  signal?: AbortSignal,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let finished = false;
+  let highest = 0;
+  let cancel: () => void;
+  let progress: (rows: number) => void;
+  const deadline = new Promise<never>((_, reject) => {
+    cancel = () => reject(new DOMException("Workspace read cancelled.", "AbortError"));
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => reject(new DOMException("The data service did not respond in time. Please retry.", "TimeoutError")), milliseconds);
+    };
+    progress = rows => {
+      if (finished || !Number.isSafeInteger(rows) || rows <= highest) return;
+      highest = rows;
+      arm();
+    };
+    arm();
+  });
+  const abort = () => cancel();
+  signal?.addEventListener("abort", abort, { once: true });
   try {
-    return await Promise.race([
-      Promise.resolve().then(read),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new DOMException("The data service did not respond in time. Please retry.", "TimeoutError")), milliseconds);
-      }),
-    ]);
-  } finally { clearTimeout(timer); }
+    if (signal?.aborted) throw new DOMException("Workspace read cancelled.", "AbortError");
+    return await Promise.race([Promise.resolve().then(() => read(progress)), deadline]);
+  } finally {
+    finished = true;
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
 }
