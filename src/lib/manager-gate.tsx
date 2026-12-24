@@ -31,6 +31,7 @@ import { isOnline } from "@/lib/sync-outbox";
 import { getAuthorizationRules } from "@/lib/authorization-client";
 import { getPosCallerAuth } from "@/lib/pos-caller-auth";
 import { hasSignedInIdentity } from "@/lib/session-presence";
+import { sessionEpoch } from "@/lib/session-epoch";
 import {
   AUTH_ACTION_LABEL,
   authorizationBinding,
@@ -94,7 +95,10 @@ export function ManagerGateProvider({
   const resolver = useRef<((outcome: PromptOutcome) => void) | null>(null);
 
   const query = useQuery({
-    queryKey: ["authorization-rules", storeId ?? ""],
+    queryKey: ["authorization-rules", storeId ?? "", sessionEpoch(), session?.user?.staffId],
+    // Do not issue speculative staff lookups from the anonymous login shell.
+    // An explicit action still refetches missing rules before it can proceed.
+    enabled: !!session?.ready && !!session.user && !!storeId,
     meta: { tables: ["authorization_actions", "pos_store_settings"] },
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -125,10 +129,8 @@ export function ManagerGateProvider({
 
   const authorize = useCallback(
     async (request: GateRequest): Promise<GateResult> => {
-      // This provider is mounted behind the terminal shell, so its first rules
-      // query can run while the sign-in screen is still visible. Retry once at
-      // the moment a restricted action is attempted; by then the cashier proof
-      // has been stored. This also recovers cleanly after a transient outage.
+      // A restricted action must still obtain verified rules after an outage
+      // or if it arrives before the branch's initial read completes.
       let activeRules = rules;
       if (!query.data) {
         const refreshed = await query.refetch();
