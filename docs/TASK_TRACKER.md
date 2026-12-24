@@ -1,7 +1,13 @@
+### 24 December 2026 — Responsive sign-in and loading
+
+- [x] Reproduced the post-password collapse on Beta 0f6c684c3. At 390 px wide the panel dropped from 349 px to 79 px. The revised panel held at 385 px through both loading stages. All 18 tested transitions held their height, including small windows and enlarged text. All 32 synthetic Chrome scenarios passed, including keyboard insets, offline recovery and retry. No live credentials or business records were used.
+- [x] Verified 444 focused tests, TypeScript, scoped lint, the web build and the web approval bundle boundary. The existing Nitro notice about the Wrangler entry remains.
+- [ ] Verify CI and the deployed Beta login on the PR. Installed-device and operator-session acceptance are separate. Roll back only this presentation change if needed.
+
 ### 23 December 2026 — Clean checkout SQL Server regression
 
 - [x] Reproduced ENOENT on the first isolated fourth-shift fixture because a debug dump depended on a pre-existing .tmp folder. Removed the unused write. All four cases passed without the directory, including the SQL Server rollback and retry checks. Scoped lint passed.
-- [ ] Repeat the optional suite on the combined Beta head. Revert only the test change if needed. The application's recovery logic, SQL files, live records and connection settings are unchanged.
+- [x] All 42 opt-in tests passed on the combined Beta tree at 0f6c684c3. Revert only the test change if needed. The application's recovery logic, SQL files, live records and connection settings are unchanged.
 
 ### 23 December 2026 — Preserve receipt discount rounding
 

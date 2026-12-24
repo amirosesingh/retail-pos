@@ -1,3 +1,7 @@
+### 24 December 2026 — Responsive sign-in and loading
+
+Use the real viewport size on first render. Keep password sign-in and workspace preparation visually stable on phones, tablets and computers. Honor saved Appearance preferences, native safe areas and keyboard access. Keep native connection indicators separate from web progress. Preserve the existing authentication and recovery workflow.
+
 ### 23 December 2026 — Clean checkout SQL Server regression
 
 Keep the disposable fourth-shift test independent of local preview directories. Execute its synthetic SQL batch directly on the test-owned database without writing a shared debug file.

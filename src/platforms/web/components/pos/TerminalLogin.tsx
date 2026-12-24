@@ -40,8 +40,8 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
   const [routed, setRouted] = useState(false);
 
   return (
-    <div data-android={terminal && isAndroid() || undefined} className="till-entry flex min-h-dvh items-center justify-center px-3 py-5 sm:px-6">
-      <div className="w-full min-w-0 max-w-md space-y-5 rounded-3xl border border-border/75 bg-card p-4 text-card-foreground shadow-lg shadow-foreground/5 sm:p-7">
+    <div data-android={terminal && isAndroid() || undefined} data-terminal={terminal || undefined} className="till-entry flex min-h-dvh items-center justify-center px-3 py-5 sm:px-6">
+      <div className="till-panel w-full min-w-0 max-w-md space-y-5 rounded-3xl border border-border/75 bg-card p-4 text-card-foreground shadow-lg shadow-foreground/5 sm:p-7">
         <div className="flex items-center gap-3">
           <div className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary text-primary-foreground">
             <ReceiptText className="size-6" aria-hidden />
@@ -90,7 +90,7 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
 
           <TabsContent value="admin" className="pt-4">
             <form
-              className="space-y-4"
+              className="till-password space-y-4"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (view.getSnapshot().busy) return;
@@ -195,7 +195,7 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
                 {busy && <StartupRing className="size-4" />}
                 Sign in
               </Button>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
+              <p className="till-hint leading-relaxed text-muted-foreground">
                 {terminal
                   ? "Password accounts use their username or email; cashiers use the PIN tab."
                   : "Cashier PIN sign-in is only available on the desktop and mobile terminal apps."}
