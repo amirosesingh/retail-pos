@@ -4,6 +4,7 @@ import type { CartLine, Sale } from "@/core/types/pos-types";
 import {
   exchangeBlockReason,
   exchangeLineEligible,
+  exchangePreviewLines,
   exchangeUnitCredit,
   findExchangeSale,
 } from "@/lib/register/use-exchange";
@@ -39,6 +40,43 @@ const sale = (receiptNo: string, over: Partial<Sale> = {}): Sale => ({
 });
 
 describe("exchange workflow safeguards", () => {
+  it.each([
+    [5, 20, 1.80, 3.20],
+    [20.15, 50, 10.07, 10.08],
+    [20.15, 50, 10.08, 10.07],
+    [5, 0, 5, 0],
+  ])("previews the cart credit for a %f item with %f%% off and %f saved discount", (price, percent, saved, paid) => {
+    const item = line({ price, discount: percent, discountType: "percent" });
+    const original = sale("ORIGINAL", { lines: [item], subtotal: price, discount: saved, total: paid, paid });
+    const before = structuredClone(original);
+    const [row] = exchangePreviewLines(original);
+    expect(row).toEqual({ line: item, index: 0, unit: paid });
+    expect(row!.unit).toBe(exchangeUnitCredit(original, item));
+    expect(original).toEqual(before);
+  });
+
+  it("keeps the receipt index and prorates a bill coupon across eligible quantities", () => {
+    const first = line({ price: 5, qty: 3, discount: 20, discountType: "percent" });
+    const second = line({ price: 8 });
+    const original = sale("BULK", {
+      lines: [line({ qty: -1, credit: true, price: 2 }), first, line({ qty: 0 }), second],
+      subtotal: 21, discount: 7, couponScope: "bill", couponDiscount: 4, total: 14, paid: 14,
+    });
+    const rows = exchangePreviewLines(original);
+    expect(rows).toEqual([{ line: first, index: 1, unit: 3.20 }, { line: second, index: 3, unit: 6.40 }]);
+    expect(rows[0]!.unit * 2).toBe(6.40);
+    for (const row of rows) expect(row.unit).toBe(exchangeUnitCredit(original, row.line));
+  });
+
+  it("uses the same receipt credit for the displayed unit and selected quantity", () => {
+    const register = readFileSync("src/routes/index.tsx", "utf8");
+    const preview = register.slice(register.indexOf("{billHit && ("), register.indexOf("Returned items are credited"));
+    expect(preview).toContain("exchangePreviewLines(billHit)");
+    expect(preview).toContain("money(unit)");
+    expect(preview).toContain("money(unit * picked)");
+    expect(preview).not.toContain("lineUnitDiscount(");
+  });
+
   it("credits the original discounted price, including the bill-level discount", () => {
     const item = line({ discount: 10 });
     const original = sale("B-DISCOUNT", { lines:[item], subtotal:100, discount:28, total:72 });

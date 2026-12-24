@@ -1,3 +1,9 @@
+### 24 December 2026 — Exchange preview
+
+- [x] Reproduced on Beta 44008c310. A $5 item with 20% off plus a $0.80 bill discount displayed $4 in the exchange dialog. The receipt and cart both gave $3.20. Removed the preview without posting a transaction.
+- [x] Use the cart’s saved receipt credit for both the unit and selected amount. Passed 307 focused tests and 15 rendered checks at 360, 820 and 1440 px covering combined discounts, cent rounding, partial quantities, excluded lines and refunded bills. Isolated PostgreSQL checkout and replay, TypeScript, lint and web build passed.
+- [ ] Merge the scoped Beta PR after all checks, verify the deployed dialog against the cart and update Production draft #667. No live sale, exchange, database change, publication or installation. Roll back only this preview change if needed.
+
 ### 24 December 2026 — Horizontal workspace loading and retry
 
 - [x] Match the approved full-page preview before and after sign-in. Keep the form, real connection signals and protected startup checks. Replace progress with one retry view after a delay. Preserve recovery and offline actions above the retry button.
