@@ -1,3 +1,7 @@
+### 24 December 2026 — Beta performance follow-up
+
+The owner approved separate Beta PRs to reduce repeated staff reads, group multi-shop reports and speed up catalogue receipt and cost lookups. Use live Beta reads and large isolated catalogues. Keep authorization, immediate revocation, branch and cost boundaries, exact totals and all local-first paths. No cross-request permission cache. Exact database approvals still apply.
+
 ### 24 December 2026 — Catalogue startup and retry
 
 Keep the workspace progress line while the authorized catalogue and store data are still loading. This supersedes the 15-second retry screen for a working store read. Preserve real failure, deadline and reconnect recovery, operator and branch isolation, complete catalogue checks, native startup and emergency access. Avoid repeated reads of the same data during startup and verify live Beta before any separate Production decision.
