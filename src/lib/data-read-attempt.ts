@@ -1,4 +1,5 @@
 import { isTransientReadError } from "./read-retry";
+import { isCurrentEpoch, sessionEpoch } from "./session-epoch";
 
 /** An overdue or superseded initial read must never publish a snapshot. */
 export function dataReadIdentity(person: string | null | undefined, mode: string, branch: string | null | undefined): string | null {
@@ -73,11 +74,11 @@ export function createScopedReadFlight<T>() {
   };
 }
 
-export function beginDataReadAttempt(generation: { current: number }) {
+export function beginDataReadAttempt(generation: { current: number }, epoch = sessionEpoch()) {
   const started = ++generation.current;
   let active = true;
   return {
-    current: () => active && generation.current === started,
+    current: () => active && generation.current === started && isCurrentEpoch(epoch),
     cancel: () => { active = false; },
     invalidate: () => {
       active = false;

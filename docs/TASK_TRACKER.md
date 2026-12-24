@@ -1,8 +1,16 @@
+### 24 December 2026 — Catalogue startup and retry
+
+- [x] Production v1.4.109 showed all 2,285 visible products. A full paged load took about 18 seconds. Another read followed and the 15-second retry screen appeared before the dashboard. No 57014 in the first post-release sample.
+- [x] A store retry could start another load while the previous reader continued. An ancillary transient failure could replay a successful catalogue. The request trace does not identify the exact trigger of a second session startup. Each read now owns its retries. The workspace cancels obsolete catalogue requests and checks the session through final publication. The progress line remains while pages advance. An actual failure or 60 seconds without progress allows a retry.
+- [x] Large counted web catalogues use at most two disjoint UUID ranges, preserving permissions, first costs, receipt membership, ordering, shared limits and final probes. The 2,285-row simulated delay was 17.395 s sequential and 10.744 s split. This is a model, not a live benchmark. The isolated PostgreSQL test checked 2,300 rows and denied access.
+- [x] 877 focused tests passed across 88 files. Web build and approval checks passed. Offline Chrome exercised progress for 66 simulated seconds, idle expiry, denial, retry and separate connection recovery at 360, 820 and 1440 px. Live Beta baseline had one catalogue read and reached All Shops in 3.4 s.
+- [ ] Confirm full regression and hosted checks on the final revision. Recheck the deployed Beta register, Inventory, navigation and Supabase requests. Rollback by scoped revert. No live data edits, schema changes, installers or Production release.
+
 ### 24 December 2026 — Fixed clearance across selling client versions
 
 - [x] Reproduced #667 review 5042187089 in isolation. At $20.15 and 50% fixed clearance, the previous $10.08 unit price was rejected by the new $10.07 maximum. Production is on hold. No live schema or sale change.
 - [x] Passed 609 focused tests, lint, types and web build. Disposable PostgreSQL accepted both prices once across retries and required approval for a further cent. The mixed approval regression passed. Compared 130,000 price and rate pairs per version against v1.4.106 and v1.4.108. The 966 divergent cases and 1,300 controls passed each checkout comparison. No installed device or live offer was changed.
-- [ ] Verify all checks and merge the exact passing Beta revision, then verify the deployment and update #667. Require renewed Production approval for the changed release. Roll back only through a reviewed revert.
+- [x] #670 passed Beta checks and signed-in preview. Following renewed approval, [#667](https://github.com/amirosesingh/retail-pos/pull/667) released web [v1.4.109](https://github.com/amirosesingh/retail-pos/tree/v1.4.109). Verified the exact cost migration and unchanged totals and fingerprints across 114 application tables. No installers published. The new loading follow-up is tracked separately.
 
 ### 24 December 2026 — Hosted catalogue timeouts
 

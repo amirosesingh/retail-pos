@@ -26,7 +26,7 @@ export function LocationBootGuard({ children }: { children?: ReactNode }) {
   if (activeLocations(stores).length > 0 || isLocationSetupRoute(pathname)) return <>{children}</>;
 
   // Still waiting on the answer — say so rather than claiming there is nothing.
-  if (!storesLoaded && loadPhase !== "failed" && loadPhase !== "stalled") return <TillLoader message="Loading locations…" />;
+  if (!storesLoaded && loadPhase !== "failed" && loadPhase !== "stalled") return <TillLoader message="Loading locations…" waitForResult />;
 
   if (!storesLoaded)
     return (

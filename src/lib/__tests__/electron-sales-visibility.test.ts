@@ -144,7 +144,9 @@ describe("Electron sales visibility", () => {
     const database = readFileSync("src/core/api/pos-db.ts", "utf8");
 
     expect(store).toContain("const loadSnapshot = () => loadPrimaryState(bootstrapBranch || undefined, locationTask ?? undefined, (name) =>");
-    expect(store).toContain("? retryDataRead(loadSnapshot, () => attempt.current()) : loadSnapshot()");
+    expect(store).toContain('retryOnline: effectiveDatabaseMode() === "online"');
+    expect(store).not.toContain("retryDataRead(loadSnapshot");
+    expect(database).toContain("const slice = workspaceReader(attempt)");
     expect(store).toContain("const cloud = await refreshPrimarySnapshot(branch)");
     expect(store).toContain("withReadDeadline(() => loadPrimaryState(branch), 60_000)");
     expect(store).toContain("localDb()?.sync?.auto?.()");
