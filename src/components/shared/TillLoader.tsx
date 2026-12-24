@@ -26,7 +26,7 @@ function DatabaseIndicator({ label, icon: Icon, connected }: {
 }) {
   const checking = connected === undefined;
   return (
-    <Icon role="img" aria-label={`${label}, ${checking ? "Checking…" : connected ? "Connected" : "Disconnected"}`}
+    <Icon role="img" data-connected={connected || undefined} aria-label={`${label}, ${checking ? "Checking…" : connected ? "Connected" : "Disconnected"}`}
       strokeWidth={2.25} className={cn("size-5 motion-safe:transition-colors",
         checking ? "till-connecting text-primary" : connected ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400")} />
   );

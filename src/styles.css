@@ -116,7 +116,8 @@
   transform: translateX(78%);
 }
 .till-progress-track + [role="status"] { margin-top: 1.1rem; }
-.till-progress-track + [role="status"] svg { width: 18px; height: 18px; }
+.till-progress-track + [role="status"] svg { width: 18px; height: 18px; stroke-width: 2; }
+.till-progress-track + [role="status"] svg[data-connected]:not(.dark *) { color: #047857; }
 .till-delay-icon {
   color: var(--primary);
   background: color-mix(in oklab, var(--primary) 10%, transparent);

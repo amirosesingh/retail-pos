@@ -201,6 +201,14 @@ async function main() {
       assert.equal(await page.locator("input[type=password]").count(), 0);
       assert.equal(await page.getByRole("progressbar").count(), 1);
       assert.equal(await page.getByLabel("Database connections").count(), platform === "web" ? 0 : 1);
+      if (platform !== "web") {
+        const icons = page.getByLabel("Database connections").locator("svg[data-connected]");
+        assert.equal(await icons.count(), platform === "electron" ? 2 : 1);
+        for (const icon of await icons.all()) {
+          const style = await icon.evaluate(el => [getComputedStyle(el).strokeWidth, getComputedStyle(el).color]);
+          assert.deepEqual(style, ["2px", "rgb(4, 120, 87)"]);
+        }
+      }
       if (stalled) await page.clock.fastForward(6000);
       await page.evaluate(() => window.fixtureControl.settings());
       await page.getByText("Loading store settings…").waitFor();
