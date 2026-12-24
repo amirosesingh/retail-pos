@@ -1,9 +1,10 @@
 import { isLocationSetupRoute } from "@/lib/app-shell-routes";
 import type { ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
-import { MapPinOff, RefreshCw } from "lucide-react";
+import { MapPinOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TillLoader } from "@/components/shared/TillLoader";
+import { WorkspaceRetry } from "@/components/shared/WorkspaceScreen";
 import { usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import { activeLocations } from "@/lib/locations";
@@ -29,25 +30,20 @@ export function LocationBootGuard({ children }: { children?: ReactNode }) {
 
   if (!storesLoaded)
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="w-full max-w-md space-y-4 rounded-lg border border-border bg-surface-1 p-6 text-center">
-          <div className="space-y-1">
-            <h1 className="text-lg font-semibold">{loadPhase === "stalled" ? "Locations are taking longer to load" : "Could not load locations"}</h1>
-            <p className="text-sm text-muted-foreground">
-              {locationLoadError ||
-                (loadPhase === "stalled" ? "The location list is still loading. You can retry without clearing your saved data." : "The location list did not come back. Try again once the connection settles.")}
-            </p>
-          </div>
-          <Button className="w-full" onClick={retryLoad}>
-            <RefreshCw className="mr-1.5 size-4" /> Try again
+      <WorkspaceRetry
+        title={loadPhase === "stalled" ? "Locations are taking longer to load" : "Could not load locations"}
+        message={locationLoadError || (loadPhase === "stalled"
+          ? "You can retry without clearing your saved data."
+          : "The location list did not come back. Try again once the connection settles.")}
+        failed={loadPhase === "failed"}
+        onRetry={retryLoad}
+      >
+        {isAdmin && (
+          <Button asChild variant="outline" className="mt-3">
+            <Link to="/settings/database">Check database connection</Link>
           </Button>
-          {isAdmin && (
-            <Button asChild variant="outline" className="w-full">
-              <Link to="/settings/database">Check database connection</Link>
-            </Button>
-          )}
-        </div>
-      </div>
+        )}
+      </WorkspaceRetry>
     );
 
   return (

@@ -8,7 +8,8 @@
  */
 import { useState } from "react";
 import { toast } from "sonner";
-import { lineUnitDiscount, lineDiscountTotal, r2 } from "@/core/types/pos-types";
+import { receiptDiscount, receiptUnitDiscount } from "@/core/pricing/receipt-discounts";
+import { r2 } from "@/core/types/pos-types";
 import type { CartLine, DiscountType, Sale } from "@/core/types/pos-types";
 
 type ExchangeDeps = {
@@ -23,14 +24,26 @@ type ExchangeDeps = {
 
 export const exchangeLineEligible = (line: CartLine) => line.qty > 0 && !line.credit;
 
-/** Preserve the original bill discount instead of crediting the undiscounted price. */
-export function exchangeUnitCredit(sale: Sale, line: CartLine): number {
+/** Resolve saved rounding and the bill discount once for the entire receipt. */
+function creditForReceipt(sale: Sale) {
+  const discount = receiptDiscount(sale);
   const eligible = sale.lines.filter(exchangeLineEligible);
-  const base = eligible.reduce((sum, item) => sum + item.price * item.qty - lineDiscountTotal(item), 0);
-  const lineDiscount = sale.lines.reduce((sum, item) => sum + lineDiscountTotal(item) * (item.qty < 0 ? -1 : 1), 0);
+  const base = eligible.reduce((sum, item) => sum + item.price * item.qty - discount(item), 0);
+  const lineDiscount = sale.lines.reduce((sum, item) => sum + discount(item) * (item.qty < 0 ? -1 : 1), 0);
   const billDiscount = Math.max(0, sale.discount - lineDiscount);
   const ratio = base > 0 ? Math.max(0, base - billDiscount) / base : 0;
-  return r2(Math.max(0, line.price - lineUnitDiscount(line)) * ratio);
+  return (line: CartLine) => r2(Math.max(0, line.price - receiptUnitDiscount(line, discount)) * ratio);
+}
+
+export function exchangeUnitCredit(sale: Sale, line: CartLine): number {
+  return creditForReceipt(sale)(line);
+}
+
+export function exchangePreviewLines(sale: Sale) {
+  const credit = creditForReceipt(sale);
+  return sale.lines.flatMap((line, index) =>
+    exchangeLineEligible(line) ? [{ line, index, unit: credit(line) }] : [],
+  );
 }
 
 export function exchangeBlockReason(sale: Sale): string | null {

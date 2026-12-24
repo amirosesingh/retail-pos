@@ -1,10 +1,70 @@
+### 24 December 2026 — Fixed clearance across selling client versions
+
+Preserve valid fixed-price checkout from previous selling clients when the web service moves to decimal half-up discount rounding. Keep the exact current price for new clients, manager approval for extra discounts, original receipt amounts and existing store and campaign checks. Do not change live offers or publish installers. Recheck the revised web promotion and obtain fresh release approval before publishing.
+
+### 24 December 2026 — Hosted catalogue timeouts
+
+Investigate Production Supabase failures read-only, fix reproducible catalogue timeouts through a separate Beta change, verify on Beta and refresh the web promotion. Keep product scope, archived membership, historical costs, permissions and the complete-read requirement intact. Any live migration and Production promotion remain separately gated.
+
+### 24 December 2026 — Exchange preview
+
+Show the original receipt's per-unit exchange credit and selected quantity credit using the cart's existing calculation, including bill discounts and saved cent rounding. Preserve eligibility, permissions, stock, checkout and the old POS entry workflow. Use the live Beta preview only and complete exchange transactions in isolation.
+
+### 24 December 2026 — Horizontal workspace loading and retry
+
+Use a horizontal indeterminate line on the full-page workspace loader without a white card. On delay, replace progress and connection indicators with the retry message. Try again is the last control. Preserve the existing operator permissions, retry targets, emergency access and native recovery paths. Keep the actual sign-in form and controlled Windows preparation separate.
+
+### 24 December 2026 — Responsive sign-in and loading
+
+Use the real viewport size on first render. Keep password sign-in and workspace preparation visually stable on phones, tablets and computers. Honor saved Appearance preferences, native safe areas and keyboard access. Keep native connection indicators separate from web progress. Preserve the existing authentication and recovery workflow.
+
+### 23 December 2026 — Clean checkout SQL Server regression
+
+Keep the disposable fourth-shift test independent of local preview directories. Execute its synthetic SQL batch directly on the test-owned database without writing a shared debug file.
+
+### 23 December 2026 — Preserve receipt discount rounding
+
+Use the current half-up calculation for new tickets. For saved sales the POS keeps a percentage and one combined discount. When current line discounts exceed the saved amount after a separately recorded bill coupon, consider the earlier rule only if it reconciles the complete receipt subtotal and discount exactly. Never infer receipt versions from timestamps or change saved rows. Extra bill discounts can make an older split ambiguous.
+
+### 23 December 2026 — Web startup and Stock Report
+
+Export only the route from reports.inventory.tsx. Exporting the page component as well pulls the report and charts into the initial web bundle. The synthetic preview mounts the route component in a memory router. Use `node scripts/test-stock-report-ui.cjs --check-preview` to verify it without a saved profile or live data.
+
+### 23 December 2026 — Audit follow-up for synchronization
+
+Fix audit findings in separate tested Beta PRs. Preserve the session, branch, journal and saved receipts. The stale transport fixture must follow the protected feed contract. Live database changes and Production releases stay separate.
+
+## 23 December 2026 — POS bug and warning review
+
+Use the Code Review Rules at the start of AGENTS.md for diagnosis, authorized fixes and final review. Compare warnings with a known baseline, document evidence and record unverified paths in the existing tracker. Model choice does not change approval or testing requirements.
+
+### 23 December 2026 — Restore standalone browser coverage
+
+Use the actual Columns dialog and phone labels in browser checks. Keep branch changes, stock read checks and confirmed metrics isolated from live sessions.
+
+## 23 December 2026 — Live Dashboard cleanup
+
+On Live Dashboard remove the fallback period gross profit card and the date picker above the graphs. Keep the daily profit card and the chart coverage information. Live graphs and their bills use the shop month through today even when arriving from a tab with a custom range. All Shops and Live Business Board keep their period controls.
+
+### 23 December 2026 — Audit of CI runtimes
+
+Use reviewed Node 24 action revisions in the validation workflows. Retain the test shards, Windows smoke test, Android compilation and permission gates. Installer publication is independent.
+
 ## 22 December 2026 — Catalogue updates from Excel
 
 Inventory needs an Excel template for bulk updates by current barcode or name. Preserve the existing creation workflow and limit changes to reviewed, explicitly supplied fields on the matching products. Keep existing grants and branch boundaries. Choose shared or current-branch pricing on each import and review purchase costs separately with effective dates.
 
+### 23 December 2026 — Protect later known historical costs
+
+Historical corrections may fill prior missing costs. Stop at a later positive receipt after a missing-cost period when the original change timestamp is unknown. Keep earlier decisions and the original receipts unchanged.
+
 ## 22 December 2026 — Effective purchase costs
 
 An explicit administrator correction may change reported purchase cost for a selected historical period in one branch. Keep original sales and payments immutable. Use the first verified receipt or label the creation date fallback. Respect subsequent cost boundaries. Preserve automatic evidence for missing costs by default. Choosing now explicitly must leave earlier gaps alone. No changes to native queues or Membership.
+
+### 23 December 2026 — Audit warning cleanup
+
+Address confirmed warnings without suppressing diagnostics or weakening permission, retry or financial verification. Keep unrelated release changes separate.
 
 ## 22 December 2026 — Catalogue timeout during sign-in
 
@@ -17,6 +77,10 @@ Revenue-only comparisons include all valid receipts. Restrict both revenue and e
 ## 22 December 2026 — First recorded cost (draft)
 
 Read immutable original cost evidence through an authorized product projection only. This cloud-only evidence is not part of the replicated business payload. Without it, leave unpriced bills out of profit. First costs never replace positive receipt costs or any receipt rows. Do not assume historical charges were saved.
+
+### 23 December 2026 — Audit follow-up for sales reports
+
+Use verified payment amounts independently of recorded revenue. Reconcile item and category allocations to final ex-tax takings, count each coupon once and distinguish estimated charges from historical purchase costs. Never invent a gift valuation or change saved bills.
 
 ## 22 December 2026 — Inventory and profit release checks
 
@@ -38,6 +102,10 @@ The isolated preview resets on reload. No hosted data or schema was changed.
 Inventory margin review uses the current branch catalogue, including
 archived items. Compare the actual displayed selling price with configured
 Total Unit Cost. Keep missing costs and negative stock separate.
+
+### 23 December 2026 — Audit follow-up for checkout discounts
+
+Apply the audited decimal half-up convention to discount amounts, independently of settlement rounding. Retain saved totals and original approval evidence.
 
 ## 22 December 2026 — Gross profit comparison
 

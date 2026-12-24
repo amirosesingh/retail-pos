@@ -458,8 +458,7 @@ async function main() {
         threeReceipt,
       });
     const execute = (f, source = f.sql, packageText = f.packageText, confirmed = true) =>
-      (fs.writeFileSync(path.join(__dirname, "../.tmp/local54-fourth-synthetic.sql"), source),
-      pool.request())
+      pool.request()
         .input("RepairPackage", sql.NVarChar(sql.MAX), packageText)
         .input("MaintenanceWindowConfirmed", sql.Bit, confirmed)
         .batch(source);

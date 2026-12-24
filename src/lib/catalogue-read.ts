@@ -1,3 +1,5 @@
+import { retryDataRead } from "./read-retry";
+import { isCurrentEpoch, sessionEpoch } from "./session-epoch";
 import { MAX_ROWS, PAGE, type PagedRead, type PageResult } from "./paged-read";
 
 /** Walk immutable product IDs. An optional first-page count can reject
@@ -38,4 +40,48 @@ export async function readCataloguePages<T extends { id?: unknown }>(
     rows.push(...page);
     report(rows.length, null);
   }
+}
+
+// The opening read also counts the visible catalogue. Keep its cost and
+// receiving lookups smaller while login is reading the other workspace data.
+const OPENING_ROWS = 250;
+const FOLLOWING_ROWS = 500;
+
+type HostedPage<T> = PageResult<T> & { status?: number; error: { message: string; code?: string } | null };
+
+export function readHostedCataloguePages<T extends { id?: unknown }>(
+  read: (afterId: string, limit: number, count: boolean) => PromiseLike<HostedPage<T>>,
+  report: (completed: number, total: number | null) => void,
+  hasSession: () => boolean,
+): Promise<PagedRead<T>> {
+  const epoch = sessionEpoch();
+  let maxPage = FOLLOWING_ROWS;
+  return readCataloguePages<T>(async (afterId, remaining) => {
+    let limit = Math.min(remaining, afterId ? maxPage : OPENING_ROWS);
+    let count = !afterId;
+    let failure: Error | undefined;
+    try {
+      return await retryDataRead(async () => {
+        const result = await read(afterId, limit, count);
+        if (result.error) {
+          if (result.error.code === "57014") {
+            // Retry this cursor, without repeating the optional full count.
+            // The hard ceiling and the final empty-page probe still apply.
+            limit = Math.min(limit, Math.max(50, Math.floor(limit / 2)));
+            maxPage = Math.min(maxPage, limit);
+            count = false;
+          }
+          failure = Object.assign(new Error(result.error.message), result.error, { status: result.status });
+          throw failure;
+        }
+        if (result.data && result.data.length > limit)
+          throw new Error("Product catalogue pagination returned an invalid page.");
+        return result;
+      }, () => isCurrentEpoch(epoch) && hasSession());
+    } catch (error) {
+      // Keep session changes and thrown exceptions out of the snapshot fallback.
+      if (!failure || failure !== error || !isCurrentEpoch(epoch) || !hasSession()) throw error;
+      return { data: null, error: failure };
+    }
+  }, report, { pageSize: FOLLOWING_ROWS });
 }

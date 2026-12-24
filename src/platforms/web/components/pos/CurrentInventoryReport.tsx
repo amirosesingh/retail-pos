@@ -34,7 +34,7 @@ import { ThemedSelect, type ThemedSelectOption } from "./ThemedSelect";
 
 const TABLE_ID = "reports/inventory-current";
 const MAX_DOWNLOAD_ROWS = 20_000;
-const quantityLabel = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 3 });
+const quantityLabel = (value: number) => Number.isFinite(value) ? value.toLocaleString(undefined, { maximumFractionDigits: 3 }) : "—";
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const locationTypes: Record<string, string> = {
   store: "Branch", main_building: "Main building", sub_warehouse: "Sub-warehouse", central_warehouse: "Central warehouse",

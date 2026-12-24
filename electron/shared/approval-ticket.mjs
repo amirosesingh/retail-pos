@@ -1,4 +1,4 @@
-import { r2, lineDiscountTotal } from "./discount-math.mjs";
+import { r2, percentDiscount, lineDiscountTotal } from "./discount-math.mjs";
 import { ticketDiscountApprovalPercent } from "./approval-authority.mjs";
 
 /**
@@ -42,7 +42,7 @@ function checkedManualPercent(snapshot, entries) {
     // Same operations/order as cartTotals: automatic discounts remain separate
     // from the manual discount that is being approved.
     const billDiscount = r2(Math.min(Math.max(0, base), Math.max(0,
-        r2(snapshot.cartDiscountType === "percent" ? base * (snapshot.cartDiscount || 0) / 100 : snapshot.cartDiscount || 0) + Math.max(0, r2(snapshot.promoDiscount || 0)))));
+        r2(snapshot.cartDiscountType === "percent" ? percentDiscount(base, snapshot.cartDiscount || 0) : snapshot.cartDiscount || 0) + Math.max(0, r2(snapshot.promoDiscount || 0)))));
     if (snapshot.subtotal !== subtotal || snapshot.discount !== r2(lineDiscount + billDiscount)) return null;
     if (snapshot.cartDiscount > 0) expected.push({ index: -1, productId: "", qty: 1, price: 0,
         type: snapshot.cartDiscountType, value: snapshot.cartDiscount, base: Math.max(0, base) });

@@ -243,6 +243,54 @@ it("uses the variant before scoped price, enforces fixed price and includes the 
   ).toThrow(/fixed clearance price/);
 });
 
+it("allows only the historical fixed unit on the unmarked relay, with strict current and native checks", async () => {
+  const ctx = {
+    ...facts, products: [{ id: sku, selling_price: 20.15 }],
+    campaigns: [{ key: "clearance_campaigns_v1", value: { [campaign]: {
+      percent: 50, active: true, revision, productIds: [sku],
+    } } }],
+  };
+  const previous = bill(10.08);
+  const post = service(ctx);
+  expect(() => assessClearanceSale(previous._sale, previous._items, ctx)).toThrow(/fixed clearance/);
+  await expect(commitReviewedClearanceSale({ ...previous, _clearance_choices: [] }, scope, post))
+    .resolves.toEqual({ ok: true });
+  const submitted = JSON.parse(String(post.mock.calls[1]![1].body));
+  expect(submitted._items).toEqual(previous._items);
+  expect(submitted._sale).toEqual(previous._sale);
+  expect(submitted).not.toHaveProperty("_clearance_rounding");
+  for (const version of [2, 1, null, "2", 3]) {
+    await expect(commitReviewedClearanceSale({ ...previous, _clearance_rounding: version }, scope, service(ctx)))
+      .rejects.toThrow(/fixed clearance|rounding rules/);
+  }
+  await expect(commitReviewedClearanceSale(bill(10.071), scope, service(ctx))).rejects.toThrow(/current clearance prices/);
+  for (const price of [10.09, 20.15])
+    await expect(commitReviewedClearanceSale(bill(price), scope, service(ctx))).rejects.toThrow(/fixed clearance/);
+  const even = { ...ctx, products: [{ id: sku, selling_price: 20 }] };
+  await expect(commitReviewedClearanceSale(bill(10.01), scope, service(even))).rejects.toThrow(/fixed clearance/);
+  await expect(commitReviewedClearanceSale(bill(10.06), scope, service(ctx))).rejects.toThrow(/Manager approval/);
+  const variant = { ...ctx, products: [{ id: sku, selling_price: 20.15, barcode_variants: [{ code: "S", price: 20 }] }] };
+  const selected = { ...previous, _items: [{ ...previous._items[0], variant_code: "S" }] };
+  await expect(commitReviewedClearanceSale(selected, scope, service(variant))).rejects.toThrow(/fixed clearance/);
+});
+
+it("preserves both exact approval rates when a mixed basket includes a half-cent price", () => {
+  const other = "10000000-0000-4000-8000-000000000005";
+  const snapshot = reviewed(10.08, 0.01);
+  snapshot.lines.push({ ...reviewed(7.9, 0).lines[0]!, sku: other });
+  snapshot.subtotal = 17.98;
+  const mixed = { ...payload, clearance_terms: JSON.stringify([
+    { ...terms[0], base: 20.15, limit: 50 },
+    { ...terms[0], index: 1, sku: other, base: 10, limit: 20 },
+  ]) };
+  // One coupon cent is allocated to the first item. The old fixed offer
+  // needs 50.03%. A current up-to offer at the same price only needs 21%
+  // for the second item. Checkout independently enforces the actual offer.
+  const proof = (amount: number) => makeClearanceProof(snapshot, mixed, amount, "cashier", "a");
+  expect(proof(50.03)).toEqual(proof(21));
+  for (const invalid of [20, 21.01, 50, 50.02, 50.04]) expect(() => proof(invalid)).toThrow(/complete bill/);
+});
+
 it("keeps the chosen over-limit rate even when both rates round to the same price", () => {
   const args = bill(0.04),
     ctx = { ...facts, products: [{ id: sku, selling_price: 0.05 }] };

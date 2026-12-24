@@ -68,7 +68,7 @@ import type {
   TransferStatus,
 } from "@/core/types/pos-types";
 import { subscribeDataChange, subscribeSalesChange, subscribeSettingsChange } from "./sync-engine";
-import { bookingBalance, lineDiscountTotal, r2, type DiscountType } from "@/core/types/pos-types";
+import { percentDiscount, bookingBalance, lineDiscountTotal, r2, type DiscountType } from "@/core/types/pos-types";
 import { logger } from "./audit-log";
 import { receiptSequence } from "./report-data-safety";
 import { toast } from "sonner";
@@ -2290,7 +2290,9 @@ export function PosProvider({ children }: { children: ReactNode }) {
                   return original;
                 });
               } : undefined;
-              await db.commitSale(sale, touchedProducts, updatedMember, undefined, permit || undefined, choices, capture);
+              // An empty choice list identifies fixed clearance. Ordinary bills have no clearance metadata.
+              const clearanceChoices = review.terms.length || choices.length ? choices : undefined;
+              await db.commitSale(sale, touchedProducts, updatedMember, undefined, permit || undefined, clearanceChoices, capture);
             }
             break;
           } catch (error) {
@@ -4749,7 +4751,7 @@ export function cartTotals(
       Math.max(
         0,
         r2(
-          cartDiscountType === "percent" ? (base * (cartDiscount || 0)) / 100 : cartDiscount || 0,
+          cartDiscountType === "percent" ? percentDiscount(base, cartDiscount || 0) : cartDiscount || 0,
         ) + Math.max(0, r2(promoDiscount || 0)),
       ),
     ),

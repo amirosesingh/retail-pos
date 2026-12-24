@@ -28,15 +28,15 @@ describe('durable stock-history exact acceptance',()=>{
   expect(()=>stockHistoryUploadRow(f.row,{branchId:'a',terminalId:'t'})).toThrow();
  });
  it.each(['HTTP only','hash','branch','terminal','missing receipt','extra receipt','effectless','unsafe cursor','invalid time'])('keeps the claim pending for %s acknowledgement',change=>{
-  const f=fixture(),r:any=structuredClone(f.response);
-  if(change==='HTTP only')delete r.receipts;
+  const f=fixture(),r=structuredClone(f.response);
+  if(change==='HTTP only')Reflect.deleteProperty(r,"receipts");
   if(change==='hash')r.receipts[0].payloadHash='0'.repeat(64);
   if(change==='branch')r.branchId='b';
   if(change==='terminal')r.terminalId='foreign';
   if(change==='missing receipt')r.receipts=[];
   if(change==='extra receipt')r.receipts.push({...r.receipts[0]});
   if(change==='effectless')r.receipts[0].effectIds=[];
-  if(change==='unsafe cursor')r.receipts[0].ingestedCursor=Number('9007199254740993');
+  if(change==='unsafe cursor')Object.assign(r.receipts[0],{ingestedCursor:Number('9007199254740993')});
   if(change==='invalid time')r.receipts[0].acceptedAt='2026-02-30T00:00:00Z';
   expect(()=>assertStockHistoryAcknowledgement(f.batch,r)).toThrow();
  });

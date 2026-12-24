@@ -7,7 +7,7 @@ import{buildStockSourceCohort,verifyStockSourceMembership}from'../../../electron
 const require=createRequire(import.meta.url),{createActualStockWriter}=require('../../../scripts/lib/stock-actual-writer-fixture.cjs');
 const protocol=require('../../../electron/security/stock-event-author-protocol.cjs');
 const upgrade=readFileSync('supabase/migrations/20261106073851_stock_history_coverage_frontiers.sql','utf8'),project='https://stock.fixture';
-let pair:{privateKey:KeyObject;publicKey:KeyObject},key:string,f:any,original:any,header:any;
+let pair:{privateKey:KeyObject;publicKey:KeyObject},key:string,f:Awaited<ReturnType<typeof createActualStockWriter>>,original:Awaited<ReturnType<typeof f.sourceOperation>>,header:Record<string,string>;
 const hash=(raw:string)=>createHash('sha256').update(raw).digest('hex');
 async function actualBulkSource(){
  const c=require('../../../electron/db/stock-history-contract.cjs'),operation=randomUUID(),batch=randomUUID(),databaseId=randomUUID(),at='2026-11-06T01:02:03.1234567Z';

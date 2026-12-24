@@ -7,6 +7,154 @@
 .till-entry {
   background-color: var(--background);
   background-image: radial-gradient(ellipse at 50% 0%, color-mix(in oklab, var(--primary) 9%, transparent), transparent 65%);
+  --till-panel-height: 26.25rem;
+  --till-copy: clamp(.9rem, calc(.85rem + .15vw), 1rem);
+  overflow-wrap: anywhere;
+}
+
+/* Allow sign-in to grow for larger text and validation messages. */
+.till-entry[data-terminal] { --till-panel-height: 30rem; }
+.till-entry .till-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-block-size: var(--till-panel-height);
+  padding: clamp(1rem, 3.5vw, 1.75rem);
+}
+.till-password :is(label, button) {
+  font-size: var(--till-copy);
+}
+.till-password :is(input, button) {
+  min-height: max(44px, 2.75rem);
+  height: auto;
+  white-space: normal;
+}
+.till-password input {
+  font-size: max(16px, 1rem);
+  scroll-margin-block: 1rem;
+}
+.till-hint {
+  font-size: clamp(.8rem, calc(.76rem + .12vw), .875rem);
+  line-height: 1.45;
+}
+@media (max-height: 540px) {
+  .till-entry { --till-panel-height: 23rem; padding-block: .375rem; }
+  .till-entry[data-terminal] { --till-panel-height: 24rem; }
+  .till-entry .till-panel [role="tabpanel"] { padding-top: 0; margin-top: .375rem; }
+  .till-entry .till-panel {
+    padding-block: .75rem;
+  }
+  .till-entry .till-panel > :not(:last-child),
+  .till-password > :not(:last-child) { margin-block-end: .5rem; }
+}
+
+@media (max-height: 540px) and (max-width: 500px) {
+  /* Keep room for a wrapped heading when the phone keyboard opens. */
+  .till-entry[data-terminal] { --till-panel-height: 26rem; }
+}
+
+/* Full-page workspace loading. The password form keeps its own card. */
+.till-entry.till-workspace {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 1.5rem;
+  color: var(--foreground);
+}
+.till-workspace-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: min(22rem, 100%);
+  min-width: 0;
+}
+.till-workspace-content h1 {
+  font-size: clamp(1.35rem, 1.2rem + .45vw, 1.7rem);
+  font-weight: 650;
+  letter-spacing: -.035em;
+  line-height: 1.22;
+  margin: .95rem 0 .4rem;
+  text-wrap: balance;
+}
+.till-workspace-content p {
+  max-width: min(19rem, 100%);
+  font-size: clamp(.96rem, .9rem + .12vw, 1.03rem);
+  line-height: 1.55;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+.till-receipt-tile, .till-delay-icon {
+  display: grid;
+  place-items: center;
+}
+.till-receipt-tile {
+  width: 3.35rem;
+  height: 3.35rem;
+  margin-bottom: .1rem;
+  border-radius: 1.15rem;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 5px 14px color-mix(in oklab, var(--primary) 14%, transparent);
+}
+.till-receipt-tile svg { width: 1.8rem; height: 1.8rem; }
+.till-progress-track {
+  width: min(76%, 15.5rem);
+  height: clamp(4px, .29rem, 6px);
+  margin-top: 1.3rem;
+  overflow: hidden;
+  border-radius: 100px;
+  background: color-mix(in oklab, var(--primary) 14%, transparent);
+}
+.till-progress-track span {
+  display: block;
+  height: 100%;
+  width: 39%;
+  border-radius: inherit;
+  background: var(--primary);
+  transform: translateX(78%);
+}
+.till-progress-track + [role="status"] { margin-top: 1.1rem; }
+.till-progress-track + [role="status"] svg { width: 18px; height: 18px; stroke-width: 2; }
+.till-progress-track + [role="status"] svg[data-connected]:not(.dark *) { color: #047857; }
+.till-delay-icon {
+  color: var(--primary);
+  background: color-mix(in oklab, var(--primary) 10%, transparent);
+  height: 3.7rem;
+  width: 3.7rem;
+  border-radius: 50%;
+}
+.till-retry {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+  font-size: 1rem;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .6rem;
+  min-height: max(44px, 2.9rem);
+  padding: .65rem 1.5rem;
+  border-radius: .9rem;
+  box-shadow: 0 3px 9px #12378514;
+  margin-top: 1.3rem;
+  cursor: pointer;
+}
+.till-retry:hover { filter: brightness(.94); }
+.till-retry:focus-visible { outline: 3px solid var(--primary); outline-offset: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .till-workspace-content { animation: till-appear .2s ease-out; }
+  .till-progress-track span { animation: till-sweep 1.65s cubic-bezier(.39,.05,.48,.93) -.44s infinite; }
+}
+@keyframes till-appear {
+  from { opacity: .1; }
+  to { opacity: 1; }
+}
+@keyframes till-sweep {
+  0% { transform: translateX(-100%) scaleX(.64); }
+  50% { transform: translateX(78%) scaleX(1.07); }
+  100% { transform: translateX(257%) scaleX(.64); }
 }
 
 /* Android's contained WebView already excludes system bars. Respect any
@@ -21,10 +169,6 @@
   .till-entry[data-android] {
     padding-block: max(.375rem, var(--safe-top)) max(.375rem, var(--safe-bottom));
   }
-  .till-entry[data-android] > div {
-    padding-block: .75rem;
-  }
-  .till-entry[data-android] > div > :not(:last-child) { margin-block-end: .5rem; }
   .till-entry[data-android] input { scroll-margin-block: 1rem; }
 }
 @keyframes till-rotate {

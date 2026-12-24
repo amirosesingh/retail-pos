@@ -1,3 +1,24 @@
+## Code Review Rules
+
+- Before work, read the full on-disk AGENTS.md if the supplied instructions
+  end early. Follow Required project memory and session startup, Controlled
+  audit and implementation, and the rules for the affected workflows below.
+- Separate investigation, authorized fixes and final review. A review request
+  alone authorizes no fixes. For a broad review, track the modules and platforms
+  checked and the gaps in [TASK_TRACKER.md](docs/TASK_TRACKER.md).
+- Prioritize lost or duplicate sales, wrong money or stock, access violations
+  and lost offline work. For each finding give impact, file and line, trigger,
+  expected and actual behavior, and sanitized evidence. Label unconfirmed risks.
+- Compare relevant lint, type, test, build, dependency and runtime warnings
+  with the baseline under the same conditions. Separate new, existing and
+  intermittent warnings. Trace their cause and record unresolved ones with a
+  next step. Never silence diagnostics or weaken checks to obtain a pass.
+- For each approved fix reproduce the failure safely, add a regression test
+  that fails before and passes after when feasible, and verify the affected
+  workflow. If reproduction or automation is unavailable, describe the gap.
+  Review the final diff separately for unintended changes and rerun affected
+  checks. Report what remains untested even when all executed checks pass.
+
 ## Application-owned data changes
 
 - Create, edit, delete, import, correct, reconcile, restore and backfill records

@@ -10,12 +10,26 @@ const { LegacyShiftRecoveryOutbox } = require("../electron/db/legacy-shift-recov
 const { ReviewedShiftAdoption } = require("../electron/sync/reviewed-shift-adoption.cjs");
 const { sqlErrorDiagnostic } = require("../electron/db/sql-error-diagnostic.cjs");
 
+let phase = 'start';
+let phaseStart = performance.now();
+function begin(next) {
+  const now = performance.now();
+  console.log(phase, Math.round(now - phaseStart), 'ms');
+  phaseStart = now;
+  phase = next;
+}
 async function main() {
   assert.deepEqual(process.argv.slice(2), ["--run"], "Only --run is accepted; no connection arguments");
+  begin('create disposable database');
   const f = await createOwnedUpgradeFixture();
   try {
+    begin('install core');
     await f.installCore();
-    for (const module of sourceModules()) await f.pool.request().batch(module.sql);
+    for (const module of sourceModules()) {
+      begin('install ' + module.id);
+      await f.pool.request().batch(module.sql);
+    }
+    begin('empty queue and branch checks');
     const context = { branchId: "text-shop", terminalId: "text-till", backendOriginHash: "a".repeat(64), profileKey: "owned-fixture" };
     const registry = require("../electron/db/schema-registry.cjs").loadRegistry();
     let service, network = 0;
@@ -34,6 +48,7 @@ async function main() {
     await assert.rejects(service.pushPending({ branchId: "another-shop" }), { code: "SYNC_BRANCH_FORBIDDEN" });
     console.log("PASS native preflights, zero counts and empty retry for text branch/terminal scope");
 
+    begin('pending queue scope checks');
     // Synthetic pending evidence is deliberately not signed or sent anywhere.
     // Counting it must preserve the unknown/unaccepted work rather than ACK it.
     await f.pool.request().input("capture", "b".repeat(64)).input("database", f.guid)
@@ -56,6 +71,7 @@ async function main() {
     assert.deepEqual(await service.pendingSummary(), summary(1));
     console.log("PASS real pending count with exact case-sensitive branch/terminal/backend isolation");
 
+    begin('duplicate rejection and readback');
     let failure;
     try { await f.pool.request().query("INSERT dbo.pos_sync_shift_legacy_recoveries SELECT * FROM dbo.pos_sync_shift_legacy_recoveries;"); }
     catch (error) { failure = error; }
@@ -72,6 +88,6 @@ async function main() {
   } finally { await f.close(); }
 }
 if (require.main === module) main().catch(error => {
-  console.error(JSON.stringify({ code: error.code ?? "ETEST", ...sqlErrorDiagnostic(error), message: error.message }));
+  console.error(JSON.stringify({ phase, elapsedMs: Math.round(performance.now() - phaseStart), code: error.code ?? "ETEST", ...sqlErrorDiagnostic(error), message: error.message }));
   process.exitCode = 1;
 });

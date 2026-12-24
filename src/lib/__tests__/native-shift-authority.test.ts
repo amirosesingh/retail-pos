@@ -15,7 +15,7 @@ const { CloudClient } = require("../../../electron/sync/cloud-client.cjs");
 const { SyncCoordinator } = require("../../../electron/sync/coordinator.cjs");
 const { loadRegistry } = require("../../../electron/db/schema-registry.cjs");
 const protocol = require("../../../electron/security/shift-author-protocol.cjs");
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
 const authorId = "10000000-0000-4000-8000-000000000001",
   otherId = "10000000-0000-4000-8000-000000000002";
 const shiftId = "20000000-0000-4000-8000-000000000001",
@@ -29,8 +29,8 @@ const all = {
   can_process_sale: true,
 };
 const deferred = () => {
-  let resolve!: (value?: any) => void;
-  const promise = new Promise<any>((done) => {
+  let resolve!: (value?: unknown) => void;
+  const promise = new Promise<unknown>((done) => {
     resolve = done;
   });
   return { promise, resolve };
@@ -90,7 +90,7 @@ function fixture() {
   class Request {
     inputs: Row = {};
     constructor(readonly owner: Transaction | object) {}
-    input(name: string, ...values: any[]) {
+    input(name: string, ...values: unknown[]) {
       this.inputs[name] = values.at(-1);
       return this;
     }
@@ -105,7 +105,7 @@ function fixture() {
             ...new Set(
               [
                 ...data.authors.filter((row) => row.scope_hash === this.inputs.scope).map((row) => row.key_id),
-                ...((data as Row).starts??[]).map((row:Row)=>JSON.parse(row.proof_json)).filter((proof:Row)=>proof.projectOrigin===this.inputs.project&&proof.terminalId===this.inputs.terminal&&proof.authorId===this.inputs.author).map((proof:Row)=>proof.keyId),
+                ...((data as Record<string, Row[]>).starts??[]).map((row:Row)=>JSON.parse(row.proof_json as string)).filter((proof:Row)=>proof.projectOrigin===this.inputs.project&&proof.terminalId===this.inputs.terminal&&proof.authorId===this.inputs.author).map((proof:Row)=>proof.keyId),
               ],
             ),
           ].map((key_id) => ({ key_id })),
@@ -311,7 +311,7 @@ describe("Main protected shift author", () => {
     const proof = author.sign(facts);
     await author.save(transaction, proof);
     await transaction.commit();
-    expect(JSON.parse(f.state.authors[0].attestation_json)).toEqual(proof);
+    expect(JSON.parse(f.state.authors[0].attestation_json as string)).toEqual(proof);
     expect(proof.subject).toBe(subject);
   });
   it("allows offline signing but retains an unenrolled intent until the same key is enrolled", async () => {
@@ -448,7 +448,7 @@ describe("Main protected shift author", () => {
       gate = deferred(),
       prepare = f.authority.prepare.bind(f.authority);
     vi.spyOn(f.authority, "prepare").mockImplementationOnce(async (value: unknown) => {
-      const capture=value as Row;
+      const capture=value as {assertCurrent():void};
       await gate.promise;
       capture.assertCurrent();
       return prepare(capture);
@@ -587,9 +587,9 @@ describe("Main asynchronous session adoption", () => {
   const installed = () => {
     const f = fixture(),
       main = readFileSync("electron/main.cjs", "utf8"),
-      handlers = new Map<string, (...args: any[]) => any>(),
+      handlers = new Map<string, (...args: unknown[]) => unknown>(),
       ipcMain = {
-        handle: (name: string, handler: (...args: any[]) => any) => handlers.set(name, handler),
+        handle: (name: string, handler: (...args: unknown[]) => unknown) => handlers.set(name, handler),
       };
     require("../../../electron/ipc-privilege.cjs").install(ipcMain, {
       isFirstRun: () => false,
@@ -649,7 +649,7 @@ describe("Main asynchronous session adoption", () => {
       request,
       verify,
       enroll,
-      call: (name: string, ...args: any[]) => handlers.get(name)!({}, ...args),
+      call: (name: string, ...args: unknown[]) => handlers.get(name)!({}, ...args),
     };
   };
   const online = () => ({
@@ -693,7 +693,7 @@ describe("Main asynchronous session adoption", () => {
     await expect(pending).resolves.toMatchObject({ ok: false, code: "EAUTH_CHANGED" });
     expect(f.enroll).not.toHaveBeenCalled();
     expect(session.identity().authorId).toBe(otherId);
-    expect(f.context.syncCloud.setAuthorizationProof).not.toHaveBeenCalled();
+    expect((f.context.syncCloud as Row).setAuthorizationProof).not.toHaveBeenCalled();
   });
   it("offline sign-in carries the same synced app_users UUID/canonical user_id and does not enroll", async () => {
     const f = installed();
@@ -778,7 +778,7 @@ describe("Main asynchronous session adoption", () => {
           sessionAdoptionRevision: 0,
         };
       runInNewContext(main.slice(start, end) + "\nthis.capture=captureSessionAdoption;", context);
-      const current = context.capture();
+      const current = (context.capture as ()=>()=>boolean)();
       expect(current()).toBe(true);
       if (change === "new session") login();
       if (change === "terminal") f.context.terminal.tokenId = "other";
@@ -847,11 +847,11 @@ describe('installed Main closing-start transaction',()=>{
     class Request extends Base{
       async query(sql:string){
         const image=this.owner instanceof f.Transaction?this.owner.image: f.state as Row;
-        if(sql.includes('FROM dbo.[shifts]'))return {recordset:structuredClone((image as Row).shifts.filter((row:Row)=>row.id===this.inputs.shift&&row.store_id===this.inputs.branch))};
-        if(sql.includes('FROM dbo.[shift_close_events]'))return {recordset:structuredClone((image as Row).shift_close_events.filter((row:Row)=>row.id===this.inputs.event&&row.shift_id===this.inputs.shift&&row.store_id===this.inputs.branch))};
+        if(sql.includes('FROM dbo.[shifts]'))return {recordset:structuredClone((image as Record<string, Row[]>).shifts.filter((row:Row)=>row.id===this.inputs.shift&&row.store_id===this.inputs.branch))};
+        if(sql.includes('FROM dbo.[shift_close_events]'))return {recordset:structuredClone((image as Record<string, Row[]>).shift_close_events.filter((row:Row)=>row.id===this.inputs.event&&row.shift_id===this.inputs.shift&&row.store_id===this.inputs.branch))};
         if(sql.startsWith('INSERT dbo.pos_sync_shift_closing_starts')){
           faults.beforeSave?.();if(faults.saveError)throw new Error('Synthetic proof insert failure');
-          (image as Row).starts.push({shift_id:this.inputs.shift,branch_id:this.inputs.branch,event_id:this.inputs.event,proof_json:this.inputs.proof});return {recordset:[]};
+          (image as Record<string, Row[]>).starts.push({shift_id:this.inputs.shift,branch_id:this.inputs.branch,event_id:this.inputs.event,proof_json:this.inputs.proof});return {recordset:[]};
         }
         return super.query(sql);
       }
@@ -859,21 +859,21 @@ describe('installed Main closing-start transaction',()=>{
     const originalSql=f.manager.sql;f.manager.sql=()=>({...originalSql(),Request});
     const repository=new OperationsRepository(f.manager);
     repository.query=async(_branch:string,table:string)=>({rows:structuredClone(table==='pos_settings'?[{integration_settings:{allowAnyStaffCloseShift:true}}]:(f.state as Row)[table]??[])});
-    repository.applyOperation=async(tx:Row,op:Row)=>{
-      if(op.kind==='update'){Object.assign(tx.image[op.table][0],structuredClone(op.values));tx.image[op.table][0].row_version++;}
+    repository.applyOperation=async(tx:{image:Record<string,Array<Row & {row_version?:number}>>},op:{kind:string;table:string;rows:Row[];values:Row})=>{
+      if(op.kind==='update'){Object.assign(tx.image[op.table][0],structuredClone(op.values));tx.image[op.table][0].row_version!++;}
       else tx.image[op.table].push(...structuredClone(op.rows));
       return 1;
     };
-    const handlers=new Map<string,(...args:any[])=>any>(),ipcMain={handle:(name:string,fn:(...args:any[])=>any)=>handlers.set(name,fn)};
+    const handlers=new Map<string,(_event:unknown,value:Row)=>unknown>(),ipcMain={handle:(name:string,fn:(_event:unknown,value:Row)=>unknown)=>handlers.set(name,fn)};
     require('../../../electron/ipc-privilege.cjs').install(ipcMain,{isFirstRun:()=>false,writeBarrier:new(require('../../../electron/sync/write-barrier.cjs').WriteBarrier)()});
     const main=readFileSync('electron/main.cjs','utf8'),start=main.indexOf('async function startLocalShiftClose('),end=main.indexOf('async function commitLocalShiftCashCount(',start);
     const context:Row={require:createRequire(join(process.cwd(),'electron/main.cjs')),shiftAuthority:f.authority,localBranchId:()=>branch,guard:require('../../../electron/ipc-guard.cjs'),operationsRepository:repository,adminSession:session,recordId:require('../../../electron/sync/uuid-fields.cjs').recordId,randomUUID:()=>intentId,publishBusinessChange:vi.fn(),pendingShiftCloseSync:new Set(),scheduleAutomaticSync:vi.fn()};
     runInNewContext(main.slice(start,end),context);
     const channel='business:shift-close-start';
-    ipcMain.handle(channel,(_event:unknown,value:Row)=>context.startLocalShiftClose(value));
+    ipcMain.handle(channel,(_event:unknown,value:Row)=>(context.startLocalShiftClose as (v:Row)=>unknown)(value));
     const realApply=repository.apply.bind(repository);
-    repository.apply=(...args:any[])=>{
-      const finalize=args[5];args[5]=()=>{faults.beforeFinalize?.();return finalize?.();};return realApply(...args);
+    repository.apply=(...args:unknown[])=>{
+      const finalize=args[5] as undefined|(()=>unknown);args[5]=()=>{faults.beforeFinalize?.();return finalize?.();};return realApply(...args);
     };
     return {...f,get state(){return f.state;},repository,faults,context,call:async()=>handlers.get(channel)!({}, {shiftId,reason:'End of day',terminalId:'fixture-terminal'})};
   }
@@ -881,33 +881,33 @@ describe('installed Main closing-start transaction',()=>{
     const f=installedStart();login(authorId,subject,{can_close_shift:true});
     await expect(f.call()).resolves.toMatchObject({ok:true,state:'CASH_COUNT_REQUIRED'});
     const state=f.state as Row;expect(state.starts).toHaveLength(1);expect(state.shift_close_events).toHaveLength(1);
-    const proof=JSON.parse(state.starts[0].proof_json),payload=JSON.parse(proof.payloadJson);
+    const proof=JSON.parse((state.starts as Row[])[0].proof_json as string),payload=JSON.parse(proof.payloadJson);
     expect(payload.parent).toMatchObject({id:shiftId,store_id:branch,closing_started_by:subject,close_reason:'End of day'});
     expect(payload.parent).toHaveProperty('opened_at','2026-11-02T01:00:00.000Z');
     expect(payload.event).toMatchObject({id:intentId,actor_name:subject,actor_staff_id:subject,event:'closing_started'});
     expect(payload.event).not.toHaveProperty('row_version');expect(payload.event).not.toHaveProperty('updated_at');
-    const before=state.starts[0].proof_json;login(otherId,'next.person',{can_close_shift:true});
-    await expect(f.call()).resolves.toMatchObject({ok:true,replayed:true});expect((f.state as Row).starts[0].proof_json).toBe(before);
+    const before=(state.starts as Row[])[0].proof_json as string;login(otherId,'next.person',{can_close_shift:true});
+    await expect(f.call()).resolves.toMatchObject({ok:true,replayed:true});expect((f.state as Record<string, Row[]>).starts[0].proof_json as string).toBe(before);
   });
   it('never generates a replacement when only an immutable start proof still references the lost key',async()=>{
     const f=installedStart();login(authorId,subject,{can_close_shift:true});await f.call();
-    const proof=JSON.parse((f.state as Row).starts[0].proof_json);f.state.keys.splice(0);
+    const proof=JSON.parse((f.state as Record<string, Row[]>).starts[0].proof_json as string);f.state.keys.splice(0);
     unlinkSync(join(f.directory,readdirSync(f.directory)[0]));
     await expect(f.authority.prepare(f.authority.capture('START_CLOSE'))).rejects.toMatchObject({code:'ESYNC_SHIFT_AUTHOR_KEY_MISSING'});
-    expect(readdirSync(f.directory)).toEqual([]);expect((f.state as Row).starts[0].proof_json).toBe(JSON.stringify(proof));
+    expect(readdirSync(f.directory)).toEqual([]);expect((f.state as Record<string, Row[]>).starts[0].proof_json as string).toBe(JSON.stringify(proof));
   });
   it('the installed wrapper denies a cashier or administrator without can_close_shift before any writes',async()=>{
     const f=installedStart();login(authorId,subject,{can_shift_cash_count:true});
     await expect(f.call()).resolves.toMatchObject({ok:false});
     session.grant('admin',subject,{can_shift_cash_count:true},'pos',branch);session.bindVerifiedAuthor(authorId,subject);
-    await expect(f.call()).resolves.toMatchObject({ok:false});expect((f.state as Row).starts).toEqual([]);expect((f.state as Row).shifts[0].state).toBe('ACTIVE');
+    await expect(f.call()).resolves.toMatchObject({ok:false});expect((f.state as Record<string, Row[]>).starts).toEqual([]);expect((f.state as Record<string, Row[]>).shifts[0].state).toBe('ACTIVE');
   });
   it.each(['proof insert','session switch while saving','session switch before commit'])('rolls back start row/event/proof on %s',async(fault)=>{
     const f=installedStart();login(authorId,subject,{can_close_shift:true});
     if(fault==='proof insert')f.faults.saveError=true;
     else if(fault==='session switch while saving')f.faults.beforeSave=()=>login(otherId,'next.person',{can_close_shift:true});
     else f.faults.beforeFinalize=()=>login(otherId,'next.person',{can_close_shift:true});
-    await expect(f.call()).rejects.toThrow();expect((f.state as Row).starts).toEqual([]);expect((f.state as Row).shift_close_events).toEqual([]);expect((f.state as Row).shifts[0].state).toBe('ACTIVE');
+    await expect(f.call()).rejects.toThrow();expect((f.state as Record<string, Row[]>).starts).toEqual([]);expect((f.state as Record<string, Row[]>).shift_close_events).toEqual([]);expect((f.state as Record<string, Row[]>).shifts[0].state).toBe('ACTIVE');
   });
 });
 

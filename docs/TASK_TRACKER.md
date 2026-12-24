@@ -1,3 +1,76 @@
+### 24 December 2026 — Fixed clearance across selling client versions
+
+- [x] Reproduced #667 review 5042187089 in isolation. At $20.15 and 50% fixed clearance, the previous $10.08 unit price was rejected by the new $10.07 maximum. Production is on hold. No live schema or sale change.
+- [x] Passed 609 focused tests, lint, types and web build. Disposable PostgreSQL accepted both prices once across retries and required approval for a further cent. The mixed approval regression passed. Compared 130,000 price and rate pairs per version against v1.4.106 and v1.4.108. The 966 divergent cases and 1,300 controls passed each checkout comparison. No installed device or live offer was changed.
+- [ ] Verify all checks and merge the exact passing Beta revision, then verify the deployment and update #667. Require renewed Production approval for the changed release. Roll back only through a reviewed revert.
+
+### 24 December 2026 — Hosted catalogue timeouts
+
+- [x] Production logs showed three 57014 errors on the 1,000-product opening request with an exact count, receiving scope and purchase cost evidence. The Auth and Realtime services logged separate interruptions. No changes to data, permissions, provider settings or query deadlines.
+- [x] Request 250 opening rows and up to 500 later rows. Retry timeouts at the same ID with reduced limits. Reject partial results and stop across staff changes. Passed 548 focused Vitest cases including 2,300 protected PostgreSQL rows and 348 costs, a separate simulated 2,292-item read with short pages, timeouts, denials and session changes. Scoped lint, TypeScript, web build and the approval boundary passed.
+- [x] Verified #669 on Beta. Both new page limits appeared in successful hosted reads and all 15 monitored tables matched. Updated #667. Roll back through a scoped revert of the reader if needed. No Production deployment until all gates pass.
+
+### 24 December 2026 — Exchange preview
+
+- [x] Reproduced on Beta 44008c310. A $5 item with 20% off plus a $0.80 bill discount displayed $4 in the exchange dialog. The receipt and cart both gave $3.20. Removed the preview without posting a transaction.
+- [x] Use the cart’s saved receipt credit for both the unit and selected amount. Passed 307 focused tests and 15 rendered checks at 360, 820 and 1440 px covering combined discounts, cent rounding, partial quantities, excluded lines and refunded bills. Isolated PostgreSQL checkout and replay, TypeScript, lint and web build passed.
+- [x] Merged #668 after all 12 applicable checks. On Beta 633fd5230 the receipt, dialog, selected item and unsaved cart agreed on $3.20. Removed the credit, confirmed zero due and unchanged receipt fingerprints, payment count and saved cost periods. No transaction was posted. Roll back only this preview change if needed.
+
+### 24 December 2026 — Horizontal workspace loading and retry
+
+- [x] Match the approved full-page preview before and after sign-in. Keep the form, real connection signals and protected startup checks. Replace progress with one retry view after a delay. Preserve recovery and offline actions above the retry button.
+- [x] Verified 35 isolated browser scenarios with the compiled stylesheet, including reduced motion and repeated delays. All 13 branch-switch groups passed. The full suite passed 9,689 tests with 11 opt-in skips. TypeScript, scoped lint, the web build and approval bundle check passed.
+- [ ] Check the Beta build and hosted sign-in before Production. Revert the scoped PR to restore the previous presentation.
+
+### 24 December 2026 — Responsive sign-in and loading
+
+- [x] Reproduced the post-password collapse on Beta 0f6c684c3. At 390 px wide the panel dropped from 349 px to 79 px. The revised panel held at 385 px through both loading stages. All 18 tested transitions held their height, including small windows and enlarged text. All 32 synthetic Chrome scenarios passed, including keyboard insets, offline recovery and retry. No live credentials or business records were used.
+- [x] Verified 444 focused tests, TypeScript, scoped lint, the web build and the web approval bundle boundary. The existing Nitro notice about the Wrangler entry remains.
+- [x] PR #665 passed its applicable checks and the deployed signed-out Beta login fit all three tested widths. Installed-device and operator-session acceptance are separate. Roll back only this presentation change if needed.
+
+### 23 December 2026 — Clean checkout SQL Server regression
+
+- [x] Reproduced ENOENT on the first isolated fourth-shift fixture because a debug dump depended on a pre-existing .tmp folder. Removed the unused write. All four cases passed without the directory, including the SQL Server rollback and retry checks. Scoped lint passed.
+- [x] All 42 opt-in tests passed on the combined Beta tree at 0f6c684c3. Revert only the test change if needed. The application's recovery logic, SQL files, live records and connection settings are unchanged.
+
+### 23 December 2026 — Preserve receipt discount rounding
+
+- [x] Reproduced the one-cent difference on a saved 20.15 receipt with a 10.07 discount. Keep the earlier 10.08 exchange credit and report the original discount. A fresh half-price sale still gives 10.08 off. Use a single pricing rule per bill. Preserve the combined discount when line and header evidence cannot be reconciled.
+- [x] Verified synthetic old and new discounts across 10,000 prices, reprints, message previews, exchanges, multiple items and bill coupons. 1,915 focused tests, lint and TypeScript passed. Two optional cases run separately.
+- [ ] Verify hosted Beta before any promotion. No correction to financial records, payment, authorization or database configuration. Revert the saved-receipt compatibility change as one unit if needed.
+
+### 23 December 2026 — Web startup and Stock Report
+
+- [x] Split Stock Report at the existing route boundary. Local web entry fell from 950 to 404 kB. The compressed static import graph fell from 913,306 to 757,557 bytes without import cycles. These are build sizes, not device timing. Verified the compiled route loads its own chunk and the start page omits it with an isolated Worker and outbound requests blocked. No authenticated session was used.
+- [x] Checked the preview and four report tabs at 390, 820 and 1440 px, 638 focused tests, five browser suites and the web authorization boundary. Roll back the route and its preview together.
+- [ ] Verify hosted and installed workflows before any promotion. No release is part of the audit.
+
+### 23 December 2026 — Audit follow-up for synchronization
+
+- [x] UUID mock initially failed with EHISTORY_INDEX_PROTOCOL. Updated protected headers and checked missing headers, empty continuation, stale cursor and retry. All 133 Node tests passed. Disposable SQL Server passed daily-sync-two-tills, registry-expiry and three legacy-pending runs. Core setup took 16.6–17.8 s. The earlier timeout did not recur. Phase timings now identify future failures. No runtime or connection changes. Revert these test changes to roll back.
+- [x] #655 merged into Beta. The original timeout cause remains unconfirmed. Capture the new phase timings if it recurs. No production PC or journal changes.
+
+## 23 December 2026 — POS bug and warning review
+
+- [x] Define how to investigate warnings, prioritize confirmed POS defects, verify scoped fixes and record gaps. Keep existing approval, data and release boundaries. This documents the workflow only. No application audit or fixes are included.
+- [x] Verified the new review section fits in the first 32 KiB. Compared the original text of all three files with Beta e6c3afdee, checked section names and the tracker link, and ran git diff --check. Record CI and Beta results on the PR.
+
+### 23 December 2026 — Restore standalone browser coverage
+
+- [x] Verify all five synthetic Chrome suites. Correct missing reorder level formatting and mobile labels for the selected-date inventory balances. Verify 44 stock report groups, retained history and branch-switch isolation, metrics, dashboard motion at phone/tablet/desktop widths and 658 focused checks. No hosted profile or data changes.
+- [ ] Recheck with hosted data before Production. For rollback revert this change only.
+
+## 23 December 2026 — Live Dashboard cleanup
+
+- [x] Remove the period profit card and date filter only from Live Dashboard. Keep today's totals, stock, permissions, chart data and bill access. Use the current shop month for the graphs without inheriting a hidden custom range.
+- [x] From Beta 400201cde, Windows local Vitest passed 223 tests across 30 files including a rendered route with isolated data for a quiet day, a trading day and restricted cost access. Scoped ESLint and TypeScript passed.
+- [ ] Check exact-head CI and verify the hosted Beta dashboard after deployment. Record results on the PR. No database changes, installer publication or Production release. Roll back by reverting this dashboard change.
+
+### 23 December 2026 — Audit of CI runtimes
+
+- [x] Pin Node 24 actions in validation workflows. Manifests verified, only action references changed in YAML, 12 workflow and configuration tests and 8 publication tests passed locally.
+- [x] #661 merged after all applicable jobs passed, including Windows installer startup and Android compilation. Sampled runner annotations showed no Node 20 warnings. Publication workflows unchanged. Revert the action pins and their test together if the runners regress.
+
 ## 22 December 2026 — Catalogue updates from Excel
 
 - [x] Beta from 68f3874ff. Add a downloadable update workbook for existing catalogue items, matching by barcode or unique current name. Support rename, prices and editable details with row-level change review. Skip blanks, never create or adjust stock. Verify ambiguous, duplicate, stale, denied and out-of-scope rows in isolation. Preserve normal import.
@@ -6,11 +79,22 @@
 - [ ] Check CI, Beta migration ledger and deployment. Hosted update saves remain separate. Roll back by reverting the feature and retaining audit records.
 - [ ] Keep #648 hosted QA645 cost verification pending by owner request. #648 and #649 merged with successful Beta checks and approved Beta migrations. No live catalogue edits or Production promotion for this work.
 
+### 23 December 2026 — Protect later known historical costs
+
+- [x] Reproduced the wrong two-bill preview and confirmed the corrected one-bill plan in PGlite. The known receipt and current cost stay at 60. Tested later edit evidence, replay, stale plans, denied access and unchanged receipt rows. 29 tests, scoped ESLint and TypeScript passed. Apply the approved Beta function only after checks. Rollback requires separate approval of the previous function definition.
+- [x] #656 merged. Applied the exact owner-approved 20261223033800 migration to Beta once. Grants and content fingerprints matched for 32 products, 26 sales, 28 sale items, 26 payments, 4 decisions and 3 cost periods before and after. No Production change.
+
 ## 22 December 2026 — Effective purchase costs
 
 - [x] Add individual and bulk purchase cost periods on Beta from 30e78ffd3. Existing prices default to now. Missing prices should fill earlier gaps unless the administrator chooses now. Support first verified stock received with labelled creation fallback and custom branch date/time. Protect later changes, shared catalogue scope and original records.
 - [x] Local verification included 370 tests in 49 Vitest files covering products, inventory, effective costs, report sales, profit, permissions and related stock paths. TypeScript and scoped lint passed. Isolated Chrome with synthetic responses exercised the editor at 320, 390, 768 and 1280 pixels. An isolated Chrome session with PGlite also confirmed all three timing choices, replay after lost responses and unchanged receipt costs.
 - [ ] Verify CI and the exact schema on Beta, then compare individual and bulk saves on the two authorized QA645 products. No Production or installer release. Revert the feature PR if needed, preserving the append-only evidence and original receipts. No installed or offline acceptance claimed.
+
+### 23 December 2026 — Audit warning cleanup
+
+- [x] From Beta 208b8e270, remove 116 ESLint and two quantity-scan warnings. TypeScript, lint and 810 focused cases passed, including campaign schedule changes and unsavable empty wholesale quantities. Web build and approval boundary passed. Keep release and data operations separate. Revert the warning cleanup as a unit if necessary.
+- [x] #660 passed CI. Two local timeouts during a concurrent full run passed on three isolated repeats without time-limit changes. The pinned npm version installed without the newer CLI warning. No extra install scripts were authorized.
+- [ ] Nitro overrides the root Wrangler main entry when generating its deployment files. Generated web and Beta configurations match the baseline. Retain direct config support pending a separate decision.
 
 ## 22 December 2026 — Catalogue timeout during sign-in
 
@@ -30,6 +114,11 @@ Production 57014 at 13:22:21 Brunei traced to the full product list inside first
 
 - [x] Test initial missing-cost intervals in isolated PostgreSQL and receipt projections.
 - [ ] Keep as draft until exact migration approval and hosted checks. Verify stale and offline scope. No live changes.
+
+### 23 December 2026 — Audit follow-up for sales reports
+
+- [x] Seven failing cases reproduced locally. Corrected the payment detail, summaries and export, discount categories, small exclusive tax, item remainder, gift quantity and estimate wording. Vitest passed 9,672 tests with 11 opt-ins deferred to their own run. Scoped ESLint and TypeScript passed. Check CI and hosted Beta separately. Revert this report change to roll back.
+- [x] #657 and #658 merged after CI. The optional isolated suites passed separately. Preserve missing-cost and missing-tender flags. No stored sales changed.
 
 ## 22 December 2026 — Inventory and profit release checks
 
@@ -58,6 +147,11 @@ Production 57014 at 13:22:21 Brunei traced to the full product list inside first
   and Excel downloads. The six demo losses included a small loss that
   used to round to zero. All 251 focused tests, TypeScript and changed-file
   lint passed. Local preview only, with no hosted or schema changes.
+
+### 23 December 2026 — Audit follow-up for checkout discounts
+
+- [x] Correct the 271 disagreements in 10,000 half-price tests on Beta 208b8e270. Verify cart, credits, promotions, approval and clearance, including 893 focused checks, 628 rerun after cleanup, TypeScript, scoped lint and three isolated SQL Server approval suites. No reprocessing of stored receipts.
+- [ ] Verify hosted Beta and installed tills before any promotion. Revert this PR independently if needed.
 
 ## 22 December 2026 — Gross profit comparison
 

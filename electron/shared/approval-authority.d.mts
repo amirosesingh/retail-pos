@@ -1,4 +1,6 @@
 import type { AuthorizationRule, EffectiveAuthority, AuthPayload, TicketDiscount } from "../../src/lib/authorization";
+export const DEFAULT_POS_RULES: typeof import("../../src/lib/pos-rules").DEFAULT_POS_RULES;
+export const normalizeRules: typeof import("../../src/lib/pos-rules").normalizeRules;
 type Person = { userId?: string | null; role?: string | null };
 export function canAuthorize(rule: AuthorizationRule | undefined, who: Person): boolean;
 export function approvalAuthority(rule: AuthorizationRule | undefined, who: Person): number | null;

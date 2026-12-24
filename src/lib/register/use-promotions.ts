@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { notifyError } from "@/lib/notify";
 import { logger } from "@/lib/audit-log";
-import { lineDiscountTotal, r2 } from "@/core/types/pos-types";
+import { percentDiscount, lineDiscountTotal, r2 } from "@/core/types/pos-types";
 import {
   campaignStatus,
   isVoucherExpired,
@@ -140,7 +140,7 @@ export function usePromotions(deps: PromotionsDeps) {
     const at = new Date().toISOString();
     if (scope === "item") {
       const line = lines[targetIndex]!;
-      const unit = rule.valueType === "percent" ? r2((line.price * (rule.value ?? 0)) / 100) : r2(rule.value ?? 0);
+      const unit = rule.valueType === "percent" ? percentDiscount(line.price, rule.value ?? 0) : r2(rule.value ?? 0);
       const value = Math.min(r2(line.price * line.qty), r2(unit * line.qty));
       // The coupon lives in its own field so a cashier discount on the same
       // line adds to it instead of replacing it.
@@ -172,7 +172,7 @@ export function usePromotions(deps: PromotionsDeps) {
       const value = Math.min(
         cleanBase,
         rule.valueType === "percent"
-          ? r2((cleanBase * (rule.value ?? 0)) / 100)
+          ? percentDiscount(cleanBase, rule.value ?? 0)
           : r2(rule.value ?? 0),
       );
       setLines(clean);

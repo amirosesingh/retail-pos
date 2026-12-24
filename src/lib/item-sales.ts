@@ -1,5 +1,6 @@
 import { clearanceBreaches } from "../../electron/shared/clearance-approval.mjs";
 import {
+  percentDiscount,
   r2,
   lineDiscountTotal,
   type CartLine,
@@ -170,7 +171,7 @@ export function clearanceAtSale(
 }
 
 export function itemSalePrice(price: number, percent: number) {
-  return r2(price - r2((price * percent) / 100));
+  return r2(price - percentDiscount(price, percent));
 }
 
 export function priceItemSales(lines: CartLine[], offers: Map<string, Promotion>): CartLine[] {

@@ -1,6 +1,7 @@
 import type { CostedBills } from "./profit-report";
 import { indexProducts, lineCost, profitLineRevenues } from "@/core/pricing/profit";
-import { lineDiscountTotal, type Product, type Sale, type Store } from "@/core/types/pos-types";
+import { receiptDiscount } from "@/core/pricing/receipt-discounts";
+import { type Product, type Sale, type Store } from "@/core/types/pos-types";
 import type { BoardData } from "./analytics-board";
 import { canonicalBranchId } from "./branch-id";
 import { comparisonSalesDays, comparisonSalesHours } from "./shop-comparison";
@@ -30,14 +31,24 @@ export function timedBoard(
     const store_id = canonicalBranchId(s.storeId);
     const sale_day = posDayKey(s.createdAt);
     const day = byDay.get(JSON.stringify([sale_day, store_id]))!;
+    const discount = receiptDiscount(s);
     const amounts = profitLineRevenues(s);
     const priced = costed ? costed.get(s) : s;
+    let couponLeft = Math.max(0, s.couponDiscount ?? 0);
+    let giftCoupons = 0;
     s.lines.forEach((line, i) => {
       const product = lookup.get(line.productId);
       const revenue = amounts[i] ?? 0;
       const cost = priced ? lineCost(priced.lines[i]!, lookup) : 0;
       const gift = line.foc ? Math.abs(line.price * line.qty) : 0;
-      day.discount += line.foc ? gift : lineDiscountTotal(line);
+      // Item coupons are also included in the saved bill coupon amount.
+      const coupon = Math.min(couponLeft, Math.abs(line.couponDiscount ?? 0), Math.abs(line.price * line.qty));
+      couponLeft -= coupon;
+      if (line.foc) {
+        giftCoupons += coupon;
+        if (!gift) day.unpricedGifts = (day.unpricedGifts ?? 0) + line.qty;
+      }
+      day.discount += line.foc ? gift : (discount(line) - coupon) * Math.sign(line.qty);
       day.foc_value += gift;
       day.units += line.qty;
       itemDays.push({
@@ -58,7 +69,7 @@ export function timedBoard(
       created_at: s.createdAt,
       total: s.total,
       discount_amount: s.discount,
-      coupon_discount: s.couponDiscount ?? 0,
+      coupon_discount: Math.max(0, (s.couponDiscount ?? 0) - giftCoupons),
     };
   });
   return {

@@ -35,7 +35,7 @@ import { isoDaysFromNow, useBookingIntake } from "@/lib/register/use-booking-int
 import { useCheckout } from "@/lib/register/use-checkout";
 import { applyRounding, roundingOf, roundingPaymentMethod, showsRoundingLine } from "@/core/pricing/rounding";
 import { usePromotions } from "@/lib/register/use-promotions";
-import { useExchange } from "@/lib/register/use-exchange";
+import { exchangePreviewLines, useExchange } from "@/lib/register/use-exchange";
 import { removeApprovedDiscount, useRegisterHeldOrders } from "@/lib/register/use-held-orders";
 import { shiftIsClosing } from "@/lib/branch-shift-state";
 import { TICKET_ACTIONS, logTicketEvent } from "@/lib/ticket-audit";
@@ -3575,9 +3575,8 @@ function Register() {
               )}
               <Separator />
               <div className="max-h-64 space-y-1 overflow-y-auto">
-                {billHit.lines.map((l, idx) => ({ l, idx })).filter(({ l }) => l.qty > 0 && !l.credit).map(({ l, idx }) => {
+                {exchangePreviewLines(billHit).map(({ line: l, index: idx, unit }) => {
                   const picked = picks[idx] ?? 0;
-                  const unit = r2(l.price - lineUnitDiscount(l));
                   return (
                     <div
                       key={`${l.productId}-${idx}`}
@@ -3594,7 +3593,7 @@ function Register() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{l.name}</p>
                         <p className="numeric text-[11px] text-muted-foreground">
-                          sold {l.qty} × {money(unit)}
+                          {l.qty} sold · {money(unit)} credit each
                         </p>
                       </div>
                       <Input

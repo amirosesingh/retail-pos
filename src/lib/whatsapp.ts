@@ -1,3 +1,4 @@
+import { receiptDiscount, receiptLineRevenue } from "@/core/pricing/receipt-discounts";
 import { formatMoney } from "./currency";
 import { logger } from "./audit-log";
 import { sendWhatsAppBill } from "./whatsapp-client";
@@ -8,8 +9,6 @@ import { looksOffline } from "./governance-offline";
 import {
   PAYMENT_LABELS,
   bookingBalance,
-  lineUnitDiscount,
-  r2,
   type Booking,
   type Member,
   type Sale,
@@ -27,13 +26,14 @@ export function normalizeWhatsAppNumber(raw: string, countryCode: string) {
   return `${cc}${digits.replace(/^0+/, "")}`;
 }
 
-const itemLines = (sale: Sale) =>
-  sale.lines
+const itemLines = (sale: Sale) => {
+  const discount = receiptDiscount(sale);
+  return sale.lines
     .map((l) => {
-      const each = r2(l.price - lineUnitDiscount(l));
-      return `• ${l.name} ×${l.qty} — ${cash(r2(each * l.qty))}${l.foc ? " (free)" : ""}`;
+      return `• ${l.name} ×${l.qty} — ${cash(receiptLineRevenue(l, discount))}${l.foc ? " (free)" : ""}`;
     })
     .join("\n");
+};
 
 export function buildSaleMessage(
   sale: Sale,

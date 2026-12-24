@@ -1,8 +1,8 @@
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { useState } from "react";
 import { Eye, Printer } from "lucide-react";
-import { lineDiscountTotal, paymentsLabel, methodLabel, type Sale } from "@/core/types/pos-types";
-import { lineRevenue } from "@/core/pricing/profit";
+import { paymentsLabel, methodLabel, type Sale } from "@/core/types/pos-types";
+import { receiptDiscount, receiptLineRevenue } from "@/core/pricing/receipt-discounts";
 import { money, usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import { useUserPermissions } from "@/lib/pos-permissions";
@@ -30,6 +30,7 @@ export function ReportReceiptLink({ sale, receiptNo }: { sale?: Sale; receiptNo?
   const [error, setError] = useState("");
   if (!sale || !can("can_view_sales_reports"))
     return <span>{receiptNo ?? sale?.receiptNo ?? "—"}</span>;
+  const discount = receiptDiscount(sale);
   const member = state.members.find((person) => person.id === sale.memberId) ?? null;
   const viewReceipt = async () => {
     setReceiptView(true);
@@ -178,10 +179,10 @@ export function ReportReceiptLink({ sale, receiptNo }: { sale?: Sale; receiptNo?
                           {money(line.price)}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
-                          {money(lineDiscountTotal(line))}
+                          {money(discount(line))}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
-                          {money(lineRevenue(line))}
+                          {money(receiptLineRevenue(line, discount))}
                         </TableCell>
                       </TableRow>
                     ))}

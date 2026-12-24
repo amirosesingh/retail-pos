@@ -14,7 +14,7 @@ const stamp = "2026-01-01T08:00:00.123456+00:00";
 const hash = (raw: string) => createHash("sha256").update(raw).digest("hex");
 let db: PGlite;
 const registry = loadRegistry();
-const row = (name: string, data: Record<string, unknown>) => Object.assign(Object.fromEntries(registry.tables.find((t: any) => t.cloudTable === name).columns.map((c: any) => [c.cloudColumn, null])), data);
+const row = (name: string, data: Record<string, unknown>) => Object.assign(Object.fromEntries(registry.tables.find((t: {cloudTable:string}) => t.cloudTable === name).columns.map((c: {cloudColumn:string}) => [c.cloudColumn, null])), data);
 const core = readFileSync(new URL("../../../supabase/migrations/20261102082439_shift_closing_causal_intents.sql", import.meta.url), "utf8");
 const canonical = readFileSync(new URL("../../../supabase/schema.sql", import.meta.url), "utf8");
 function currentFunction(name: string) {
@@ -42,8 +42,8 @@ beforeAll(async () => {
     SELECT jsonb_build_object('mode',COALESCE(NULLIF(current_setting('fixture.financial_mode',true),''),'disabled'),'shiftMode','legacy')$$;
    CREATE FUNCTION pos_sync_private.receipt_immutable() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'RECEIPT_IMMUTABLE';END$$;`);
   for (const name of names) {
-    const table = registry.tables.find((t: any) => t.cloudTable === name);
-    await db.exec(`CREATE TABLE public.${name}(${table.columns.map((c: any) => `${c.cloudColumn} ${c.cloudType}${c.cloudColumn === "id" ? " PRIMARY KEY" : ""}`).join(",")});`);
+    const table = registry.tables.find((t: {cloudTable:string}) => t.cloudTable === name);
+    await db.exec(`CREATE TABLE public.${name}(${table.columns.map((c: {cloudColumn:string;cloudType:string}) => `${c.cloudColumn} ${c.cloudType}${c.cloudColumn === "id" ? " PRIMARY KEY" : ""}`).join(",")});`);
   }
   for (const name of ["canonical_facts", "shift_graph", "graph_token", "download_projection", "validate_target", "validate_graph", "request_coverage"])
     await db.exec(helper("pos_sync_private." + name));
@@ -76,7 +76,7 @@ beforeEach(async () => {
   await db.query("INSERT INTO public.shifts SELECT * FROM jsonb_populate_record(NULL::public.shifts,$1::jsonb)", [JSON.stringify(parent)]);
 });
 afterAll(async () => { await db?.close(); });
-async function graph() { return (await db.query<{ graph: any }>("SELECT pos_sync_private.shift_graph($1::uuid) graph", [shift])).rows[0].graph; }
+async function graph() { return (await db.query<{ graph: {rows:Record<string,unknown>[]}[] }>("SELECT pos_sync_private.shift_graph($1::uuid) graph", [shift])).rows[0].graph; }
 async function fixture() {
   const witness = await graph(), local = structuredClone(witness), parent = local[0].rows[0];
   const money = { counted_cash: 100, counted_card: null, counted_digital: null, expected_cash: 100, expected_card: 0, expected_digital: 0,
@@ -89,7 +89,7 @@ async function fixture() {
   local[3].rows.push(row("shift_close_events", { id: event, store_id: branch, shift_id: shift, terminal_id: terminal, event: "reconciled", actor_name: "legacy-cashier", actor_staff_id: "legacy-cashier", created_at: stamp }));
   return { local, witness };
 }
-async function request(change?: (value: any) => void) {
+async function request(change?: (value: Awaited<ReturnType<typeof fixture>>) => void) {
   const f = await fixture(); change?.(f);
   const localGraphText = JSON.stringify(f.local), cloudGraphText = JSON.stringify(f.witness);
   const payload = { version: 1, recoveryId: recovery, branchId: branch, terminalId: terminal, shiftId: shift, evidenceHash: hash(localGraphText), cloudWitnessHash: hash(cloudGraphText),
@@ -101,7 +101,7 @@ async function request(change?: (value: any) => void) {
   return { raw, proof, authority: { allowed: true, authorId: author, subject: "reviewer-admin" } };
 }
 async function apply(r: Awaited<ReturnType<typeof request>>) {
-  return (await db.query<{ result: any }>("SELECT public.pos_sync_recover_legacy_closing($1,$2,$3,$4,$5::jsonb,$6::jsonb) result", ["fixture-org", branch, terminal, r.raw, JSON.stringify(r.proof), JSON.stringify(r.authority)])).rows[0].result;
+  return (await db.query<{ result: Record<string,unknown> & {graph:{tables:{rows:Record<string,unknown>[]}[]}} }>("SELECT public.pos_sync_recover_legacy_closing($1,$2,$3,$4,$5::jsonb,$6::jsonb) result", ["fixture-org", branch, terminal, r.raw, JSON.stringify(r.proof), JSON.stringify(r.authority)])).rows[0].result;
 }
 describe("isolated real PostgreSQL legacy recovery RPC", () => {
   it("brands the actual typed SQL receipt only after binding all accepted facts to the raw local claim", async () => {
@@ -119,7 +119,7 @@ describe("isolated real PostgreSQL legacy recovery RPC", () => {
   it("recovers claimed cashier facts, retaining exact raw7digit claim and separate actualadmin provenance", async () => {
     const r = await request(), result = await apply(r); expect(result.provenance).toBe("ADMIN_REVIEWED_LEGACY"); expect(result.financial_verification).toBe("UNVERIFIED_HISTORICAL");
     expect((await graph())[0].rows[0].closed_by_staff_id).toBe("legacy-cashier");
-    const saved = (await db.query<any>("SELECT * FROM pos_sync_private.legacy_shift_recovery_receipts")).rows[0];
+    const saved = (await db.query<Record<string,unknown>>("SELECT * FROM pos_sync_private.legacy_shift_recovery_receipts")).rows[0];
     expect(saved.reviewer_subject).toBe("reviewer-admin"); expect(saved.payload_json).toContain(".1234567Z"); expect(result.accepted_token).toBe(result.current_token);
     expect((await db.query("SELECT * FROM pos_sync_private.shift_intent_receipts")).rows).toHaveLength(0);
     expect((await db.query("SELECT * FROM pos_sync_private.shift_author_receipts")).rows).toHaveLength(0);
@@ -137,7 +137,7 @@ describe("isolated real PostgreSQL legacy recovery RPC", () => {
     await db.query("INSERT INTO public.shift_reconciliations SELECT * FROM jsonb_populate_record(NULL::public.shift_reconciliations,$1::jsonb)", [JSON.stringify(newRecon)]);
     await db.exec("SET pos.shift_fn='on';UPDATE public.shifts SET counted_cash=101,final_counted_cash=101,variance_cash=1,variance_total=1,variance_status='OVER';SET pos.shift_fn='';");
     const replay = await apply(r); expect(replay.superseded).toBe(true); expect(replay.accepted_token).toBe(first.accepted_token); expect(replay.graph.tables[0].rows[0].counted_cash).toBe(101);
-    expect((await graph())[1].rows.find((c: any) => c.id === count).counted_cash).toBe(100);
+    expect((await graph())[1].rows.find(c => c.id === count)!.counted_cash).toBe(100);
   });
   it.each(["staff", "manager"])("rejects actual %s even with externally allowed authority", async role => {
     const r = await request(); await db.query("UPDATE public.app_users SET role=$1", [role]); await expect(apply(r)).rejects.toThrow("LEGACY_RECOVERY_ADMIN_REQUIRED"); expect((await graph())[0].rows[0].status).toBe("OPEN");

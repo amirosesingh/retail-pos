@@ -13,7 +13,7 @@ const { ShiftSyncJournal } = require("../../../electron/db/shift-sync-journal.cj
 const registry = JSON.parse(readFileSync("database/sqlserver/schema-registry.json", "utf8"));
 const main = readFileSync("electron/main.cjs", "utf8");
 const start = main.indexOf("async function commitLocalShiftRecount("), end = main.indexOf("\nasync function approveLocalShiftVariance(", start);
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
 const shiftId = "11111111-1111-4111-8111-111111111111", originalId = "22222222-2222-4222-8222-222222222222";
 const branch = "branch-a", terminal = "terminal-a", actor = "manager-a", now = "2026-11-02T03:00:00.000Z";
 const sameKey = (a: unknown, b: unknown) => String(a ?? "").trimEnd().toLowerCase() === String(b ?? "").trimEnd().toLowerCase();
@@ -59,13 +59,14 @@ function fixture() {
   const writer = new ShiftSyncJournal(repository);
   const totals = vi.fn(async () => ({ expected_cash: 100, expected_card: 0, expected_digital: 0 }));
   const fault: { error?: Error & { number?: number }; competing?: boolean; legacyIndex?: boolean } = {};
-  const save = (ops: Row[]) => {
+  type Write = {table:string;kind:string;rows:Row[];values:Row;match:Row};
+  const save = (ops: Write[]) => {
     for (const op of ops) {
       if (op.kind === "insert") (data[op.table]??=[]).push(...copy(op.rows));
       else Object.assign(data[op.table].find(row => row.id === op.match.id)!, copy(op.values), { row_version: Number(data.shifts[0].row_version) + 1 });
     }
   };
-  const apply = vi.fn(async (_context: string, ops: Row[]) => {
+  const apply = vi.fn(async (_context: string, ops: Write[]) => {
     if (fault.competing) { fault.competing = false; save(ops); throw Object.assign(new Error("Competing client key"), { number: 2601 }); }
     if (fault.error) throw fault.error;
     const count = ops.find(op => op.table === "shift_cash_counts")?.rows[0];
@@ -74,18 +75,20 @@ function fixture() {
     save(ops);
     return { ok: true };
   });
-  const context: Row = { shiftFinancialDraftProvider:null, localBranchId: () => branch,
-    shiftAuthority:{capture:()=>({subject:context.adminSession.identity()?.subject??actor,assertCurrent:()=>undefined}),prepare:async()=>({assertCurrent:()=>undefined})},
+  const context = { shiftFinancialDraftProvider:null, localBranchId: () => branch,
+    shiftAuthority:{capture:():{subject:string;assertCurrent():void}=>({subject:context.adminSession.identity()?.subject??actor,assertCurrent:()=>undefined}),prepare:async()=>({assertCurrent:()=>undefined})},
     operationsRepository: { query: vi.fn(async (_branch, table, options) => ({ rows: (data[table]??[]).filter(row => row.store_id === _branch && Object.entries(options.match).every(([key, value]) => row[key] === value)) })), shiftExpectedTotals: totals },
-    shiftSyncJournal: { observe:async()=>{if(data.shifts[0].store_id!==branch)throw Object.assign(new Error("Foreign branch"),{code:"SYNC_BRANCH_FORBIDDEN"});return{parent:copy(data.shifts[0])};},originalReplay:(intent:Row)=>writer.originalReplay(intent),recountReplay: (intent: Row) => writer.recountReplay(intent), apply },
+    shiftSyncJournal: { observe:async():Promise<Row>=>{if(data.shifts[0].store_id!==branch)throw Object.assign(new Error("Foreign branch"),{code:"SYNC_BRANCH_FORBIDDEN"});return{parent:copy(data.shifts[0])};},originalReplay:(intent:Row)=>writer.originalReplay(intent),recountReplay: (intent: Row) => writer.recountReplay(intent), apply },
     adminSession: { identity: () => ({ subject: actor }) }, guard: require("../../../electron/ipc-guard.cjs"),
     shiftMoney: (value: unknown) => Math.round(Number(value ?? 0) * 100) / 100, randomUUID, Date,
-    pendingShiftCloseSync: new Set(), publishBusinessChange: vi.fn(), scheduleAutomaticSync: vi.fn(),require:createRequire(resolve("electron/main.cjs")),terminalStore:{read:()=>({terminalId:terminal})} };
+    pendingShiftCloseSync: new Set<string>(), publishBusinessChange: vi.fn(), scheduleAutomaticSync: vi.fn(),require:createRequire(resolve("electron/main.cjs")),terminalStore:{read:()=>({terminalId:terminal})} };
+  type Commit = (input:object)=>Promise<Record<string, unknown>>;
+  const handlers = context as typeof context & {original:Commit;approve:Commit;recount:Commit};
   runInNewContext(main.slice(start, end) + "\nthis.recount=commitLocalShiftRecount;", context);
   runInNewContext(main.slice(main.indexOf("async function commitLocalShiftCashCount("),start)+"\nthis.original=commitLocalShiftCashCount;",context);
   runInNewContext(main.slice(end,main.indexOf("\nfunction redactShiftRow(",end))+"\nthis.approve=approveLocalShiftVariance;",context);
   const input = { shiftId, cash: 120, card: null, digital: null, reason: "Verified recount", clientKey: "recount-one", terminalId: terminal };
-  return { data, calls, writer, apply, totals, fault, context, input, recount: (raw = input) => context.recount(raw) };
+  return { data, calls, writer, apply, totals, fault, context, input, handlers, recount: (raw = input) => handlers.recount(raw) };
 }
 
 afterEach(() => {vi.useRealTimers();nativeAdminSession.clear();});
@@ -144,7 +147,7 @@ describe("native recount integrity", () => {
     ["exact client key", (f: ReturnType<typeof fixture>) => { f.data.shift_cash_counts[1].client_key = "RECOUNT-ONE"; }],
     ["reconciliation", (f: ReturnType<typeof fixture>) => { f.data.shift_reconciliations.pop(); }],
     ["event", (f: ReturnType<typeof fixture>) => { f.data.shift_close_events.pop(); }],
-    ["event facts", (f: ReturnType<typeof fixture>) => { f.data.shift_close_events[0].detail.reason = "different"; }],
+    ["event facts", (f: ReturnType<typeof fixture>) => { (f.data.shift_close_events[0].detail as Row).reason = "different"; }],
     ["variance", (f: ReturnType<typeof fixture>) => { f.data.shift_reconciliations[1].variance_cash = 99; }],
     ["time", (f: ReturnType<typeof fixture>) => { f.data.shift_reconciliations[1].created_at = "2026-10-01T00:00:00Z"; }],
   ] as const)("rejects incomplete/mismatched saved %s without accepting a new transaction", async (_name, corrupt) => {
@@ -196,47 +199,47 @@ describe("native ORIGINAL saved-facts replay",()=>{
   it.each(["CLOSED","VARIANCE_REVIEW_REQUIRED","RECONCILIATION"])("accepts legitimate saved original in %s without recalculating",async state=>{
     const f=saved();f.data.shifts[0].state=state;
     if(state!=="CLOSED"){f.data.shifts[0].status="OPEN";f.data.shifts[0].closed_at=null;f.data.shift_close_events[1].to_state=state;}
-    const before=copy(f.data);await expect(f.context.original(f.input)).resolves.toMatchObject({ok:true,state,replayed:true});
+    const before=copy(f.data);await expect(f.handlers.original(f.input)).resolves.toMatchObject({ok:true,state,replayed:true});
     expect(f.data).toEqual(before);expect(f.apply).not.toHaveBeenCalled();expect(f.totals).not.toHaveBeenCalled();
   });
   it("proves old exact original after later recount rather than comparing original to the current parent money",async()=>{
     const f=saved();await f.recount();await f.recount({...f.input,cash:130,clientKey:"later",reason:"Later correction"});
-    const before=copy(f.data);await expect(f.context.original(f.input)).resolves.toMatchObject({ok:true,replayed:true,state:"CLOSED"});
+    const before=copy(f.data);await expect(f.handlers.original(f.input)).resolves.toMatchObject({ok:true,replayed:true,state:"CLOSED"});
     expect(f.data).toEqual(before);expect(f.data.shifts[0].counted_cash).toBe(130);
   });
   it.each([{cash:101},{clientKey:"different"},{terminalId:"different"},{card:0}])("rejects differing original intent before closed-state shortcut: %o",async change=>{
     const f=saved(),before=copy(f.data);
-    await expect(f.context.original({...f.input,...change})).rejects.toMatchObject({code:"EIDEMPOTENCY"});
+    await expect(f.handlers.original({...f.input,...change})).rejects.toMatchObject({code:"EIDEMPOTENCY"});
     expect(f.data).toEqual(before);expect(f.apply).not.toHaveBeenCalled();
   });
   it.each(["reconciliation","submitted","reconciled"])("rejects incomplete original %s graph",async missing=>{
     const f=saved();
     if(missing==="reconciliation")f.data.shift_reconciliations=[];
     else f.data.shift_close_events=f.data.shift_close_events.filter(row=>row.event!==(missing==="submitted"?"cash_count_submitted":"reconciled"));
-    await expect(f.context.original(f.input)).rejects.toBeDefined();expect(f.apply).not.toHaveBeenCalled();
+    await expect(f.handlers.original(f.input)).rejects.toBeDefined();expect(f.apply).not.toHaveBeenCalled();
   });
   it.each([100,110,90])("preserves the native first-count path for cash %s and truthfully verifies its exact retry",async cash=>{
     vi.useFakeTimers();vi.setSystemTime(new Date(now));const f=saved();
     for(const table of Object.keys(f.data))if(table!=="shifts")f.data[table]=[];
     Object.assign(f.data.shifts[0],{state:"CASH_COUNT_REQUIRED",status:"OPEN",closed_at:null});
-    const input={...f.input,cash};await expect(f.context.original(input)).resolves.toMatchObject({ok:true,state:"CLOSED"});
-    const before=copy(f.data);await expect(f.context.original(input)).resolves.toMatchObject({ok:true,replayed:true});expect(f.data).toEqual(before);
+    const input={...f.input,cash};await expect(f.handlers.original(input)).resolves.toMatchObject({ok:true,state:"CLOSED"});
+    const before=copy(f.data);await expect(f.handlers.original(input)).resolves.toMatchObject({ok:true,replayed:true});expect(f.data).toEqual(before);
     expect(f.data.shift_cash_counts).toHaveLength(1);
   });
   it("does not turn arbitrary unique failure into original success",async()=>{
     const f=saved();for(const table of Object.keys(f.data))if(table!=="shifts")f.data[table]=[];
     Object.assign(f.data.shifts[0],{state:"CASH_COUNT_REQUIRED",status:"OPEN",closed_at:null});
     const failure=Object.assign(new Error("Unrelated unique constraint"),{number:2627});f.fault.error=failure;
-    await expect(f.context.original(f.input)).rejects.toBe(failure);expect(f.data.shift_cash_counts).toHaveLength(0);
+    await expect(f.handlers.original(f.input)).rejects.toBe(failure);expect(f.data.shift_cash_counts).toHaveLength(0);
   });
   it("preserves a saved short-count review, authorized approval and later recount while proving original history",async()=>{
     const f=saved();Object.assign(f.data.shift_cash_counts[0],{counted_cash:90});
     const facts={counted_cash:90,final_counted_cash:90,variance_cash:-10,variance_total:-10,variance_status:"SHORT"};
     Object.assign(f.data.shift_reconciliations[0],facts);Object.assign(f.data.shifts[0],facts,{state:"VARIANCE_REVIEW_REQUIRED",status:"OPEN",closed_at:null});
     Object.assign(f.data.shift_close_events[1],{to_state:"VARIANCE_REVIEW_REQUIRED",detail:{variance_total:-10,variance_status:"SHORT"}});
-    const original={...f.input,cash:90};await expect(f.context.original(original)).resolves.toMatchObject({state:"VARIANCE_REVIEW_REQUIRED",replayed:true});
-    await expect(f.context.approve({shiftId,note:"Authorized fixture approval"})).resolves.toMatchObject({state:"CLOSED"});
-    await f.recount();await expect(f.context.original(original)).resolves.toMatchObject({state:"CLOSED",replayed:true});
+    const original={...f.input,cash:90};await expect(f.handlers.original(original)).resolves.toMatchObject({state:"VARIANCE_REVIEW_REQUIRED",replayed:true});
+    await expect(f.handlers.approve({shiftId,note:"Authorized fixture approval"})).resolves.toMatchObject({state:"CLOSED"});
+    await f.recount();await expect(f.handlers.original(original)).resolves.toMatchObject({state:"CLOSED",replayed:true});
     expect(f.data.shift_cash_counts[0].counted_cash).toBe(90);expect(f.data.shifts[0].counted_cash).toBe(120);
   });
   it.each(["tail","baseline"])("rejects a missing original proven by durable %s instead of taking the no-count CLOSED shortcut",async source=>{
@@ -244,11 +247,11 @@ describe("native ORIGINAL saved-facts replay",()=>{
     if(source==="tail"){
       const payload=JSON.stringify({operations:entries});f.data.pos_sync_shift_intents.push({shift_id:shiftId,branch_id:branch,payload_json:payload,payload_hash:require("../../../electron/db/shift-intents.cjs").hashPayload(payload)});
     }else f.data.pos_sync_shift_baselines.push({shift_id:shiftId,branch_id:branch,graph_json:JSON.stringify({tables:entries})});
-    f.data.shift_cash_counts=[];await expect(f.context.original(f.input)).rejects.toMatchObject({code:"EIDEMPOTENCY"});expect(f.apply).not.toHaveBeenCalled();
+    f.data.shift_cash_counts=[];await expect(f.handlers.original(f.input)).rejects.toMatchObject({code:"EIDEMPOTENCY"});expect(f.apply).not.toHaveBeenCalled();
   });
   it("preserves the legacy no-ORIGINAL non-count state shortcut without claiming replay",async()=>{
     const f=saved();for(const table of Object.keys(f.data))if(table!=="shifts")f.data[table]=[];
-    const result=await f.context.original(f.input);expect(result).toEqual({ok:true,state:"CLOSED"});expect(result.replayed).toBeUndefined();expect(f.apply).not.toHaveBeenCalled();
+    const result=await f.handlers.original(f.input);expect(result).toEqual({ok:true,state:"CLOSED"});expect(result.replayed).toBeUndefined();expect(f.apply).not.toHaveBeenCalled();
   });
 });
 
@@ -257,7 +260,7 @@ describe("installed Main shift IPC authority",()=>{
     const f=fixture(),handlers=new Map<string,(event:unknown,input:Row)=>unknown>();
     const ipcMain={handle:(channel:string,listener:(event:unknown,input:Row)=>unknown)=>{handlers.set(channel,listener);}};
     ipcPrivilege.install(ipcMain,{isFirstRun:()=>false,writeBarrier:new WriteBarrier()});
-    f.context.ipcMain=ipcMain;f.context.adminSession=nativeAdminSession;
+    Object.assign(f.context,{ipcMain});f.context.adminSession=nativeAdminSession;
     f.context.shiftAuthority=new(require("../../../electron/shift-authority.cjs").ShiftAuthorAuthority)({
       session:nativeAdminSession,connectionManager:f.writer.repository.connectionManager,
       keys:{prepare:(binding:Row)=>({...binding,keyId:originalId,publicKey:"fixture-public-reference",enrolled:false})},

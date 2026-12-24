@@ -1,4 +1,4 @@
-import { r2 as sharedR2, lineDiscountTotal as sharedLineDiscountTotal } from "../../../electron/shared/discount-math.mjs";
+import { percentDiscount, r2 as sharedR2, lineDiscountTotal as sharedLineDiscountTotal } from "../../../electron/shared/discount-math.mjs";
 import { parseAmount } from "../pricing/amount";
 
 export type Store = {
@@ -208,6 +208,7 @@ export type DiscountType = "amount" | "percent";
 
 /** Round to cents without float drift. */
 export const r2 = sharedR2;
+export { percentDiscount };
 
 /** The parts of a line that decide what money comes off it. */
 export type DiscountableLine = Pick<CartLine, "price" | "discount" | "discountType"> &
@@ -229,7 +230,7 @@ export const lineUnitDiscount = (l: DiscountableLine) => {
   const after = r2(Math.abs(l.price) - coupon);
   const own =
     l.discountType === "percent"
-      ? r2((after * Math.min(100, Math.max(0, l.discount || 0))) / 100)
+      ? percentDiscount(after, Math.min(100, Math.max(0, l.discount || 0)))
       : Math.min(after, Math.max(0, r2(l.discount || 0)));
   return r2(Math.min(Math.abs(l.price), coupon + own));
 };
@@ -363,6 +364,8 @@ export type Sale = {
   paid: number;
   change: number;
   method: PaymentMethod;
+  /** A fallback display method on legacy rows is not payment evidence. */
+  paymentMethodMissing?: true;
   /** full split-tender breakdown; single-tender bills carry one entry */
   payments?: Payment[];
   memberId: string | null;

@@ -7,6 +7,7 @@
  * the buying price changes. Exchange credits (negative quantity) subtract from
  * both takings and cost; free-of-charge lines earn nothing but still cost.
  */
+import { receiptDiscount, receiptLineRevenue } from "./receipt-discounts";
 import { extendedCost } from "./decimal-cost";
 import type { CartLine, Product, Sale } from "@/core/types/pos-types";
 import { lineDiscountTotal, r2 } from "@/core/types/pos-types";
@@ -44,10 +45,12 @@ export function lineCost(line: CartLine, products: Product[] | ProductLookup = [
 
 /** Net selling value of one line, after its own discounts, before tax. */
 export function lineRevenue(line: CartLine): number {
-  if (line.foc) return 0;
-  const gross = Math.abs(line.price * line.qty);
-  const net = r2(gross - lineDiscountTotal(line));
-  return line.qty < 0 ? -net : net;
+  return receiptLineRevenue(line, lineDiscountTotal);
+}
+
+function receiptLineWeights(sale: Sale) {
+  const discount = receiptDiscount(sale);
+  return sale.lines.map(line => receiptLineRevenue(line, discount));
 }
 
 /** Pre-adjustment revenue for reconciliation, excluding tax/rounding. */
@@ -62,28 +65,43 @@ export function profitRevenue(sale: Sale): number {
 }
 
 const allocate = (weights: number[], target: number): number[] => {
-  const weightTotal = r2(weights.reduce((sum, value) => sum + value, 0));
+  const weightTotal = weights.reduce((sum, value) => sum + value, 0);
   if (!weights.length) return [];
-  if (!weightTotal) return weights.map(() => 0);
+  if (Math.abs(weightTotal) < 1e-10) return weights.map(() => 0);
   const last = weights.reduce((found, value, index) => (value ? index : found), weights.length - 1);
   let assigned = 0;
-  return weights.map((value, index) => {
+  const shares = weights.map((value, index) => {
     const valueAtLine = index === last ? r2(target - assigned) : r2((target * value) / weightTotal);
     assigned = r2(assigned + valueAtLine);
     return valueAtLine;
   });
+  // Keep valid historical splits. If independent rounding overdraws a paid
+  // line, apportion cumulative cents instead of assigning a negative remainder.
+  if (weights.every(v => v >= 0) && target >= 0 &&
+      shares.some((v, i) => v < 0 || (target <= r2(weightTotal) && v > r2(weights[i]!)))) {
+    const cents = Math.round(target * 100);
+    let cumulative = 0, previous = 0;
+    return weights.map((v, i) => {
+      cumulative += v;
+      const through = i === last ? cents : Math.round(cents * cumulative / weightTotal);
+      const share = through - previous;
+      previous = through;
+      return share / 100;
+    });
+  }
+  return shares;
 };
 
 const saleUsesInclusiveTax = (sale: Sale) => {
   if (!sale.tax) return false;
   const discountedTicket = r2(sale.subtotal - sale.discount);
   const settled = r2(sale.total - (sale.roundingAdjustment ?? 0));
-  return Math.abs(settled - discountedTicket) <= 0.02;
+  return settled === discountedTicket;
 };
 
 /** Allocate the stored tax total using each line's taxable weight. */
 export function saleLineTaxes(sale: Sale): number[] {
-  const raw = sale.lines.map(lineRevenue);
+  const raw = receiptLineWeights(sale);
   const discounted = allocate(raw, r2(sale.subtotal - sale.discount));
   return allocate(
     discounted.map((value, index) => value * Math.max(0, sale.lines[index]?.taxRate ?? 0)),
@@ -97,7 +115,7 @@ export function saleLineTaxes(sale: Sale): number[] {
  * the exact stored total down to the final cent.
  */
 export function saleLineRevenues(sale: Sale): number[] {
-  const raw = sale.lines.map(lineRevenue);
+  const raw = receiptLineWeights(sale);
   if (!raw.length) return [];
   const discounted = allocate(raw, r2(sale.subtotal - sale.discount));
   if (!saleUsesInclusiveTax(sale)) return discounted;
@@ -112,7 +130,7 @@ export function profitLineRevenues(sale: Sale): number[] {
   // A replacement and a credit can cancel. A zero denominator for the
   // bill allocation must not turn both item revenues into zero.
   if (amounts.every(amount => amount === 0) && sale.lines.some(line => line.qty < 0)) {
-    const signed = sale.lines.map(lineRevenue);
+    const signed = receiptLineWeights(sale);
     if (r2(signed.reduce((sum, value) => sum + value, 0)) === 0) amounts = signed;
   }
   const delta = Math.round((profitRevenue(sale) - amounts.reduce((a, b) => a + b, 0)) * 100);

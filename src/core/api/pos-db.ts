@@ -7,7 +7,7 @@ import { productClassification } from "@/lib/product-classification";
 import { productMergeRevision } from "@/lib/stock-history-product-merge";
 import { withoutWorkspacePurpose } from "@/lib/retired-workspace-settings";
 import { commitRowCount, runProgressBatch, yieldToUi } from "@/lib/commit-progress";
-import { readCataloguePages } from "@/lib/catalogue-read";
+import { readHostedCataloguePages } from "@/lib/catalogue-read";
 import { normalizeUuidFields } from "@/lib/uuid-fields";
 import { isLegacyExchange } from "@/lib/legacy-exchange";
 import { redeemedPoints } from "@/lib/points-redemption";
@@ -889,6 +889,7 @@ export const rowToSale = (r: Row): Sale => normalizeUuidFields({
   paid: num(r.paid_amount),
   change: num(r.change_amount),
   method: (r.payment_type ?? "cash") as PaymentMethod,
+  ...(!r.payment_type ? { paymentMethodMissing: true as const } : {}),
   payments: (() => {
     let payments: unknown = r.payments;
     if (typeof payments === "string") {
@@ -1396,17 +1397,13 @@ async function readProductCatalogue(client: typeof supabase, report: (completed:
   // Request the capacity check with the first bounded page. Do not introduce
   // a separate round trip before the first products can be displayed.
   const readProjection = createProductProjectionReader(`${productReadColumns()},${VERIFIED_RECEIVING_CATALOGUE},${INITIAL_COST}`);
-  return readCataloguePages<Row>(async (afterId, limit) => {
-    if (!hasStaffSession()) {
-      return { data: null, error: { message: "The verified staff session ended while loading the catalogue." } };
-    }
-    return readProjection(async columns => {
-      let query = client.from("products").select(columns, afterId ? {} : { count: "exact" })
+  return readHostedCataloguePages<Row>((afterId, limit, count) =>
+    readProjection(async columns => {
+      let query = client.from("products").select(columns, count ? { count: "exact" } : {})
         .is("deleted_at", null).order("id", { ascending: true }).limit(limit);
       if (afterId) query = query.gt("id", afterId);
       return await query;
-    });
-  }, report);
+    }), report, hasStaffSession);
 }
 
 export async function loadCloudState(
@@ -3143,8 +3140,8 @@ export const db = {
       // archive status; checkout must not rewrite catalogue fields afterward.
       // Such a second write can fail on a cashier's inventory permissions even
       // though the financial transaction has already succeeded.
-      const graph = {...saleArgs, ...((retainReceiptCheck || clearanceChoices?.length)
-        ? {_clearance_choices: clearanceChoices ?? []} : {})};
+      const graph = {...saleArgs, ...((retainReceiptCheck || clearanceChoices || clearancePermit)
+        ? {_clearance_choices: clearanceChoices ?? [], _clearance_rounding: 2} : {})};
       // Both the first submission and its receipt lookup use the same detached
       // values. Credentials belong only to the first request.
       const original = retainReceiptCheck ? structuredClone(graph) : graph;
