@@ -1,6 +1,6 @@
 ### 24 December 2026 — Beta performance follow-up
 
-The owner approved separate Beta PRs to reduce repeated staff reads, group multi-shop reports and speed up catalogue receipt and cost lookups. Use live Beta reads and large isolated catalogues. Keep authorization, immediate revocation, branch and cost boundaries, exact totals and all local-first paths. No cross-request permission cache. Exact database approvals still apply.
+The owner approved separate Beta PRs to reduce repeated staff reads, group multi-shop reports and speed up catalogue receipt and cost lookups. Use live Beta reads and large isolated catalogues. Keep authorization, immediate revocation, branch and cost boundaries, exact totals and all local-first paths. No cross-request permission cache. The owner approved the exact batched catalogue page SQL recorded in TASK_TRACKER for Beta only after checks. Production requires a separate decision.
 
 ### 24 December 2026 — Catalogue startup and retry
 
