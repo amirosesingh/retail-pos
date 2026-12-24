@@ -1,8 +1,14 @@
+### 24 December 2026 — Hosted catalogue timeouts
+
+- [x] Production logs showed three 57014 errors on the 1,000-product opening request with an exact count, receiving scope and purchase cost evidence. The Auth and Realtime services logged separate interruptions. No changes to data, permissions, provider settings or query deadlines.
+- [x] Request 250 opening rows and up to 500 later rows. Retry timeouts at the same ID with reduced limits. Reject partial results and stop across staff changes. Passed 548 focused Vitest cases including 2,300 protected PostgreSQL rows and 348 costs, a separate simulated 2,292-item read with short pages, timeouts, denials and session changes. Scoped lint, TypeScript, web build and the approval boundary passed.
+- [ ] Verify the deployed Beta catalogue, refresh the checks and release evidence for #667. Roll back through a scoped revert of the reader if needed. No Production deployment until all gates pass.
+
 ### 24 December 2026 — Exchange preview
 
 - [x] Reproduced on Beta 44008c310. A $5 item with 20% off plus a $0.80 bill discount displayed $4 in the exchange dialog. The receipt and cart both gave $3.20. Removed the preview without posting a transaction.
 - [x] Use the cart’s saved receipt credit for both the unit and selected amount. Passed 307 focused tests and 15 rendered checks at 360, 820 and 1440 px covering combined discounts, cent rounding, partial quantities, excluded lines and refunded bills. Isolated PostgreSQL checkout and replay, TypeScript, lint and web build passed.
-- [ ] Merge the scoped Beta PR after all checks, verify the deployed dialog against the cart and update Production draft #667. No live sale, exchange, database change, publication or installation. Roll back only this preview change if needed.
+- [x] Merged #668 after all 12 applicable checks. On Beta 633fd5230 the receipt, dialog, selected item and unsaved cart agreed on $3.20. Removed the credit, confirmed zero due and unchanged receipt fingerprints, payment count and saved cost periods. No transaction was posted. Roll back only this preview change if needed.
 
 ### 24 December 2026 — Horizontal workspace loading and retry
 

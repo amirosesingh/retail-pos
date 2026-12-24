@@ -1,3 +1,7 @@
+### 24 December 2026 — Hosted catalogue timeouts
+
+Investigate Production Supabase failures read-only, fix reproducible catalogue timeouts through a separate Beta change, verify on Beta and refresh the web promotion. Keep product scope, archived membership, historical costs, permissions and the complete-read requirement intact. Any live migration and Production promotion remain separately gated.
+
 ### 24 December 2026 — Exchange preview
 
 Show the original receipt's per-unit exchange credit and selected quantity credit using the cart's existing calculation, including bill discounts and saved cent rounding. Preserve eligibility, permissions, stock, checkout and the old POS entry workflow. Use the live Beta preview only and complete exchange transactions in isolation.
