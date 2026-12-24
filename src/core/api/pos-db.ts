@@ -7,7 +7,7 @@ import { productClassification } from "@/lib/product-classification";
 import { productMergeRevision } from "@/lib/stock-history-product-merge";
 import { withoutWorkspacePurpose } from "@/lib/retired-workspace-settings";
 import { commitRowCount, runProgressBatch, yieldToUi } from "@/lib/commit-progress";
-import { readCataloguePages } from "@/lib/catalogue-read";
+import { readHostedCataloguePages } from "@/lib/catalogue-read";
 import { normalizeUuidFields } from "@/lib/uuid-fields";
 import { isLegacyExchange } from "@/lib/legacy-exchange";
 import { redeemedPoints } from "@/lib/points-redemption";
@@ -1397,17 +1397,13 @@ async function readProductCatalogue(client: typeof supabase, report: (completed:
   // Request the capacity check with the first bounded page. Do not introduce
   // a separate round trip before the first products can be displayed.
   const readProjection = createProductProjectionReader(`${productReadColumns()},${VERIFIED_RECEIVING_CATALOGUE},${INITIAL_COST}`);
-  return readCataloguePages<Row>(async (afterId, limit) => {
-    if (!hasStaffSession()) {
-      return { data: null, error: { message: "The verified staff session ended while loading the catalogue." } };
-    }
-    return readProjection(async columns => {
-      let query = client.from("products").select(columns, afterId ? {} : { count: "exact" })
+  return readHostedCataloguePages<Row>((afterId, limit, count) =>
+    readProjection(async columns => {
+      let query = client.from("products").select(columns, count ? { count: "exact" } : {})
         .is("deleted_at", null).order("id", { ascending: true }).limit(limit);
       if (afterId) query = query.gt("id", afterId);
       return await query;
-    });
-  }, report);
+    }), report, hasStaffSession);
 }
 
 export async function loadCloudState(
