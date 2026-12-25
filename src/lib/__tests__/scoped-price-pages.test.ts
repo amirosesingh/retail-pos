@@ -32,19 +32,34 @@ describe("complete price evidence", () => {
       expect(result.data).toBeNull();
       expect(result.error).toBeTruthy();
     }
-    const changed = await readPricePages(async from => ({ data: [rows[from]], count: from ? 3 : 2, error: null }));
+    const changed = await readPricePages(async from => ({ data: rows.slice(from,from + 2), count: from ? 4 : 3, error: null }));
     expect(changed.data).toBeNull();
   });
   it("rejects a gap or denial instead of treating the earlier page as complete", async () => {
     const denied = { code: "42501", message: "Permission denied" };
     for (const error of [null, denied]) {
-      const result = await readPricePages(async from => from === 0 ? { data: [rows[0]], error: null, count: 2 }
-        : { data: [], error, count: 2 });
+      const result = await readPricePages(async from => from === 0 ? { data: rows.slice(0,2), error: null, count: 3 }
+        : { data: [], error, count: 3 });
       expect(result.data).toBeNull();
       if (error) expect(result.error).toBe(denied);
       else expect(result.error).toBeTruthy();
     }
   });
+  it("never skips a retained price when two offsetting edits move the boundary", async () => {
+    const before = rows.slice(0, 4);
+    const after = rows.slice(1, 5);
+    let first = true;
+    const result = await readPricePages(async from => {
+      const data = (first ? before : after).slice(from, from + 2);
+      first = false;
+      return { data, count: 4, error: null };
+    });
+    expect(result.data).toBeNull();
+    expect(result.error).toBeTruthy();
+    const retry = await readPricePages(async from => ({ data: after.slice(from, from + 2), count: 4, error: null }));
+    expect(retry.data).toEqual(after);
+  });
+
   it("allows the same product in distinct scopes", async () => {
     const data = [rows[0], { ...rows[0], scope_id: "B" }];
     expect((await readPricePages(async () => ({ data, error: null, count: 2 }))).data).toEqual(data);

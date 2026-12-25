@@ -12,14 +12,20 @@ export async function readPricePages<T extends PriceRecord>(
   let expected: number | undefined;
   const incomplete = () => ({ data: null, error: new Error("The selling price list changed or is incomplete. Please retry.") });
   for (;;) {
-    const page = await read(rows.length, rows.length + 999);
+    // Overlap one boundary row. If an insert and delete cancel out in
+    // the count but shift the offset, the previous last row must still
+    // occupy this exact position or we cannot trust the next window.
+    const overlap = rows.length ? 1 : 0;
+    const from = rows.length - overlap;
+    const page = await read(from, from + 999);
     if (page.error) return { data: null, error: page.error };
     if (page.count == null || !Number.isSafeInteger(page.count) || page.count < 0 ||
         page.count > MAX_ROWS || !page.data || page.data.length > 1000) return incomplete();
     expected ??= page.count;
-    if (expected !== page.count || rows.length + page.data.length > expected ||
-        (!page.data.length && rows.length !== expected)) return incomplete();
-    for (const row of page.data) {
+    if (expected !== page.count || from + page.data.length > expected ||
+        (page.data.length <= overlap && rows.length !== expected)) return incomplete();
+    if (overlap && JSON.stringify(rows.at(-1)) !== JSON.stringify(page.data[0])) return incomplete();
+    for (const row of page.data.slice(overlap)) {
       const id = JSON.stringify([row.scope, row.scope_id, row.key]);
       if (seen.has(id)) return incomplete();
       seen.add(id);
