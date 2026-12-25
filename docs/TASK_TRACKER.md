@@ -43,6 +43,11 @@
 - [x] All nine post-merge jobs passed. In hosted Beta Demo Shop the Excel import saved one QA684-251226 and a shop-only rule. Purchased and put away two units, sold one on BETADEMO-WEB01-20261225-0001. Read-only Beta verification found one B$5 payment, one unit in the shop, zero at the hub and one rule. Do not repeat these transactions.
 - [ ] Both tabs returned to sign-in during the fresh report check. Compare full and filtered reports, then restore the test rule and verify. No Production or installer approval.
 
+### LOAD-CATCHUP — Reuse the optimized web catalogue reader
+
+- [ ] Owner requested staged Beta performance improvements. Background reads currently omit the workspace attempt and skip the batched RPC. Supply a bounded and cancelable attempt for the authenticated online route. Preserve local SQL selection, readiness and permissions. Test coalescing, timeouts, stale identity, offline behavior and cursor reads.
+- [x] 558 Vitest checks in 45 files, TypeScript and scoped ESLint passed. Five new cases exercise the background path. No installed devices or hosted transactions used. Compare network cost on a signed-in Beta session after integration.
+
 ### 25 December 2026 — Web startup and catalogue latency
 
 - [x] Web startup on the a197015c7 baseline flashed the connection, cloud and site checks before sign-in. Use the same progress line for those gates and the protected workspace. Only anonymous routing overlaps the heartbeat. Preserve the existing parallel reads after authorization.

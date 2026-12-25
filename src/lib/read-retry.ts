@@ -108,3 +108,28 @@ export async function withProgressDeadline<T>(
     signal?.removeEventListener("abort", abort);
   }
 }
+
+/** Supply the same bounded web catalogue reader used at startup without
+ * changing local SQL selection, foreground progress or session authority. */
+export async function readWorkspaceCatchup<T>(
+  online: boolean,
+  stillCurrent: () => boolean,
+  read: (attempt: WorkspaceRead) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const epoch = sessionEpoch();
+  const current = () => !controller.signal.aborted && isCurrentEpoch(epoch) && stillCurrent();
+  const check = () => {
+    if (!current()) throw new DOMException("Workspace read superseded.", "AbortError");
+  };
+  try {
+    return await withReadDeadline(async () => {
+      check();
+      const result = await read({ signal: controller.signal, current, retryOnline: online, progress: () => {} });
+      check();
+      return result;
+    }, 60_000);
+  } finally {
+    controller.abort();
+  }
+}

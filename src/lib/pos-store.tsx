@@ -178,7 +178,7 @@ import {
 import { localDb } from "@/core/local-db/local-db";
 import { businessReadsReady, transferReadAllowed, transferReadsReady } from "./business-readiness";
 import { hasCentralAuthSession, subscribeCentralAuthSession } from "./session-presence";
-import { retryDataRead, withReadDeadline, withProgressDeadline } from "./read-retry";
+import { retryDataRead, readWorkspaceCatchup, withProgressDeadline } from "./read-retry";
 import { beginDataReadAttempt, createBootstrapRecovery, createReconnectUrgency, createScopedReadFlight, dataReadIdentity, dataSnapshotReady, needsBootstrapBranchResolution, snapshotRefreshReady } from "./data-read-attempt";
 import {
   batches,
@@ -672,9 +672,17 @@ export function PosProvider({ children }: { children: ReactNode }) {
     bootstrapRecovery.current.reset();
   }
   const refreshPrimarySnapshot = useCallback((branch: string | null) => {
-    const key = JSON.stringify([readIdentity, bootstrapGeneration.current, canonicalBranchId(branch ?? "")]);
-    return primaryReadFlights.current.read(key, () => withReadDeadline(() => loadPrimaryState(branch), 60_000));
-  }, [readIdentity]);
+    const generation = bootstrapGeneration.current;
+    const epoch = sessionEpoch();
+    const key = JSON.stringify([readIdentity, generation, epoch, canonicalBranchId(branch ?? "")]);
+    return primaryReadFlights.current.read(key, () => readWorkspaceCatchup(
+      databaseMode === "online",
+      () => generation === bootstrapGeneration.current && epoch === sessionEpoch() &&
+        readIdentity === recoveryIdentity.current && databaseMode === effectiveDatabaseMode() &&
+        sameBranchId(branch, activeBranchId(stateRef.current.currentStoreId) ?? stateRef.current.currentStoreId),
+      attempt => loadPrimaryState(branch, undefined, undefined, false, attempt),
+    ));
+  }, [readIdentity, databaseMode]);
   useEffect(() => {
     const name = state.settings.receipt.companyName?.trim();
     if (name && readBranding().company !== name) writeBranding({ company: name });
