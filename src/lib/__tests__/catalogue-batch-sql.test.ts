@@ -36,6 +36,8 @@ it("matches every protected product, receipt membership and cost across large re
       INSERT INTO products(id,owner_store_id,sku,deleted_at,is_archived,stock_quantity)
         SELECT md5(n::text)::uuid, CASE WHEN n IN(1,2) THEN 'B' ELSE 'A' END,n,
           CASE WHEN n=3 THEN now() END, n%2=0,n%3-1 FROM generate_series(1,10002) n;
+      -- Exercise the receipt-only path across many rows, including archived and negative stock.
+      UPDATE products SET owner_store_id=NULL WHERE sku BETWEEN 4 AND 500;
       INSERT INTO purchase_orders SELECT md5('receipt'||sku)::uuid,'R'||sku,'P'||sku,'posted' FROM products WHERE sku<=500;
       INSERT INTO purchase_order_items SELECT r.id,p.id,1 FROM products p JOIN purchase_orders r ON r.reference='R'||sku;
       INSERT INTO item_activity_logs SELECT (substr(r.id::text,1,14)||'4'||substr(r.id::text,16,4)||'a'||substr(r.id::text,21,4)||'4'||substr(r.id::text,26))::uuid,
@@ -80,13 +82,28 @@ it("matches every protected product, receipt membership and cost across large re
       SELECT to_jsonb(p)||jsonb_build_object('verified_receiving_catalogue_store_ids',verified_receiving_catalogue_store_ids(p),
         'initial_purchase_cost',initial_purchase_cost(p)) item FROM products p WHERE p.deleted_at IS NULL ORDER BY p.id
     `)).rows.map(x => x.item);
+    // Compare the new scope against the original projection, including all cost fields.
+    await db.exec("RESET ROLE");
     const split = performance.now();
+    const optimized = sql("20261225043233_catalogue_receipt_scope");
+    await db.exec(optimized);
+    // Check actual work on the fixture, independent of machine speed. Inspect the
+    // SQL body as its owner since the security-definer call hides nested plans.
+    const body = optimized.split("AS $fn$")[1]!.split("$fn$;")[0]!;
+    type Node = { "CTE Name"?: string; "Actual Loops": number; Plans?: Node[] };
+    const plan = (await db.query<{ "QUERY PLAN": { Plan: Node }[] }>(
+      "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) " + body)).rows[0]!["QUERY PLAN"][0]!.Plan;
+    const flatten = (node: Node): Node[] => [node, ...(node.Plans ?? []).flatMap(flatten)];
+    const receiptScans = flatten(plan).filter(node => node["CTE Name"] === "received_catalogue");
+    expect(receiptScans.map(node => node["Actual Loops"])).toEqual([1]);
+    await db.exec("SET ROLE authenticated");
+    const pagedStart = performance.now();
     const result = await readHostedCataloguePages<Row>(async (after, size, count, through) => {
       const x = await page(after,size,count,through);
       expect(x.count).toBe(count ? 10000 : null);
       return { data:x.rows, count:x.count, error:null };
     }, () => {}, () => true, { parallelRanges:true });
-    console.log("Isolated SQL ms, legacy projection and batched pages",Math.round(split-start),Math.round(performance.now()-split));
+    console.log("Isolated SQL ms, legacy projection and batched pages",Math.round(split-start),Math.round(performance.now()-pagedStart));
     expect(result.total).toBe(10000);
     expect(await planMode()).toEqual(initialMode);
     const config = await db.query<{ scoped: boolean }>("SELECT 'plan_cache_mode=force_custom_plan'=ANY(proconfig) AS scoped FROM pg_proc WHERE proname='catalogue_page_receipts'");

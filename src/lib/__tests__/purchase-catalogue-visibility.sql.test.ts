@@ -79,6 +79,26 @@ it("adopts zero-stock products at the accepted receipt location without rewritin
       .toBe(sql.replaceAll("\r\n","\n").trimEnd());
     await db.exec(sql);
     await db.exec(sql);
+    const scoped = readFileSync("supabase/migrations/20261225043233_catalogue_receipt_scope.sql", "utf8");
+    const authority = () => db.query(`SELECT proowner,proacl,prosecdef,proconfig,provolatile
+      FROM pg_proc WHERE oid='public.readable_catalogue_product_ids()'::regprocedure`);
+    const previous = await authority();
+    const definition = () => db.query("SELECT prosrc FROM pg_proc WHERE oid='public.readable_catalogue_product_ids()'::regprocedure");
+    const initial = await definition();
+    await db.exec("BEGIN");
+    await db.exec(scoped);
+    expect((await definition()).rows).not.toEqual(initial.rows);
+    await db.exec("ROLLBACK");
+    expect((await definition()).rows).toEqual(initial.rows);
+    await db.exec(scoped);
+    await db.exec(scoped);
+    expect((await authority()).rows).toEqual(previous.rows);
+    await db.exec("BEGIN");
+    await db.exec(`CREATE OR REPLACE FUNCTION public.readable_catalogue_product_ids()
+      RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+      AS $$ SELECT NULL::uuid WHERE false $$`);
+    await expect(db.exec(scoped)).rejects.toThrow(/Catalogue visibility changed/);
+    await db.exec("ROLLBACK");
     expect((await snapshot()).rows).toEqual(before.rows);
 
     expect(await available(1,"C")).toBe(false); // existing historic/native admission stays intact
@@ -120,6 +140,18 @@ it("adopts zero-stock products at the accepted receipt location without rewritin
     ]);
     await db.exec("RESET ROLE; UPDATE public.purchase_orders SET status='cancelled' WHERE reference='GRN-2'; SET ROLE authenticated;");
     expect((await visible()).rows.map(row => row.id)).toEqual([productId(1),productId(7)]);
+    // A second proof for an existing receipt must not multiply a catalogue row.
+    await db.exec(`BEGIN; RESET ROLE;
+      INSERT INTO public.stock_transfers VALUES ('77777777-7777-4777-8777-000000000002','E','completed_with_discrepancy',now());
+      INSERT INTO public.stock_transfer_items VALUES
+        ('77777777-7777-4777-8777-000000000002','${productId(1)}',1,1),
+        ('77777777-7777-4777-8777-000000000002','${productId(2)}',0,1);
+      SET ROLE authenticated; SET test.branches='E,D';`);
+    expect((await visible()).rows.map(row => row.id)).toEqual([productId(1),productId(7)]);
+    expect((await db.query("SELECT * FROM public.readable_catalogue_product_ids() WHERE readable_catalogue_product_ids=$1", [productId(1)])).rows).toHaveLength(1);
+    await db.exec("SET test.branches=''");
+    expect((await visible()).rows).toEqual([]);
+    await db.exec("ROLLBACK");
     await checkClearanceReceipts(db, canonical);
   } finally {
     await db.close();
