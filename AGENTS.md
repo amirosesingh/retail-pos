@@ -515,6 +515,13 @@
   rules readable. Require a reason and current unsold balance at confirmation
   for a physical stock-out. Never delete the intake, sale or audit record.
   Keep whole-product report preferences independent of stock movements.
+- Separate intake units can be sold but cannot transfer. Limit dispatch to
+  regular stock per source and sub-warehouse, including registered tills.
+  Preserve earlier receipt allocations. When an adjustment or a corrected
+  delivery makes a split uncertain, require an administrator to confirm the
+  physical count and remaining separate units per barcode with a reason.
+  This updates the split only. Never move stock or infer missing sale splits
+  from a recount. A confirmed physical stock-out remains a separate action.
 
 ### Stock Report integrity and the first Beta stocktake
 

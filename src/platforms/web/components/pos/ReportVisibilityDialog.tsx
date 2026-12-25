@@ -346,7 +346,7 @@ export default function ReportVisibilityDialog({
           ) : !rules ? (
             <p role="status">Checking saved visibility…</p>
           ) : sizing ? (
-            <SizeStockEditor staff={staff} shop={shop} products={products} rules={rules}
+            <SizeStockEditor admin={admin} staff={staff} shop={shop} products={products} rules={rules}
               initial={sizeMode!} create={create} onAttempt={()=>{attemptedQuantity.current=true}} back={()=>setSizeMode(undefined)} close={close} setBusy={setBusy}/>
           ) : review ? (
             <div className="min-w-0 space-y-2">

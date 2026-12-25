@@ -114,6 +114,72 @@ it("posts separate intake, allocates sales, and removes only unsold units with e
     };
     await expect(call({ ...close, reason: "  " })).rejects.toThrow(/reason/);
     await expect(call({ ...close, sizeAction: "close" })).rejects.toThrow(/stock-out/);
+    // A physical correction already reduced this branch to six. Recounting
+    // changes only the split. No second movement, received unit or sale.
+    await ledger(`BEGIN;
+      UPDATE products SET stock_by_store='{"A":6,"B":11}',stock_quantity=17,row_version=2 WHERE id='${id}';
+      INSERT INTO item_activity_logs VALUES(gen_random_uuid(),'A','${id}','adjustment',null,-1);
+      SET CONSTRAINTS ALL IMMEDIATE;`);
+    expect((await current()).review).toBe(true);
+    const recount = {
+      ...close,
+      sizeAction: "recount",
+      stockVersion: (await current()).stockVersion,
+      reason: "Physical count checked",
+      operation: crypto.randomUUID(),
+      counts: [
+        { code: "", qty: 0, units: 0, beforeQty: 0, beforeUnits: 0 },
+        { code: "abcd", qty: 6, units: 4, beforeQty: 7, beforeUnits: 5 },
+      ],
+    };
+    const refuse = async (data: object, why: RegExp) => {
+      await db.exec("SAVEPOINT refused");
+      await expect(call(data)).rejects.toThrow(why);
+      await db.exec("ROLLBACK TO SAVEPOINT refused");
+    };
+    await refuse({ ...recount, stockVersion: "1" }, /current stock/);
+    await refuse({ ...recount, reason: "  " }, /reason/);
+    await refuse({ ...recount, branches: ["C"] }, /access/);
+    for (const bad of [{ units: 6 }, { qty: 5 }, { beforeUnits: 4 }, { beforeQty: 6 }])
+      await refuse(
+        { ...recount, counts: [recount.counts[0], { ...recount.counts[1], ...bad }] },
+        /stock/,
+      );
+    await ledger(
+      `UPDATE app_users SET role='staff',permissions='{"can_manage_report_visibility":true}';`,
+    );
+    await refuse(recount, /administrator|permission/i);
+    await ledger("UPDATE app_users SET role='admin';");
+    await call(recount);
+    await call(recount);
+    await refuse({ ...recount, operation: crypto.randomUUID() }, /current stock/);
+    const checked = await current();
+    expect(checked.review).toBe(false);
+    expect(checked.recountedAt).toBeTruthy();
+    expect(checked.balances![1]).toMatchObject({
+      onHand: 6,
+      remaining: 2,
+      left: 4,
+      adjustment: -1,
+      sold: 0,
+    });
+    expect(await stock()).toEqual({ stock_by_store: { A: 6, B: 11 } });
+    await db.exec("RESET ROLE");
+    expect((await db.query("SELECT count(*)::int n FROM stock_adjustments")).rows).toEqual([
+      { n: 1 },
+    ]);
+    expect(
+      (
+        await db.query(
+          "SELECT request->>'reason' as note FROM private.size_changes WHERE operation=$1",
+          [recount.operation],
+        )
+      ).rows,
+    ).toEqual([{ note: recount.reason }]);
+    await db.exec("SET ROLE authenticated");
+    await call({ ...close, counts: counts(0, 6, 4) });
+    expect(await stock()).toEqual({ stock_by_store: { A: 2, B: 11 } });
+    await db.exec("ROLLBACK; SET ROLE authenticated");
     // A stock-out must also respect other tills' reservations and roll back its
     // operation evidence if the physical stock floor rejects the movement.
     const reservations = file("20261218151500_wholesale_till_reservations");

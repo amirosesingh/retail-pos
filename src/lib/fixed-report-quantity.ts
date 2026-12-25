@@ -22,7 +22,12 @@ export const barcodes = (p: Product) => [
 export function fixedProgress(b: SizeBalance) {
   if (b.fixed === undefined || b.sold === undefined) return;
   const left = b.left!;
-  return { selected: b.fixed, sold: b.sold, returned: b.sold + left - b.fixed, left };
+  return {
+    selected: b.fixed,
+    sold: b.sold,
+    returned: b.sold + left - b.fixed - (b.adjustment ?? 0),
+    left,
+  };
 }
 
 type Entry = { count: string; hidden: string; line?: number };

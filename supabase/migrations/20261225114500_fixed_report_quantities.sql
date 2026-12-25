@@ -1,11 +1,14 @@
 -- No row changes on installation. The migration runner owns the transaction.
 -- NULL preserves previously enrolled delivery rules. For an intake, remaining
 -- counts regular units and on_hand includes all units of that barcode.
+ALTER TABLE private.size_counts ADD COLUMN recounted_at timestamptz;
 ALTER TABLE private.size_balances
   ADD COLUMN fixed_quantity integer CHECK (fixed_quantity >= 0),
   ADD COLUMN fixed_left integer CHECK (fixed_left BETWEEN 0 AND fixed_quantity),
+  ADD COLUMN count_adjustment integer NOT NULL DEFAULT 0 CHECK (count_adjustment<=0),
   ADD CONSTRAINT size_fixed_consistent CHECK ((fixed_quantity IS NULL)=(fixed_left IS NULL)
-    AND (fixed_left IS NULL OR remaining=greatest(0,on_hand-fixed_left)));
+    AND (fixed_left IS NULL OR (remaining=greatest(0,on_hand-fixed_left)
+      AND fixed_left-count_adjustment<=fixed_quantity)));
 
 CREATE TABLE private.report_stock_entries (
   movement uuid PRIMARY KEY,
@@ -214,7 +217,7 @@ BEGIN
    RAISE EXCEPTION 'Use the authorized size report.' USING ERRCODE='42501';
  END IF;
  IF action IS NOT NULL THEN
-   IF NOT managing OR pg_column_size(req)>65536 OR jsonb_array_length(req->'branches')<>1 OR action NOT IN ('open','close','intake','stockOut')
+   IF NOT managing OR pg_column_size(req)>65536 OR jsonb_array_length(req->'branches')<>1 OR action NOT IN ('open','close','intake','stockOut','recount')
       OR public.has_perm('can_adjust_stock') IS NOT TRUE THEN
      RAISE EXCEPTION 'A single authorized shop and stock count permission are required.' USING ERRCODE='42501';
    END IF;
@@ -229,6 +232,9 @@ BEGIN
      OR (req ? 'price' AND (action<>'intake' OR public.has_perm('can_add_new_product') IS NOT TRUE
          OR public.has_perm('can_edit_product_price') IS NOT TRUE)) THEN
      RAISE EXCEPTION 'Check stock, branch and product permissions.' USING ERRCODE='42501';
+   END IF;
+   IF action='recount' AND coalesce(actor.role::text='admin' OR actor.role_slug='admin',false) IS NOT TRUE THEN
+     RAISE EXCEPTION 'An administrator must confirm the count.' USING ERRCODE='42501';
    END IF;
    PERFORM pg_advisory_xact_lock(hashtextextended('size operation:'||op::text,0));
    SELECT * INTO previous FROM private.size_changes WHERE operation=op;
@@ -259,10 +265,10 @@ BEGIN
        THEN RAISE EXCEPTION 'Review stock-out and enter a reason for this intake.'; END IF;
      UPDATE private.size_counts SET ends_at=at_time WHERE operation=r.operation;
    ELSE
-     IF r.operation IS DISTINCT FROM (req->>'run')::uuid OR coalesce(r.review,false)
+     IF r.operation IS DISTINCT FROM (req->>'run')::uuid OR (coalesce(r.review,false) AND action<>'recount')
         OR p.barcode IS DISTINCT FROM req->>'barcode' OR p.name IS DISTINCT FROM req->>'name'
         -- Only our own new row can be temporarily archived at its zero opening.
-        OR (p.is_archived IS NOT FALSE AND NOT created_here)
+        OR (p.is_archived IS NOT FALSE AND NOT created_here AND action<>'recount')
         OR jsonb_typeof(p.stock_by_store) IS DISTINCT FROM 'object'
         OR EXISTS(SELECT FROM private.size_balances b WHERE b.run=r.operation AND b.fixed_quantity IS NULL)
         OR EXISTS (SELECT FROM private.report_hidden_products WHERE product=pid AND branch=location)
@@ -270,9 +276,9 @@ BEGIN
            AND superseded_by IS NULL AND (ends_at IS NULL OR ends_at>at_time)) THEN
        RAISE EXCEPTION 'Refresh Inventory and check the selected product and its existing rules.';
      END IF;
-     IF action='stockOut' AND (r.operation IS NULL OR jsonb_typeof(req->'reason') IS DISTINCT FROM 'string'
+     IF action IN ('stockOut','recount') AND (r.operation IS NULL OR jsonb_typeof(req->'reason') IS DISTINCT FROM 'string'
         OR length(btrim(req->>'reason')) NOT BETWEEN 1 AND 250 OR req->>'reason' ~ '[[:cntrl:]]') THEN
-       RAISE EXCEPTION 'Select an active intake and give a reason for the stock-out.';
+       RAISE EXCEPTION 'Select an active intake and give a reason for this change.';
      END IF;
      IF jsonb_typeof(choices) IS DISTINCT FROM 'array' OR jsonb_array_length(choices) NOT BETWEEN 1 AND 201
         OR EXISTS(SELECT FROM jsonb_array_elements(choices) j WHERE
@@ -292,6 +298,30 @@ BEGIN
         OR (action='intake' AND (units<1 OR units>1000000))
         OR (cardinality(expected)>1 AND EXISTS(SELECT FROM jsonb_array_elements(choices) j WHERE (j->>'qty')::int<0)) THEN
        RAISE EXCEPTION 'Check current stock, quantity and all size barcodes for this shop.';
+     END IF;
+     IF action='recount' THEN
+       -- Reconcile only an uncertain breakdown. Stock is already recorded by
+       -- the branch workflow. Bind each previous value and the product version
+       -- to the operator's review, including replays after an uncertain reply.
+       IF r.operation IS NULL OR p.row_version IS NULL OR req->>'stockVersion' IS DISTINCT FROM p.row_version::text
+          OR (NOT r.review AND (SELECT sum(on_hand) FROM private.size_balances WHERE run=r.operation)=stock)
+          OR (SELECT count(*) FROM private.size_balances WHERE run=r.operation)<>cardinality(expected)
+          OR EXISTS(SELECT FROM jsonb_array_elements(choices) j
+            LEFT JOIN private.size_balances b ON b.run=r.operation AND b.code=j->>'code'
+            WHERE b.fixed_left IS NULL OR j->'beforeQty' IS DISTINCT FROM to_jsonb(b.on_hand)
+              OR j->'beforeUnits' IS DISTINCT FROM to_jsonb(b.fixed_left)
+              OR (j->>'units')::int>(j->>'qty')::int
+              OR (j->>'units')::int>b.fixed_left-b.count_adjustment) THEN
+         RAISE EXCEPTION 'Check the count against current stock and the original unsold intake. Reopen History.';
+       END IF;
+       INSERT INTO private.size_changes(operation,actor,request) VALUES(op,auth.uid(),req);
+       UPDATE private.size_balances b SET on_hand=(j->>'qty')::int,
+         remaining=(j->>'qty')::int-(j->>'units')::int,
+         count_adjustment=b.count_adjustment+((j->>'units')::int-b.fixed_left),
+         fixed_left=(j->>'units')::int
+         FROM jsonb_array_elements(choices) j WHERE b.run=r.operation AND b.code=j->>'code';
+       UPDATE private.size_counts SET review=false,recounted_at=at_time WHERE operation=r.operation;
+       RETURN jsonb_build_object('operation',op);
      END IF;
      IF r.operation IS NULL THEN
        INSERT INTO private.size_counts(operation,branch,product,starts_at)
@@ -364,11 +394,13 @@ BEGIN
     managing AND public.has_perm('can_adjust_stock') IS TRUE,'sizePeriods',coalesce((
     SELECT jsonb_agg(jsonb_build_object('product',x.product,'run',x.operation,'from',x.starts_at,
       'until',x.ends_at,'review',x.review) || CASE WHEN managing AND (x.ends_at IS NULL OR EXISTS (SELECT FROM private.report_stock_entries e WHERE e.run=x.operation))
-        AND public.has_perm('can_adjust_stock') IS TRUE THEN jsonb_build_object('balances',(
+        AND public.has_perm('can_adjust_stock') IS TRUE THEN jsonb_build_object(
+          'stockVersion',(SELECT prod.row_version::text FROM public.products prod WHERE prod.id=x.product),
+          'recountedAt',x.recounted_at,'balances',(
          SELECT jsonb_agg(jsonb_build_object('code',code,'opening',opening,'onHand',on_hand,
           'remaining',remaining,'separate',separate) ||
           CASE WHEN b.fixed_quantity IS NULL THEN '{}'::jsonb ELSE
-            jsonb_build_object('fixed',b.fixed_quantity,'left',b.fixed_left,'entries',coalesce((
+            jsonb_build_object('fixed',b.fixed_quantity,'left',b.fixed_left,'adjustment',b.count_adjustment,'entries',coalesce((
               SELECT jsonb_agg(jsonb_build_object('at',e.recorded_at,'units',e.units) ORDER BY e.recorded_at,e.operation)
               FROM private.report_stock_entries e WHERE e.run=b.run AND e.code=b.code),'[]'::jsonb),'sold',(
               SELECT coalesce(sum(l.quantity-l.prior),0) FROM private.size_issues l

@@ -1,5 +1,7 @@
 ### 25 December 2026 — Separate stock intake
 
+Only regular quantities can transfer. Admins can reconcile uncertain splits against the recorded branch total with a reason, preserving prior financial evidence. The two Beta files and their approval scope are recorded in TASK_TRACKER. Keep transfers and recounts in disposable tests.
+
 After web #687, the owner requested additional units received without a purchase order. Enter a quantity for the current shop by barcode or Excel. Preserve normal receipts, one selling price, original bills and complete reporting. Ordinary deliveries remain regular. Allocate regular units first and reverse linked returns. Show the separate counts and dates under Manage report visibility → History. Removing units means they physically left the shop. Confirm the remaining quantity and require a reason. Keep old delivery rules and earlier allocation history readable. #690 is authorized for Beta after checks with the corrected migration recorded in TASK_TRACKER. Limit hosted testing to one synthetic workflow in Beta Demo Shop. Keep Production unchanged pending a separate review.
 
 ### 25 December 2026 — Selling price decisions on the visibility worksheet

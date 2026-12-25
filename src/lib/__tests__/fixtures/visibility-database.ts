@@ -31,7 +31,8 @@ export const visibilityDatabase = (id: string) => `
 
 export const intakeDatabase = `
 ALTER TABLE app_users ADD COLUMN full_name text DEFAULT 'Test operator';
-ALTER TABLE products ADD COLUMN cost_price numeric NOT NULL DEFAULT 3, ADD COLUMN is_archived boolean DEFAULT false;
+ALTER TABLE products ADD COLUMN cost_price numeric NOT NULL DEFAULT 3, ADD COLUMN is_archived boolean DEFAULT false,
+  ADD COLUMN IF NOT EXISTS row_version bigint NOT NULL DEFAULT 1;
 CREATE FUNCTION public.store_visible(text) RETURNS boolean LANGUAGE sql AS $$ SELECT public.user_has_store_access($1) $$;
 CREATE TABLE public.stock_delta_applied(movement_id uuid PRIMARY KEY,product_id uuid,store_id text,delta integer);
 CREATE TABLE public.stock_adjustments(id uuid PRIMARY KEY,product_id uuid,product_name text,sku text,barcode text,

@@ -1,7 +1,13 @@
 import type { Sale } from "@/core/types/pos-types";
 import { recordId } from "./sale-identity";
 
-export type SizeCount = { code: string; qty: number; units: number };
+export type SizeCount = {
+  code: string;
+  qty: number;
+  units: number;
+  beforeQty?: number;
+  beforeUnits?: number;
+};
 export type SizeBalance = {
   code: string;
   separate: boolean;
@@ -12,11 +18,13 @@ export type SizeBalance = {
   fixed?: number;
   left?: number;
   sold?: number;
+  adjustment?: number;
 };
 export type SizeChange = {
   product: string;
   operation: string;
-  sizeAction: "intake" | "stockOut" | "close";
+  sizeAction: "intake" | "stockOut" | "close" | "recount";
+  stockVersion?: string;
   name?: string;
   price?: string;
   reason?: string;
@@ -30,6 +38,8 @@ export type SizePeriod = {
   from: number;
   until: number;
   review: boolean;
+  stockVersion?: string;
+  recountedAt?: string;
   balances?: SizeBalance[];
 };
 export type SizeAllocation = {
@@ -104,7 +114,9 @@ export function readSizeRules(rows: unknown): SizeRules {
               b.left < 0 ||
               b.left > b.fixed ||
               b.remaining !== Math.max(0, b.onHand - b.left) ||
-              b.fixed - b.left > b.sold))
+              (b.adjustment !== undefined && (!integer(b.adjustment) || b.adjustment > 0)) ||
+              b.left - (b.adjustment ?? 0) > b.fixed ||
+              b.fixed - b.left + (b.adjustment ?? 0) > b.sold))
         )
           throw invalid();
     }
@@ -114,6 +126,11 @@ export function readSizeRules(rows: unknown): SizeRules {
       from,
       until,
       review: row.review,
+      stockVersion: id(row.stockVersion) ? row.stockVersion : undefined,
+      recountedAt:
+        id(row.recountedAt) && Number.isFinite(Date.parse(row.recountedAt))
+          ? row.recountedAt
+          : undefined,
       balances: row.balances,
     });
     sizes.set(product, periods);

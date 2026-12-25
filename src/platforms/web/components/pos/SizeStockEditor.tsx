@@ -47,6 +47,7 @@ export function QuantityHistory({
             <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
               <p className="text-xs text-muted-foreground">
                 Added {formatDateTime(period.from)}
+                {period.recountedAt && " · Recounted " + formatDateTime(period.recountedAt)}
                 {ended && " · Ended " + formatDateTime(period.until)}
               </p>
               {ended &&
@@ -58,6 +59,7 @@ export function QuantityHistory({
                     <div key={b.code}>
                       {b.code || product.barcode} · {progress.selected} added · {progress.sold} sold
                       {progress.returned > 0 && " · " + progress.returned + " returned"}
+                      {!!b.adjustment && " · " + b.adjustment + " count correction"}
                       {removed === progress.left ? (
                         <> · {removed} removed · 0 left</>
                       ) : (
@@ -90,6 +92,7 @@ export function QuantityHistory({
                             <strong>{progress.left} left</strong> of {progress.selected} added
                             {progress.sold > 0 && " · " + progress.sold + " sold"}
                             {progress.returned > 0 && " · " + progress.returned + " returned"}
+                            {!!b.adjustment && " · " + b.adjustment + " count correction"}
                             {b.entries &&
                               b.entries.length > 1 &&
                               b.entries.map((e, i) => (
@@ -118,7 +121,149 @@ export function QuantityHistory({
   );
 }
 
+function RecountForm({
+  product,
+  run,
+  stock,
+  review,
+}: {
+  product: Product;
+  run: SizePeriod;
+  stock: number;
+  review: (plan: QuantityReview[]) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+  const codes = barcodes(product);
+  const balances = run.balances ?? [];
+  if (
+    !run.stockVersion ||
+    stock < 0 ||
+    !Number.isSafeInteger(stock) ||
+    codes.length !== balances.length ||
+    balances.some(
+      (b) => b.fixed === undefined || b.left === undefined || !codes.some((c) => c.code === b.code),
+    )
+  )
+    return (
+      <p role="alert">
+        Check the product barcodes and Inventory count before reviewing this split.
+      </p>
+    );
+  function field(i: number, name: string, label: string, barcode: string) {
+    const k = name + i;
+    return (
+      <label className="min-w-24 flex-1">
+        {label}
+        <Input
+          inputMode="numeric"
+          aria-label={label + " " + barcode}
+          value={values[k] ?? ""}
+          onChange={(e) => {
+            setValues({ ...values, [k]: e.target.value });
+            setError("");
+          }}
+        />
+      </label>
+    );
+  }
+  function prepare() {
+    const counts = balances.map((b, i) => {
+      const parse = (key: string) =>
+        /^(0|[1-9][0-9]{0,8})$/.test(values[key + i] ?? "") ? Number(values[key + i]) : NaN;
+      return {
+        code: b.code,
+        beforeQty: b.onHand,
+        beforeUnits: b.left!,
+        qty: parse("all"),
+        units: b.fixed ? parse("separate") : 0,
+      };
+    });
+    if (
+      counts.some(
+        (c, i) =>
+          !Number.isSafeInteger(c.qty) ||
+          !Number.isSafeInteger(c.units) ||
+          c.units > c.qty ||
+          c.units > c.beforeUnits - (balances[i]!.adjustment ?? 0),
+      )
+    )
+      return setError(
+        "Enter whole counts for each barcode. Separate units cannot exceed the counted stock or the unsold intake.",
+      );
+    if (counts.reduce((sum, c) => sum + c.qty, 0) !== stock)
+      return setError(
+        "The counted total must equal " +
+          stock +
+          " on hand. Correct physical stock in Inventory first.",
+      );
+    if (!reason.trim()) return setError("Enter the reason for the recount.");
+    review([
+      {
+        name: product.name,
+        change: {
+          operation: crypto.randomUUID(),
+          product: recordId(product.id),
+          run: run.run,
+          sizeAction: "recount",
+          stockVersion: run.stockVersion,
+          barcode: product.barcode,
+          name: product.name,
+          counts,
+          reason: reason.trim(),
+        },
+      },
+    ]);
+  }
+  return (
+    <div className="space-y-3">
+      <strong>Confirm the stock split</strong>
+      <p>
+        Count all units first, then enter how many of them are separate. Only regular units can
+        transfer. Keep this under review if you’re unsure.
+      </p>
+      {balances.map((b, i) => {
+        const barcode = b.code || product.barcode;
+        return (
+          <div key={b.code} className="space-y-2 rounded-xl border p-3">
+            <p>
+              {barcode} · Last recorded {b.onHand} total, {b.left} separate
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {field(i, "all", "Total counted", barcode)}
+              {!!b.fixed && field(i, "separate", "Separate counted", barcode)}
+            </div>
+          </div>
+        );
+      })}
+      <label className="block">
+        Reason for recount
+        <Input
+          value={reason}
+          maxLength={250}
+          onChange={(e) => {
+            setReason(e.target.value);
+            setError("");
+          }}
+        />
+      </label>
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end">
+        <Button disabled={!reason.trim()} onClick={prepare}>
+          Review count
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 type Props = {
+  admin: boolean;
   staff: string;
   shop: Store;
   products: Product[];
@@ -131,6 +276,7 @@ type Props = {
   create: boolean;
 };
 export default function SizeStockEditor({
+  admin,
   staff,
   shop,
   products,
@@ -169,6 +315,7 @@ export default function SizeStockEditor({
       ),
   );
   const list = usePagination(matches, 10);
+  const recounting = plan[0]?.change.sizeAction === "recount";
   const stop = plan[0]?.change.sizeAction === "close";
   const removing = plan[0]?.change.sizeAction === "stockOut";
   const [reason, setReason] = useState("");
@@ -198,11 +345,13 @@ export default function SizeStockEditor({
       requestBackgroundRefresh();
       window.dispatchEvent(new Event(reportVisibilityChanged));
       toast.success(
-        removing
-          ? "Stock-out confirmed. Previous sales kept."
-          : stop
-            ? "Selection ended. Earlier sales kept."
-            : "Saved. See History for the quantity left.",
+        recounting
+          ? "Count confirmed. Stock and earlier bills are unchanged."
+          : removing
+            ? "Stock-out confirmed. Previous sales kept."
+            : stop
+              ? "Selection ended. Earlier sales kept."
+              : "Saved. See History for the quantity left.",
       );
       close();
     } catch (e) {
@@ -226,19 +375,24 @@ export default function SizeStockEditor({
     return (
       <section className="space-y-3 text-sm">
         <strong>
-          {stop
-            ? "End this selection?"
-            : removing
-              ? "Confirm stock-out"
-              : "Review additional stock"}
+          {recounting
+            ? "Confirm stock split · " + shop.name
+            : stop
+              ? "End this selection?"
+              : removing
+                ? "Confirm stock-out"
+                : "Review additional stock"}
         </strong>
         <p>
-          {stop
-            ? "All remaining units will be regular. Past sales keep their original split."
-            : removing
-              ? "Only the unsold hidden units will leave Inventory. Reason · " +
-                plan[0]!.change.reason
-              : "These are extra units. Confirm all tills have synced and these units have not already been received. Regular units sell first."}
+          {recounting
+            ? "Only the split changes. The stock total and earlier receipts stay the same. Earlier gaps stay flagged. Reason · " +
+              plan[0]!.change.reason
+            : stop
+              ? "All remaining units will be regular. Past sales keep their original split."
+              : removing
+                ? "Only the unsold hidden units will leave Inventory. Reason · " +
+                  plan[0]!.change.reason
+                : "These are extra units. Confirm all tills have synced and these units have not already been received. Regular units sell first."}
         </p>
         <div className="max-h-[38dvh] divide-y overflow-y-auto rounded-xl border">
           {review.pageItems.map(({ name, change }, i) => (
@@ -247,13 +401,20 @@ export default function SizeStockEditor({
               {i + review.from <= done && " · Saved"}
               {change.price && <p>New product · Selling price {change.price}</p>}
               {change.counts
-                ?.filter((c) => c.units > 0)
-                .map((c) => (
-                  <p key={c.code}>
-                    {c.code || change.barcode} · {c.qty} on hand → {removing ? "remove" : "add"}{" "}
-                    {c.units} → {c.qty + (removing ? -c.units : c.units)} on hand
-                  </p>
-                ))}
+                ?.filter((c) => recounting || c.units > 0)
+                .map((c) =>
+                  recounting ? (
+                    <p key={c.code}>
+                      {c.code || change.barcode} · {c.qty} total · {c.qty - c.units} regular ·{" "}
+                      {c.units} separate
+                    </p>
+                  ) : (
+                    <p key={c.code}>
+                      {c.code || change.barcode} · {c.qty} on hand → {removing ? "remove" : "add"}{" "}
+                      {c.units} → {c.qty + (removing ? -c.units : c.units)} on hand
+                    </p>
+                  ),
+                )}
             </div>
           ))}
         </div>
@@ -280,11 +441,13 @@ export default function SizeStockEditor({
           <Button disabled={saving} onClick={save}>
             {error
               ? "Retry save"
-              : removing
-                ? "Confirm stock-out"
-                : stop
-                  ? "Confirm end"
-                  : "Confirm intake"}
+              : recounting
+                ? "Confirm count"
+                : removing
+                  ? "Confirm stock-out"
+                  : stop
+                    ? "Confirm end"
+                    : "Confirm intake"}
           </Button>
         </div>
       </section>
@@ -475,7 +638,13 @@ export default function SizeStockEditor({
           Back
         </Button>
       </div>
-      {unavailable ? (
+      {ending && run && mismatch && !legacy ? (
+        admin ? (
+          <RecountForm key={run.run} run={run} product={product} stock={stock} review={setPlan} />
+        ) : (
+          <p role="alert">An administrator must confirm this stock split.</p>
+        )
+      ) : unavailable ? (
         <p role="alert">
           {blocked
             ? "Check the active product and restore any whole-product rule first."
@@ -505,7 +674,7 @@ export default function SizeStockEditor({
               </label>
             </>
           ) : (
-            <p>All selected units have sold. No stock-out is needed.</p>
+            <p>No separate units remain. No stock-out is needed.</p>
           )}
         </>
       ) : (
