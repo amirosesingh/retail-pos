@@ -16,6 +16,7 @@ import type { Product, Store } from "@/core/types/pos-types";
 import { checkVisibilityCreation, saveRules } from "@/core/api/report-visibility";
 import { requestBackgroundRefresh } from "@/lib/background-refresh";
 import { sessionEpoch } from "@/lib/session-epoch";
+import { quantityRetry } from "@/lib/quantity-retry";
 import {
   effectiveTimeZone,
   formatDateTime,
@@ -80,8 +81,12 @@ export default function ReportVisibilityDialog({
   close,
 }: Props) {
   const [scope, setScope] = useState<"branch" | "cluster">("branch");
+  const [retryState] = useState(() => quantityRetry(staff, shop.id));
+  const [pending, setPending] = useState(retryState.read);
+  const [checkingHistory, setCheckingHistory] = useState(false);
+  const [checked, setChecked] = useState(false);
   const [sizeMode, setSizeMode] = useState<{product?:Product;plan?:QuantityReview[]}>();
-  const sizing = countSizes && scope === "branch" && !!sizeMode;
+  const sizing = countSizes && scope === "branch" && !checkingHistory && !!(pending || sizeMode);
   const attemptedQuantity=useRef(false);
   const [tab, setTab] = useState<Tab>("select");
   const [selected, setSelected] = useState(new Set<string>());
@@ -109,6 +114,9 @@ export default function ReportVisibilityDialog({
   const branches = useMemo(() => locations.map((s) => s.id), [locations]);
   const { rules, error, retry } = useReportVisibility(staff, branches, "manage");
   const canIntake = !!countSizes && scope==="branch" && !!rules?.get(recordId(shop.id))?.stockIntake;
+  const blocked = pending && (!canIntake || !retryState.current() ||
+    pending.plan.some(({change}) => (change.price !== undefined && !create) ||
+      (change.sizeAction === "recount" && !admin)));
   const review = plan.length > 0;
   const hidden = tab !== "restore";
   const catalogue = useMemo(
@@ -283,7 +291,7 @@ export default function ReportVisibilityDialog({
       setBusy("");
     }
   }
-  if (workbook && (!canReviewPrices || epoch !== sessionEpoch())) return null;
+  if (epoch !== sessionEpoch() || (workbook && !canReviewPrices)) return null;
   if (workbook && review) {
     return <VisibilityPriceReview
       workbook={workbook} batches={plan} epoch={epoch} shop={shop.name}
@@ -318,7 +326,7 @@ export default function ReportVisibilityDialog({
             <select
               id="report-scope"
               className="h-10 min-w-0 max-w-full flex-1 rounded-xl border bg-background px-2 text-sm"
-              disabled={!!busy || review || sizing}
+              disabled={!!busy || review || sizing || !!pending}
               value={scope}
               onChange={(e) => {
                 setScope(e.target.value as typeof scope);
@@ -345,9 +353,26 @@ export default function ReportVisibilityDialog({
             </div>
           ) : !rules ? (
             <p role="status">Checking saved visibility…</p>
+          ) : blocked ? (
+            <p role="alert">Check your stock permissions and shop before resuming this save.</p>
           ) : sizing ? (
             <SizeStockEditor admin={admin} staff={staff} shop={shop} products={products} rules={rules}
-              initial={sizeMode!} create={create} onAttempt={()=>{attemptedQuantity.current=true}} back={()=>setSizeMode(undefined)} close={close} setBusy={setBusy}/>
+              initial={pending ?? sizeMode!} create={create}
+              onAttempt={(rows, index) => {
+                const attempt = retryState.checkpoint(rows, index);
+                attemptedQuantity.current = true;
+                setPending(attempt);
+                return attempt;
+              }}
+              onConfirmed={retryState.finish}
+              checkHistory={() => {
+                reset("periods");
+                setCheckingHistory(true);
+                setChecked(false);
+                requestBackgroundRefresh();
+                retry();
+              }}
+              back={()=>setSizeMode(undefined)} close={close} setBusy={setBusy}/>
           ) : review ? (
             <div className="min-w-0 space-y-2">
               <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
@@ -404,7 +429,23 @@ export default function ReportVisibilityDialog({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:flex sm:flex-wrap">
+              {pending ? (
+                <div className="space-y-2 rounded-xl border p-3 text-sm">
+                  <strong>History · {pending.done} of {pending.plan.length} confirmed</strong>
+                  <p className="[overflow-wrap:anywhere]">Check {pending.plan[pending.done]!.name} before ending this retry.
+                    Ending it leaves saved stock in place and skips any unsent rows.</p>
+                  <label className="flex items-center gap-2">
+                    <Checkbox checked={checked} onCheckedChange={value => setChecked(value === true)} />
+                    I checked the stock history
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={() => setCheckingHistory(false)}>Resume review</Button>
+                    <Button size="sm" variant="outline" disabled={!checked} onClick={() => {
+                      if (checked && retryState.finish(pending)) dismiss();
+                    }}>End retry</Button>
+                  </div>
+                </div>
+              ) : <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:flex sm:flex-wrap">
                 {(["select", "excel", "restore", "periods"] as const)
                   .filter((t) => t !== "periods" || ((admin || canIntake) && scope === "branch"))
                   .map((t) => (
@@ -426,7 +467,7 @@ export default function ReportVisibilityDialog({
                             : "Whole items (" + catalogue.filter((p) => p.locations > 0).length + ")"}
                     </Button>
                   ))}
-              </div>
+              </div>}
               {canIntake && tab === "select" && (
                 <Button variant="outline" size="sm" disabled={!!busy || !!selected.size}
                   onClick={() => { reset("select"); setSizeMode({}); }}>
@@ -579,8 +620,8 @@ export default function ReportVisibilityDialog({
                       tab === "periods" ? (
                         <div key={p.id} className="p-2 text-sm">
                           <strong>{p.name}</strong> · {p.barcode}
-                          {canIntake && <QuantityHistory product={p} branch={shop.id} periods={rules.get(recordId(shop.id))?.sizes?.get(recordId(p.id))??[]} open={()=>setSizeMode({product:p})}/>}
-                          {admin && rules
+                          {canIntake && <QuantityHistory product={p} branch={shop.id} periods={rules.get(recordId(shop.id))?.sizes?.get(recordId(p.id))??[]} open={pending ? undefined : ()=>setSizeMode({product:p})}/>}
+                          {!pending && admin && rules
                             .get(recordId(shop.id))
                             ?.periods?.get(recordId(p.id))
                             ?.map((range) => (
@@ -698,14 +739,14 @@ export default function ReportVisibilityDialog({
           )}
           <DialogFooter className="flex-wrap gap-2">
             <Button disabled={!!busy} variant="ghost" onClick={dismiss}>
-              {attempted ? "Close" : "Cancel"}
+              {attempted || pending ? "Close" : "Cancel"}
             </Button>
             {review && !attempted && (
               <Button disabled={!!busy} variant="outline" onClick={() => setPlan([])}>
                 Back
               </Button>
             )}
-            {sizing ? null : review ? (
+            {sizing || pending ? null : review ? (
               <Button disabled={!rules || !!busy} onClick={()=>void save(plan)}>
                 {attempted
                   ? "Retry save"
