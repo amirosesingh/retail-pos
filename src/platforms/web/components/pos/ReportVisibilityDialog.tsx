@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -394,13 +395,12 @@ export default function ReportVisibilityDialog({
                         key={p.id}
                         className="flex cursor-pointer items-center gap-3 p-3 text-sm hover:bg-muted"
                       >
-                        <input
-                          type="checkbox"
-                          className="size-4 shrink-0 accent-primary"
+                        <Checkbox
+                          aria-label={p.name}
                           checked={selected.has(p.id)}
-                          onChange={(e) => {
+                          onCheckedChange={(checked) => {
                             const next = new Set(selected);
-                            if (e.target.checked) next.add(p.id);
+                            if (checked === true) next.add(p.id);
                             else next.delete(p.id);
                             setSelected(next);
                           }}

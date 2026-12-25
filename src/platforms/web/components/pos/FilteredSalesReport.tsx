@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Download, ListFilter, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -107,13 +108,12 @@ function Choices({
               key={option.id}
               className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-muted/50"
             >
-              <input
-                type="checkbox"
-                className="size-4 shrink-0 accent-primary"
+              <Checkbox
+                aria-label={option.label}
                 checked={draft[tab].has(option.id)}
-                onChange={(event) => {
+                onCheckedChange={(checked) => {
                   const next = new Set(draft[tab]);
-                  if (event.target.checked) next.add(option.id);
+                  if (checked === true) next.add(option.id);
                   else next.delete(option.id);
                   setDraft({ ...draft, [tab]: next });
                 }}
