@@ -29,6 +29,9 @@ import { ReportTable, downloadReport, inRange, stamp } from "./report-kit";
 import { ReportReceiptLink } from "./ReportReceiptLink";
 import { TablePagination, usePagination } from "./TablePagination";
 import { useReportVisibility } from "./use-report-visibility";
+import { SalesView } from "./SalesView";
+import { useSalesView } from "./use-sales-view";
+import { dailyViews } from "@/lib/daily-sales-visibility";
 import type { VisibilityRules } from "@/lib/report-visibility";
 
 const tableId = "routes/reports.sales#2";
@@ -151,7 +154,7 @@ export default function FilteredSalesReport() {
   const context = useSalesReportContext();
   const { ready, isAdmin, user, can } = useAuth();
   const staff =
-    ready && isAdmin && can("can_view_sales_reports") && context ? user?.staffId : undefined;
+    ready && (isAdmin || can("can_view_filtered_sales")) && can("can_view_sales_reports") && context ? user?.staffId : undefined;
   const { rules, error, retry } = useReportVisibility(staff, context?.reportStoreIds ?? []);
   if (!staff || !context || context.history.loading || context.history.error) return null;
   if (error)
@@ -184,8 +187,9 @@ function Report({
   const { history, from, to, cashier, q, setQ, reportStoreIds } = context;
   const [editing, setEditing] = useState(false);
   const [exclude, setExclude] = useState(noExclusions);
-  const [useSaved, setUseSaved] = useState(true);
-  const savedCount = [...saved.values()].reduce((n, set) => n + set.size, 0);
+  const {mode,change} = useSalesView("visible");
+  const useSaved = mode !== "all";
+  const savedCount = [...saved.values()].some(set => set.size || set.periods?.size);
   const products = useMemo(
     () => new Map(state.products.map((p) => [recordId(p.id), p])),
     [state.products],
@@ -233,8 +237,9 @@ function Report({
         bills.filter(({ sale }) => saleMatchesSearch(sale, q, products)),
         exclude,
         useSaved ? saved : undefined,
+        mode === "hidden",
       ),
-    [bills, q, products, exclude, saved, useSaved],
+    [bills, q, products, exclude, saved, useSaved, mode],
   );
   const { rows, totals, total, unresolved } = result;
   const pager = usePagination(rows);
@@ -252,7 +257,7 @@ function Report({
   function download() {
     if (!exportable || active.current !== result) return;
     downloadReport(
-      "filtered-sales-" + from + "-to-" + to,
+      "filtered-sales-" + dailyViews[mode].toLowerCase().replaceAll(" ", "-") + "-" + from + "-to-" + to,
       sheet(tableId, rows, {
         Product: (row) => row.name,
         Receipt: (row) => row.sale.receiptNo,
@@ -274,12 +279,13 @@ function Report({
             Includes tax and rounding. Refunded bills are omitted.
           </p>
         </div>
-        {savedCount > 0 && (!useSaved || exclude !== noExclusions) && (
+        <SalesView mode={mode} change={value=>{change(value);pager.setPage(1);}}/>
+        {savedCount && (!useSaved || exclude !== noExclusions) && (
           <Button
             size="sm"
             variant="outline"
             onClick={() => {
-              setUseSaved(true);
+              change("visible");
               setExclude(noExclusions);
               pager.setPage(1);
             }}
@@ -298,7 +304,7 @@ function Report({
             !(useSaved && savedCount) && !exclude.products.size && !exclude.bills.size && !q
           }
           onClick={() => {
-            setUseSaved(false);
+            change("all");
             setExclude(noExclusions);
             setQ("");
             pager.setPage(1);
@@ -342,7 +348,7 @@ function Report({
         ))}
       </div>
       <p className="text-sm text-muted-foreground">
-        {savedCount > 0 && (
+        {savedCount && (
           <strong className="text-primary">
             {useSaved ? "Saved branch rules applied. " : "Saved rules paused for this view. "}
           </strong>
@@ -363,7 +369,9 @@ function Report({
             .{" "}
           </strong>
         ) : useSaved && savedCount ? (
-          "Change saved rules in Inventory. "
+          "Includes only matching sale lines. "
+        ) : mode === "hidden" ? (
+          "No items match the saved rules. "
         ) : (
           "All matching items are included. "
         )}

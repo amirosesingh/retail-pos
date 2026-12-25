@@ -1,3 +1,6 @@
+import { SalesView } from "@/platforms/web/components/pos/SalesView";
+import { useSalesView } from "@/platforms/web/components/pos/use-sales-view";
+import { HomeSalesView } from "@/platforms/web/components/pos/HomeSalesView";
 import { chartShowsProfit, dashboardFinancials, firstCosts, hasHomeProfitCard, profitReport } from "@/lib/profit-report";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
 import { ShopComparisonCharts } from "@/platforms/web/components/pos/ShopComparisonCharts";
@@ -91,6 +94,7 @@ function Dashboard() {
   const thresholds = defaultReviewThresholds;
 
   const [today, setToday] = useState(() => posDayKey());
+  const view = useSalesView();
   const {controls,switchTab,pricing}=useHomeFilters("/dashboard",currentStore.id);
   // Other Home tabs can share a custom range. Live always shows this shop month through today.
   const period = useMemo(() => monthToDate(today), [today]);
@@ -109,9 +113,10 @@ function Dashboard() {
   const dashboardStore = reportStores[0];
   const scopeLabel = dashboardStore?.name || "Selected branch unavailable";
   const cloudHome = terminalRuntimePlatform() === "web";
-  const {sales, loading:reportLoading, error:reportError} = useReportSales(
+  const salesHistory = useReportSales(
     state.sales, storeIds, revenueFrom, revenueTo, storeIds.length > 0, cloudHome ? "cloud" : "auto",
   );
+  const {sales, loading:reportLoading, error:reportError} = salesHistory;
   const includeSponsorship=state.settings.integrations.includeSponsorshipInDailySales===true;
   const sponsorship = useSponsorshipTotals(storeIds, revenueFrom, revenueTo, includeSponsorship);
   const todaySponsorship = useMemo(() => sponsorship.rows.filter(row => row.day === today).reduce((sum, row) => sum + Number(row.value), 0), [sponsorship.rows, today]);
@@ -226,9 +231,13 @@ function Dashboard() {
         <HomeShortcuts page="/dashboard" onSwitch={switchTab} />
         <div className="home-frame">
         <div className="home-panel">
-        <h1 className="home-page-name">Live dashboard · {scopeLabel}</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="home-page-name">Live dashboard · {scopeLabel}</h1>
+          {view.staff && <SalesView {...view}/>}
+        </div>
 
 
+        <HomeSalesView view={view} period={period} locations={reportStores} history={salesHistory} pricing={pricing}>
         {reportError && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Report incomplete: {reportError}</p>}
         {reportError && confirmedActivity && (confirmedActivity.cashiers.length > 0 || confirmedActivity.splitSales.length > 0) && <p role="status" className="text-xs text-muted-foreground">Showing last confirmed activity; the sales refresh did not complete.</p>}
         {(reportError || (includeSponsorship && sponsorship.error)) && confirmedCards && <p role="status" className="text-xs text-muted-foreground">Showing last confirmed summary; the refresh did not complete.</p>}
@@ -381,6 +390,7 @@ function Dashboard() {
         )}
 
 
+        </HomeSalesView>
         </div>
         </div>
       </div>

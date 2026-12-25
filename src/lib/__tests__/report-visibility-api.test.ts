@@ -56,7 +56,7 @@ it("checks the actual Windows product writer on each attempt while online settin
   expect(fixture.rpc).not.toHaveBeenCalled();
   fixture.getState.mockResolvedValueOnce({ enabled: false, connected: false });
   await saveRules(batch, 1, signal);
-  expect(fixture.rpc).toHaveBeenCalledWith("sales_report_visibility", { req: batch });
+  expect(fixture.rpc).toHaveBeenCalledWith("sales_report_visibility", { req: { ...batch, version: 2 } });
   const existing = { ...batch, items: batch.items.map((i) => ({ ...i, price: undefined })) };
   await saveRules(existing, 1, signal);
   expect(fixture.rpc).toHaveBeenCalledTimes(2);

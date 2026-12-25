@@ -28,24 +28,6 @@ import { TablePagination, usePagination } from "./TablePagination";
 
 export type DailyDetail = { kind: "bills"; day: string } | { kind: "items" };
 
-export function DailySelector({
-  mode,
-  change,
-}: {
-  mode: DailyView;
-  change: (view: DailyView) => void;
-}) {
-  return (
-    <div role="group" aria-label="Product visibility" className="day-presets">
-      {(Object.keys(dailyViews) as DailyView[]).map((key) => (
-        <button key={key} type="button" aria-pressed={key === mode} onClick={() => change(key)}>
-          {dailyViews[key]}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 type ExportProps = { scope: object | null; name: string };
 export function DailyExport({
   name,

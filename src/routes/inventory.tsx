@@ -5,15 +5,13 @@ import { canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import type { SheetAccess } from "@/lib/catalogue-update";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useReportVisibility } from "@/platforms/web/components/pos/use-report-visibility";
-import { recordId } from "@/lib/sale-identity";
 import { useDebounced } from "@/hooks/use-debounced";
 
 import {
   Archive,
   EyeOff,
   Barcode,
-  MoreHorizontal, Download, FileDown, PanelTopClose, PanelTopOpen, X, CheckCheck, Boxes, ListChecks, Calculator, Copy, FileUp,
+  MoreHorizontal, FileDown, PanelTopClose, PanelTopOpen, X, CheckCheck, Boxes, ListChecks, Calculator, Copy, FileUp,
   ArrowLeftRight,
   TrendingDown,
   Combine,
@@ -39,7 +37,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   Table,
@@ -316,13 +313,12 @@ function InventoryPage() {
   const sheetAdmin = canReviewAssignments && canBulk && can("can_view_inventory") && sheetAccess.name && sheetAccess.allowed.length
     ? user?.staffId : undefined;
   const [visibilityOpen, setVisibilityOpen] = useState(false);
-  const visibilityStaff = isAdmin && canBulk && can("can_view_inventory") && can("can_view_sales_reports") &&
+  const visibilityStaff = (isAdmin || can("can_manage_report_visibility")) && canBulk && can("can_view_inventory") && can("can_view_sales_reports") &&
     sheetAccess.name && sheetAccess.barcode && (!terminalStoreId || sameBranchId(terminalStoreId,currentStore.id)) &&
     (!user?.storeId || sameBranchId(user.storeId,currentStore.id)) ? user?.staffId : undefined;
   const visibilityLocations = useMemo(() =>
     companyStoreScope(stores,currentStore.id,!!terminalStoreId || !!user?.storeId || !canSwitchStores)
       .filter(store=>store.active!==false), [stores,currentStore.id,terminalStoreId,user?.storeId,canSwitchStores]);
-  const { rules: visibilityRules } = useReportVisibility(visibilityStaff && !visibilityOpen ? visibilityStaff : undefined, [currentStore.id]);
   const [unitCostEdit, setUnitCostEdit] = useState<{ ids: string[]; initialTarget: "default" | "selected"; productName?: string } | null>(null);
   const [blocked, setBlocked] = useState<BlockedDelete[]>([]);
   const [deleting, setDeleting] = useState<string[]>([]);
@@ -641,7 +637,8 @@ function InventoryPage() {
     <AppShell>
       <div className="pos-page-container inventory-workspace">
         {visibilityStaff && visibilityOpen && inventoryReady && <Suspense fallback={<p role="status">Opening report visibility…</p>}>
-          <ReportVisibilityDialog key={JSON.stringify(visibilityLocations.map(s=>s.id))}
+          <ReportVisibilityDialog key={JSON.stringify([visibilityStaff,currentStore.id,isAdmin,canCreate,canPrice,sheetAccess.sku,visibilityLocations.map(s=>s.id)])}
+            admin={isAdmin}
             staff={visibilityStaff} shop={currentStore} cluster={visibilityLocations} products={catalogProducts}
             create={canCreate && canPrice && permittedColumns.includes("Price")}
             showSku={sheetAccess.sku} close={()=>setVisibilityOpen(false)} />
@@ -655,9 +652,6 @@ function InventoryPage() {
             <Button variant="ghost" size="sm" aria-label={summaryOpen?"Hide summary":"Show summary"} aria-expanded={summaryOpen} onClick={()=>setSummaryOpen(!summaryOpen)}>
               {summaryOpen?<PanelTopClose/>:<PanelTopOpen/>}<span className="hidden lg:inline">{summaryOpen?"Hide":"Show"} summary</span>
             </Button>
-            {canReport && <Button variant="outline" size="sm" className="hidden sm:inline-flex" asChild><Link to="/reports/inventory"><History/>Stock report</Link></Button>}
-            {visibilityStaff && <Button variant="outline" size="sm" disabled={!inventoryReady || loadPhase!=="ready"}
-              onClick={()=>setVisibilityOpen(true)}><EyeOff/>Manage report visibility</Button>}
             {canMerge && savedMerge && savedMerge.actorId === mergeActor && savedMerge.request.branchId === state.currentStoreId && (
               <Button variant="outline" size="sm" disabled={checkingSavedMerge} onClick={async () => {
                 const { masterId, operationId, roster } = savedMerge.request;
@@ -713,23 +707,6 @@ function InventoryPage() {
                   if (!o) setBranchPriceOnly(false);
                 }}
               >
-                {canCreate && (
-                  <DialogTrigger asChild>
-                    <Button size="sm"
-                      onClick={() => {
-                        setBranchPriceOnly(false);
-                        setDraft(
-                          blank(
-                            currentStore.id,
-                            state.settings.tax.enabled ? state.settings.tax.rate / 100 : 0,
-                          ),
-                        );
-                      }}
-                    >
-                      <Plus className="size-4" /> New product
-                    </Button>
-                  </DialogTrigger>
-                )}
                 <DialogContent className="inventory-editor max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
                   <DialogHeader>
                     <DialogTitle>{draftIsExisting ? "Edit product" : "New product"}</DialogTitle>
@@ -1336,7 +1313,14 @@ function InventoryPage() {
               field={searchField} setField={setField} input={searchInput} />
             <Button variant={activeCount?"secondary":"outline"} aria-label="Advanced product filters" onClick={()=>setAdvanced(true)}><SlidersHorizontal/> Filters{activeCount?` (${activeCount})`:""}</Button>
             <div ref={setColumnControlsTarget} className="inv-view"/>
-            {canExport&&<Button variant="outline" aria-label="Export to Excel" disabled={!inventoryReady||pendingSearch} onClick={()=>setExportOpen(true)}><Download/><span className="hidden xl:inline">Export</span> Excel</Button>}
+            {canCreate && (
+              <Button aria-haspopup="dialog" onClick={() => {
+                setBranchPriceOnly(false);
+                setDraft(blank(currentStore.id, state.settings.tax.enabled ? state.settings.tax.rate / 100 : 0));
+              }}>
+                <Plus className="size-4" /> New product
+              </Button>
+            )}
             {/* Actions can open a modal. Only the destination dialog should lock background clicks. */}
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild><Button variant="outline" aria-label="Inventory actions"><MoreHorizontal/>Actions</Button></DropdownMenuTrigger>
@@ -1372,6 +1356,8 @@ function InventoryPage() {
                 {canExport&&<DropdownMenuItem disabled={!inventoryReady||pendingSearch} onSelect={()=>setExportOpen(true)}><FileSpreadsheet/>Export to Excel</DropdownMenuItem>}
                 {(canBulk||canExport)&&<DropdownMenuSeparator/>}
                 <DropdownMenuLabel>Catalogue management</DropdownMenuLabel>
+                {visibilityStaff && <DropdownMenuItem disabled={!inventoryReady || loadPhase!=="ready"}
+                  onSelect={()=>setVisibilityOpen(true)}><EyeOff/>Manage report visibility</DropdownMenuItem>}
                 <DropdownMenuItem disabled={!inventoryReady} onSelect={()=>{
                   const duplicates=findDuplicateProductCodes(catalogProducts);
                   setDuplicateRows(duplicates);
@@ -1465,8 +1451,6 @@ function InventoryPage() {
                       >
                         {p.name}
                       </button>
-                      {visibilityRules?.get(recordId(currentStore.id))?.has(recordId(p.id)) &&
-                        <Badge variant="secondary" className="whitespace-normal text-xs">Hidden in filtered sales</Badge>}
                     </div>
                   </TableCell>
                   <TableCell className="inventory-code inventory-sku numeric text-xs"><span>{p.sku || "—"}</span></TableCell>

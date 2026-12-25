@@ -2,7 +2,7 @@ import { r2, type Sale } from "@/core/types/pos-types";
 import { canonicalBranchId } from "./branch-id";
 import type { dailySales } from "./daily-sales";
 import { prepareSalesView } from "./filtered-sales";
-import type { VisibilityRules } from "./report-visibility";
+import { hiddenAtSale, type VisibilityRules } from "./report-visibility";
 
 export const dailyViews = { all: "All sales", visible: "Exclude hidden", hidden: "Hidden only" };
 export type DailyView = keyof typeof dailyViews;
@@ -37,8 +37,9 @@ export function dailySelection(days: Day[], mode: DailyView, rules?: VisibilityR
     } else {
       for (const { sale, lines, valid } of prepareSalesView(day.sales)) {
         const hidden = rules?.get(canonicalBranchId(sale.storeId));
-        if (!valid || !hidden) return null;
-        const selected = lines.filter(({ product }) => hidden.has(product) === (mode === "hidden"));
+        const at = Date.parse(sale.createdAt);
+        if (!valid || !hidden || !Number.isFinite(at)) return null;
+        const selected = lines.filter(({ product }) => hiddenAtSale(hidden, product, at) === (mode === "hidden"));
         if (!selected.length) continue;
         const amount = selected.reduce((sum, entry) => sum + entry.amount, 0) / 100;
         bills.push({ sale, amount, lines: selected });

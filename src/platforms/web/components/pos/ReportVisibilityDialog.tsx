@@ -17,6 +17,13 @@ import { checkVisibilityCreation, saveRules } from "@/core/api/report-visibility
 import { requestBackgroundRefresh } from "@/lib/background-refresh";
 import { sessionEpoch } from "@/lib/session-epoch";
 import {
+  effectiveTimeZone,
+  formatDateTime,
+  posDateTimeToIso,
+  posDateTimeInput,
+} from "@/lib/time-zone";
+import { recordId } from "@/lib/sale-identity";
+import {
   existingRow,
   hiddenAt,
   reviewHiddenRows,
@@ -30,8 +37,9 @@ import { parseProductImportFile } from "./product-import-file";
 import { TablePagination, usePagination } from "./TablePagination";
 import { reportVisibilityChanged, useReportVisibility } from "./use-report-visibility";
 
-type Tab = "select" | "excel" | "restore";
+type Tab = "select" | "excel" | "restore" | "periods";
 type Props = {
+  admin: boolean;
   staff: string;
   shop: Store;
   cluster: Store[];
@@ -54,6 +62,7 @@ async function template() {
 }
 
 export default function ReportVisibilityDialog({
+  admin,
   staff,
   shop,
   cluster,
@@ -66,6 +75,15 @@ export default function ReportVisibilityDialog({
   const [tab, setTab] = useState<Tab>("select");
   const [selected, setSelected] = useState(new Set<string>());
   const [search, setSearch] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [reason, setReason] = useState("");
+  const [correction, setCorrection] = useState<{
+    product: Product;
+    operation: string;
+    from: number;
+    until: number;
+  }>();
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState("");
   const [plan, setPlan] = useState<VisibilityBatch[]>([]);
@@ -77,7 +95,7 @@ export default function ReportVisibilityDialog({
   const { chooseWorksheet, worksheetDialog } = useImportWorksheet(true);
   const locations = useMemo(() => (scope === "cluster" ? cluster : [shop]), [scope, cluster, shop]);
   const branches = useMemo(() => locations.map((s) => s.id), [locations]);
-  const { rules, error, retry } = useReportVisibility(staff, branches);
+  const { rules, error, retry } = useReportVisibility(staff, branches, "manage");
   const review = plan.length > 0;
   const hidden = tab !== "restore";
   const catalogue = useMemo(
@@ -94,7 +112,11 @@ export default function ReportVisibilityDialog({
     const q = search.trim().toLowerCase();
     return catalogue.filter(
       ({ product: p, locations: n }) =>
-        (hidden ? n < branches.length : n > 0) &&
+        (tab === "periods"
+          ? rules?.get(recordId(shop.id))?.periods?.has(recordId(p.id))
+          : hidden
+            ? n < branches.length
+            : n > 0) &&
         (!q ||
           [
             p.name,
@@ -104,7 +126,7 @@ export default function ReportVisibilityDialog({
             ...(p.variants?.map((v) => v.code) ?? []),
           ].some((v) => v?.toLowerCase().includes(q))),
     );
-  }, [catalogue, branches, hidden, search, showSku]);
+  }, [catalogue, branches, hidden, search, showSku, tab, rules, shop.id]);
   const choices = usePagination(matching, 10);
   const lines = useMemo(() => plan.flatMap((b) => b.items), [plan]);
   const preview = usePagination(lines, 10);
@@ -114,6 +136,12 @@ export default function ReportVisibilityDialog({
     .map(({ product: p }, i) => existingRow(p, i + 1));
   useEffect(() => () => active.current?.abort(), []);
   function reset(next: Tab) {
+    setCorrection(undefined);
+    if (tab === "periods" || next === "periods" || (tab === "restore") !== (next === "restore")) {
+      setStart("");
+      setEnd("");
+      setReason("");
+    }
     setTab(next);
     setSelected(new Set());
     setSearch("");
@@ -134,7 +162,31 @@ export default function ReportVisibilityDialog({
   }
   function reviewRows(rows: VisibilityRow[]) {
     if (!rules || epoch !== sessionEpoch()) return;
+    let from: string | undefined, until: string | undefined;
+    try {
+      if (tab === "periods" && (!admin || !correction || !start || !reason.trim()))
+        throw Error("Select one period, a start and a reason for this correction.");
+      const instant = (input: string, original?: number) =>
+        original !== undefined && Number.isFinite(original) && posDateTimeInput(original) === input
+          ? new Date(original).toISOString()
+          : posDateTimeToIso(input);
+      if (hidden && start) from = instant(start, correction?.from);
+      if (hidden && end) until = instant(end, correction?.until);
+      if (until && Date.parse(until) <= (from ? Date.parse(from) : Date.now()))
+        throw Error("Choose an end after the start.");
+    } catch (e) {
+      setErrors([(e as Error).message]);
+      return;
+    }
     const batches = visibilityBatches(rows, rules, {
+      correct: correction?.operation,
+      previousEnd:
+        correction && Number.isFinite(correction.until)
+          ? new Date(correction.until).toISOString()
+          : undefined,
+      from,
+      until,
+      reason: reason.trim() || undefined,
       branch: shop.id,
       staff,
       branches,
@@ -184,7 +236,11 @@ export default function ReportVisibilityDialog({
       toast.success(
         lines.length +
           " products " +
-          (hidden ? "hidden from Filtered sales" : "restored to Filtered sales") +
+          (correction
+            ? "updated in report history"
+            : hidden
+              ? "saved in filtered sales"
+              : "restored to filtered sales") +
           (newCount ? " · " + newCount + " created at zero stock" : ""),
       );
       close();
@@ -210,8 +266,8 @@ export default function ReportVisibilityDialog({
           <DialogHeader>
             <DialogTitle>Manage report visibility</DialogTitle>
             <DialogDescription>
-              These rules apply to Filtered sales and the optional Daily Sales filters, including
-              earlier dates. Inventory, purchasing, selling and original bills stay unchanged.
+              Applies to filtered views only. Original receipts, stock and full sales stay
+              unchanged.
             </DialogDescription>
           </DialogHeader>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -225,7 +281,7 @@ export default function ReportVisibilityDialog({
               value={scope}
               onChange={(e) => {
                 setScope(e.target.value as typeof scope);
-                reset(tab);
+                reset(tab === "periods" ? "select" : tab);
               }}
             >
               <option value="branch">{shop.name} only</option>
@@ -250,9 +306,16 @@ export default function ReportVisibilityDialog({
             <p role="status">Checking saved visibility…</p>
           ) : review ? (
             <div className="min-w-0 space-y-2">
+              <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                {hidden
+                  ? (start || "From confirmation") + " → " + (end || "Until restored")
+                  : "End now or cancel a scheduled start. Earlier periods are preserved."}{" "}
+                · {effectiveTimeZone()}
+                {reason.trim() && <span className="block">{reason}</span>}
+              </p>
               <p className="text-sm font-medium">
-                {hidden ? "Hide from" : "Restore to"} Filtered sales · {lines.length}{" "}
-                {lines.length === 1 ? "product" : "products"}
+                {correction ? "Correct dates for" : hidden ? "Hide from" : "Restore to"} Filtered
+                sales · {lines.length} {lines.length === 1 ? "product" : "products"}
               </p>
               {newCount > 0 && (
                 <p className="rounded-xl bg-muted p-3 text-sm">
@@ -298,32 +361,90 @@ export default function ReportVisibilityDialog({
           ) : (
             <>
               <div className="flex flex-wrap gap-1 rounded-xl bg-muted p-1">
-                {(["select", "excel", "restore"] as const).map((t) => (
-                  <Button
-                    key={t}
-                    className="flex-1"
-                    size="sm"
-                    disabled={!!busy}
-                    variant={t === tab ? "secondary" : "ghost"}
-                    aria-pressed={tab === t}
-                    onClick={() => reset(t)}
-                  >
-                    {t === "select"
-                      ? "Select products"
-                      : t === "excel"
-                        ? "Import Excel"
-                        : "Hidden (" + catalogue.filter((p) => p.locations > 0).length + ")"}
-                  </Button>
-                ))}
+                {(["select", "excel", "restore", "periods"] as const)
+                  .filter((t) => t !== "periods" || (admin && scope === "branch"))
+                  .map((t) => (
+                    <Button
+                      key={t}
+                      className="flex-1"
+                      size="sm"
+                      disabled={!!busy}
+                      variant={t === tab ? "secondary" : "ghost"}
+                      aria-pressed={tab === t}
+                      onClick={() => reset(t)}
+                    >
+                      {t === "select"
+                        ? "Select products"
+                        : t === "excel"
+                          ? "Import Excel"
+                          : t === "periods"
+                            ? "History"
+                            : "Hidden (" + catalogue.filter((p) => p.locations > 0).length + ")"}
+                    </Button>
+                  ))}
               </div>
+              {(tab !== "periods" || correction) && (
+                <details
+                  key={correction?.operation}
+                  open={!!correction || undefined}
+                  className="rounded-xl border p-3 text-sm"
+                >
+                  <summary className="cursor-pointer font-medium">
+                    {correction
+                      ? "Correct dates · " + correction.product.name
+                      : hidden
+                        ? (start || "From now") + " → " + (end || "Until restored")
+                        : "Restore from now"}
+                    {reason.trim() ? " · Reason added" : ""}
+                  </summary>
+                  <fieldset disabled={!!busy} className="mt-3 grid min-w-0 gap-2 sm:grid-cols-2">
+                    {hidden && (
+                      <>
+                        <p className="text-xs text-muted-foreground sm:col-span-2">
+                          Sale time in {effectiveTimeZone()}.{" "}
+                          {correction
+                            ? "Changes this period only. A blank end keeps the rule open."
+                            : "Leave dates blank to start on confirmation and end manually."}
+                        </p>
+                        <label className="min-w-0">
+                          Start {correction ? "(required)" : "(optional)"}
+                          <Input
+                            type="datetime-local"
+                            className="min-w-0 max-w-full"
+                            value={start}
+                            onChange={(e) => setStart(e.target.value)}
+                          />
+                        </label>
+                        <label className="min-w-0">
+                          End (optional)
+                          <Input
+                            type="datetime-local"
+                            className="min-w-0 max-w-full"
+                            value={end}
+                            onChange={(e) => setEnd(e.target.value)}
+                          />
+                        </label>
+                      </>
+                    )}
+                    <label className="min-w-0 sm:col-span-2">
+                      Reason {correction ? "(required)" : "(optional)"}
+                      <Input
+                        maxLength={240}
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                      />
+                    </label>
+                  </fieldset>
+                </details>
+              )}
               {tab === "excel" ? (
                 <>
                   <div className="rounded-xl bg-muted p-3 text-sm">
-                    <strong>Every product in this file will be marked Hidden.</strong>
+                    <strong>Review existing matches and new products before saving.</strong>
                     <p>
                       Use just the barcode for existing products.{" "}
                       {create
-                        ? "For new products, add the product name and selling price. Stock starts at zero."
+                        ? "For a new barcode, add the product name and selling price. Confirming creates it at zero stock and applies the rule."
                         : "Add new products in web Inventory first."}
                     </p>
                   </div>
@@ -368,56 +489,122 @@ export default function ReportVisibilityDialog({
                       choices.setPage(1);
                     }}
                   />
-                  <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <strong>{selected.size} selected</strong>
-                    <Button
-                      variant="link"
-                      size="sm"
-                      disabled={!matching.length}
-                      onClick={() =>
-                        setSelected(new Set([...selected, ...matching.map((r) => r.product.id)]))
-                      }
-                    >
-                      Select all {matching.length} matches
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={!selected.size}
-                      onClick={() => setSelected(new Set())}
-                    >
-                      Clear
-                    </Button>
-                  </div>
-                  <div className="max-h-[32dvh] divide-y overflow-y-auto rounded-xl border">
-                    {choices.pageItems.map(({ product: p, locations: n }) => (
-                      <label
-                        key={p.id}
-                        className="flex cursor-pointer items-center gap-3 p-3 text-sm hover:bg-muted"
+                  {tab !== "periods" && (
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <strong>{selected.size} selected</strong>
+                      <Button
+                        variant="link"
+                        size="sm"
+                        disabled={!matching.length}
+                        onClick={() =>
+                          setSelected(new Set([...selected, ...matching.map((r) => r.product.id)]))
+                        }
                       >
-                        <Checkbox
-                          aria-label={p.name}
-                          checked={selected.has(p.id)}
-                          onCheckedChange={(checked) => {
-                            const next = new Set(selected);
-                            if (checked === true) next.add(p.id);
-                            else next.delete(p.id);
-                            setSelected(next);
-                          }}
-                        />
-                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                          {p.name}
-                          <span className="block text-xs text-muted-foreground">
-                            {[p.barcode, showSku && p.sku].filter(Boolean).join(" · ")}
+                        Select all {matching.length} matches
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={!selected.size}
+                        onClick={() => setSelected(new Set())}
+                      >
+                        Clear
+                      </Button>
+                    </div>
+                  )}
+                  <div className="max-h-[32dvh] divide-y overflow-y-auto rounded-xl border">
+                    {choices.pageItems.map(({ product: p, locations: n }) =>
+                      tab === "periods" ? (
+                        <div key={p.id} className="p-2 text-sm">
+                          <strong>{p.name}</strong> · {p.barcode}
+                          {rules
+                            .get(recordId(shop.id))
+                            ?.periods?.get(recordId(p.id))
+                            ?.map((range) => (
+                              <button
+                                type="button"
+                                key={range.operation}
+                                className="block w-full rounded-lg p-2 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
+                                aria-pressed={
+                                  correction?.operation === range.operation &&
+                                  correction.product.id === p.id
+                                }
+                                onClick={() => {
+                                  setCorrection({ product: p, ...range });
+                                  setStart(
+                                    Number.isFinite(range.from) ? posDateTimeInput(range.from) : "",
+                                  );
+                                  setEnd(
+                                    Number.isFinite(range.until)
+                                      ? posDateTimeInput(range.until)
+                                      : "",
+                                  );
+                                  setReason("");
+                                  setErrors([]);
+                                }}
+                              >
+                                {Number.isFinite(range.from)
+                                  ? formatDateTime(range.from)
+                                  : "All earlier dates"}{" "}
+                                →{" "}
+                                {Number.isFinite(range.until)
+                                  ? formatDateTime(range.until)
+                                  : "Until restored"}{" "}
+                                · Edit dates
+                              </button>
+                            ))}
+                        </div>
+                      ) : (
+                        <label
+                          key={p.id}
+                          className="flex cursor-pointer items-center gap-3 p-3 text-sm hover:bg-muted"
+                        >
+                          <Checkbox
+                            aria-label={p.name}
+                            checked={selected.has(p.id)}
+                            onCheckedChange={(checked) => {
+                              const next = new Set(selected);
+                              if (checked === true) next.add(p.id);
+                              else next.delete(p.id);
+                              setSelected(next);
+                            }}
+                          />
+                          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                            {p.name}
+                            <span className="block text-xs text-muted-foreground">
+                              {[p.barcode, showSku && p.sku].filter(Boolean).join(" · ")}
+                            </span>
+                            {!hidden &&
+                              locations.map((store) => {
+                                const b = rules.get(recordId(store.id));
+                                const id = recordId(p.id);
+                                if (!b?.has(id)) return null;
+                                const range = b.periods?.get(id)?.at(-1);
+                                return (
+                                  <span
+                                    key={store.id}
+                                    className="block text-xs text-muted-foreground"
+                                  >
+                                    {store.name} ·{" "}
+                                    {range && Number.isFinite(range.from)
+                                      ? formatDateTime(range.from)
+                                      : "All earlier dates"}{" "}
+                                    →{" "}
+                                    {range && Number.isFinite(range.until)
+                                      ? formatDateTime(range.until)
+                                      : "Until restored"}
+                                  </span>
+                                );
+                              })}
                           </span>
-                        </span>
-                        {n > 0 && (
-                          <span className="text-xs text-muted-foreground">
-                            {scope === "cluster" ? "Hidden in " + n : "Hidden"}
-                          </span>
-                        )}
-                      </label>
-                    ))}
+                          {n > 0 && (
+                            <span className="text-xs text-muted-foreground">
+                              {scope === "cluster" ? "Hidden in " + n : "Hidden"}
+                            </span>
+                          )}
+                        </label>
+                      ),
+                    )}
                     {!matching.length && (
                       <p className="p-4 text-sm text-muted-foreground">No matching products.</p>
                     )}
@@ -457,7 +644,20 @@ export default function ReportVisibilityDialog({
             )}
             {review ? (
               <Button disabled={!rules || !!busy} onClick={save}>
-                {attempted ? "Retry save" : hidden ? "Confirm and hide" : "Confirm and restore"}
+                {attempted
+                  ? "Retry save"
+                  : correction
+                    ? "Confirm correction"
+                    : hidden
+                      ? "Confirm and hide"
+                      : "Confirm and restore"}
+              </Button>
+            ) : tab === "periods" ? (
+              <Button
+                disabled={!correction || !rules || !!busy}
+                onClick={() => correction && reviewRows([existingRow(correction.product, 1)])}
+              >
+                Review correction
               </Button>
             ) : (
               tab !== "excel" && (

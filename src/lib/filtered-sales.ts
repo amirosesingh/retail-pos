@@ -2,7 +2,7 @@ import { profitLineRevenues, saleLineTaxes } from "@/core/pricing/profit";
 import { r2, type Sale } from "@/core/types/pos-types";
 import { recordId, uniqueSales } from "./sale-identity";
 import { canonicalBranchId } from "./branch-id";
-import type { VisibilityRules } from "./report-visibility";
+import { hiddenAtSale, type VisibilityRules } from "./report-visibility";
 
 export type Exclusions = { products: ReadonlySet<string>; bills: ReadonlySet<string> };
 export const noExclusions: Exclusions = { products: new Set(), bills: new Set() };
@@ -21,6 +21,7 @@ export function prepareSalesView(sales: Sale[]) {
         line,
         index,
         product: recordId(line.productId),
+        tax: cents(taxes[index]!),
         amount: cents(net[index]!) + cents(taxes[index]!),
       }));
       const ticket = cents(sale.subtotal - sale.discount);
@@ -44,6 +45,7 @@ export function filteredSales(
   bills: ReturnType<typeof prepareSalesView>,
   exclude: Exclusions,
   saved?: VisibilityRules,
+  hiddenOnly = false,
 ) {
   const rows: { sale: Sale; index: number; name: string; quantity: number; amount: number }[] = [];
   const unresolved: Sale[] = [];
@@ -54,14 +56,15 @@ export function filteredSales(
   for (const { sale, id, lines, valid } of bills) {
     total += cents(sale.total);
     if (exclude.bills.has(id)) continue;
-    if (!valid) {
+    const hidden = saved?.get(canonicalBranchId(sale.storeId));
+    const at = Date.parse(sale.createdAt);
+    if (!valid || ((saved || hiddenOnly) && (!hidden || !Number.isFinite(at)))) {
       unresolved.push(sale);
       continue;
     }
     const before = rows.length;
-    const hidden = saved?.get(canonicalBranchId(sale.storeId));
     for (const { line, product, index, amount } of lines) {
-      if (hidden?.has(product) || exclude.products.has(product)) continue;
+      if ((hidden && hiddenAtSale(hidden, product, at) !== hiddenOnly) || exclude.products.has(product)) continue;
       rows.push({ sale, index, name: line.name, quantity: line.qty, amount: amount / 100 });
       included += amount;
       quantity += line.qty;

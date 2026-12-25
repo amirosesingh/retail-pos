@@ -34,7 +34,7 @@ it("saves and rereads device/display grants and revocations through the guarded 
   for (const enabled of [true, false]) {
     const initial = { ...NO_PERMISSIONS, "page:reports": false, "page:receipts": false };
     const granted = grantPageEntry(initial, "receipts");
-    const result = await setManagedStaffPermissions({ data: { sessionToken: "owner-proof", userId: "staff-a", permissions: { ...setPageVisibility(granted, "receipts", enabled), can_use_management_pc: enabled, "display:route:/settings/tax": enabled } } });
+    const result = await setManagedStaffPermissions({ data: { sessionToken: "owner-proof", userId: "staff-a", permissions: { ...setPageVisibility(granted, "receipts", enabled), can_use_management_pc: enabled, can_view_filtered_sales:enabled,can_manage_report_visibility:!enabled, "display:route:/settings/tax": enabled } } });
     expect(result.ok).toBe(true);
     const refreshed = await readSessionPermissionsServer({ cashierToken: "staff-proof" });
     expect(refreshed.status).toBe("ok");
@@ -44,6 +44,8 @@ it("saves and rereads device/display grants and revocations through the guarded 
     expect(userRouteVisible({}, "/settings/tax", "cashier", permissions)).toBe(enabled);
     expect(userRouteVisible({}, "/receipts", "cashier", permissions) && hasPermission(permissions, "can_view_sales_reports")).toBe(enabled);
     expect(hasPermission(permissions, "can_reprint_bill")).toBe(false);
+    expect(permissions.can_view_filtered_sales).toBe(enabled);
+    expect(permissions.can_manage_report_visibility).toBe(!enabled);
     expect(refreshed.profile.store_id).toBe("branch-a");
   }
   expect(mocks.scope).toHaveBeenCalledWith(expect.anything(), { permission: "can_manage_staff" });

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { canonicalBranchId, sameBranchId } from "@/lib/branch-id";
 import { dailySales, priorDay } from "@/lib/daily-sales";
-import { dailySelection, dailyViews, type DailyView, type SelectedDay } from "@/lib/daily-sales-visibility";
+import { dailySelection, dailyViews, type SelectedDay } from "@/lib/daily-sales-visibility";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { useAuth } from "@/lib/pos-auth";
 import { money, usePos } from "@/lib/pos-store";
@@ -18,7 +18,9 @@ import { useReportSales } from "@/lib/use-report-sales";
 import { useReportShifts } from "@/lib/use-report-shifts";
 import { useSponsorshipTotals } from "@/lib/use-sponsorship-totals";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
-import { DailyDialog, DailyExport, DailySelector, type DailyDetail } from "@/platforms/web/components/pos/DailySalesDetails";
+import { DailyDialog, DailyExport, type DailyDetail } from "@/platforms/web/components/pos/DailySalesDetails";
+import { SalesView } from "@/platforms/web/components/pos/SalesView";
+import { useSalesView } from "@/platforms/web/components/pos/use-sales-view";
 import { useReportVisibility } from "@/platforms/web/components/pos/use-report-visibility";
 import { defaultRange, ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
@@ -58,7 +60,7 @@ function DailySales() {
     && !!branch && (!bound || sameBranchId(bound, branch));
   const times = (isAdmin || can("can_shift_closing_history_view")) && visibleRoute("/shifts");
   const zone = effectiveTimeZone();
-  const scope = JSON.stringify([pageDataScope(user), branch, zone, times, terminalStoreId, canSwitchStores, isAdmin]);
+  const scope = JSON.stringify([pageDataScope(user), branch, zone, times, terminalStoreId, canSwitchStores, isAdmin, can("can_view_filtered_sales")]);
   return <AppShell>
     <div className="pos-page-container report-workspace">
       {!ready || !loaded ? <p role="status">Preparing Daily Sales…</p> : !allowed
@@ -70,10 +72,9 @@ function DailySales() {
 
 function DailyWorkspace({ branch, zone, times }: { branch: string; zone: string; times: boolean }) {
   const { state, currentStore } = usePos();
-  const { user, can, isAdmin } = useAuth();
+  const { can } = useAuth();
   const sheet = useReportSheet();
-  const staff = isAdmin ? user?.staffId : undefined;
-  const [mode, setMode] = useState<DailyView>("all");
+  const { staff, mode, change: setMode } = useSalesView();
   const [detail, setDetail] = useState<DailyDetail>();
   const filtered = mode !== "all";
   const {rules, error, retry} = useReportVisibility(filtered ? staff : undefined, [canonicalBranchId(branch)]);
@@ -113,7 +114,7 @@ function DailyWorkspace({ branch, zone, times }: { branch: string; zone: string;
     { name: "7 days", ...defaultRange(7) }, { name: "30 days", ...defaultRange(30) },
   ];
   const view = filtered ? dailyViews[mode] : "";
-  const selector = staff && <DailySelector mode={mode} change={setMode} />;
+  const selector = staff && <SalesView mode={mode} change={value=>{setMode(value);pager.setPage(1);}} />;
   const warning = filtered && !selection && <div className="flex flex-wrap items-center gap-2 p-2 text-sm" role={error || rules ? "alert" : "status"}>
     {error ? <>{error}<Button variant="outline" onClick={retry}>Retry</Button></> : !rules
       ? "Checking saved product rules…"
@@ -130,6 +131,7 @@ function DailyWorkspace({ branch, zone, times }: { branch: string; zone: string;
           <p className="mt-1 text-sm text-muted-foreground">{currentStore.name} · {zone}</p></div>
       </div>
       <div className="flex flex-wrap gap-2">
+        {selector}
         {staff && <Button variant="outline" disabled={!days.length} onClick={() => setDetail({ kind: "items" })}>
           <Package className="size-4" /> Items sold
         </Button>}
@@ -144,7 +146,6 @@ function DailyWorkspace({ branch, zone, times }: { branch: string; zone: string;
         <label>From<input type="date" value={from} onChange={e => changeRange({from: e.target.value, to})} /></label>
         <label>To<input type="date" value={to} onChange={e => changeRange({from, to: e.target.value})} /></label>
       </div>
-      {selector}
     </div>
     {!valid ? <p role="alert">Choose a start and end date in order.</p> : sales.error ?
       <div role="alert">Sales history is incomplete. <Button variant="outline" onClick={sales.refresh}><RotateCcw /> Retry</Button></div>
