@@ -4,6 +4,7 @@ import type { Product } from "@/core/types/pos-types";
 import { formatImportTemplate } from "../import-template-format";
 import { importWorksheetRows } from "../import-worksheet-rows";
 import {
+  filterPriceDifferences,
   readVisibility,
   reviewHiddenRows,
   visibilityBatches,
@@ -25,7 +26,7 @@ const item: Product = {
   stockByStore: { A: -1 },
   archived: true,
 };
-function parse(input: unknown[][], create = true) {
+function parse(input: unknown[][], create = true, pricing = false) {
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([visibilityHeaders, ...input]);
   formatImportTemplate(sheet);
@@ -34,7 +35,7 @@ function parse(input: unknown[][], create = true) {
   const rows = importWorksheetRows(
     XLSX.read(buffer, { type: "buffer", cellNF: true }).Sheets.Products!,
   );
-  return reviewHiddenRows(rows, [item], create);
+  return reviewHiddenRows(rows, [item], create, pricing);
 }
 
 it("reads real Excel rows with leading zeros, gaps, labels and decimal prices without editing existing products", () => {
@@ -49,13 +50,50 @@ it("reads real Excel rows with leading zeros, gaps, labels and decimal prices wi
   expect(parse([["red"]], false).rows[0]?.id).toBe("id");
 });
 
-it("uses the workbook price only to create a product and never to reprice an existing barcode", () => {
+it("rejects mismatches without the catalogue price gate and never uses a creation price for an existing barcode", () => {
   expect(parse([["red", "Boots", 12]]).errors[0]).toMatch(/selling price differs/);
-  const { rows, errors } = parse([["red", "", 30], ["0040", "New shoes", 12]]);
+  const { rows, errors } = parse([
+    ["red", "", 30],
+    ["0040", "New shoes", 12],
+  ]);
   expect(errors).toEqual([]);
   expect(rows[0]).not.toHaveProperty("price");
   expect(rows[1]).toMatchObject({ barcode: "0040", name: "New shoes", price: "12" });
   expect(item.price).toBe(30);
+});
+
+it("offers one price per changed product with the uploaded alias, without changing its primary barcode", () => {
+  const before = structuredClone(item);
+  const result = parse([[], ["red", "Boots", 12.35], ["0038", "New", 15]], true, true);
+  expect(result.errors).toEqual([]);
+  expect(result.differences).toEqual([
+    { id: "id", line: 3, barcode: "red", name: "Boots", excel: 12.35, current: 30 },
+  ]);
+  expect(result.rows[0]).toEqual({ id: "id", barcode: "0021", name: "Boots", line: 3 });
+  expect(result.rows[1]?.price).toBe("15");
+  expect(item).toEqual(before);
+  expect(parse([["0021", "Boots", "30.00"]], true, true).differences).toEqual([]);
+  expect(parse([["0021"]], true, true).differences).toEqual([]);
+  expect(parse([["0021", "", 12]], false, true).differences).toHaveLength(1);
+  expect(parse([["0021", "", 0]], true, true).errors[0]).toMatch(/positive/);
+  expect(
+    parse(
+      [
+        ["0021", "", 12],
+        ["red", "", 13],
+      ],
+      true,
+      true,
+    ).differences,
+  ).toEqual([]);
+  expect(parse([["0021", "Other", 12]], true, true).errors[0]).toMatch(/name differs/);
+  const codes = ["0038", "000038", "0090"].map((barcode) => ({
+    ...result.differences[0]!,
+    barcode,
+  }));
+  expect(filterPriceDifferences(codes, " 0038 ")).toEqual([codes[0]]);
+  expect(filterPriceDifferences(codes, "38")).toHaveLength(2);
+  expect(filterPriceDifferences(codes, "BOO")).toHaveLength(3);
 });
 
 it("blocks the whole review on duplicate aliases, invalid values, wrong codes and missing creation rights", () => {

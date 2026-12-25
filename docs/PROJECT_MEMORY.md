@@ -1,3 +1,7 @@
+### 25 December 2026 — Selling price decisions on the visibility worksheet
+
+The owner approved the compact table for Beta. Use one choice per matched product with a different regular price. Preserve one selling price across report groups. Keep the current price by default, permit explicit Excel choices only with the existing catalogue pricing authority and review the selected price scope separately from the report locations. Keep old receipts intact. Confirm each batch together with its report settings and reuse the reviewed operation on retry.
+
 ### 25 December 2026 — Daily Sales visibility
 
 The owner extended the saved product filter to Daily Sales and its bills. Keep the full amount before filtering visible for comparison, with quantities and sales per item. Apply the selected view consistently to Excel, without changing recorded sales, payments or original receipts. Live Beta test sale QA684 is already posted. Reuse it for read-only verification.

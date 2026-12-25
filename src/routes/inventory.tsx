@@ -637,11 +637,12 @@ function InventoryPage() {
     <AppShell>
       <div className="pos-page-container inventory-workspace">
         {visibilityStaff && visibilityOpen && inventoryReady && <Suspense fallback={<p role="status">Opening report visibility…</p>}>
-          <ReportVisibilityDialog key={JSON.stringify([visibilityStaff,currentStore.id,isAdmin,canCreate,canPrice,sheetAccess.sku,visibilityLocations.map(s=>s.id)])}
+          <ReportVisibilityDialog key={JSON.stringify([visibilityStaff,currentStore.id,isAdmin,canCreate,canPrice,sheetAccess.allowed.includes("price"),sheetAdmin,sheetAccess.sku,visibilityLocations.map(s=>s.id)])}
             admin={isAdmin}
             countSizes={canAdjustStock}
             staff={visibilityStaff} shop={currentStore} cluster={visibilityLocations} products={catalogProducts}
             create={canCreate && canPrice && permittedColumns.includes("Price")}
+            canReviewPrices={!!sheetAdmin && sheetAccess.allowed.includes("price")}
             showSku={sheetAccess.sku} close={()=>setVisibilityOpen(false)} />
         </Suspense>}
         <header className="flex flex-wrap items-center justify-between gap-2">

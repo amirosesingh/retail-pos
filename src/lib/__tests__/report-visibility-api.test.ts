@@ -1,6 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { Sale } from "@/core/types/pos-types";
-import { readRules, saveRules, saveSizeCount } from "@/core/api/report-visibility";
+import {
+  readRules,
+  saveRules,
+  saveSizeCount,
+  reviewVisibilityPrices,
+} from "@/core/api/report-visibility";
+import { visibilityBatches } from "../report-visibility";
 import type { VisibilityBatch } from "../report-visibility";
 
 const fixture = vi.hoisted(() => ({
@@ -18,7 +24,10 @@ vi.mock("@/core/local-db/local-db", () => ({
   localConfigurationBridge: () => (fixture.bridge ? {} : null),
   localDb: () => ({ database: { getState: fixture.getState } }),
 }));
-vi.mock("@/platform-config/features", () => ({ isWindowsShell: () => fixture.windows }));
+vi.mock("@/platform-config/features", () => ({
+  isWindowsShell: () => fixture.windows,
+  isWebShell: () => !fixture.windows,
+}));
 vi.mock("@/lib/session-epoch", () => ({ sessionEpoch: () => fixture.epoch }));
 
 const batch: VisibilityBatch = {
@@ -107,6 +116,73 @@ it("checks the actual Windows product writer on each attempt while online settin
   const existing = { ...batch, items: batch.items.map((i) => ({ ...i, price: undefined })) };
   await saveRules(existing, 1, signal);
   expect(fixture.rpc).toHaveBeenCalledTimes(2);
+});
+
+it("previews only selected existing prices, fences retries and verifies both write counts", async () => {
+  vi.stubGlobal("navigator", { onLine: true });
+  const rows = Array.from({ length: 241 }, (_, i) => ({
+    id: String(i),
+    line: i + 2,
+    name: "Shoe " + i,
+    barcode: "00" + i,
+  }));
+  const diffs = rows.map((row) => ({ ...row, current: 10, excel: 12.5, revision: "7" }));
+  const scope = {
+    branch: "A",
+    branches: ["A"],
+    scope: "branch" as const,
+    hidden: true,
+    staff: "operator",
+  };
+  const eligible = new Set(rows.map((r) => r.id));
+  const groups = visibilityBatches(rows, new Map([["A", new Set(["0", "1"])]]), scope, eligible);
+  const review = (selected: Set<string>) =>
+    reviewVisibilityPrices(groups, diffs, selected, "branch", 1, signal);
+  const kept = await review(new Set());
+  expect(kept.flatMap((b) => b.items)).toHaveLength(239);
+  expect(fixture.rpc).not.toHaveBeenCalled();
+  let price = 10;
+  fixture.rpc.mockImplementation((name, params) => ({
+    abortSignal: async () => {
+      expect(name).toBe("review_catalogue_sheet");
+      expect(params.p_operation).toBeNull();
+      const items = params.p_request.items as { id: string }[];
+      return {
+        data: {
+          plan: items.map(({ id }) => ({
+            id,
+            before: { price },
+            changes: { price: 12.5 },
+            effectivePrice: 12.5,
+          })),
+        },
+      };
+    },
+  }));
+  const selected = new Set(["0", "100", "240"]);
+  const plan = await review(selected);
+  expect(plan.flatMap((b) => b.items)).toHaveLength(240);
+  expect(plan.flatMap((b) => b.pricing?.items.map((i) => i.id))).toEqual([...selected]);
+  expect(plan.map((b) => b.items.length)).toEqual([99, 100, 41]);
+  price = 11;
+  await expect(review(selected)).rejects.toThrow(/Price changed/);
+  const first = plan[0]!;
+  const receipt = { operation: first.operation, count: first.items.length };
+  fixture.rpc.mockReturnValue({ abortSignal: async () => ({ data: receipt }) });
+  await expect(saveRules(first, 1, signal)).rejects.toThrow(/not confirmed/);
+  fixture.rpc.mockReturnValue({
+    abortSignal: async () => ({ data: { ...receipt, priceCount: 1 } }),
+  });
+  await saveRules(first, 1, signal);
+  expect(fixture.rpc.mock.calls.at(-1)).toEqual(fixture.rpc.mock.calls.at(-2));
+  expect(fixture.rpc).toHaveBeenLastCalledWith("save_visibility_import", {
+    req: { ...first, version: 2 },
+  });
+  fixture.windows = true;
+  await expect(saveRules(first, 1, signal)).rejects.toThrow(/web Inventory/);
+  fixture.windows = false;
+  fixture.epoch++;
+  await expect(saveRules(first, 1, signal)).rejects.toThrow(/Reconnect/);
 });
 
 it("never treats stale, offline, denied or incomplete reads as an empty list", async () => {

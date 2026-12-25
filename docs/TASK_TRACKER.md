@@ -1,3 +1,10 @@
+### 25 December 2026 — Excel price choices in Inventory report visibility
+
+- [x] Owner approved implementing the compact local preview on Beta from 0c090ff14 (#688). This supersedes the preview-only instruction. Previously the import rejected changed prices. Leave the ordinary catalogue import unchanged.
+- [x] Show only different prices on existing products. Keep the saved price by default. Preserve individual and filtered choices across search, scroll and back. Review before confirmation, including branch or shared scope and effective overrides. Keep new products at zero stock with one selling price.
+- [x] 160 focused Vitest checks passed. Isolated Chrome at 320, 390, 820 and 1366 px used the Excel worker and disposable PostgreSQL. The 243-row sheet showed 240 differences. Cancel made no writes. The three-batch save with a lost first reply confirmed 239 branch prices once, retained the other prices and created one zero-stock product. Tested shared pricing, stale decisions, denied writes and rollback in PostgreSQL. An ambiguous padded test code was correctly blocked and a test-only role declaration was moved back into the SQL tests after a route guard flagged the shared fixture. The guard passed on rerun.
+- [ ] Verify all Beta checks, application of approved 20261225104255_visibility_import_prices.sql (SHA-256 88b941fd11a668ac10fc951fed7ab46a64b6141139f4c1438bb65d98d576feab), merge, deployment and hosted read-only review separately. Transactions stay disposable. No Production or installers.
+
 ### 25 December 2026 — Daily Sales visibility
 
 - [x] From Beta d9845c6f3, an authorized admin can apply saved product rules to Daily Sales, daily bills and Excel. One selection controls all sales, excluding hidden products or only hidden products. Show the original amount, matching totals and item quantities and values. Preserve original receipts, ordinary totals, access and export restrictions.
