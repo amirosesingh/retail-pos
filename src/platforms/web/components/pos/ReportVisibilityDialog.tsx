@@ -465,9 +465,9 @@ export default function ReportVisibilityDialog({
                   <div className="rounded-xl bg-muted p-3 text-sm">
                     <strong>Review existing matches and new products before saving.</strong>
                     <p>
-                      Use just the barcode for existing products.{" "}
+                      Use just the barcode for existing products. Their prices stay unchanged.{" "}
                       {create
-                        ? "For a new barcode, add the product name and selling price. Confirming creates it at zero stock and applies the rule."
+                        ? "For a new barcode, add the product name and regular selling price. Confirming creates it at zero stock and applies the rule."
                         : "Add new products in web Inventory first."}
                     </p>
                   </div>

@@ -80,6 +80,34 @@ it("keeps the $10 price on a $30 receipt with two existing and one later pair", 
   expect(bill.total).toBe(30);
 });
 
+it("uses the same price for both groups and preserves earlier receipts after a price change", () => {
+  const r = rules();
+  const old = { ...sale, total: 30, roundingAdjustment: 0 };
+  const current = {
+    ...old,
+    id: "s2",
+    receiptNo: "B2",
+    subtotal: 12,
+    total: 12,
+    lines: [{ ...old.lines[0]!, saleItemId: "j", qty: 1, price: 12 }],
+  };
+  acceptAllocations(
+    r,
+    ["s", "s2"],
+    [allocation, { ...allocation, sale: "s2", item: "j", qty: 1, prior: 0 }],
+  );
+  const both = prepareSalesView([old, current]);
+  expect(filteredSales(both, noExclusions, r).totals).toMatchObject({ included: 20, quantity: 2 });
+  const separate = filteredSales(both, noExclusions, r, true);
+  expect(separate.rows.map((line) => line.amount)).toEqual([10, 12]);
+  expect(separate.total).toBe(42);
+  expect(old.lines[0]!.price).toBe(10);
+  expect(current.lines[0]!.price).toBe(12);
+  const repriced = { ...old, lines: [{ ...old.lines[0]!, price: 12 }], subtotal: 36, total: 36 };
+  expect(dailySelection(days(repriced), "visible", r)?.total.amount).toBe(24);
+  expect(dailySelection(days(repriced), "hidden", r)?.total.amount).toBe(12);
+});
+
 it("splits three units into two existing and one newer across daily totals, bill, export rows and profit", () => {
   const r = rules(),
     before = structuredClone(sale);

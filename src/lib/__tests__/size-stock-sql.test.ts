@@ -60,7 +60,9 @@ it("counts, receives and issues each size once, reverses exact credits and rejec
  UPDATE products SET stock_by_store='{"A":5,"B":11}',stock_quantity=16;
  CREATE TABLE sales(id uuid primary key,store_id text,created_at timestamptz default clock_timestamp(),is_refunded boolean default false,bill_number text,original_bill_number text,exchanged_to_bill_number text);
  CREATE TABLE sale_items(id uuid primary key,sale_id uuid references sales,product_id uuid,variant_code text,quantity int,refunded_qty int default 0);
- CREATE TABLE item_activity_logs(id uuid primary key,store_id text,product_id uuid,activity_type text,barcode text,quantity_delta int);
+ CREATE TABLE item_activity_logs(id uuid primary key,store_id text,product_id uuid,activity_type text,barcode text,quantity_delta int,reference text);
+ CREATE TABLE purchase_orders(id uuid PRIMARY KEY,store_id text,status text,reference text,po_number text);
+ CREATE TABLE purchase_order_items(id uuid PRIMARY KEY,po_id uuid REFERENCES purchase_orders,product_id uuid,barcode text,quantity_received int);
  `);
     const file = (name: string) => readFileSync("supabase/migrations/" + name + ".sql", "utf8");
     await db.exec(file("20261225075047_sales_report_visibility"));
@@ -126,9 +128,13 @@ it("counts, receives and issues each size once, reverses exact credits and rejec
     await db.exec(`RESET ROLE; BEGIN; SET CONSTRAINTS ALL IMMEDIATE;
       UPDATE sale_items SET refunded_qty=1 WHERE id='${item}'; SET ROLE authenticated;`);
     expect((await balances())[1]).toMatchObject({ remaining: 0, onHand: 5 });
-    await db.exec(`RESET ROLE; UPDATE sale_items SET refunded_qty=2 WHERE id='${item}'; SET ROLE authenticated;`);
+    await db.exec(
+      `RESET ROLE; UPDATE sale_items SET refunded_qty=2 WHERE id='${item}'; SET ROLE authenticated;`,
+    );
     expect((await balances())[1]).toMatchObject({ remaining: 1, onHand: 6 });
-    await db.exec(`RESET ROLE; UPDATE sales SET is_refunded=true WHERE id='${sale}'; SET ROLE authenticated;`);
+    await db.exec(
+      `RESET ROLE; UPDATE sales SET is_refunded=true WHERE id='${sale}'; SET ROLE authenticated;`,
+    );
     expect((await balances())[1]).toMatchObject({ remaining: 2, onHand: 7 });
     await db.exec("ROLLBACK; SET ROLE authenticated");
     expect((await balances())[1]).toMatchObject({ remaining: 0, onHand: 4 });
@@ -175,7 +181,27 @@ it("counts, receives and issues each size once, reverses exact credits and rejec
       INSERT INTO item_activity_logs VALUES(gen_random_uuid(),'B','${id}','adjustment',null,1);
       SET ROLE authenticated;`);
     expect((await call(req))[0].sizePeriods[0]).toMatchObject({ review: false });
+    const po = crypto.randomUUID();
+    // Posting the final version of a draft can change a size. Match the
+    // committed receiving movements before treating it as a correction.
     await db.exec(`RESET ROLE;
+      INSERT INTO purchase_orders VALUES('${po}','A','draft','PO-TEST','001');
+      INSERT INTO purchase_order_items VALUES(gen_random_uuid(),'${po}','${id}','abcd',1),
+        (gen_random_uuid(),'${po}','${id}','0089',2);
+      UPDATE purchase_order_items SET quantity_received=3 WHERE barcode='abcd';
+      BEGIN;
+      UPDATE purchase_orders SET status='posted';
+      UPDATE purchase_order_items SET quantity_received=2 WHERE barcode='abcd';
+      INSERT INTO item_activity_logs VALUES
+       (gen_random_uuid(),'A','${id}','receive','abcd',2,'PO-TEST'),
+       (gen_random_uuid(),'A','${id}','receive','0089',2,'PO-TEST');
+      COMMIT; SET ROLE authenticated;`);
+    expect((await call(req))[0].sizePeriods[0]).toMatchObject({ review: false });
+    await db.exec(`RESET ROLE; BEGIN;
+      UPDATE purchase_order_items SET quantity_received=CASE WHEN barcode='abcd' THEN 3 ELSE 1 END;
+      SET CONSTRAINTS ALL IMMEDIATE; SET ROLE authenticated;`);
+    expect((await call(req))[0].sizePeriods[0]).toMatchObject({ review: true });
+    await db.exec(`ROLLBACK; RESET ROLE;
       INSERT INTO item_activity_logs VALUES(gen_random_uuid(),'A','${id}','transfer_out',null,-1);
       SET ROLE authenticated;`);
     expect((await call(req))[0].sizePeriods[0]).toMatchObject({ review: true });

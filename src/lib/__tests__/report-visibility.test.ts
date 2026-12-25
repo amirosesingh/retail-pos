@@ -49,6 +49,15 @@ it("reads real Excel rows with leading zeros, gaps, labels and decimal prices wi
   expect(parse([["red"]], false).rows[0]?.id).toBe("id");
 });
 
+it("uses the workbook price only to create a product and never to reprice an existing barcode", () => {
+  expect(parse([["red", "Boots", 12]]).errors[0]).toMatch(/selling price differs/);
+  const { rows, errors } = parse([["red", "", 30], ["0040", "New shoes", 12]]);
+  expect(errors).toEqual([]);
+  expect(rows[0]).not.toHaveProperty("price");
+  expect(rows[1]).toMatchObject({ barcode: "0040", name: "New shoes", price: "12" });
+  expect(item.price).toBe(30);
+});
+
 it("blocks the whole review on duplicate aliases, invalid values, wrong codes and missing creation rights", () => {
   const result = parse([
     ["0021"],

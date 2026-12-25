@@ -211,6 +211,41 @@ REVOKE ALL ON FUNCTION private.size_delivery() FROM PUBLIC,anon,authenticated,se
 CREATE CONSTRAINT TRIGGER size_receive_line AFTER INSERT OR UPDATE OR DELETE ON public.item_activity_logs
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.size_delivery();
 
+-- A posted correction can change two sizes without changing the product
+-- total. In that case there is no net stock movement. Compare the finished
+-- invoice with receiving evidence at commit, including draft finalization.
+-- Never silently move existing units between barcodes after a correction.
+CREATE FUNCTION private.size_check_receiving_edit() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $fn$
+DECLARE r uuid; shop text; ref text;
+BEGIN
+ IF TG_OP='UPDATE' AND (NEW.po_id,NEW.product_id,NEW.barcode,NEW.quantity_received)
+     IS NOT DISTINCT FROM (OLD.po_id,OLD.product_id,OLD.barcode,OLD.quantity_received)
+   THEN RETURN NULL; END IF;
+ IF NOT EXISTS(SELECT FROM private.size_counts WHERE product=OLD.product_id AND ends_at IS NULL)
+   THEN RETURN NULL; END IF;
+ SELECT po.store_id,coalesce(nullif(po.reference,''),po.po_number) INTO shop,ref
+   FROM public.purchase_orders po WHERE po.id=OLD.po_id AND po.status='posted';
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ SELECT operation INTO r FROM private.size_counts WHERE branch=shop AND product=OLD.product_id
+   AND ends_at IS NULL AND NOT review FOR UPDATE;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ IF ref IS NULL OR EXISTS(
+   SELECT FROM (
+     SELECT l.barcode,l.quantity_received::bigint AS units FROM public.purchase_order_items l
+       WHERE l.po_id=OLD.po_id AND l.product_id=OLD.product_id
+     UNION ALL
+     SELECT m.barcode,-m.quantity_delta::bigint FROM public.item_activity_logs m
+       WHERE m.store_id=shop AND m.reference=ref AND m.product_id=OLD.product_id AND m.activity_type='receive'
+   ) changes GROUP BY barcode
+     HAVING barcode IS NULL OR count(units)<>count(*) OR sum(units)<>0
+ ) THEN UPDATE private.size_counts SET review=true WHERE operation=r; END IF;
+ RETURN NULL;
+END $fn$;
+REVOKE ALL ON FUNCTION private.size_check_receiving_edit() FROM PUBLIC,anon,authenticated,service_role;
+CREATE CONSTRAINT TRIGGER size_receiving_edit AFTER UPDATE OR DELETE ON public.purchase_order_items
+ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION private.size_check_receiving_edit();
+
 -- Keep the previous checks and writer private. The invoker entry is rebound
 -- below because SQL-standard RETURN retains a dependency on the old function.
 ALTER FUNCTION private.sales_report_visibility(jsonb) RENAME TO visibility_period_writer;
