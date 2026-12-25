@@ -17,6 +17,7 @@ it("matches every protected product, receipt membership and cost across large re
         cost_price numeric DEFAULT 0,owner_store_id text,stock_by_store jsonb,sku integer,is_archived boolean,stock_quantity integer);
       CREATE TABLE stores(id text PRIMARY KEY,group_id text);
       INSERT INTO stores VALUES ('A','X'),('A2',' X '),('B','Y'),('B2','Y');
+      INSERT INTO stores SELECT 'Extra'||n,'C'||n FROM generate_series(1,11) n;
       CREATE TABLE sale_items(product_id uuid,unit_cost numeric,variant_code text);
       CREATE TABLE purchase_orders(id uuid PRIMARY KEY, reference text,po_number text,status text);
       CREATE TABLE purchase_order_items(po_id uuid,product_id uuid,quantity_received int);
@@ -34,8 +35,8 @@ it("matches every protected product, receipt membership and cost across large re
       SET test.cost='yes'; SET test.staff='yes'; SET test.feature='can_view_inventory'; SET test.branch='A';
       INSERT INTO products(id,owner_store_id,sku,deleted_at,is_archived,stock_quantity)
         SELECT md5(n::text)::uuid, CASE WHEN n IN(1,2) THEN 'B' ELSE 'A' END,n,
-          CASE WHEN n=3 THEN now() END, n%2=0,n%3-1 FROM generate_series(1,2302) n;
-      INSERT INTO purchase_orders SELECT md5('receipt'||sku)::uuid,'R'||sku,'P'||sku,'posted' FROM products WHERE sku<=100;
+          CASE WHEN n=3 THEN now() END, n%2=0,n%3-1 FROM generate_series(1,10002) n;
+      INSERT INTO purchase_orders SELECT md5('receipt'||sku)::uuid,'R'||sku,'P'||sku,'posted' FROM products WHERE sku<=500;
       INSERT INTO purchase_order_items SELECT r.id,p.id,1 FROM products p JOIN purchase_orders r ON r.reference='R'||sku;
       INSERT INTO item_activity_logs SELECT (substr(r.id::text,1,14)||'4'||substr(r.id::text,16,4)||'a'||substr(r.id::text,21,4)||'4'||substr(r.id::text,26))::uuid,
         i.product_id,'A2','receive',r.reference,1 FROM purchase_orders r JOIN purchase_order_items i ON i.po_id=r.id;
@@ -54,7 +55,7 @@ it("matches every protected product, receipt membership and cost across large re
     await db.exec(sql("20261222053534_cost_feature_read_gate"));
     await db.exec(sql("20261222053437_dated_purchase_costs").split("-- Preview and commit")[0]!);
     await db.exec(`
-      INSERT INTO private.product_first_costs SELECT id,now(),now(),CASE WHEN sku<>5 THEN 42 END FROM products WHERE sku<=350;
+      INSERT INTO private.product_first_costs SELECT id,now(),now(),CASE WHEN sku<>5 THEN 42 END FROM products WHERE sku<=1000;
       INSERT INTO private.purchase_cost_decisions SELECT md5(n::text)::uuid,md5('actor')::uuid,
         CASE WHEN n=3 THEN 'B' ELSE 'A' END,'{}','{}',now() FROM generate_series(1,3) n;
       INSERT INTO private.purchase_cost_periods(operation_id,product_id,branch,starts,ends,cost)
@@ -68,6 +69,8 @@ it("matches every protected product, receipt membership and cost across large re
       await expect(db.query("SELECT pos_catalogue_page(null,null,500,true)")).rejects.toMatchObject({ code: "42501" });
       await db.exec("RESET ROLE");
     }
+    const planMode = () => db.query("SHOW plan_cache_mode").then(r => r.rows);
+    const initialMode = await planMode();
     await db.exec("SET ROLE authenticated");
     const page = async (after = "", size = 500, count = true, through?: string) =>
       (await db.query<{ x: { rows: Row[]; count: number | null } }>(
@@ -80,11 +83,14 @@ it("matches every protected product, receipt membership and cost across large re
     const split = performance.now();
     const result = await readHostedCataloguePages<Row>(async (after, size, count, through) => {
       const x = await page(after,size,count,through);
-      expect(x.count).toBe(count ? 2300 : null);
+      expect(x.count).toBe(count ? 10000 : null);
       return { data:x.rows, count:x.count, error:null };
     }, () => {}, () => true, { parallelRanges:true });
     console.log("Isolated SQL ms, legacy projection and batched pages",Math.round(split-start),Math.round(performance.now()-split));
-    expect(result.total).toBe(2300);
+    expect(result.total).toBe(10000);
+    expect(await planMode()).toEqual(initialMode);
+    const config = await db.query<{ scoped: boolean }>("SELECT 'plan_cache_mode=force_custom_plan'=ANY(proconfig) AS scoped FROM pg_proc WHERE proname='catalogue_page_receipts'");
+    expect(config.rows).toEqual([{ scoped:true }]);
     expect(result.data).toEqual(old);
     const sample = old.find(x => x.sku===2)!;
     expect(sample.verified_receiving_catalogue_store_ids).toEqual(["A"]);
@@ -101,6 +107,6 @@ it("matches every protected product, receipt membership and cost across large re
     await db.exec("SET test.feature='can_view_dashboard'; SET test.staff='no'");
     expect(await page()).toEqual({ rows:[],count:0 });
     await db.exec("RESET ROLE");
-    expect((await db.query("SELECT count(*)::int n FROM products")).rows).toEqual([{ n:2302 }]);
+    expect((await db.query("SELECT count(*)::int n FROM products")).rows).toEqual([{ n:10002 }]);
   } finally { await db.close(); }
 }, 90000);

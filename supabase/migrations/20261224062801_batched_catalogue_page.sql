@@ -1,9 +1,13 @@
 -- Read-only web page projection. The migration runner owns the transaction.
 -- Receipt evidence is intentionally private. Keep its existing staff, product,
 -- cluster and target-store checks even on a direct call to this small helper.
+-- Size the receipt plan for the current ID array. With a generic array
+-- estimate PostgreSQL can rescan the receipt view for each product after
+-- several pages. The setting is local to this function invocation only.
 CREATE FUNCTION private.catalogue_page_receipts(p_ids uuid[])
 RETURNS TABLE(product_id uuid, store_ids text[])
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+SET plan_cache_mode = force_custom_plan
 AS $function$
   WITH destinations AS MATERIALIZED (
     SELECT DISTINCT r.product_id, s.id, btrim(s.group_id) AS cluster
