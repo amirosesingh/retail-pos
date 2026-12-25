@@ -41,14 +41,17 @@ export function TillLoader({
   onRetry,
   compact = false,
   startup,
+  waitForResult = false,
 }: {
   message?: string;
   onContinueOffline?: () => void;
   onRetry?: () => void;
   compact?: boolean;
   startup?: StartupPresentation;
+  /** The workspace owns a progress-aware deadline and renders its own failure. */
+  waitForResult?: boolean;
 }) {
-  const controlledStartup = Boolean(startup);
+  const controlledStartup = Boolean(startup) || waitForResult;
   const terminal = isTerminalApp();
   const localCapable = terminal && !isOnlineOnly();
   const [database, setDatabase] = useState<LocalStartupState | null>(null);
@@ -97,7 +100,7 @@ export function TillLoader({
     </div>
   );
 
-  if (!startup && stalled) {
+  if (!controlledStartup && stalled) {
     return (
       <WorkspaceRetry onRetry={() => {
         setStalled(false);

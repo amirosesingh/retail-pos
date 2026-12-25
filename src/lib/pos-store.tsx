@@ -178,7 +178,7 @@ import {
 import { localDb } from "@/core/local-db/local-db";
 import { businessReadsReady, transferReadAllowed, transferReadsReady } from "./business-readiness";
 import { hasCentralAuthSession, subscribeCentralAuthSession } from "./session-presence";
-import { retryDataRead, withReadDeadline } from "./read-retry";
+import { retryDataRead, withReadDeadline, withProgressDeadline } from "./read-retry";
 import { beginDataReadAttempt, createBootstrapRecovery, createReconnectUrgency, createScopedReadFlight, dataReadIdentity, dataSnapshotReady, needsBootstrapBranchResolution, snapshotRefreshReady } from "./data-read-attempt";
 import {
   batches,
@@ -760,14 +760,15 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const updateSettingsRef = useRef<((patch: Partial<AppSettings>) => void) | null>(null);
 
   useEffect(() => {
-    const attempt = beginDataReadAttempt(bootstrapGeneration);
-    // A read that is taking too long is reported as exactly that. It is never
-    // turned into "the data arrived", which would show an empty, healthy-looking
-    // shop built out of nothing.
-    const watchdog = window.setTimeout(() => {
+    const attempt = beginDataReadAttempt(bootstrapGeneration, scopeReadEpoch);
+    const controller = new AbortController();
+    // Before verified credentials arrive no data read is running yet. Once it
+    // starts, only a real failure or a full minute without progress offers retry.
+    const watchdog = !readsReady && signedIn ? window.setTimeout(() => {
       if (attempt.current()) setLoadPhase((p) => (p === "loading" ? "stalled" : p));
-    }, 15000);
-    void withReadDeadline(async () => {
+    }, 15000) : undefined;
+    void withProgressDeadline(async (progress) => {
+      if (!attempt.current()) return;
       // Anonymous visitors get nothing: no products, members or sales.
       if (!signedIn) {
         if (authReady && attempt.current()) {
@@ -797,10 +798,12 @@ export function PosProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
+      setLoadPhase(phase => phase === "stalled" ? "loading" : phase);
       try {
         // The PIN/session proofs live in encrypted device storage. Load them
         // before branch discovery decides whether the protected relay exists.
         await Promise.all([loadCashierToken(), loadSessionToken()]);
+        if (!attempt.current()) return;
         // Resolve the small location directory whenever the central service is
         // reachable, including on a local-first Electron till. Business data
         // still comes from SQL Server, but a newly registered/created branch
@@ -842,9 +845,11 @@ export function PosProvider({ children }: { children: ReactNode }) {
             ...current.settings,
             receipt: { ...current.settings.receipt, companyName: name },
           } }));
-        }, true);
-        const cloudTask = effectiveDatabaseMode() === "online"
-          ? retryDataRead(loadSnapshot, () => attempt.current()) : loadSnapshot();
+        }, true, {
+          current: attempt.current, signal: controller.signal, progress,
+          retryOnline: effectiveDatabaseMode() === "online",
+        });
+        const cloudTask = loadSnapshot();
         // Observe a fast SQL failure immediately while cloud discovery is pending.
         void cloudTask.catch(() => undefined);
         const directory = locationTask ? await locationTask : null;
@@ -919,13 +924,15 @@ export function PosProvider({ children }: { children: ReactNode }) {
         setLoadPhase("failed");
         setReady(true);
         attempt.invalidate();
+        controller.abort();
         bootstrapRecovery.current.failed(e, bootstrapGeneration.current);
       } finally {
         if (attempt.current()) setReady(true);
       }
-    }, 60_000).catch(error => {
+    }, 60_000, controller.signal).catch(error => {
       if (!attempt.current()) return;
       attempt.invalidate();
+      controller.abort();
       setLocationLoadError(error instanceof Error ? error.message : 'The data service did not respond in time. Please retry.');
       setLoadPhase('failed');
       setReady(true);
@@ -934,9 +941,10 @@ export function PosProvider({ children }: { children: ReactNode }) {
 
     return () => {
       attempt.cancel();
+      controller.abort();
       window.clearTimeout(watchdog);
     };
-  }, [signedIn, authReady, readsReady, readIdentity, bootstrapBranch, assignment, reloadTick, requiresCloudReauthentication]);
+  }, [signedIn, authReady, readsReady, readIdentity, scopeReadEpoch, bootstrapBranch, assignment, reloadTick, requiresCloudReauthentication]);
 
   // A brief outage may never change the retained "online" category. A fresh
   // successful heartbeat can therefore recover a transient failed bootstrap
