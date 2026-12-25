@@ -1,3 +1,7 @@
+### 25 December 2026 — Stock intake retry
+
+Keep the original reviewed quantity operation and confirmed progress during outages. Require fresh permissions before resuming in the same operator and shop context. The owner approved a separate Beta correction for #691. Retiring zero-stock catalogue rows is deferred. The hosted #690 workflow is complete and does not authorize additional live stock transactions.
+
 ### 25 December 2026 — Separate stock intake
 
 Only regular quantities can transfer. Admins can reconcile uncertain splits against the recorded branch total with a reason, preserving prior financial evidence. The two Beta files and their approval scope are recorded in TASK_TRACKER. Keep transfers and recounts in disposable tests.

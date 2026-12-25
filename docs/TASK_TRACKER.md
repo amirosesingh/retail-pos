@@ -1,3 +1,10 @@
+### 25 December 2026 — Retry a stock intake after losing confirmation
+
+- [x] #690 deployed at db5ab4262. The approved Beta Demo Shop test received two regular units through the hub, added five separate, sold three at B$10 and removed the remaining four with a reason. Inventory returned to 40 units. One B$30 receipt and payment, B$20 regular and B$10 separate. Both migrations installed on Beta only. See [#690](https://github.com/amirosesingh/retail-pos/pull/690).
+- [x] [#691 review](https://github.com/amirosesingh/retail-pos/pull/691#discussion_r5055202669) reproduced on db5ab4262. A rules failure unmounted SizeStockEditor.tsx:294 after the database committed. The retry was missing on reconnect and re-entry could duplicate stock. Keep the reviewed request in the same signed-in tab and recheck access before offering an explicit retry.
+- [x] Isolated Chrome and disposable PostgreSQL at 390, 820 and 1366 px. In-flight disconnect, revoked access, failed background read, checking History, ending a retry and reopening after a partial workbook passed. Retrying added five once to two, leaving seven with one movement. Only the unconfirmed workbook request repeated. TypeScript, focused ESLint and 43 Vitest tests in 11 files passed. The two bundle warnings in the isolated harness also occurred before the fix.
+- [ ] Verify checks and deployment on the separate Beta PR. No new live transactions. A full reload or sign-in change requires checking History. Keep Production and its migrations on hold pending verification and approval of the updated revision.
+
 ### 25 December 2026 — Separate stock intake in report management
 
 - [x] Production #687 at d7e11b3b7 is separate. Authorized web-only release. Verified scheduled physical backup 24 Dec 19:10 UTC and four exact migrations in order, then all 16 business table fingerprints, eight private tables, four deferred triggers and function privileges. Production merge 3b7a9691e. [Checks](https://github.com/amirosesingh/retail-pos/actions/runs/51778267297) and [release tag](https://github.com/amirosesingh/retail-pos/actions/runs/51778648829) passed. Other management reports are deferred.

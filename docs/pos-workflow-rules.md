@@ -613,6 +613,13 @@ and production promotion retain their explicit owner-approval requirements.
 
 ### Inventory controls on desktop, tablet and phone
 
+For stock saves under Manage report visibility, keep the reviewed operation IDs,
+payloads and confirmed progress in the signed-in tab while rules reload or the
+dialog closes. Recheck shop, operator, project and permissions. Retry only from
+the first unconfirmed product through the same save function. Ending a retry
+after checking History must never reverse stock or send the remaining rows.
+After a page reload or sign-in change, check History before re-entering stock.
+
 In Inventory → Actions → Manage report visibility → Import Excel, show one price choice per matched product only when its supplied selling price differs. Keep the current price by default. Require the online web catalogue administrator and price-edit grants to choose Excel. Bulk choices follow filtered results. Show the reviewed branch or shared change, effective shop override and report locations before confirmation. Save each reviewed batch atomically and retry the same request on uncertain results. Keep normal price and visibility controls independent. New products use their supplied price and start at zero stock.
 
 Column searches narrow the eligible branch catalogue before pagination. Search and export use the same permitted data columns. Hide inaccessible controls and ignore stale filters after scope changes. Viewing totals, changing layout, filtering or opening a stock report never changes stock. Use the existing independently granted editors, purchasing, transfer, correction and import workflows for changes.

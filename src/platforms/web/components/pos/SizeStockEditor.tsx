@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { Product, Store } from "@/core/types/pos-types";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { saveSizeCount } from "@/core/api/report-visibility";
 import type { VisibilityRules } from "@/lib/report-visibility";
 import { recordId } from "@/lib/sale-identity";
 import { sessionEpoch } from "@/lib/session-epoch";
+import type { QuantityAttempt } from "@/lib/quantity-retry";
 import { formatDateTime } from "@/lib/time-zone";
 import type { SizePeriod } from "@/lib/size-stock";
 import {
@@ -30,7 +31,7 @@ export function QuantityHistory({
   product: Product;
   branch: string;
   periods: SizePeriod[];
-  open: () => void;
+  open?: () => void;
 }) {
   return (
     <>
@@ -109,7 +110,7 @@ export function QuantityHistory({
                   })
                 ))}
             </div>
-            {!ended && (
+            {!ended && open && (
               <Button size="sm" variant="outline" onClick={open}>
                 Review
               </Button>
@@ -271,8 +272,10 @@ type Props = {
   back: () => void;
   close: () => void;
   setBusy: (message: string) => void;
-  initial: { product?: Product; plan?: QuantityReview[] };
-  onAttempt: () => void;
+  initial: { product?: Product; plan?: QuantityReview[]; done?: number };
+  onAttempt: (plan: QuantityReview[], done: number) => QuantityAttempt;
+  onConfirmed: (attempt: QuantityAttempt) => boolean;
+  checkHistory: () => void;
   create: boolean;
 };
 export default function SizeStockEditor({
@@ -286,6 +289,8 @@ export default function SizeStockEditor({
   close,
   setBusy,
   onAttempt,
+  onConfirmed,
+  checkHistory,
   create,
 }: Props) {
   const [search, setSearch] = useState("");
@@ -293,13 +298,13 @@ export default function SizeStockEditor({
   const [entries, setEntries] = useState<{ count: string; hidden: string }[]>([]);
   const [plan, setPlan] = useState<QuantityReview[]>(initial.plan ?? []);
   const review = usePagination(plan, 10);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initial.done === undefined ? "" : "Confirmation interrupted.");
   const [saving, setSaving] = useState(false);
-  const [attempted, setAttempted] = useState(false);
-  const [done, setDone] = useState(0);
+  const [attempted, setAttempted] = useState(initial.done !== undefined);
+  const [done, setDone] = useState(initial.done ?? 0);
   const [epoch] = useState(sessionEpoch);
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => () => request.current?.abort(), []);
   const branch = recordId(shop.id),
     rule = rules.get(branch);
   const active = (p: Product) =>
@@ -334,12 +339,14 @@ export default function SizeStockEditor({
     setAttempted(true);
     setSaving(true);
     setError("");
-    onAttempt();
     try {
       for (let i = done; i < plan.length; i++) {
+        const attempt = onAttempt(plan, i);
         setBusy("Saving product " + (i + 1) + " of " + plan.length + "…");
         await saveSizeCount(plan[i]!.change, shop.id, staff, epoch, controller.signal);
         if (controller.signal.aborted || epoch !== sessionEpoch()) return;
+        if (i === plan.length - 1 && !onConfirmed(attempt))
+          throw Error("Reopen Inventory to check the pending stock save.");
         setDone(i + 1);
       }
       requestBackgroundRefresh();
@@ -428,11 +435,16 @@ export default function SizeStockEditor({
         )}
         {error && (
           <p className="text-destructive" role="alert">
-            {done} of {plan.length} confirmed. {error} Retry the same save or close and check
-            History.
+            {done} of {plan.length} confirmed. {error} Retry uses the original request.
+            Check History before entering stock again.
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">
+          {error && (
+            <Button variant="outline" disabled={saving} onClick={checkHistory}>
+              Check History
+            </Button>
+          )}
           {!attempted && (
             <Button variant="outline" onClick={() => (initial.plan ? back() : setPlan([]))}>
               Back

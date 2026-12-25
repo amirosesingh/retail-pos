@@ -7,6 +7,7 @@ import {
   reviewVisibilityPrices,
 } from "@/core/api/report-visibility";
 import { visibilityBatches } from "../report-visibility";
+import { quantityRetry } from "../quantity-retry";
 import type { VisibilityBatch } from "../report-visibility";
 
 const fixture = vi.hoisted(() => ({
@@ -15,6 +16,7 @@ const fixture = vi.hoisted(() => ({
   signedIn: true,
   windows: false,
   epoch: 1,
+  project: "https://first.invalid",
   bridge: true,
 }));
 vi.mock("@/integrations/supabase/external-client", () => ({
@@ -29,6 +31,9 @@ vi.mock("@/platform-config/features", () => ({
   isWebShell: () => !fixture.windows,
 }));
 vi.mock("@/lib/session-epoch", () => ({ sessionEpoch: () => fixture.epoch }));
+vi.mock("@/lib/external-supabase-config", () => ({
+  publicSupabaseConfig: () => ({ url: fixture.project }),
+}));
 
 const batch: VisibilityBatch = {
   staff: "operator",
@@ -45,7 +50,86 @@ const signal = new AbortController().signal;
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetAllMocks();
-  Object.assign(fixture, { bridge: true, epoch: 1, windows: false, signedIn: true });
+  Object.assign(fixture, {
+    bridge: true,
+    epoch: 1,
+    windows: false,
+    signedIn: true,
+    project: "https://first.invalid",
+  });
+});
+
+it("resumes only the unconfirmed Excel row after a lost reply and failed rules read", async () => {
+  vi.stubGlobal("navigator", { onLine: true });
+  const plan = ["Boots", "Bag"].map((name) => ({
+    name,
+    change: {
+      sizeAction: "intake" as const,
+      product: crypto.randomUUID(),
+      operation: crypto.randomUUID(),
+      counts: [{ code: "", qty: 2, units: 5 }],
+    },
+  }));
+  const received = new Set<string>();
+  fixture.rpc.mockImplementation((_name, { req }) => ({
+    abortSignal: async () => {
+      received.add(req.operation);
+      return { data: { operation: req.operation } };
+    },
+  }));
+  const open = () => quantityRetry("operator", "A");
+  const first = open();
+  first.checkpoint(plan, 0);
+  await saveSizeCount(plan[0]!.change, "A", "operator", 1, signal);
+  const interrupted = first.checkpoint(plan, 1);
+  fixture.rpc.mockImplementationOnce((_name, { req }) => ({
+    abortSignal: async () => {
+      received.add(req.operation);
+      vi.stubGlobal("navigator", { onLine: false });
+      return { data: { operation: req.operation } };
+    },
+  }));
+  await expect(saveSizeCount(plan[1]!.change, "A", "operator", 1, signal)).rejects.toThrow(
+    /Reconnect/,
+  );
+  await expect(readRules("operator", ["A"], 1, signal, "manage")).rejects.toThrow(/Reconnect/);
+  vi.stubGlobal("navigator", { onLine: true });
+  const reopened = open();
+  const pending = reopened.read()!;
+  expect(pending.done).toBe(1);
+  expect(() => reopened.checkpoint(plan, 0)).toThrow();
+  expect(() => reopened.checkpoint(structuredClone(plan), 1)).toThrow();
+  const retry = reopened.checkpoint(pending.plan, pending.done);
+  expect(first.finish(interrupted)).toBe(false);
+  await saveSizeCount(retry.plan[retry.done]!.change, "A", "operator", 1, signal);
+  expect(fixture.rpc).toHaveBeenCalledTimes(3);
+  expect(fixture.rpc.mock.calls[2]).toEqual(fixture.rpc.mock.calls[1]);
+  expect(received.size).toBe(2);
+  expect(reopened.finish(retry)).toBe(true);
+  expect(open().read()).toBeUndefined();
+});
+
+it("keeps a pending manual save private to its operator, branch, project and sign-in", () => {
+  const plan = [
+    {
+      name: "Bag",
+      change: { product: "bag", sizeAction: "intake" as const, operation: crypto.randomUUID() },
+    },
+  ];
+  const original = quantityRetry("operator", "A");
+  const attempt = original.checkpoint(plan, 0);
+  expect(quantityRetry("operator", "A").read()).toBe(attempt);
+  expect(quantityRetry("other", "A").read()).toBeUndefined();
+  expect(quantityRetry("operator", "B").read()).toBeUndefined();
+  fixture.project = "https://other.invalid";
+  expect(original.read()).toBeUndefined();
+  expect(quantityRetry("operator", "A").read()).toBeUndefined();
+  expect(() => original.checkpoint(plan, 0)).toThrow();
+  fixture.project = "https://first.invalid";
+  fixture.epoch++;
+  expect(quantityRetry("operator", "A").read()).toBeUndefined();
+  expect(original.finish(attempt)).toBe(false);
+  expect(() => original.checkpoint(plan, 0)).toThrow();
 });
 
 it("pages only the receipts that need size evidence and requires the exact count acknowledgement", async () => {
