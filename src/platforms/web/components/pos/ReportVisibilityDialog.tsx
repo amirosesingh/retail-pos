@@ -37,7 +37,8 @@ import { useImportWorksheet } from "./use-import-worksheet";
 import { parseProductImportFile } from "./product-import-file";
 import { TablePagination, usePagination } from "./TablePagination";
 import { reportVisibilityChanged, useReportVisibility } from "./use-report-visibility";
-import SizeStockEditor from "./SizeStockEditor";
+import SizeStockEditor, {QuantityHistory} from "./SizeStockEditor";
+import {quantityHeaders,quantitySheet,reviewQuantities,type QuantityReview} from "@/lib/fixed-report-quantity";
 import VisibilityPriceReview from "./VisibilityPriceReview";
 
 type Tab = "select" | "excel" | "restore" | "periods";
@@ -54,16 +55,16 @@ type Props = {
   close: () => void;
 };
 
-async function template() {
+async function template(intake=false) {
   const [xlsx, { formatImportTemplate }] = await Promise.all([
     import("xlsx"),
     import("@/lib/import-template-format"),
   ]);
   const book = xlsx.utils.book_new();
-  const sheet = xlsx.utils.aoa_to_sheet([visibilityHeaders]);
+  const sheet = xlsx.utils.aoa_to_sheet([intake?quantityHeaders:visibilityHeaders]);
   formatImportTemplate(sheet);
-  xlsx.utils.book_append_sheet(book, sheet, "Hidden products");
-  xlsx.writeFile(book, "Hidden-products.xlsx");
+  xlsx.utils.book_append_sheet(book, sheet, intake?"Additional stock":"Hidden products");
+  xlsx.writeFile(book, intake?"Additional-stock.xlsx":"Hidden-products.xlsx");
 }
 
 export default function ReportVisibilityDialog({
@@ -79,8 +80,9 @@ export default function ReportVisibilityDialog({
   close,
 }: Props) {
   const [scope, setScope] = useState<"branch" | "cluster">("branch");
-  const [sizeMode, setSizeMode] = useState(false);
-  const sizing = countSizes && scope === "branch" && sizeMode;
+  const [sizeMode, setSizeMode] = useState<{product?:Product;plan?:QuantityReview[]}>();
+  const sizing = countSizes && scope === "branch" && !!sizeMode;
+  const attemptedQuantity=useRef(false);
   const [tab, setTab] = useState<Tab>("select");
   const [selected, setSelected] = useState(new Set<string>());
   const [search, setSearch] = useState("");
@@ -106,6 +108,7 @@ export default function ReportVisibilityDialog({
   const locations = useMemo(() => (scope === "cluster" ? cluster : [shop]), [scope, cluster, shop]);
   const branches = useMemo(() => locations.map((s) => s.id), [locations]);
   const { rules, error, retry } = useReportVisibility(staff, branches, "manage");
+  const canIntake = !!countSizes && scope==="branch" && !!rules?.get(recordId(shop.id))?.stockIntake;
   const review = plan.length > 0;
   const hidden = tab !== "restore";
   const catalogue = useMemo(
@@ -123,7 +126,7 @@ export default function ReportVisibilityDialog({
     return catalogue.filter(
       ({ product: p, locations: n }) =>
         (tab === "periods"
-          ? rules?.get(recordId(shop.id))?.periods?.has(recordId(p.id))
+          ? ((admin && rules?.get(recordId(shop.id))?.periods?.has(recordId(p.id))) || (canIntake && rules?.get(recordId(shop.id))?.sizes?.has(recordId(p.id))))
           : hidden
             ? n < branches.length
             : n > 0) &&
@@ -136,7 +139,7 @@ export default function ReportVisibilityDialog({
             ...(p.variants?.map((v) => v.code) ?? []),
           ].some((v) => v?.toLowerCase().includes(q))),
     );
-  }, [catalogue, branches, hidden, search, showSku, tab, rules, shop.id]);
+  }, [catalogue, branches, hidden, search, showSku, tab, rules, shop.id,admin,canIntake]);
   const choices = usePagination(matching, 10);
   const lines = useMemo(() => plan.flatMap((b) => b.items), [plan]);
   const preview = usePagination(lines, 10);
@@ -165,7 +168,7 @@ export default function ReportVisibilityDialog({
   }
   function dismiss() {
     if (busy) return;
-    if (attempted) {
+    if (attempted || attemptedQuantity.current) {
       requestBackgroundRefresh();
       window.dispatchEvent(new Event(reportVisibilityChanged));
     }
@@ -178,7 +181,7 @@ export default function ReportVisibilityDialog({
       const conflict = rows.find((row) => branches.some((id) =>
         rules.get(recordId(id))?.sizes?.get(recordId(row.id))?.some((p) => !Number.isFinite(p.until)),
       ));
-      if (conflict) throw Error(`End size tracking for ${conflict.barcode} before applying a whole-product rule.`);
+      if (conflict) throw Error(`Review the stock rule in History for ${conflict.barcode} before applying a whole-product rule.`);
       if (tab === "periods" && (!admin || !correction || !start || !reason.trim()))
         throw Error("Select one period, a start and a reason for this correction.");
       const instant = (input: string, original?: number) =>
@@ -222,6 +225,13 @@ export default function ReportVisibilityDialog({
     try {
       const data = await parseProductImportFile(input, undefined, chooseWorksheet);
       if (controller.signal.aborted || epoch !== sessionEpoch()) return;
+      if(quantitySheet(data)){
+        if(!canIntake||!rules)throw Error("Select a single shop with permission to receive stock.");
+        if(start||end||reason.trim())throw Error("Clear date and reason filters first. Stock intake is recorded now.");
+        const plan=reviewQuantities(data,products,shop.id,rules,create);
+        setSizeMode({plan});
+        return;
+      }
       const result = reviewHiddenRows(data, products, create, canReviewPrices);
       if (result.errors.length) setErrors(result.errors);
       else {
@@ -296,8 +306,9 @@ export default function ReportVisibilityDialog({
           <DialogHeader>
             <DialogTitle>Manage report visibility</DialogTitle>
             <DialogDescription>
-              Applies to filtered views only. Original receipts, stock and full sales stay
-              unchanged.
+              {sizing
+                ? "Intake adds stock. A confirmed stock-out removes unsold units. Original sales stay intact."
+                : "Report filters keep full sales and receipts intact. Separate stock entries appear in History."}
             </DialogDescription>
           </DialogHeader>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -336,7 +347,7 @@ export default function ReportVisibilityDialog({
             <p role="status">Checking saved visibility…</p>
           ) : sizing ? (
             <SizeStockEditor staff={staff} shop={shop} products={products} rules={rules}
-              back={()=>setSizeMode(false)} close={close} setBusy={setBusy}/>
+              initial={sizeMode!} create={create} onAttempt={()=>{attemptedQuantity.current=true}} back={()=>setSizeMode(undefined)} close={close} setBusy={setBusy}/>
           ) : review ? (
             <div className="min-w-0 space-y-2">
               <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
@@ -393,24 +404,13 @@ export default function ReportVisibilityDialog({
             </div>
           ) : (
             <>
-              {countSizes && scope === "branch" && (
-                <div className="space-y-1">
-                  <Button disabled={!!busy} variant="outline" size="sm"
-                    onClick={() => { reset("select"); setSizeMode(true); }}>
-                    Size stock · Sell existing first
-                  </Button>
-                  <p className="text-xs text-muted-foreground">
-                    Select products and Import Excel apply to whole products. Use Size stock for individual barcodes.
-                  </p>
-                </div>
-              )}
-              <div className="flex flex-wrap gap-1 rounded-xl bg-muted p-1">
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:flex sm:flex-wrap">
                 {(["select", "excel", "restore", "periods"] as const)
-                  .filter((t) => t !== "periods" || (admin && scope === "branch"))
+                  .filter((t) => t !== "periods" || ((admin || canIntake) && scope === "branch"))
                   .map((t) => (
                     <Button
                       key={t}
-                      className="flex-1"
+                      className="min-w-0 flex-1 whitespace-normal"
                       size="sm"
                       disabled={!!busy}
                       variant={t === tab ? "secondary" : "ghost"}
@@ -423,10 +423,16 @@ export default function ReportVisibilityDialog({
                           ? "Import Excel"
                           : t === "periods"
                             ? "History"
-                            : "Hidden (" + catalogue.filter((p) => p.locations > 0).length + ")"}
+                            : "Whole items (" + catalogue.filter((p) => p.locations > 0).length + ")"}
                     </Button>
                   ))}
               </div>
+              {canIntake && tab === "select" && (
+                <Button variant="outline" size="sm" disabled={!!busy || !!selected.size}
+                  onClick={() => { reset("select"); setSizeMode({}); }}>
+                  Add hidden quantity
+                </Button>
+              )}
               {(tab !== "periods" || correction) && (
                 <details
                   key={correction?.operation}
@@ -494,6 +500,13 @@ export default function ReportVisibilityDialog({
                         : "Add new products in web Inventory first."}
                     </p>
                   </div>
+                  {canIntake && (
+                    <p className="text-sm">
+                      Use the quantity template only for extra stock. Enter barcode and hidden quantity.
+                      For new products, include name and selling price. For a first split by size,
+                      count the existing units by barcode.
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
@@ -506,6 +519,9 @@ export default function ReportVisibilityDialog({
                       <Download />
                       Download template
                     </Button>
+                    {canIntake && <Button size="sm" variant="outline" disabled={!!busy} onClick={()=>void template(true).catch(()=>setErrors(["Could not download the quantity template."]))}>
+                      <Download/>Quantity template
+                    </Button>}
                     <Button size="sm" disabled={!!busy} onClick={() => file.current?.click()}>
                       <Upload />
                       Upload Excel
@@ -563,7 +579,8 @@ export default function ReportVisibilityDialog({
                       tab === "periods" ? (
                         <div key={p.id} className="p-2 text-sm">
                           <strong>{p.name}</strong> · {p.barcode}
-                          {rules
+                          {canIntake && <QuantityHistory product={p} branch={shop.id} periods={rules.get(recordId(shop.id))?.sizes?.get(recordId(p.id))??[]} open={()=>setSizeMode({product:p})}/>}
+                          {admin && rules
                             .get(recordId(shop.id))
                             ?.periods?.get(recordId(p.id))
                             ?.map((range) => (
@@ -698,13 +715,13 @@ export default function ReportVisibilityDialog({
                       ? "Confirm and hide"
                       : "Confirm and restore"}
               </Button>
-            ) : tab === "periods" ? (
+            ) : tab === "periods" ? (admin && correction && (
               <Button
                 disabled={!correction || !rules || !!busy}
                 onClick={() => correction && reviewRows([existingRow(correction.product, 1)])}
               >
                 Review correction
-              </Button>
+              </Button>)
             ) : (
               tab !== "excel" && (
                 <Button

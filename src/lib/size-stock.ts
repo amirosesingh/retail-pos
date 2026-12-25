@@ -1,16 +1,25 @@
 import type { Sale } from "@/core/types/pos-types";
 import { recordId } from "./sale-identity";
 
-export type SizeCount = { code: string; qty: number; separate: boolean };
-export type SizeBalance = Omit<SizeCount, "qty"> & {
+export type SizeCount = { code: string; qty: number; units: number };
+export type SizeBalance = {
+  code: string;
+  separate: boolean;
+  entries?: { at: string; units: number }[];
   opening: number;
   onHand: number;
   remaining: number;
+  fixed?: number;
+  left?: number;
+  sold?: number;
 };
 export type SizeChange = {
   product: string;
   operation: string;
-  sizeAction: "open" | "close";
+  sizeAction: "intake" | "stockOut" | "close";
+  name?: string;
+  price?: string;
+  reason?: string;
   counts?: SizeCount[];
   run?: string;
   barcode?: string;
@@ -34,6 +43,7 @@ export type SizeAllocation = {
   separate: boolean;
 };
 export type SizeRules = {
+  stockIntake?: boolean;
   sizes: Map<string, SizePeriod[]>;
   allocations: Map<string, SizeAllocation[]>;
 };
@@ -42,6 +52,18 @@ const invalid = () =>
   Error("Cannot verify size allocations. Refresh or review this shop’s size counts.");
 const id = (v: unknown): v is string => typeof v === "string" && !!v.trim();
 const integer = Number.isSafeInteger;
+function validEntries(b: SizeBalance) {
+  if (!Array.isArray(b.entries)) return false;
+  return (
+    b.entries.every(
+      (e) =>
+        integer(e?.units) &&
+        e.units !== 0 &&
+        typeof e.at === "string" &&
+        Number.isFinite(Date.parse(e.at)),
+    ) && b.entries.reduce((n, e) => n + Math.max(0, e.units), 0) === b.fixed
+  );
+}
 export function readSizeRules(rows: unknown): SizeRules {
   const sizes = new Map<string, SizePeriod[]>();
   if (!Array.isArray(rows)) throw invalid();
@@ -70,7 +92,19 @@ export function readSizeRules(rows: unknown): SizeRules {
           !integer(b.onHand) ||
           !integer(b.remaining) ||
           b.opening < 0 ||
-          b.remaining < 0
+          b.remaining < 0 ||
+          ((b.fixed !== undefined || b.sold !== undefined) &&
+            (!integer(b.fixed) ||
+              !integer(b.sold) ||
+              b.fixed < 0 ||
+              !validEntries(b) ||
+              b.separate !== b.fixed > 0 ||
+              b.sold < 0 ||
+              !integer(b.left) ||
+              b.left < 0 ||
+              b.left > b.fixed ||
+              b.remaining !== Math.max(0, b.onHand - b.left) ||
+              b.fixed - b.left > b.sold))
         )
           throw invalid();
     }

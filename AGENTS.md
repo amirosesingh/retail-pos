@@ -506,6 +506,15 @@
   Keep whole-bill exclusions and Show all temporary. Allocate discounts,
   tax and rounding before filtering. Reconcile full, included and excluded
   amounts and withhold unsupported figures if bill detail is incomplete.
+- Treat the quantity worksheet as an explicit stock intake. Review the shop,
+  barcode, current balance and additional units before confirmation. A new
+  product starts at zero and receives the approved units in the same transaction.
+  Record the standard received-without-PO adjustment and its operation proof.
+  Ordinary deliveries stay regular. Allocate regular units first and restore
+  linked returns without exceeding the original separate quantity. Keep older
+  rules readable. Require a reason and current unsold balance at confirmation
+  for a physical stock-out. Never delete the intake, sale or audit record.
+  Keep whole-product report preferences independent of stock movements.
 
 ### Stock Report integrity and the first Beta stocktake
 

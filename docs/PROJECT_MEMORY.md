@@ -1,3 +1,7 @@
+### 25 December 2026 — Separate stock intake
+
+After web #687, the owner requested a Beta draft for additional units received without a purchase order. Enter a quantity for the current shop by barcode or Excel. Preserve normal receipts, one selling price, original bills and complete reporting. Ordinary deliveries remain regular. Allocate regular units first and reverse linked returns. Show the separate counts and dates under Manage report visibility → History. Removing units means they physically left the shop. Confirm the remaining quantity and require a reason. Keep old delivery rules and earlier allocation history readable. Tests are disposable only. The reviewed SQL may be included in the draft only.
+
 ### 25 December 2026 — Selling price decisions on the visibility worksheet
 
 The owner approved the compact table for Beta. Use one choice per matched product with a different regular price. Preserve one selling price across report groups. Keep the current price by default, permit explicit Excel choices only with the existing catalogue pricing authority and review the selected price scope separately from the report locations. Keep old receipts intact. Confirm each batch together with its report settings and reuse the reviewed operation on retry.

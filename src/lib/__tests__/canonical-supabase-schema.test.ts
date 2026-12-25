@@ -320,6 +320,7 @@ describe("canonical Supabase SQL", () => {
         "supabase/migrations/20261225090801_management_report_periods.sql",
         "supabase/migrations/20261225094737_branch_size_stock.sql",
         "supabase/migrations/20261225104255_visibility_import_prices.sql",
+        "supabase/migrations/20261225114500_fixed_report_quantities.sql",
       "supabase/reset.sql",
       "supabase/schema.sql",
       "supabase/sql/payment_commit_upgrade.sql",
