@@ -5,7 +5,7 @@ import { IMPORT_SOURCE_ROW } from "./import-row-source";
 const headerKey = (value: string) => value.trim().toLowerCase().replace(/\s+/g, "_");
 const populated = (cell: XLSX.CellObject | undefined) => cell?.f != null ||
   (cell?.v != null && String(cell.v).trim() !== "");
-const numericFields = new Set(["ecom_price", "reorder_level", "purchase_cost", "price", "selling_price", "retail", "cost", "cost_price", "unit_cost", "stock_quantity", "quantity", "qty", "received", "counted", "custom_points", "tax_rate_percent", "tax_rate"]);
+const numericFields = new Set(["ecom_price", "reorder_level", "purchase_cost", "price", "selling_price", "retail", "cost", "cost_price", "unit_cost", "stock_quantity", "quantity", "qty", "received", "counted", "hidden_quantity", "counted_quantity", "custom_points", "tax_rate_percent", "tax_rate"]);
 const aliases = [["price", "selling_price", "retail"], ["cost", "cost_price", "unit_cost"], ["stock_quantity", "quantity", "qty", "received"], ["tax_rate_percent", "tax_rate"]];
 
 /** Read underlying values, never cached display strings or presentation styles. */

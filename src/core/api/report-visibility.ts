@@ -127,6 +127,11 @@ export async function saveSizeCount(
   epoch: number,
   signal: AbortSignal,
 ) {
+  if (change.sizeAction!=="close"){
+    if(signal.aborted || epoch!==sessionEpoch() || !navigator.onLine)throw Error("Reconnect and reopen report visibility.");
+    if(isWindowsShell() && (!localConfigurationBridge() || (await resolveLocalWriteRoute(localDb()))!=="cloud"))
+      throw Error("Use online web Inventory for stock intake and removal. This till uses local stock.");
+  }
   const payload: Read & SizeChange = {
     ...change,
     staff,

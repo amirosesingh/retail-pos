@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { visibilityDatabase } from "./fixtures/visibility-database";
+import { visibilityDatabase, intakeDatabase } from "./fixtures/visibility-database";
 import { expect, it } from "vitest";
 
 it("counts, receives and issues each size once, reverses exact credits and rejects other branches", async () => {
@@ -70,6 +70,12 @@ it("counts, receives and issues each size once, reverses exact credits and rejec
       items: [{ id, name: "Boots", barcode: "0089", before: [], revisions: {} }],
     };
     expect(await call(open)).toEqual({ operation });
+    // Existing delivery rules and confirmed retries survive the upgrade.
+    await db.exec("RESET ROLE");
+    await db.exec(intakeDatabase);
+    await db.exec(file("20261225114500_fixed_report_quantities"));
+    await db.exec("SET ROLE authenticated");
+    await expect(call({ ...open, operation: crypto.randomUUID() })).rejects.toThrow(/Update the POS/);
     await expect(call(whole)).rejects.toThrow(/size tracking dates/);
     expect(await call(open)).toEqual({ operation });
     expect((await db.query("select stock_by_store from products")).rows[0]).toEqual({
