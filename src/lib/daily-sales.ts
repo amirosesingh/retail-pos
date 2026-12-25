@@ -51,7 +51,7 @@ export function dailySales(sales: Sale[], shifts: Shift[], branch: string, from:
       groups.set(id, group);
     }
     return { day: entry.day, sales: entry.sales, totals: salesReconciliation(entry.sales),
-      shifts: [...groups.values()].map(group => ({ shift: group.shift, totals: salesReconciliation(group.sales) })),
+      shifts: [...groups.values()].map(group => ({ ...group, totals: salesReconciliation(group.sales) })),
     };
   });
 }

@@ -475,7 +475,11 @@
   start at zero stock. Keep product creation and the saved rule in one
   authorized, auditable batch. Retry the same operation after a lost reply.
   Preserve the registered till's write route and the regular import workflow.
-- Apply these preferences only to Filtered sales and its labelled export.
+- Apply these preferences only to Filtered sales and explicitly selected
+  Daily Sales views, including their labelled exports. Default Daily Sales
+  to all sales. Keep the original total available. Apply the selection to
+  day, shift, item and bill totals together. Never treat partial item
+  selections as tender amounts. Keep the original receipt link explicit.
   Leave Inventory quantities, receiving, checkout, stock movements, original
   receipts, official reports, payment totals, ledger and audit records intact.
   Keep whole-bill exclusions and Show all temporary. Allocate discounts,
