@@ -1,3 +1,17 @@
+### 25 December 2026 — Selling price decisions on the visibility worksheet
+
+The owner approved the compact table for Beta. Use one choice per matched product with a different regular price. Preserve one selling price across report groups. Keep the current price by default, permit explicit Excel choices only with the existing catalogue pricing authority and review the selected price scope separately from the report locations. Keep old receipts intact. Confirm each batch together with its report settings and reuse the reviewed operation on retry.
+
+### 25 December 2026 — Daily Sales visibility
+
+The owner extended the saved product filter to Daily Sales and its bills. Keep the full amount before filtering visible for comparison, with quantities and sales per item. Apply the selected view consistently to Excel, without changing recorded sales, payments or original receipts. Live Beta test sale QA684 is already posted. Reuse it for read-only verification.
+
+### 25 December 2026 — Beta implementation authorized
+
+The owner chose to merge #684 after isolated and CI checks, then run the live test on the hosted Beta site. The Beta database migration is installed. Never repeat the migration or a synthetic transaction when resuming without checking the existing records first.
+
+The owner wants to choose the selected shop or its cluster for each saved report visibility change. Use shared database settings, keep actual stock, purchases, sales, invoices and financial records intact and test with synthetic Beta data only. Keep Production unchanged. This supersedes the preview-only limit below. The owner approved migration 20261225075047 for Beta only after checks. Cluster changes apply to the listed active locations at confirmation. Rules are central and require a signed-in online admin. Cashiers continue to sell and receive normally under their existing permissions.
+
 ### 25 December 2026 — Web startup
 
 The owner wants one consistent loading view across web startup and independent reads in parallel. Classify the host before starting staff services. Verify identity, permissions and the permitted branch before business reads. Preserve the native connection indicators, genuine recovery, and access controls. Catalogue query performance is a separate Beta investigation. Compare real Production request timings read-only, since the Beta dataset is much smaller. Use isolated fixtures for changes and keep Production untouched.

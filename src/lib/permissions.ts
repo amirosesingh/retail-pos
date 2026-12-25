@@ -84,6 +84,7 @@ export const PERMISSION_GROUPS = [
       "can_manage_locations",
       "can_manage_categories",
       "can_bulk_edit_products",
+      "can_manage_report_visibility",
       "can_merge_products",
     ],
   },
@@ -103,6 +104,7 @@ export const PERMISSION_GROUPS = [
     label: "Reports & Analytics",
     keys: [
       "can_view_sales_reports",
+      "can_view_filtered_sales",
       "can_view_dashboard",
       "can_view_audit_trail",
       "can_export_reports",
@@ -182,6 +184,8 @@ export type PermissionKey =
   | "can_manage_locations"
   | "can_manage_categories"
   | "can_bulk_edit_products"
+  | "can_manage_report_visibility"
+  | "can_view_filtered_sales"
   | "can_merge_products"
   | "can_add_member"
   | "can_edit_member_points"
@@ -266,6 +270,8 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   can_approve_transfer: "Authorise transfers before stock moves",
   can_manage_locations: "Manage locations & warehouses",
   can_manage_categories: "Manage categories, sub-categories & units",
+  can_view_filtered_sales: "View filtered sales",
+  can_manage_report_visibility: "Manage report visibility",
   can_bulk_edit_products: "Bulk edit or delete products",
   can_merge_products: "Merge duplicate products / add alias barcodes",
   can_add_member: "Add members",
@@ -403,6 +409,9 @@ export function normalizePermissions(
     if (resolved in base) base[resolved] = value === true;
   }
   for (const key of ["can_view_sponsorship","can_create_sponsorship","can_approve_sponsorship","can_issue_sponsorship"] as const) if (!(key in raw)) base[key] = role === "admin";
+  for (const key of ["can_view_filtered_sales", "can_manage_report_visibility"] as const) {
+    if (!(key in raw)) base[key] = role === "admin";
+  }
   // Preserve old report-based visibility until this independent choice is saved.
   if (!("can_view_cost_margin" in raw)) base.can_view_cost_margin = base.can_view_sales_reports &&
     (!("page:reports" in raw) || raw["page:reports"] === true);
@@ -551,6 +560,7 @@ export function getEffectivePermissions(
 export const SUPERVISOR_PERMISSIONS: StaffPermissions = build(
   PERMISSION_KEYS.filter(
     (k) =>
+      k !== "can_view_filtered_sales" && k !== "can_manage_report_visibility" &&
       k !== "can_manage_staff" && k !== "can_manage_sync_backup" && k !== "can_access_pos_settings" && !k.endsWith("sponsorship"),
   ),
 );
@@ -654,6 +664,7 @@ export const PERMISSION_TAGS: Record<PermissionTag, { roles: StaffRole[]; keys: 
         "can_manage_locations",
         "can_manage_categories",
         "can_bulk_edit_products",
+        "can_manage_report_visibility",
         "can_merge_products",
       ],
     },
@@ -661,6 +672,7 @@ export const PERMISSION_TAGS: Record<PermissionTag, { roles: StaffRole[]; keys: 
       roles: ["supervisor", "admin"],
       keys: [
         "can_view_sales_reports",
+        "can_view_filtered_sales",
         "can_view_cost_margin",
         "can_view_dashboard",
         "can_view_audit_trail",

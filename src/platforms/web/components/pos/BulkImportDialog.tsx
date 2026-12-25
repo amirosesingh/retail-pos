@@ -74,7 +74,7 @@ export function BulkImportDialog({
   mode?: "inventory" | "receiving" | "transfer";
   showTransferCosts?: boolean;
   onReceivingRows?: (
-    rows: Array<{ product: Product; quantity: number; cost: number; price: number }>,
+    rows: Array<{ product: Product; quantity: number; cost: number; price: number; scannedCode?: string }>,
   ) => void;
 }) {
   const displayMoney = mode !== "transfer" || showTransferCosts;
@@ -284,7 +284,7 @@ export function BulkImportDialog({
             .flatMap((row) => {
               const product = byCode.get(row.key);
               return product
-                ? [{ product, quantity: row.stock, cost: row.cost, price: row.price }]
+                ? [{ product, quantity: row.stock, cost: row.cost, price: row.price, scannedCode: row.key }]
                 : [];
             }),
         );

@@ -52,6 +52,10 @@ import {
 import { setPreferredDatabaseMode, setStartupOnlineMode } from "@/core/local-db/db-mode";
 import type { Member, Product, Sale } from "@/core/types/pos-types";
 import { itemSaleOffers, priceItemSales } from "../item-sales";
+import { filteredSales, noExclusions, prepareSalesView } from "../filtered-sales";
+import { reviewHiddenRows, readVisibility } from "../report-visibility";
+import { resolveByBarcode } from "../product-lookup";
+import { createSellingLookup } from "../register/product-search";
 import { cancelBookingAuthoritative, collectBookingPayment, commitBookingHandover } from "../booking-collection";
 
 const sale = (over: Partial<Sale> = {}): Sale =>
@@ -314,6 +318,31 @@ describe("checkout commit", () => {
   it("marks current fixed clearance even without a manager permit or receipt callback", async () => {
     await db.commitSale(sale(), [], null, undefined, undefined, []);
     expect(saleArgs()).toMatchObject({ _clearance_choices: [], _clearance_rounding: 2 });
+  });
+
+  it("receives and sells a product excluded from a filtered report without suppressing payments or stock movements", async () => {
+    const [row] = reviewHiddenRows([{ Barcode:"00901","Product name":"Racket","Selling price":"100" }],[],true).rows;
+    const product: Product = { id:row!.id, barcode:row!.barcode, name:row!.name, price:Number(row!.price),
+      sku:"R1", category:"Sports", cost:60, stockByStore:{"store-1":0}, archived:true, reorderLevel:0, taxRate:0 };
+    const saved = readVisibility([{branch:"store-1",products:[product.id]}],["store-1"]);
+    expect(resolveByBarcode([product], "00901")).toBe(product);
+    const invoice = { id:crypto.randomUUID(), storeId:"store-1", invoiceNo:"PO-1", operator:"Manager",
+      status:"posted", lines:[{ id:crypto.randomUUID(), productId:product.id, name:product.name, barcode:product.barcode,
+        sku:product.sku, qty:2, cost:product.cost, price:product.price }] } as ReceivingInvoice;
+    await expect(db.commitReceivingInvoice(invoice, "store-1")).resolves.toBe("local");
+    const purchase = localAggregate.mock.calls[0]![0];
+    expect(purchase.operations.find((o:{table:string})=>o.table==="item_activity_logs")?.rows)
+      .toMatchObject([{product_id:product.id,quantity_delta:2}]);
+    const received = {...product,archived:false,stockByStore:{"store-1":2}};
+    expect(createSellingLookup([received]).scan("00901")).toEqual([received]);
+    const bill = sale({lines:[{...sale().lines[0]!,productId:product.id}]});
+    await expect(db.commitSale(bill,[received],null)).resolves.toBe("cloud");
+    expect(saleArgs()?.["_movements"]).toMatchObject([{product_id:product.id,quantity_delta:-1}]);
+    expect(saleArgs()?.["_payments"]).toHaveLength(1);
+    expect(filteredSales(prepareSalesView([bill]),noExclusions,saved)).toMatchObject({
+      total:100,rows:[],totals:{included:0,excluded:100,quantity:0},
+    });
+    expect(filteredSales(prepareSalesView([bill]),noExclusions).totals?.included).toBe(100);
   });
 
   it("online checkout does not require catalogue-edit permissions after committing payment", async () => {

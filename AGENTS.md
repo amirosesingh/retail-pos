@@ -461,6 +461,52 @@
   changes. Do not release files from an earlier authorized view after that
   change.
 
+### Filtered sales and saved product visibility
+
+- Keep the admin visibility manager in Inventory. Default to the current
+  branch. A cluster action lists its current active locations and requires
+  access to every location at save. Store independent branch and product
+  choices, and use the branch of each bill in combined reports. Recheck
+  online authority and refresh the rules on other devices. An unavailable
+  rule set must never be interpreted as an empty one.
+- In the dedicated hidden list workbook, a barcode identifies an existing
+  product. Require a name and selling price for a new product. Show a review
+  before saving, retain leading zeros, allocate the normal global SKU and
+  start at zero stock. Keep product creation and the saved rule in one
+  authorized, auditable batch. Retry the same operation after a lost reply.
+  Preserve the registered till's write route and the regular import workflow.
+- In this workbook, compare only a supplied, different regular selling price
+  for an existing product. Keep the current price by default. Let authorized
+  web catalogue administrators review explicit choices and the price scope
+  independently of report locations. Confirm each batch with its visibility
+  settings in one transaction. A reporting group never owns a separate price.
+  Keep unchanged prices, shop overrides, unrelated fields and past bills intact.
+- Keep management under Inventory → Actions. Default non-admin accounts to
+  no access. Separate viewing filtered sales from managing product rules
+  through the existing Staff permissions and recheck both at the server.
+  Keep Inventory, report, product creation, price, branch and export gates.
+  Keep legacy undated rules effective until restored. For dated rules match
+  the sale instant against the branch's start-inclusive, end-exclusive
+  period. Restoring ends the period. Audit admin date corrections separately.
+- Count sizes against the existing branch quantity. Do not add stock or
+  infer a size split from a combined balance. Keep the scanned variant on
+  receipts, goods received and exchange credits. Allocate counted stock first
+  per barcode and branch in central acceptance order. Reverse newer units
+  first on a mixed receipt. Never classify a missing or ambiguous allocation
+  as a verified split. Keep complete sales available through the original
+  views. Reconcile both filtered views to the signed quantities and cents.
+- Apply preferences only to clearly labelled management views of Home,
+  Filtered sales and Daily Sales and to their matching exports. Default
+  Daily Sales and Home to all sales in a fresh session. Keep the original
+  total available. Apply the selection to
+  day, shift, item and bill totals together. Never treat partial item
+  selections as tender amounts. Keep the original receipt link explicit.
+  Leave Inventory quantities, receiving, checkout, stock movements, original
+  receipts, official reports, payment totals, ledger and audit records intact.
+  Keep whole-bill exclusions and Show all temporary. Allocate discounts,
+  tax and rounding before filtering. Reconcile full, included and excluded
+  amounts and withhold unsupported figures if bill detail is incomplete.
+
 ### Stock Report integrity and the first Beta stocktake
 
 - A catalogue-only creation starts at zero. For an existing branch, display its

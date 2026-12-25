@@ -5,7 +5,8 @@ export const TABLE_CATALOG = [
   {id:"routes/reports.sales.category#1", title:"Sales by category", columns:["Category","Bills","Units","Revenue ex tax"]},
   {id:"routes/reports.sales.method#1", title:"Payments by machine", columns:["Method","Bank / machine","Bills","Amount received"]},
   {id:"routes/reports.sales.discounts#1", title:"Discounts by cashier", columns:["Cashier","Bills","Discounted bills","Discounts","Sales"]},
-  {id:"routes/reports.daily#1", title:"Daily Sales", columns:["Date","Bills","Total sales","Discounts","Tax","Net ex tax","Refunded bills","Details"]},
+  {id:"routes/reports.daily#1", title:"Daily Sales", columns:["Date","Bills","Total sales","Discounts","Tax","Net ex tax","Refunded bills","Details","Before filter","Excluded amount","Net units"]},
+  {id:"routes/reports.daily#4", title:"Daily Sales · Items", columns:["Product","Net units","Sales amount"]},
   {id:"routes/reports.daily#2", title:"Daily Sales · Shifts", columns:["Cashier","Till","Opened","Closed","Closed by","Bills","Day sales"]},
   {id:"routes/reports.daily#3", title:"Daily Sales · Bills", columns:["Receipt","Sale time","Cashier","Payment","Status","Total"]},
   {id:"reports/inventory-current",title:"Current Stock and Valuation",columns:["Product","Product ID","SKU","Barcode","Brand","Category","Subcategory","Location","On hand","Unit cost","Stock cost value","Selling price","Retail stock value","Data status","Product status"]},
@@ -510,6 +511,11 @@ export const TABLE_CATALOG = [
       "Status",
       "Action"
     ]
+  },
+  {
+    "id": "routes/reports.sales#2",
+    "title": "Filtered sales",
+    "columns": ["Product", "Receipt", "Time", "Branch", "Net units", "Included amount"]
   },
   {
     "id": "routes/reports.sales#1",

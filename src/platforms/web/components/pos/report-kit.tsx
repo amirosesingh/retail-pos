@@ -108,10 +108,10 @@ export function downloadCsv(name: string, rows: (string | number)[][]) {
 }
 /** Native Excel export with typed amounts, readable columns and header filters. */
 // eslint-disable-next-line react-refresh/only-export-components -- Shared report actions accompany the report presentation helpers.
-export function downloadReport(name: string, rows: (string | number)[][]) {
+export function downloadReport(name: string, rows: (string | number)[][], current?: () => boolean) {
   const task = beginDataTask("Exporting Excel report");
   void import("@/lib/report-export")
-    .then((module) => module.exportReportWorkbook(name, rows))
+    .then((module) => module.exportReportWorkbook(name, rows, current))
     .catch((cause) => notifyError(cause, "Exporting report"))
     .finally(() => task.finish());
 }
