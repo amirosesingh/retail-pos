@@ -60,7 +60,8 @@ it("enforces location access, atomic import, retry and independent branch settin
     await db.exec("SET ROLE anon");
     await expect(call(read)).rejects.toThrow(/permission denied/);
     await db.exec("SET ROLE authenticated");
-    const products = async () => (await db.query("select * from products order by id")).rows;
+    const products = async () =>
+      (await db.query<{ barcode: string }>("select * from products order by id")).rows;
     const before = await products();
     await expect(db.query("select * from private.report_hidden_products")).rejects.toThrow(
       /permission denied/,
@@ -132,6 +133,114 @@ it("enforces location access, atomic import, retry and independent branch settin
     await expect(call(request)).rejects.toThrow(/administrator/);
     await db.exec("RESET ROLE; UPDATE app_users SET is_active=false; SET ROLE authenticated");
     await expect(call({ ...read, branches: ["A"] })).rejects.toThrow(/administrator/);
+    await db.exec(
+      "RESET ROLE; ALTER TABLE app_users ADD COLUMN permissions jsonb DEFAULT '{}'; UPDATE app_users SET is_active=true,store_id=NULL",
+    );
+    await db.exec(
+      readFileSync("supabase/migrations/20261225090801_management_report_periods.sql", "utf8"),
+    );
+    await db.exec("SET ROLE authenticated");
+    const dated = { ...read, version: 2, purpose: "view" };
+    const list = () =>
+      call(dated) as Promise<
+        {
+          branch: string;
+          products: string[];
+          periods: {
+            product: string;
+            from: string | null;
+            until: string | null;
+            operation: string;
+          }[];
+        }[]
+      >;
+    const branch = { version: 2, branch: "B", branches: ["B"], scope: "branch" };
+    expect((await list())[0]?.products).toEqual([fresh.id, id]);
+    await expect(db.query("select * from private.report_visibility_periods")).rejects.toThrow(
+      /permission denied/,
+    );
+    const closeOld = save({
+      ...branch,
+      hidden: false,
+      items: [{ ...old, before: ["A"], revisions: { A: null } }],
+      branch: "A",
+      branches: ["A"],
+    });
+    await call(closeOld);
+    expect((await list())[0]?.periods[0]).toMatchObject({
+      product: id,
+      from: null,
+      until: expect.any(String),
+    });
+    await expect(call(read)).rejects.toThrow(/Update/);
+    const add = { ...fresh, id: crypto.randomUUID(), barcode: "0023", revisions: {} };
+    const item = { ...old, revisions: {} };
+    const period = save({
+      ...branch,
+      items: [item, add],
+      from: "2026-01-01T00:00:00.000Z",
+      until: "2026-01-02T00:00:00.000Z",
+    });
+    await expect(call({ ...period, until: "2026-01-01T00:00:00.000Z" })).rejects.toThrow(/End/);
+    await call(period);
+    await call(period);
+    expect((await list())[1]?.periods).toHaveLength(2);
+    expect((await products()).filter((p) => p.barcode === "0023")).toMatchObject([
+      { stock_quantity: 0 },
+    ]);
+    await expect(
+      call({ ...period, operation: crypto.randomUUID(), items: [item] }),
+    ).rejects.toThrow(/overlaps/);
+    const correct = {
+      ...period,
+      operation: crypto.randomUUID(),
+      items: [item],
+      correct: period.operation,
+      from: "2026-01-01T12:00:00.000Z",
+      previousEnd: "2026-01-02T00:00:00.000Z",
+      reason: "Reviewed start",
+    };
+    await expect(call({ ...correct, reason: "" })).rejects.toThrow(/administrator/);
+    await expect(call({ ...correct, previousEnd: null })).rejects.toThrow(/period changed/);
+    await call(correct);
+    await call(correct);
+    await expect(call({ ...correct, operation: crypto.randomUUID() })).rejects.toThrow(
+      /period changed/,
+    );
+    expect((await list())[1]?.periods).toHaveLength(2);
+    expect(Date.parse((await list())[1]!.periods.find((p) => p.product === id)!.from!)).toBe(
+      Date.parse(correct.from),
+    );
+    const start = save({ ...branch, items: [item] });
+    await call(start);
+    const close = (rev: string) =>
+      save({ ...branch, hidden: false, items: [{ ...old, before: ["B"], revisions: { B: rev } }] });
+    await expect(call(close(period.operation))).rejects.toThrow(/visibility changed/);
+    await call(close(start.operation));
+    await expect(call({ ...start, operation: crypto.randomUUID(), version: 1 })).rejects.toThrow(
+      /Update/,
+    );
+    await db.exec("RESET ROLE; UPDATE app_users SET role='staff'; SET ROLE authenticated");
+    await expect(list()).rejects.toThrow(/access/);
+    await db.exec(
+      `RESET ROLE; UPDATE app_users SET permissions='{"can_view_filtered_sales":true}'; SET ROLE authenticated`,
+    );
+    await list();
+    await expect(call(period)).rejects.toThrow(/access/);
+    await expect(call({ ...dated, purpose: "manage" })).rejects.toThrow(/access/);
+    await db.exec(
+      `RESET ROLE; UPDATE app_users SET permissions='{"can_manage_report_visibility":true}'; SET ROLE authenticated`,
+    );
+    await expect(list()).rejects.toThrow(/access/);
+    await call({ ...dated, purpose: "manage" });
+    await expect(call(correct)).rejects.toThrow(/administrator/);
+    await call(period);
+    await db.exec("SET fixture.denied='can_manage_report_visibility'");
+    await expect(call(period)).rejects.toThrow(/access/);
+    await db.exec(
+      "SET fixture.denied='none'; RESET ROLE; UPDATE app_users SET store_id='A'; SET ROLE authenticated",
+    );
+    await expect(call(period)).rejects.toThrow(/access/);
   } finally {
     await db.close();
   }

@@ -1,3 +1,6 @@
+import { SalesView } from "@/platforms/web/components/pos/SalesView";
+import { useSalesView } from "@/platforms/web/components/pos/use-sales-view";
+import { HomeSalesView } from "@/platforms/web/components/pos/HomeSalesView";
 import { chartShowsProfit, firstCosts, hasHomeProfitCard, profitReport } from "@/lib/profit-report";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
 import { TradingTooltip, TradingChartCard } from "@/platforms/web/components/pos/TradingChartLayout";
@@ -86,6 +89,7 @@ function LiveBoard() {
   [directoryStores, terminalStoreId, user?.storeId, currentStore.id, canSwitchStores]);
   const allStores = stores;
   const shopColors = useMemo(() => new Map(comparisonShopSeries(allStores).map(shop => [shop.id, shop.color])), [allStores]);
+  const salesView = useSalesView();
   const {picked,setPicked,selectedPeriod,setPeriod,controls,switchTab,pricing}=useHomeFilters("/analytics",currentStore.id);
   const selectedStores=useMemo(()=>homeStores(stores,picked),[stores,picked]);
   const storeIds=useMemo(()=>selectedStores.map(store=>store.id),[selectedStores]);
@@ -98,10 +102,11 @@ function LiveBoard() {
   // A daily aggregate cannot establish which bills have complete costs.
   // Both views reuse the same authorized receipt window with no read on toggle.
   const allowDetails = allowed && !!visibleRoute?.("/receipts");
+  const view = allowDetails ? salesView : {...salesView,staff:undefined,mode:"all" as const};
   const localBoard = effectiveDatabaseMode() === "local";
   const timed = (!!user && allowDetails && showCostMargin) || !wholeDays(period);
   const [inspect,setInspect]=useState(false);
-  const loadDetails=allowed && (timed || (allowDetails && inspect)) && storeIds.length>0;
+  const loadDetails=allowed && (timed || (allowDetails && (inspect || view.mode!=="all"))) && storeIds.length>0;
   const detail=useReportSales(state.sales,storeIds,from,to,loadDetails);
   const selectedBills=useMemo(()=>withinPeriod(detail.sales,period).filter(s=>!s.refunded),[detail.sales,period]);
   const complete=loadDetails && inventoryReady && !detail.loading && !detail.error;
@@ -111,7 +116,7 @@ function LiveBoard() {
   const query = useQuery({
     queryKey: ["analytics-board", pageDataScope(user), currentStore.id, storeIds.slice().sort().join("|"), effectiveTimeZone(), from, to, showCostMargin],
     queryFn: () => fetchBoard(from, to, storeIds, { includeHourlyProfit: showCostMargin }),
-    enabled: allowed && !timed && storeIds.length > 0,
+    enabled: allowed && view.mode==="all" && !timed && storeIds.length > 0,
     networkMode: localBoard ? "always" : "online",
     meta: {
       liveRefresh: { storeIds, salesHints: true, ...(localBoard && { allowOffline: true }) },
@@ -279,11 +284,13 @@ function LiveBoard() {
         <header className="home-tools min-w-0">
           {data?.localOnly && <p className="text-xs text-muted-foreground">This terminal shows its own branch. Open the web app for all shops.</p>}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {view.staff && <SalesView {...view}/>}
             <HomePeriod today={today} value={selectedPeriod} onChange={p=>{setPeriod(p);setInspect(false);setSelectedCategory(null)}}/>
             <HomeLocations stores={stores} picked={picked} onChange={ids=>{setPicked(ids);setInspect(false);setSelectedCategory(null)}}/>
             <HomeStockByShop selected={selectedStores} />
           </div>
         </header>
+        <HomeSalesView view={view} period={period} locations={selectedStores} history={detail} pricing={pricing}>
 
         {loadDetails && detail.error && (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
@@ -510,6 +517,7 @@ function LiveBoard() {
         )}
 
 
+        </HomeSalesView>
         </div>
         </div>
       </div>

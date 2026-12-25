@@ -42,7 +42,9 @@ describe("temporary sales report exclusions", () => {
     const saved = new Map([
       ["A", new Set(["hat"])],
       ["B", new Set(["shoes"])],
+      ["C", new Set<string>()],
     ]);
+    expect(filteredSales(bills, noExclusions, new Map([...saved].slice(0, 2))).totals).toBeNull();
     expect(filteredSales(bills, noExclusions, saved).totals).toEqual({
       included: 200,
       excluded: 100,

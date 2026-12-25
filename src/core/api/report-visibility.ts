@@ -16,7 +16,7 @@ export async function checkVisibilityCreation() {
     );
 }
 
-type Read = { scope: "read"; branches: string[]; staff: string };
+type Read = { scope: "read"; branches: string[]; staff: string; purpose: "manage" | "view" };
 async function request(req: Read | VisibilityBatch, epoch: number, signal: AbortSignal) {
   function guard() {
     if (signal.aborted || epoch !== sessionEpoch() || !navigator.onLine)
@@ -27,19 +27,19 @@ async function request(req: Read | VisibilityBatch, epoch: number, signal: Abort
   if (req.scope !== "read" && req.items.some((i) => i.price !== undefined))
     await checkVisibilityCreation();
   guard();
-  if (!client) throw Error("Sign in online as an administrator to use saved report rules.");
+  if (!client) throw Error("Sign in online with report access to use saved report rules.");
   const controller = new AbortController();
   const stop = () => controller.abort();
   const timeout = setTimeout(stop, 30000);
   signal.addEventListener("abort", stop, { once: true });
   try {
     const { data, error } = await client
-      .rpc("sales_report_visibility" as never, { req } as never)
+      .rpc("sales_report_visibility" as never, { req: { ...req, version: 2 } } as never)
       .abortSignal(controller.signal);
     guard();
     if (error) {
       if (error.code === "42501")
-        throw Error("Check administrator permissions and access to every selected location.");
+        throw Error("Check report permissions and access to every selected location.");
       if (error.code === "23505")
         throw Error("This code already exists. Refresh Inventory and check the file.");
       if (error.code === "PGRST202") throw Error("Report visibility needs the database update.");
@@ -61,18 +61,19 @@ export async function readRules(
   branches: string[],
   epoch: number,
   signal: AbortSignal,
+  purpose: "manage" | "view" = "view",
 ) {
   const rows: unknown[] = [];
   for (let i = 0; i < branches.length; i += 1000) {
     const response = await request(
-      { scope: "read", staff, branches: branches.slice(i, i + 1000) },
+      { scope: "read", staff, purpose, branches: branches.slice(i, i + 1000) },
       epoch,
       signal,
     );
     if (!Array.isArray(response)) throw Error("Could not load saved rules.");
     rows.push(...response);
   }
-  return readVisibility(rows, branches);
+  return readVisibility(rows, branches, true);
 }
 
 export async function saveRules(batch: VisibilityBatch, epoch: number, signal: AbortSignal) {

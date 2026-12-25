@@ -2,7 +2,19 @@ import type { Product } from "@/core/types/pos-types";
 import { recordId } from "./sale-identity";
 import { IMPORT_SOURCE_ROW, importSourceLine } from "./import-row-source";
 
-export type VisibilityRules = ReadonlyMap<string, ReadonlySet<string>>;
+type Period = { from: number; until: number; operation: string };
+type BranchRules = ReadonlySet<string> & {
+  periods?: ReadonlyMap<string, Period[]>;
+  scheduled?: ReadonlyMap<string, string>;
+};
+export type VisibilityRules = ReadonlyMap<string, BranchRules>;
+
+/** The set tracks active or scheduled settings for the editor. Report
+ * membership always uses the bill's actual sale instant, including returns. */
+export function hiddenAtSale(rules: BranchRules, product: string, at: number) {
+  const periods = rules.periods?.get(product);
+  return periods ? periods.some((p) => at >= p.from && at < p.until) : rules.has(product);
+}
 export type VisibilityRow = {
   id: string;
   barcode: string;
@@ -18,15 +30,20 @@ export type VisibilityBatch = {
   cluster?: string;
   operation: string;
   hidden: boolean;
-  items: (VisibilityRow & { before: string[] })[];
+  from?: string;
+  until?: string;
+  reason?: string;
+  correct?: string;
+  previousEnd?: string;
+  items: (VisibilityRow & { before: string[]; revisions?: Record<string, string | null> })[];
 };
 
-export function readVisibility(value: unknown, branches: string[]): VisibilityRules {
+export function readVisibility(value: unknown, branches: string[], dated = false): VisibilityRules {
   const invalid = () => Error("Could not verify every location. Reload report visibility.");
   if (!Array.isArray(value) || !branches.length || value.length !== branches.length)
     throw invalid();
   const needed = new Set(branches);
-  const result = new Map<string, Set<string>>();
+  const result = new Map<string, BranchRules>();
   for (const row of value) {
     if (
       !row ||
@@ -35,7 +52,45 @@ export function readVisibility(value: unknown, branches: string[]): VisibilityRu
       !row.products.every((id: unknown) => typeof id === "string" && !!id.trim())
     )
       throw invalid();
-    result.set(recordId(row.branch), new Set(row.products.map(recordId)));
+    const products = new Set<string>(row.products.map(recordId));
+    if (dated && !Array.isArray(row.periods))
+      throw Error("Update the report visibility database before using dated filters.");
+    if (row.periods === undefined) {
+      result.set(recordId(row.branch), products);
+      continue;
+    }
+    const asOf = Date.parse(row.asOf);
+    if (!Number.isFinite(asOf) || !Array.isArray(row.periods)) throw invalid();
+    const periods = new Map<string, Period[]>();
+    const scheduled = new Map<string, string>();
+    for (const p of row.periods) {
+      if (
+        typeof p?.product !== "string" ||
+        !p.product.trim() ||
+        typeof p.operation !== "string" ||
+        !p.operation ||
+        (p.from !== null && typeof p.from !== "string") ||
+        (p.until !== null && typeof p.until !== "string")
+      )
+        throw invalid();
+      const product = recordId(p.product);
+      const from = p.from === null ? -Infinity : Date.parse(p.from);
+      const until = p.until === null ? Infinity : Date.parse(p.until);
+      const ranges = periods.get(product) ?? [];
+      if (
+        !(from < until) ||
+        (ranges.length && ranges[ranges.length - 1]!.until > from) ||
+        products.has(product)
+      )
+        throw invalid();
+      ranges.push({ from, until, operation: p.operation });
+      periods.set(product, ranges);
+      if (until > asOf) {
+        products.add(product);
+        scheduled.set(product, p.operation);
+      }
+    }
+    result.set(recordId(row.branch), Object.assign(products, { periods, scheduled }));
   }
   if (needed.size || result.size !== branches.length) throw invalid();
   return result;
@@ -53,9 +108,20 @@ export function visibilityBatches(
   if (!scope.branches.includes(scope.branch) || scope.branches.some((b) => !rules.has(recordId(b))))
     throw Error("Check visibility for every location before saving.");
   const items = rows
-    .map((row) => ({ ...row, before: hiddenAt(rules, scope.branches, row.id) }))
-    .filter((item) =>
-      scope.hidden ? item.before.length < scope.branches.length : item.before.length > 0,
+    .map((row) => {
+      const before = hiddenAt(rules, scope.branches, row.id);
+      const revisions = Object.fromEntries(
+        before.map((branch) => [
+          branch,
+          rules.get(recordId(branch))?.scheduled?.get(recordId(row.id)) ?? null,
+        ]),
+      );
+      return { ...row, before, revisions };
+    })
+    .filter(
+      (item) =>
+        scope.correct ||
+        (scope.hidden ? item.before.length < scope.branches.length : item.before.length > 0),
     );
   const batches: VisibilityBatch[] = [];
   for (let i = 0; i < items.length; i += 100)

@@ -6,9 +6,9 @@ import type { VisibilityRules } from "@/lib/report-visibility";
 
 export const reportVisibilityChanged = "pos:report-visibility-changed";
 
-export function useReportVisibility(staff: string | undefined, branches: string[]) {
+export function useReportVisibility(staff: string | undefined, branches: string[], purpose: "manage" | "view" = "view") {
   const epoch = sessionEpoch();
-  const key = JSON.stringify([staff, epoch, branches]);
+  const key = JSON.stringify([staff, epoch, branches, purpose]);
   const [snapshot, setSnapshot] = useState<{
     key: string;
     rules?: VisibilityRules;
@@ -17,7 +17,7 @@ export function useReportVisibility(staff: string | undefined, branches: string[
   const [revision, setRevision] = useState(0);
   const ids = JSON.stringify(branches);
   useEffect(() => {
-    if (!staff) {
+    if (!staff || !branches.length) {
       setSnapshot(undefined);
       return;
     }
@@ -28,7 +28,7 @@ export function useReportVisibility(staff: string | undefined, branches: string[
     const queue = createRefreshQueue(
       async () => {
         revisionAtRead = generation;
-        const rules = await readRules(staff, JSON.parse(ids), epoch, signal);
+          const rules = await readRules(staff, JSON.parse(ids), epoch, signal, purpose);
         if (!signal.aborted && revisionAtRead === generation && epoch === sessionEpoch())
           setSnapshot({ key, rules });
       },
@@ -56,7 +56,7 @@ export function useReportVisibility(staff: string | undefined, branches: string[
       window.removeEventListener("offline", invalidate);
       window.removeEventListener(reportVisibilityChanged, invalidate);
     };
-  }, [key, staff, ids, epoch, revision]);
+  }, [key, staff, ids, epoch, revision, purpose, branches.length]);
   return {
     rules: snapshot?.key === key ? snapshot.rules : undefined,
     error: snapshot?.key === key ? snapshot.error : undefined,

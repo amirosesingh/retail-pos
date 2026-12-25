@@ -1,3 +1,6 @@
+import { SalesView } from "@/platforms/web/components/pos/SalesView";
+import { useSalesView } from "@/platforms/web/components/pos/use-sales-view";
+import { HomeSalesView } from "@/platforms/web/components/pos/HomeSalesView";
 import { profitRevenue } from "@/core/pricing/profit";
 import { chartShowsProfit, firstCosts, hasHomeProfitCard, profitReport } from "@/lib/profit-report";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
@@ -83,6 +86,8 @@ function AllShops() {
   const stores = useMemo(() => allShopsScope(directoryStores, terminalStoreId || user?.storeId || currentStore.id,
     unrestrictedManagement),
   [directoryStores, terminalStoreId, user?.storeId, currentStore.id, unrestrictedManagement]);
+  const salesView = useSalesView();
+  const view = isAdmin ? salesView : {...salesView,staff:undefined};
   const {picked,setPicked,selectedPeriod,setPeriod,controls,switchTab,pricing}=useHomeFilters("/all-shops",currentStore.id);
   const totalStores=useMemo(()=>homeStores(stores,picked),[stores,picked]);
   const scopeLabel=!picked.length?"All authorized clusters":totalStores.length===1?totalStores[0]!.name:totalStores.length+" selected shops";
@@ -243,6 +248,7 @@ function AllShops() {
         <h1 className="home-page-name">All shops</h1>
         <header className="home-tools min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {view.staff && <SalesView {...view}/>}
             {isAdmin && <HomePeriod today={today} value={selectedPeriod} onChange={setPeriod}/>}
             <HomeLocations stores={stores} picked={picked} onChange={setPicked}/>
             <HomeStockByShop selected={totalStores} metrics={shopMetrics} />
@@ -288,6 +294,7 @@ function AllShops() {
             </ReportFilters>
           </div>
         </header>
+        <HomeSalesView view={view} period={period} locations={totalStores} history={history} pricing={pricing}>
 
         {history.error && (
           <p role="alert" className="rounded-xl border border-warning/30 bg-warning/5 p-3 text-sm">
@@ -449,6 +456,7 @@ function AllShops() {
           </details>}
           </section>
         )}
+        </HomeSalesView>
         </div>
         </div>
       </div>

@@ -9,6 +9,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type SetStateActi
 import { AppShell } from "./AppShell";
 import { ReportHeader, defaultRange } from "./report-kit";
 import { SalesReportContext, useSalesReportFilters } from "@/lib/sales-report-context";
+import { useSalesView } from "./use-sales-view";
 import { useReportSales } from "@/lib/use-report-sales";
 import { usePos } from "@/lib/pos-store";
 import { Label } from "@/components/ui/label";
@@ -32,7 +33,7 @@ export type SalesReportView = "bills" | "items" | "payments" | "breakdown" | "fi
 export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: SalesReportView }) {
   const { state, stores, currentStore } = usePos();
   const { user, terminalStoreId, canSwitchStores, ready, isAdmin, can } = useAuth();
-  const allowFilter = ready && !!user?.staffId && isAdmin && can("can_view_sales_reports");
+  const allowFilter = ready && !!user?.staffId && (isAdmin || can("can_view_filtered_sales")) && can("can_view_sales_reports");
   const companyStores = companyStoreScope(stores, terminalStoreId || user?.storeId || currentStore.id,
     !canSwitchStores || !!terminalStoreId || !!user?.storeId);
   const baseFilters = useSalesReportFilters(defaultRange());
@@ -51,9 +52,16 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
     }),
   };
   const availableStores = stores.filter(store => reportScope.allowedStoreIds.includes(canonicalBranchId(store.id)));
-  const [selectedView, setView] = useState<SalesReportView>(initialView);
+  const salesView = useSalesView();
+  const arrival = allowFilter && salesView.mode !== "all" && (initialView === "bills" || initialView === "items") ? "filtered" : initialView;
+  const [selectedView, setView] = useState<SalesReportView>(arrival);
   const view = selectedView === "filtered" && !allowFilter ? "bills" : selectedView;
-  useEffect(() => setView(initialView), [initialView, allowFilter]);
+  const lastEntry = useRef(initialView);
+  useEffect(() => {
+    if (lastEntry.current !== initialView) setView(arrival);
+    lastEntry.current = initialView;
+    if (!allowFilter) setView(current=>current==="filtered"?"bills":current);
+  }, [initialView, arrival, allowFilter]);
   const exportAction = useRef<(() => void) | undefined>(undefined);
   const tabs = (
     <div
@@ -115,6 +123,9 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
       <SalesReportContext.Provider value={{ ...filters, history, reportStoreIds: storeIds, exportAction }}>
         <div className="pos-page-boundary report-workspace rp-sales">
           <div className="space-y-4 px-4 pt-4 sm:px-6 sm:pt-6">
+            {view!=="filtered" && salesView.mode!=="all" && <p className="text-xs font-medium text-muted-foreground">
+              Full sales · Product filters apply in the Filtered sales tab.
+            </p>}
             <ReportHeader
               search={{
                 id: "sales-report-search",

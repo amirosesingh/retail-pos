@@ -8,6 +8,18 @@ import { isVisibleFor, withVisibility } from "../ui-visibility";
 afterEach(() => cacheRoleDefinitions([]));
 
 describe("effective role and account permissions", () => {
+  it("keeps report visibility opt-in for every non-admin and separates viewing from editing", () => {
+    for (const role of ["cashier", "warehouse", "supervisor"] as const) {
+      for (const matrix of [rolePermissions(role), normalizePermissions({can_view_sales_reports:true},role)]) {
+        expect(matrix.can_view_filtered_sales).toBe(false);
+        expect(matrix.can_manage_report_visibility).toBe(false);
+      }
+      const viewer = getEffectivePermissions(role,{can_view_filtered_sales:true});
+      expect(viewer.can_view_filtered_sales).toBe(true);
+      expect(viewer.can_manage_report_visibility).toBe(false);
+      expect(hasPermission({...viewer,"page:reports":false},"can_view_filtered_sales")).toBe(false);
+    }
+  });
   it("lets an individual hide costs without disabling checkout or reports", () => {
     const permissions = getEffectivePermissions("supervisor", { can_view_cost_margin: false });
     expect(permissions.can_view_cost_margin).toBe(false);
@@ -80,7 +92,16 @@ describe("database permission migration contract", () => {
     const expected: Record<string, string[]> = {};
     // This historical SQL migration predates the PC sign-in flag. Device
     // admission is checked by the server; it grants no table/page ownership.
-    for (const page of PERMISSION_PAGES) for (const key of page.keys) if (key !== "can_use_management_pc" && !key.endsWith("sponsorship")) (expected[key] ??= []).push(page.id);
+    // These later actions require their parent page permission in the visibility RPC.
+    const scoped = new Map([["can_manage_report_visibility","inventory"],["can_view_filtered_sales","reports"]]);
+    const rpc = readFileSync("supabase/migrations/20261225090801_management_report_periods.sql", "utf8");
+    for (const page of PERMISSION_PAGES) for (const key of page.keys) {
+      if (scoped.has(key)) {
+        expect(page.id).toBe(scoped.get(key));
+        expect(rpc).toContain("public.has_perm('" + key + "') IS NOT TRUE");
+        expect(rpc).toContain("public.has_perm('" + (page.id === "inventory" ? "can_view_inventory" : "can_view_sales_reports") + "') IS NOT TRUE");
+      } else if (key !== "can_use_management_pc" && !key.endsWith("sponsorship")) (expected[key] ??= []).push(page.id);
+    }
     expect(JSON.parse(encoded![1])).toEqual(expected);
   });
 });

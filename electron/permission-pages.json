@@ -129,6 +129,7 @@
       "can_publish_product",
       "can_manage_categories",
       "can_bulk_edit_products",
+      "can_manage_report_visibility",
       "can_merge_products",
       "can_view_cost_margin"
     ]
@@ -284,6 +285,7 @@
     ],
     "keys": [
       "can_view_sales_reports",
+      "can_view_filtered_sales",
       "can_export_reports",
       "can_view_cost_margin"
     ]

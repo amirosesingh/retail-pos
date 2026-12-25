@@ -5,6 +5,9 @@ import type { Sale, Shift } from "@/core/types/pos-types";
 import { dailySales } from "../daily-sales";
 import { dailySelection, soldProducts } from "../daily-sales-visibility";
 import { filteredSales, noExclusions, prepareSalesView } from "../filtered-sales";
+import { readVisibility } from "../report-visibility";
+import { managementSales } from "../management-sales";
+import { fullDays } from "../home-trading";
 
 const line = (productId: string, price: number, qty = 1, taxRate = 0) => ({
   productId,
@@ -38,6 +41,71 @@ const saved = new Map([
 ]);
 
 describe("daily selection from saved product rules", () => {
+  it("reconciles multi-shop management sales and profit without changing the original receipt", () => {
+    const period = fullDays("2026-12-25", "2026-12-26");
+    const first = bill("one", {
+      lines: [
+        { ...line("hat", 30, 1, 10), cost: 10 },
+        { ...line("bag", 70, 1, 10), cost: 20 },
+      ],
+      tax: 9,
+      total: 98.95,
+      discount: 10,
+      roundingAdjustment: -0.05,
+    });
+    const receipts = [
+      first,
+      { ...first, id: "second", storeId: "B" },
+      bill("refund", { refunded: true }),
+      bill("foreign", { storeId: "C" }),
+    ];
+    const snapshot = structuredClone(receipts);
+    const read = (which: "visible" | "hidden") =>
+      managementSales(receipts, ["A", "B"], period, "Asia/Brunei", which, saved, ["purchase"])!;
+    const shown = read("visible");
+    expect(shown.summary).toMatchObject({
+      count: 2,
+      units: 2,
+      before: 197.9,
+      amount: 98.95,
+      excluded: 98.95,
+    });
+    expect(shown.profit?.totals).toMatchObject({ cogs: 30, revenue: 89.95, profit: 59.95 });
+    expect(shown.profit?.totals.marginPct).toBeCloseTo((100 * 59.95) / 89.95);
+    expect(shown.rows[0]?.day.bills[0]?.sale).toBe(first);
+    expect(read("hidden").summary.amount).toBe(98.95);
+    expect(
+      managementSales(receipts, ["A", "B", "C"], period, "Asia/Brunei", "visible", saved),
+    ).toBeNull();
+    expect(
+      managementSales(receipts, ["A"], period, "Asia/Brunei", "visible", saved)?.profit,
+    ).toBeNull();
+    expect(receipts).toEqual(snapshot);
+  });
+  it("uses original sale instants, including both sides of restore, and rejects overlapping rules", () => {
+    const from = "2026-12-25T15:59:59Z",
+      until = "2026-12-25T16:00:00Z";
+    const period = { product: "hat", from, until, operation: "history" };
+    const settings = { branch: "A", products: [], asOf: until, periods: [period] };
+    const rules = readVisibility([settings], ["A"], true);
+    expect(rules.get("A")?.has("hat")).toBe(false);
+    const receipts = [
+      bill("before", { createdAt: "2026-12-25T15:59:58.999Z" }),
+      bill("at"),
+      bill("after", { createdAt: until }),
+    ];
+    expect(dailySelection(days(...receipts), "visible", rules)?.total.amount).toBe(270);
+    expect(dailySelection(days(...receipts), "hidden", rules)?.total.amount).toBe(30);
+    expect(
+      filteredSales(prepareSalesView(receipts), noExclusions, rules, true).rows.map(
+        (r) => r.sale.id,
+      ),
+    ).toEqual(["at"]);
+    expect(() => readVisibility([{ ...settings, periods: [period, period] }], ["A"], true)).toThrow(
+      /verify/,
+    );
+    expect(() => readVisibility([{ branch: "A", products: [] }], ["A"], true)).toThrow(/database/);
+  });
   it("preserves saved column restrictions for filtered daily and mixed bill downloads", () => {
     const view = { hidden: [2], rules: {}, role: "admin", userId: "test" };
     const day = dailySelection(days(bill("a")), "visible", saved)!.days[0]!;
