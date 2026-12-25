@@ -114,6 +114,19 @@ it("posts separate intake, allocates sales, and removes only unsold units with e
     };
     await expect(call({ ...close, reason: "  " })).rejects.toThrow(/reason/);
     await expect(call({ ...close, sizeAction: "close" })).rejects.toThrow(/stock-out/);
+    // A stock-out must also respect other tills' reservations and roll back its
+    // operation evidence if the physical stock floor rejects the movement.
+    const reservations = file("20261218151500_wholesale_till_reservations");
+    await ledger(`CREATE SCHEMA pos_wholesale;
+      ${reservations.slice(0, reservations.indexOf("CREATE OR REPLACE FUNCTION pos_wholesale.available"))}
+      ${reservations.slice(reservations.indexOf("CREATE FUNCTION pos_wholesale.protect_units"), reservations.indexOf("CREATE FUNCTION pos_wholesale.protect_bookings"))}
+      INSERT INTO pos_wholesale.till_grants(id,branch,terminal,registration,installation,actor,request,receipt)
+        VALUES(gen_random_uuid(),'A',gen_random_uuid(),'test',gen_random_uuid(),auth.uid(),'{}','{}');
+      INSERT INTO pos_wholesale.till_units SELECT id,'${id}','A',3,3 FROM pos_wholesale.till_grants;`);
+    await expect(call(close)).rejects.toThrow(/reserved/);
+    expect(await stock()).toEqual({ stock_by_store: { A: 7, B: 11 } });
+    expect((await current()).balances![1]).toMatchObject({ left: 5, onHand: 7 });
+    await ledger("UPDATE pos_wholesale.till_units SET remaining=0;");
     await ledger(`INSERT INTO sales(id,store_id,bill_number) VALUES ('${receipt}','A','S');
       INSERT INTO sale_items(id,sale_id,product_id,variant_code,quantity) VALUES ('${item}','${receipt}','${id}','abcd',3);
       SELECT public.stock_apply_delta(gen_random_uuid(),'${id}','A',-3);
@@ -187,6 +200,21 @@ it("posts separate intake, allocates sales, and removes only unsold units with e
     expect((await db.query("SELECT count(*)::int AS n FROM private.size_changes")).rows).toEqual([
       { n: 2 },
     ]);
+    // The deployed trigger archives the zero-opening row before its first delta.
+    const lifecycle = file("20261009052645_restore_stocked_products_automatically");
+    await db.exec(`
+      ALTER TABLE products ADD COLUMN archived_at timestamptz;
+      CREATE TABLE pos_settings(id integer PRIMARY KEY, integration_settings jsonb);
+      INSERT INTO pos_settings VALUES(1,'{"autoArchiveZeroStock":true}');
+    `);
+    await db.exec(
+      lifecycle.slice(
+        lifecycle.indexOf("CREATE OR REPLACE FUNCTION public.apply_zero_stock_catalog_lifecycle"),
+        lifecycle.indexOf(
+          "CREATE OR REPLACE FUNCTION public.backfill_zero_stock_catalog_lifecycle",
+        ),
+      ),
+    );
     const added = {
       ...intake,
       operation: crypto.randomUUID(),
@@ -200,11 +228,20 @@ it("posts separate intake, allocates sales, and removes only unsold units with e
     await expect(call(added)).rejects.toThrow(/permissions/);
     await db.exec("SET fixture.denied='none'");
     await expect(call({ ...added, barcode: "123" })).rejects.toThrow(/unavailable/);
-    await expect(call({ ...added, counts: [{ code: "", qty: 1, units: 5 }] })).rejects.toThrow(
-      /stock/,
-    );
     await call(added);
+    await expect(
+      call({
+        ...added,
+        operation: crypto.randomUUID(),
+        product: crypto.randomUUID(),
+        barcode: "00043",
+        counts: [{ code: "", qty: 1, units: 5 }],
+      }),
+    ).rejects.toThrow(/stock/);
     await call(added);
+    const status = async () =>
+      (await db.query("SELECT is_archived FROM products WHERE id=$1", [added.product])).rows[0];
+    expect(await status()).toEqual({ is_archived: false });
     const more = {
       ...added,
       price: undefined,
@@ -231,7 +268,15 @@ it("posts separate intake, allocates sales, and removes only unsold units with e
     expect(
       (await db.query("SELECT stock_quantity FROM products WHERE id=$1", [added.product])).rows,
     ).toEqual([{ stock_quantity: 0 }]);
-    await ledger(`SELECT public.stock_apply_delta(gen_random_uuid(),'${added.product}','A',-1);`);
+    expect(await status()).toEqual({ is_archived: true });
+    // An existing archived product cannot be restored by sending a creation price.
+    await expect(call({ ...added, operation: crypto.randomUUID() })).rejects.toThrow(/unavailable/);
+    await expect(
+      call({ ...added, price: undefined, operation: crypto.randomUUID() }),
+    ).rejects.toThrow(/Refresh/);
+    await ledger(`UPDATE pos_settings SET integration_settings='{"autoArchiveZeroStock":false}';
+      UPDATE products SET is_archived=false WHERE id='${added.product}';
+      SELECT public.stock_apply_delta(gen_random_uuid(),'${added.product}','A',-1);`);
     const negative = {
       ...more,
       operation: crypto.randomUUID(),

@@ -188,6 +188,7 @@ DECLARE
  result jsonb; action text:=req->>'sizeAction'; location text; pid uuid; op uuid;
  p public.products; r private.size_counts; previous private.size_changes;
  counted bigint; stock bigint; choices jsonb:=req->'counts'; expected text[]; provided text[];
+ created_here boolean:=false;
  at_time timestamptz; managing boolean:=coalesce(req->>'purpose'='manage',false);
 BEGIN
  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Sign in again.' USING ERRCODE='42501'; END IF;
@@ -243,6 +244,7 @@ BEGIN
    PERFORM pg_advisory_xact_lock(hashtextextended('report location:'||location,0));
    IF req ? 'price' THEN
      PERFORM private.create_intake_product(req,pid,location);
+     created_here:=true;
    END IF;
    SELECT * INTO p FROM public.products WHERE id=pid AND deleted_at IS NULL FOR UPDATE;
    IF NOT FOUND OR (public.product_available_in_catalogue(pid,location) IS NOT TRUE AND
@@ -259,7 +261,9 @@ BEGIN
    ELSE
      IF r.operation IS DISTINCT FROM (req->>'run')::uuid OR coalesce(r.review,false)
         OR p.barcode IS DISTINCT FROM req->>'barcode' OR p.name IS DISTINCT FROM req->>'name'
-        OR p.is_archived IS NOT FALSE OR jsonb_typeof(p.stock_by_store) IS DISTINCT FROM 'object'
+        -- Only our own new row can be temporarily archived at its zero opening.
+        OR (p.is_archived IS NOT FALSE AND NOT created_here)
+        OR jsonb_typeof(p.stock_by_store) IS DISTINCT FROM 'object'
         OR EXISTS(SELECT FROM private.size_balances b WHERE b.run=r.operation AND b.fixed_quantity IS NULL)
         OR EXISTS (SELECT FROM private.report_hidden_products WHERE product=pid AND branch=location)
         OR EXISTS (SELECT FROM private.report_visibility_periods WHERE product=pid AND branch=location
@@ -323,6 +327,11 @@ BEGIN
        END IF;
        stock:=stock+delta;
      END LOOP;
+     IF created_here AND NOT EXISTS (SELECT FROM public.products WHERE id=pid
+        AND owner_store_id=location AND deleted_at IS NULL AND is_archived IS FALSE
+        AND (stock_by_store->>location)::integer=stock AND stock>0) THEN
+       RAISE EXCEPTION 'The new product did not become active. No stock was added.';
+     END IF;
      IF action='stockOut' THEN
        -- Freeze the last verified breakdown as historical evidence. No active
        -- selection remains. The stock-out above is the only inventory effect.
