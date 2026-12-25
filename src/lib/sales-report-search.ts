@@ -1,4 +1,5 @@
 import { methodLabel, type Payment, type Product, type Sale } from "@/core/types/pos-types";
+import { recordId } from "./sale-identity";
 export const paymentTenderKey = (payment: Pick<Payment, "method" | "bankName">) =>
   payment.method === "card" && payment.bankName?.trim()
     ? "card:" + payment.bankName.trim()
@@ -12,7 +13,7 @@ export function saleMatchesSearch(sale: Sale, query: string, products: Map<strin
     sale.receiptNo,
     sale.cashier,
     ...sale.lines.flatMap((line) => {
-      const product = products.get(line.productId);
+      const product = products.get(line.productId) ?? products.get(recordId(line.productId));
       return [line.name, product?.sku, product?.barcode];
     }),
   ];

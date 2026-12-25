@@ -316,6 +316,7 @@ describe("canonical Supabase SQL", () => {
       "supabase/migrations/20261223033800_protect_known_purchase_costs.sql",
       "supabase/migrations/20261224062801_batched_catalogue_page.sql",
       "supabase/migrations/20261225043233_catalogue_receipt_scope.sql",
+      "supabase/migrations/20261225075047_sales_report_visibility.sql",
       "supabase/reset.sql",
       "supabase/schema.sql",
       "supabase/sql/payment_commit_upgrade.sql",

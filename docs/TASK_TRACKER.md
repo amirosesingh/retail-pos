@@ -1,3 +1,8 @@
+### 25 December 2026 — Beta report visibility
+
+- [x] From Beta 03df1cb60, implemented admin rules per branch or all current cluster locations, dedicated Excel review, zero-stock creation and restoration. Updated AGENTS.md. 417 tests passed in 47 Vitest files including report-visibility, filtered-sales, checkout-e2e, receiving, authorization and export. Web build, type check, targeted lint and migration ordering passed. Chrome at 390, 820 and 1366 px exercised the real dialog, worksheet worker and report in two isolated sessions using disposable PostgreSQL and synthetic records. A lost confirmation and retry created one product. Receiving and checkout tests verified operation payloads with mocked persistence.
+- [ ] Exact migration 20261225075047 approved for Beta only after checks. Verify CI and apply to the verified Beta system, then test a new labelled product through the app, purchase two units, sell one, compare full and filtered reports from a second session, restore and verify. Verify the merged deployment. No Production or installer approval.
+
 ### 25 December 2026 — Web startup and catalogue latency
 
 - [x] Web startup on the a197015c7 baseline flashed the connection, cloud and site checks before sign-in. Use the same progress line for those gates and the protected workspace. Only anonymous routing overlaps the heartbeat. Preserve the existing parallel reads after authorization.

@@ -1,3 +1,7 @@
+### 25 December 2026 — Beta implementation authorized
+
+The owner wants to choose the selected shop or its cluster for each saved report visibility change. Use shared database settings, keep actual stock, purchases, sales, invoices and financial records intact and test with synthetic Beta data only. Keep Production unchanged. This supersedes the preview-only limit below. The owner approved migration 20261225075047 for Beta only after checks. Cluster changes apply to the listed active locations at confirmation. Rules are central and require a signed-in online admin. Cashiers continue to sell and receive normally under their existing permissions.
+
 ### 25 December 2026 — Web startup
 
 The owner wants one consistent loading view across web startup and independent reads in parallel. Classify the host before starting staff services. Verify identity, permissions and the permitted branch before business reads. Preserve the native connection indicators, genuine recovery, and access controls. Catalogue query performance is a separate Beta investigation. Compare real Production request timings read-only, since the Beta dataset is much smaller. Use isolated fixtures for changes and keep Production untouched.

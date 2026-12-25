@@ -512,6 +512,11 @@ export const TABLE_CATALOG = [
     ]
   },
   {
+    "id": "routes/reports.sales#2",
+    "title": "Filtered sales",
+    "columns": ["Product", "Receipt", "Time", "Branch", "Net units", "Included amount"]
+  },
+  {
     "id": "routes/reports.sales#1",
     "title": "reports sales",
     "columns": [

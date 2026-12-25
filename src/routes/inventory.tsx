@@ -4,11 +4,14 @@ import { formatDateTime as posCampaignDate, posDayKey as offerDayKey } from "@/l
 import { canUseEcommerceDevice } from "@/lib/ecommerce-device";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import type { SheetAccess } from "@/lib/catalogue-update";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useReportVisibility } from "@/platforms/web/components/pos/use-report-visibility";
+import { recordId } from "@/lib/sale-identity";
 import { useDebounced } from "@/hooks/use-debounced";
 
 import {
   Archive,
+  EyeOff,
   Barcode,
   MoreHorizontal, Download, FileDown, PanelTopClose, PanelTopOpen, X, CheckCheck, Boxes, ListChecks, Calculator, Copy, FileUp,
   ArrowLeftRight,
@@ -179,6 +182,8 @@ const pickerOptions = (names: string[], current?: string) => [
     .map((n) => ({ value: n, label: n })),
 ];
 
+const ReportVisibilityDialog = lazy(() => import("@/platforms/web/components/pos/ReportVisibilityDialog"));
+
 function Inventory() {
   const { currentStore, state } = usePos();
   const { user, terminalUser, isAdmin, terminalStoreId, canSwitchStores } = useAuth();
@@ -310,6 +315,14 @@ function InventoryPage() {
   if (costAdmin) sheetAccess.allowed.push("cost");
   const sheetAdmin = canReviewAssignments && canBulk && can("can_view_inventory") && sheetAccess.name && sheetAccess.allowed.length
     ? user?.staffId : undefined;
+  const [visibilityOpen, setVisibilityOpen] = useState(false);
+  const visibilityStaff = isAdmin && canBulk && can("can_view_inventory") && can("can_view_sales_reports") &&
+    sheetAccess.name && sheetAccess.barcode && (!terminalStoreId || sameBranchId(terminalStoreId,currentStore.id)) &&
+    (!user?.storeId || sameBranchId(user.storeId,currentStore.id)) ? user?.staffId : undefined;
+  const visibilityLocations = useMemo(() =>
+    companyStoreScope(stores,currentStore.id,!!terminalStoreId || !!user?.storeId || !canSwitchStores)
+      .filter(store=>store.active!==false), [stores,currentStore.id,terminalStoreId,user?.storeId,canSwitchStores]);
+  const { rules: visibilityRules } = useReportVisibility(visibilityStaff && !visibilityOpen ? visibilityStaff : undefined, [currentStore.id]);
   const [unitCostEdit, setUnitCostEdit] = useState<{ ids: string[]; initialTarget: "default" | "selected"; productName?: string } | null>(null);
   const [blocked, setBlocked] = useState<BlockedDelete[]>([]);
   const [deleting, setDeleting] = useState<string[]>([]);
@@ -627,6 +640,12 @@ function InventoryPage() {
   return (
     <AppShell>
       <div className="pos-page-container inventory-workspace">
+        {visibilityStaff && visibilityOpen && inventoryReady && <Suspense fallback={<p role="status">Opening report visibility…</p>}>
+          <ReportVisibilityDialog key={JSON.stringify(visibilityLocations.map(s=>s.id))}
+            staff={visibilityStaff} shop={currentStore} cluster={visibilityLocations} products={catalogProducts}
+            create={canCreate && canPrice && permittedColumns.includes("Price")}
+            showSku={sheetAccess.sku} close={()=>setVisibilityOpen(false)} />
+        </Suspense>}
         <header className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
             <h1 className="text-2xl font-semibold tracking-tight">Inventory</h1>
@@ -637,6 +656,8 @@ function InventoryPage() {
               {summaryOpen?<PanelTopClose/>:<PanelTopOpen/>}<span className="hidden lg:inline">{summaryOpen?"Hide":"Show"} summary</span>
             </Button>
             {canReport && <Button variant="outline" size="sm" className="hidden sm:inline-flex" asChild><Link to="/reports/inventory"><History/>Stock report</Link></Button>}
+            {visibilityStaff && <Button variant="outline" size="sm" disabled={!inventoryReady || loadPhase!=="ready"}
+              onClick={()=>setVisibilityOpen(true)}><EyeOff/>Manage report visibility</Button>}
             {canMerge && savedMerge && savedMerge.actorId === mergeActor && savedMerge.request.branchId === state.currentStoreId && (
               <Button variant="outline" size="sm" disabled={checkingSavedMerge} onClick={async () => {
                 const { masterId, operationId, roster } = savedMerge.request;
@@ -1444,6 +1465,8 @@ function InventoryPage() {
                       >
                         {p.name}
                       </button>
+                      {visibilityRules?.get(recordId(currentStore.id))?.has(recordId(p.id)) &&
+                        <Badge variant="secondary" className="whitespace-normal text-xs">Hidden in filtered sales</Badge>}
                     </div>
                   </TableCell>
                   <TableCell className="inventory-code inventory-sku numeric text-xs"><span>{p.sku || "—"}</span></TableCell>

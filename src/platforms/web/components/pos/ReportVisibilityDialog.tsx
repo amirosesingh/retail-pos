@@ -1,0 +1,478 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, Upload } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { Product, Store } from "@/core/types/pos-types";
+import { checkVisibilityCreation, saveRules } from "@/core/api/report-visibility";
+import { requestBackgroundRefresh } from "@/lib/background-refresh";
+import { sessionEpoch } from "@/lib/session-epoch";
+import {
+  existingRow,
+  hiddenAt,
+  reviewHiddenRows,
+  visibilityBatches,
+  visibilityHeaders,
+  type VisibilityBatch,
+  type VisibilityRow,
+} from "@/lib/report-visibility";
+import { useImportWorksheet } from "./use-import-worksheet";
+import { parseProductImportFile } from "./product-import-file";
+import { TablePagination, usePagination } from "./TablePagination";
+import { reportVisibilityChanged, useReportVisibility } from "./use-report-visibility";
+
+type Tab = "select" | "excel" | "restore";
+type Props = {
+  staff: string;
+  shop: Store;
+  cluster: Store[];
+  products: Product[];
+  create: boolean;
+  showSku: boolean;
+  close: () => void;
+};
+
+async function template() {
+  const [xlsx, { formatImportTemplate }] = await Promise.all([
+    import("xlsx"),
+    import("@/lib/import-template-format"),
+  ]);
+  const book = xlsx.utils.book_new();
+  const sheet = xlsx.utils.aoa_to_sheet([visibilityHeaders]);
+  formatImportTemplate(sheet);
+  xlsx.utils.book_append_sheet(book, sheet, "Hidden products");
+  xlsx.writeFile(book, "Hidden-products.xlsx");
+}
+
+export default function ReportVisibilityDialog({
+  staff,
+  shop,
+  cluster,
+  products,
+  create,
+  showSku,
+  close,
+}: Props) {
+  const [scope, setScope] = useState<"branch" | "cluster">("branch");
+  const [tab, setTab] = useState<Tab>("select");
+  const [selected, setSelected] = useState(new Set<string>());
+  const [search, setSearch] = useState("");
+  const [errors, setErrors] = useState<string[]>([]);
+  const [busy, setBusy] = useState("");
+  const [plan, setPlan] = useState<VisibilityBatch[]>([]);
+  const [done, setDone] = useState(0);
+  const [attempted, setAttempted] = useState(false);
+  const [epoch] = useState(sessionEpoch);
+  const active = useRef<AbortController | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const { chooseWorksheet, worksheetDialog } = useImportWorksheet(true);
+  const locations = useMemo(() => (scope === "cluster" ? cluster : [shop]), [scope, cluster, shop]);
+  const branches = useMemo(() => locations.map((s) => s.id), [locations]);
+  const { rules, error, retry } = useReportVisibility(staff, branches);
+  const review = plan.length > 0;
+  const hidden = tab !== "restore";
+  const catalogue = useMemo(
+    () =>
+      rules
+        ? products.map((p) => ({
+            product: p,
+            locations: hiddenAt(rules, branches, p.id).length,
+          }))
+        : [],
+    [rules, branches, products],
+  );
+  const matching = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return catalogue.filter(
+      ({ product: p, locations: n }) =>
+        (hidden ? n < branches.length : n > 0) &&
+        (!q ||
+          [
+            p.name,
+            p.barcode,
+            showSku ? p.sku : "",
+            ...(p.barcodes ?? []),
+            ...(p.variants?.map((v) => v.code) ?? []),
+          ].some((v) => v?.toLowerCase().includes(q))),
+    );
+  }, [catalogue, branches, hidden, search, showSku]);
+  const choices = usePagination(matching, 10);
+  const lines = useMemo(() => plan.flatMap((b) => b.items), [plan]);
+  const preview = usePagination(lines, 10);
+  const newCount = lines.filter((row) => row.price !== undefined).length;
+  const selectedRows = catalogue
+    .filter(({ product: p }) => selected.has(p.id))
+    .map(({ product: p }, i) => existingRow(p, i + 1));
+  useEffect(() => () => active.current?.abort(), []);
+  function reset(next: Tab) {
+    setTab(next);
+    setSelected(new Set());
+    setSearch("");
+    setErrors([]);
+    setPlan([]);
+    setDone(0);
+    setAttempted(false);
+    choices.setPage(1);
+    preview.setPage(1);
+  }
+  function dismiss() {
+    if (busy) return;
+    if (attempted) {
+      requestBackgroundRefresh();
+      window.dispatchEvent(new Event(reportVisibilityChanged));
+    }
+    close();
+  }
+  function reviewRows(rows: VisibilityRow[]) {
+    if (!rules || epoch !== sessionEpoch()) return;
+    const batches = visibilityBatches(rows, rules, {
+      branch: shop.id,
+      staff,
+      branches,
+      scope,
+      hidden,
+      cluster: scope === "cluster" ? shop.groupId?.trim() : undefined,
+    });
+    setPlan(batches);
+    setErrors(batches.length ? [] : ["No changes needed at the selected locations."]);
+    preview.setPage(1);
+  }
+  async function upload(input: File) {
+    if (active.current) return;
+    const controller = (active.current = new AbortController());
+    setErrors([]);
+    setBusy("Reading Excel…");
+    try {
+      const data = await parseProductImportFile(input, undefined, chooseWorksheet);
+      if (controller.signal.aborted || epoch !== sessionEpoch()) return;
+      const result = reviewHiddenRows(data, products, create);
+      if (result.errors.length) setErrors(result.errors);
+      else {
+        if (result.rows.some((row) => row.price !== undefined)) await checkVisibilityCreation();
+        if (!controller.signal.aborted) reviewRows(result.rows);
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setErrors([(e as Error).message]);
+    } finally {
+      active.current = null;
+      setBusy("");
+    }
+  }
+  async function save() {
+    if (active.current || !rules || !plan.length) return;
+    const controller = (active.current = new AbortController());
+    setAttempted(true);
+    setErrors([]);
+    try {
+      for (let index = done; index < plan.length; index++) {
+        setBusy("Saving batch " + (index + 1) + " of " + plan.length + "…");
+        await saveRules(plan[index]!, epoch, controller.signal);
+        setDone(index + 1);
+      }
+      if (controller.signal.aborted || epoch !== sessionEpoch()) return;
+      window.dispatchEvent(new Event(reportVisibilityChanged));
+      if (newCount) requestBackgroundRefresh();
+      toast.success(
+        lines.length +
+          " products " +
+          (hidden ? "hidden from Filtered sales" : "restored to Filtered sales") +
+          (newCount ? " · " + newCount + " created at zero stock" : ""),
+      );
+      close();
+    } catch (e) {
+      setErrors([
+        (e as Error).message,
+        "Retry uses the same batch. If details changed, close and reopen to review saved products.",
+      ]);
+    } finally {
+      active.current = null;
+      setBusy("");
+    }
+  }
+  return (
+    <>
+      <Dialog
+        open
+        onOpenChange={(value) => {
+          if (!value) dismiss();
+        }}
+      >
+        <DialogContent className="max-h-[92dvh] gap-3 overflow-y-auto p-4 sm:max-w-2xl sm:p-6">
+          <DialogHeader>
+            <DialogTitle>Manage report visibility</DialogTitle>
+            <DialogDescription>
+              Only Filtered sales changes, including earlier dates. Products stay in Inventory,
+              purchasing and selling. Full bills and totals stay available.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <label className="text-sm font-medium" htmlFor="report-scope">
+              Apply to
+            </label>
+            <select
+              id="report-scope"
+              className="h-10 min-w-0 max-w-full flex-1 rounded-xl border bg-background px-2 text-sm"
+              disabled={!!busy || review}
+              value={scope}
+              onChange={(e) => {
+                setScope(e.target.value as typeof scope);
+                reset(tab);
+              }}
+            >
+              <option value="branch">{shop.name} only</option>
+              {cluster.length > 1 && (
+                <option value="cluster">Current cluster · {cluster.length} locations</option>
+              )}
+            </select>
+          </div>
+          {scope === "cluster" && (
+            <p className="text-sm text-muted-foreground">
+              {locations.map((s) => s.name).join(" · ")}
+            </p>
+          )}
+          {error ? (
+            <div role="alert" className="text-sm">
+              {error}{" "}
+              <Button variant="outline" size="sm" onClick={retry}>
+                Retry
+              </Button>
+            </div>
+          ) : !rules ? (
+            <p role="status">Checking saved visibility…</p>
+          ) : review ? (
+            <div className="min-w-0 space-y-2">
+              <p className="text-sm font-medium">
+                {hidden ? "Hide from" : "Restore to"} Filtered sales · {lines.length}{" "}
+                {lines.length === 1 ? "product" : "products"}
+              </p>
+              {newCount > 0 && (
+                <p className="rounded-xl bg-muted p-3 text-sm">
+                  Create {newCount} new {newCount === 1 ? "product" : "products"} at zero stock in{" "}
+                  {shop.name}’s catalogue. Receive stock through Purchasing.
+                </p>
+              )}
+              {plan.length > 1 && (
+                <p className="text-sm text-muted-foreground">
+                  Saves in {plan.length} batches of up to 100. Each confirmed batch stays saved.
+                </p>
+              )}
+              <div className="max-h-[32dvh] divide-y overflow-y-auto rounded-xl border">
+                {preview.pageItems.map((row) => (
+                  <div
+                    key={row.id}
+                    className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
+                  >
+                    <div className="min-w-0 flex-1 basis-36 [overflow-wrap:anywhere]">
+                      <strong>{row.name}</strong>
+                      <span className="block text-xs text-muted-foreground">
+                        {tab === "excel" ? "Row " + row.line + " · " : ""}
+                        {row.barcode}
+                      </span>
+                    </div>
+                    <span>
+                      {row.price !== undefined
+                        ? "New · " + Number(row.price).toFixed(2)
+                        : "Existing"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              {preview.total > 10 && (
+                <TablePagination
+                  {...preview}
+                  label="products"
+                  onPage={preview.setPage}
+                  onPageSize={preview.setPageSize}
+                />
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-1 rounded-xl bg-muted p-1">
+                {(["select", "excel", "restore"] as const).map((t) => (
+                  <Button
+                    key={t}
+                    className="flex-1"
+                    size="sm"
+                    disabled={!!busy}
+                    variant={t === tab ? "secondary" : "ghost"}
+                    aria-pressed={tab === t}
+                    onClick={() => reset(t)}
+                  >
+                    {t === "select"
+                      ? "Select products"
+                      : t === "excel"
+                        ? "Import Excel"
+                        : "Hidden (" + catalogue.filter((p) => p.locations > 0).length + ")"}
+                  </Button>
+                ))}
+              </div>
+              {tab === "excel" ? (
+                <>
+                  <div className="rounded-xl bg-muted p-3 text-sm">
+                    <strong>Every product in this file will be marked Hidden.</strong>
+                    <p>
+                      Use just the barcode for existing products.{" "}
+                      {create
+                        ? "For new products, add the product name and selling price. Stock starts at zero."
+                        : "Add new products in web Inventory first."}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!!busy}
+                      onClick={() =>
+                        void template().catch(() => setErrors(["Could not download the template."]))
+                      }
+                    >
+                      <Download />
+                      Download template
+                    </Button>
+                    <Button size="sm" disabled={!!busy} onClick={() => file.current?.click()}>
+                      <Upload />
+                      Upload Excel
+                    </Button>
+                    <input
+                      hidden
+                      aria-label="Hidden products workbook"
+                      ref={file}
+                      type="file"
+                      accept=".xlsx,.xls"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        if (f) void upload(f);
+                      }}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <Input
+                    aria-label="Find products"
+                    value={search}
+                    placeholder={showSku ? "Search name, SKU or barcode" : "Search name or barcode"}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      choices.setPage(1);
+                    }}
+                  />
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <strong>{selected.size} selected</strong>
+                    <Button
+                      variant="link"
+                      size="sm"
+                      disabled={!matching.length}
+                      onClick={() =>
+                        setSelected(new Set([...selected, ...matching.map((r) => r.product.id)]))
+                      }
+                    >
+                      Select all {matching.length} matches
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={!selected.size}
+                      onClick={() => setSelected(new Set())}
+                    >
+                      Clear
+                    </Button>
+                  </div>
+                  <div className="max-h-[32dvh] divide-y overflow-y-auto rounded-xl border">
+                    {choices.pageItems.map(({ product: p, locations: n }) => (
+                      <label
+                        key={p.id}
+                        className="flex cursor-pointer items-center gap-3 p-3 text-sm hover:bg-muted"
+                      >
+                        <Checkbox
+                          aria-label={p.name}
+                          checked={selected.has(p.id)}
+                          onCheckedChange={(checked) => {
+                            const next = new Set(selected);
+                            if (checked === true) next.add(p.id);
+                            else next.delete(p.id);
+                            setSelected(next);
+                          }}
+                        />
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                          {p.name}
+                          <span className="block text-xs text-muted-foreground">
+                            {[p.barcode, showSku && p.sku].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                        {n > 0 && (
+                          <span className="text-xs text-muted-foreground">
+                            {scope === "cluster" ? "Hidden in " + n : "Hidden"}
+                          </span>
+                        )}
+                      </label>
+                    ))}
+                    {!matching.length && (
+                      <p className="p-4 text-sm text-muted-foreground">No matching products.</p>
+                    )}
+                  </div>
+                  {choices.total > 10 && (
+                    <TablePagination
+                      {...choices}
+                      label="products"
+                      onPage={choices.setPage}
+                      onPageSize={choices.setPageSize}
+                    />
+                  )}
+                </>
+              )}
+            </>
+          )}
+          {errors.length > 0 && (
+            <div role="alert" className="max-h-32 overflow-y-auto text-sm text-destructive">
+              {errors.map((e, i) => (
+                <p key={i}>{e}</p>
+              ))}
+            </div>
+          )}
+          {(busy || attempted) && (
+            <span role="status" className="text-sm">
+              {busy} {attempted && done + " of " + plan.length + " batches confirmed"}
+            </span>
+          )}
+          <DialogFooter className="flex-wrap gap-2">
+            <Button disabled={!!busy} variant="ghost" onClick={dismiss}>
+              {attempted ? "Close" : "Cancel"}
+            </Button>
+            {review && !attempted && (
+              <Button disabled={!!busy} variant="outline" onClick={() => setPlan([])}>
+                Back
+              </Button>
+            )}
+            {review ? (
+              <Button disabled={!rules || !!busy} onClick={save}>
+                {attempted ? "Retry save" : hidden ? "Confirm and hide" : "Confirm and restore"}
+              </Button>
+            ) : (
+              tab !== "excel" && (
+                <Button
+                  disabled={!rules || !selectedRows.length || !!busy}
+                  onClick={() => reviewRows(selectedRows)}
+                >
+                  Review {selectedRows.length} {selectedRows.length === 1 ? "product" : "products"}
+                </Button>
+              )
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {worksheetDialog}
+    </>
+  );
+}
