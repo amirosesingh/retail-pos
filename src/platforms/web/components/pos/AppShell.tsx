@@ -435,7 +435,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
           {isAdmin && <Button asChild variant="outline" className="mt-3"><Link to="/recovery">Connection recovery</Link></Button>}
         </WorkspaceRetry>
       );
-    return <TillLoader key="store-data" waitForResult />;
+    return <TillLoader key={isTerminalApp() ? "store-data" : undefined} waitForResult />;
   }
   if (settingsScopeLoading && !confirmedShell) {
     if (settingsScopeError)
@@ -444,7 +444,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
           {isAdmin && <Button asChild variant="outline" className="mt-3"><Link to="/recovery">Connection recovery</Link></Button>}
         </WorkspaceRetry>
       );
-    return <TillLoader key="store-settings" message="Loading store settings…" waitForResult />;
+    return <TillLoader key={isTerminalApp() ? "store-settings" : undefined} message="Loading store settings…" waitForResult />;
   }
   // Nothing can be sold, received or moved without somewhere to book it to.
   if (!activeLocations(stores).length && !isLocationSetupRoute(location.pathname))

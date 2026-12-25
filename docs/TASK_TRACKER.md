@@ -1,3 +1,10 @@
+### 25 December 2026 — Web startup and catalogue latency
+
+- [x] Web startup on the a197015c7 baseline flashed the connection, cloud and site checks before sign-in. Use the same progress line for those gates and the protected workspace. Only anonymous routing overlaps the heartbeat. Preserve the existing parallel reads after authorization.
+- [x] Local validation passed 722 focused tests, 13 startup checks and 35 isolated Chrome login scenarios, including synthetic native adapters, denial, retry and reduced motion. Web build passed with the existing Wrangler main override warning. The large SQL fixture compared 10,000 visible products.
+- [ ] Check the exact PR, Beta deploy and live session paths. Pre-change hosted Beta sign-in form appeared in 2.07, 1.93 and 1.94 seconds. The Admin session had expired. Keep fresh password submission and physical device verification distinct from automated cases.
+- [ ] Track the 3.86-second catalogue request separately. Compare dense cost history and large catalogues in isolation before proposing any database change. Keep live data read-only.
+
 ### 25 December 2026 — Beta verification
 
 - [ ] Check all open PRs. Verify the revised #674 reader, repair the migration list and recheck the previous application and aggregate failures. Review #675–679 separately and verify the combined lockfile, SQL adapter, interface and test runner. Retry #677's failed Android dependency download. Merge passing heads to Beta and verify the deployed result before preparing a draft Production comparison. No Production database, release or installer changes.

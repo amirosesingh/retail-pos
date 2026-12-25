@@ -144,7 +144,7 @@
 .till-retry:hover { filter: brightness(.94); }
 .till-retry:focus-visible { outline: 3px solid var(--primary); outline-offset: 4px; }
 @media (prefers-reduced-motion: no-preference) {
-  .till-workspace-content { animation: till-appear .2s ease-out; }
+  .till-workspace:not([data-web-startup]) .till-workspace-content { animation: till-appear .2s ease-out; }
   .till-progress-track span { animation: till-sweep 1.65s cubic-bezier(.39,.05,.48,.93) -.44s infinite; }
 }
 @keyframes till-appear {

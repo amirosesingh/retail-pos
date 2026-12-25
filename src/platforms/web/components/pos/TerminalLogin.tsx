@@ -191,9 +191,9 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
                 </div>
               )}
 
-              <Button type="submit" className="h-11 w-full rounded-xl" disabled={busy}>
-                {busy && <StartupRing className="size-4" />}
-                Sign in
+              <Button type="submit" className="h-11 w-full rounded-xl" disabled={busy} aria-busy={busy}>
+                {terminal && busy && <StartupRing className="size-4" />}
+                {!terminal && busy ? "Signing in…" : "Sign in"}
               </Button>
               <p className="till-hint leading-relaxed text-muted-foreground">
                 {terminal

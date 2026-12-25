@@ -111,10 +111,24 @@ function fixture(platform: "android" | "ios" | "electron" | "web" = "android") {
   const recoveryLink = (tree: Element) => find(tree, element => element.props.to === "/recovery");
   const unmount = (owner: Hooks) => owner.cleanups.forEach(cleanup => cleanup?.());
   const deferred = () => { let resolve!: (value: unknown) => void, reject!: (error: Error) => void; const result = new Promise<unknown>((yes, no) => { resolve = yes; reject = no; }); login.mockImplementationOnce(() => result); return { resolve, reject }; };
-  return { state, login, offerSaveLogin, modules, shell, panel, standalone, mode, choose, submit, error, submitDisabled, recoveryLink, unmount, deferred };
+  return { state, login, offerSaveLogin, modules, find, shell, panel, standalone, mode, choose, submit, error, submitDisabled, recoveryLink, unmount, deferred };
 }
 
 describe("password sign-in presentation survives the existing shell gates", () => {
+  it("keeps one disabled web submit button during password verification without another spinner", async () => {
+    const f = fixture("web"), request = f.deferred(), first = f.panel();
+    const pending = f.submit(first.tree);
+    const signing = f.panel(first.owner).tree;
+    expect(f.submitDisabled(signing)).toBe(true);
+    const button = f.find(signing, node => node.props.type === "submit")!;
+    expect(button.props["aria-busy"]).toBe(true);
+    expect(button.props.children).toEqual([false, "Signing in…"]);
+    await f.submit(signing);
+    expect(f.login).toHaveBeenCalledOnce();
+    request.resolve({ ok: false, code: "permission-denied", error: "Branch access denied" });
+    await pending;
+    expect(f.submitDisabled(f.panel(first.owner).tree)).toBe(false);
+  });
   it.each(["before", "during"])("keeps a real refusal arriving %s an Android connection outage", async timing => {
     const f = fixture(), request = f.deferred();
     let panel = f.panel(); f.choose(panel.tree, "admin"); panel = f.panel(panel.owner);

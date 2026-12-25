@@ -14,14 +14,11 @@ export function FirstRunSetup({ children }: { children: React.ReactNode }) {
   // the shop: naming it is not a prerequisite for repairing the connection.
   const [recovery] = useState(() => onRecoveryScreen());
   const [needed, setNeeded] = useState(false);
-  const [checked, setChecked] = useState(false);
+  const [checked, setChecked] = useState(() => !isDesktop());
   const [terminal, setTerminal] = useState("POS Terminal 01");
 
   useEffect(() => {
-    if (recovery || !isDesktop()) {
-      setChecked(true);
-      return;
-    }
+    if (recovery || !isDesktop()) return;
     // The on-disk mirror wins: setup must only ever run on a fresh install.
     void restoreBrandingFromDisk().then((b) => {
       setNeeded(!b.configured);
