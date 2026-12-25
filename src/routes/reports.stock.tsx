@@ -70,9 +70,9 @@ function StockReport() {
     [stores, store],
   );
   const history = useQuery({
-    queryKey: ["stock-adjustment-report", pageDataScope(user), from, to, storeIds.join("|"),reportZone],
+    queryKey: ["stock-adjustment-report", pageDataScope(user), from, to, storeIds,reportZone],
     meta: { tables: ["stock_adjustments"] },
-    queryFn: () => loadStockAdjustmentReport(storeIds, from, to,reportZone),
+    queryFn: ({ signal }) => loadStockAdjustmentReport(storeIds, from, to, reportZone, signal),
     enabled:ready&&!!user&&storeIds.length>0&&(!from||!to||from<=to),
     ...PAGE_DATA_CACHE,
     refetchOnWindowFocus: false, refetchOnReconnect: false,
