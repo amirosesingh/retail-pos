@@ -1,3 +1,7 @@
+### Live catalogue pricing
+
+A stock-only refresh must preserve the same selling and online prices as a full read for the active shop, cluster and registered terminal. Keep the previous verified row if the price read fails. The owner authorized separate Beta PRs and verified integration, beginning with PRICE-113 and loading. Use isolated data for transactions. Keep existing authorization, financial evidence and offline work intact. Paid services, hosted schema application, installers and Production need separate approval.
+
 ### 25 December 2026 — Stock intake retry
 
 Keep the original reviewed quantity operation and confirmed progress during outages. Require fresh permissions before resuming in the same operator and shop context. The owner approved a separate Beta correction for #691. Retiring zero-stock catalogue rows is deferred. The hosted #690 workflow is complete and does not authorize additional live stock transactions.

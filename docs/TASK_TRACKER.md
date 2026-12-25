@@ -1,3 +1,12 @@
+### PRICE-113 — Keep shop prices during live product refresh
+
+- [x] Local Beta work from `de25db87c` with synthetic products only. The owner authorized a separate pricing change and tests. Infrastructure remains report-only.
+- [x] Reproduced on the original reader at `src/core/api/pos-db.ts:1654` and `src/lib/pos-store.tsx:1529`. Updating stock from 3 to 2 reverted the B$95 shop price to B$100 shared. Six of the first seven regression cases failed. Baseline TypeScript, focused lint, branch isolation and realtime tests passed.
+- [x] Resolve authorized price keys in groups for the returned IDs, apply the usual precedence and ignore superseded reads. Failed lookups leave the previous row in place. Verified 2 at B$95, shop and online prices, restricted terminals, changed and removed rules, denied access, session changes, retries, large batches and paging. The two new suites use synthetic responses, including simulated native and hosted adapters.
+- [x] `vitest run --maxWorkers=3` passed 516 checks in 41 files, including 13 new tests. `tsc --noEmit --pretty false` and ESLint on the five affected source and test files passed. The focused set includes catalogue, SQL fixture, login, route/branch guards, checkout, realtime, reporting, paging and session tests.
+- [ ] Owner now requests separate tested Beta PRs, superseding the local-only and report-only limits. First verify live pricing, complete override reads, price-only changes and concurrency. Keep checkout permission and branch boundaries and compare live prices with an authorized full load. Verify each PR and check the exact head before Beta integration.
+- [ ] Then reduce loading work, add scoped paging, reduce duplicate reads, measure latency, improve logging, timeouts and protection, evaluate background exports and caching, and run isolated capacity tests. Measure correctness alongside performance. No new paid services, third-party data export, live data edits, installer release or Production deployment. Record each result separately. Rollback is scoped to each PR.
+
 ### 25 December 2026 — Retry a stock intake after losing confirmation
 
 - [x] #690 deployed at db5ab4262. The approved Beta Demo Shop test received two regular units through the hub, added five separate, sold three at B$10 and removed the remaining four with a reason. Inventory returned to 40 units. One B$30 receipt and payment, B$20 regular and B$10 separate. Both migrations installed on Beta only. See [#690](https://github.com/amirosesingh/retail-pos/pull/690).

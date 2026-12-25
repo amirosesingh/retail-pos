@@ -190,6 +190,8 @@ export const rowToProduct = (r: Row): Product => normalizeUuidFields({
   ].filter((id): id is string => typeof id === "string"))],
 });
 
+type ProductPriceScope = { branchId?: string | null; terminalId?: string | null; clusterId?: string | null };
+
 /**
  * Resolve scoped price records without ever rewriting the product's global
  * price. The current deployment models a physical register as its terminal;
@@ -198,7 +200,7 @@ export const rowToProduct = (r: Row): Product => normalizeUuidFields({
 export function applyScopedProductPrices(
   products: Product[],
   rows: Row[],
-  scope: { branchId?: string | null; terminalId?: string | null; clusterId?: string | null },
+  scope: ProductPriceScope,
 ): Product[] {
   const priority: Record<string, number> = { global: 0, cluster: 1, branch: 2, terminal: 3 };
   const selected = new Map<string, { priority: number; value: Row }>();
@@ -1651,11 +1653,19 @@ export async function loadCloudSettings(): Promise<AppSettings> {
  * one-row requests, which Chromium eventually rejects with
  * ERR_INSUFFICIENT_RESOURCES.
  */
-export async function loadCloudProducts(ids: string[]): Promise<Product[]> {
-  const wanted = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+export async function loadCloudProducts(
+  ids: string[],
+  scope: ProductPriceScope,
+  isCurrent: () => boolean = () => true,
+): Promise<Product[]> {
+  const wanted = [...new Set(ids.map(id => recordId(id.trim())).filter(Boolean))];
   if (!wanted.length) return [];
+  const checkScope = () => {
+    if (!isCurrent()) throw new Error("The product refresh was superseded by a scope change.");
+  };
   const rows: Row[] = [];
   for (let start = 0; start < wanted.length; start += 500) {
+    checkScope();
     const group = wanted.slice(start, start + 500);
     rows.push(
       ...(await routedQuery("products", {
@@ -1665,12 +1675,29 @@ export async function loadCloudProducts(ids: string[]): Promise<Product[]> {
       })),
     );
   }
-  return rows.map((row) => rowToProduct(row));
+  // The product row carries the shared price. Resolve the same overrides as
+  // startup, only for rows returned by the authorized product read. Keep IN
+  // lists short for PostgREST and let the router page all matching scopes.
+  // A failed price read must reject the batch, never publish shared prices.
+  const overrides: Row[] = [];
+  for (let start = 0; start < rows.length; start += 64) {
+    checkScope();
+    const keys = rows.slice(start, start + 64).map(row => `product_price:${recordId(row.id)}`);
+    overrides.push(...await routedQuery("settings_scoped", {
+      columns: "scope,scope_id,key,value",
+      in: { column: "key", values: keys },
+    }));
+  }
+  checkScope();
+  const priced = applyScopedProductPrices(rows.map(rowToProduct), overrides, scope);
+  // A setting may carry both prices even when the device's projection
+  // deliberately excludes online sales fields.
+  return canUseEcommerceDevice() ? priced : priced.map(product => ({ ...product, ecomPrice: undefined }));
 }
 
 /** Fetch one changed catalogue row after a Realtime invalidation. */
-export async function loadCloudProduct(id: string): Promise<Product | null> {
-  return (await loadCloudProducts([id]))[0] ?? null;
+export async function loadCloudProduct(id: string, scope: ProductPriceScope): Promise<Product | null> {
+  return (await loadCloudProducts([id], scope))[0] ?? null;
 }
 
 /** Fetch one changed member without re-reading the full member directory. */
