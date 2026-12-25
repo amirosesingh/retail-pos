@@ -1,3 +1,7 @@
+### 25 December 2026 — Web startup
+
+The owner wants one consistent loading view across web startup and independent reads in parallel. Classify the host before starting staff services. Verify identity, permissions and the permitted branch before business reads. Preserve the native connection indicators, genuine recovery, and access controls. Catalogue query performance is a separate Beta investigation. Compare real Production request timings read-only, since the Beta dataset is much smaller. Use isolated fixtures for changes and keep Production untouched.
+
 ### 24 December 2026 — Beta performance follow-up
 
 The owner approved separate Beta PRs to reduce repeated staff reads, group multi-shop reports and speed up catalogue receipt and cost lookups. Use live Beta reads and large isolated catalogues. Keep authorization, immediate revocation, branch and cost boundaries, exact totals and all local-first paths. No cross-request permission cache. The original batched catalogue file remained unapplied after a large test caught a query-plan slowdown. On 25 December the owner approved the revised file identified in TASK_TRACKER for the Beta PR and isolated Beta database after checks. Finish the open Beta PRs and verify the deployed combination before preparing the next Production comparison. Production changes and installer publication require separate decisions.

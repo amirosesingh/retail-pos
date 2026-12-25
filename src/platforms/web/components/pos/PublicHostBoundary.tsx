@@ -2,36 +2,35 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Navigate } from "@tanstack/react-router";
 import { isTerminalApp } from "@/platform-config/platform";
 import { configuredPublicHost, publicHostPage, type PublicHostConfig } from "@/lib/public-host-routing";
-import { readPublicHostConfig } from "@/lib/public-host-config.functions";
+import { readHost } from "@/lib/use-public-host-lookup";
 import { usePublicFlags } from "@/lib/public-flags";
 import { PublicPageClosed } from "./PublicPageClosed";
-import { Button } from "@/components/ui/button";
+import { WebStartupProgress, WorkspaceRetry } from "@/components/shared/WorkspaceScreen";
+
+type BoundaryProps = { pathname: string; children: ReactNode; lookup?: () => Promise<PublicHostConfig> };
 
 /** Classify web hosts before mounting any staff login, shift or till workers. */
-export function PublicHostBoundary({ pathname, children }: { pathname: string; children: ReactNode }) {
-  if (isTerminalApp()) return children;
-  return <WebHostBoundary pathname={pathname}>{children}</WebHostBoundary>;
+export function PublicHostBoundary(props: BoundaryProps) {
+  if (isTerminalApp()) return props.children;
+  return <WebHostBoundary {...props} />;
 }
 
-function WebHostBoundary({ pathname, children }: { pathname: string; children: ReactNode }) {
+function WebHostBoundary({ pathname, children, lookup }: BoundaryProps) {
   const [config, setConfig] = useState<PublicHostConfig | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    setFailed(false);
-    void readPublicHostConfig({ signal: AbortSignal.timeout(8_000) }).then(
+    void (lookup ? lookup() : readHost().result).then(
       (value) => { if (active) setConfig(value); },
       () => { if (active) setFailed(true); },
     );
     return () => { active = false; };
-  }, [attempt]);
-  if (!config) return <main className="flex min-h-screen items-center justify-center bg-background p-6" aria-live="polite">
-    {failed ? <div className="max-w-sm space-y-3 text-center">
-      <p className="text-sm text-muted-foreground">Unable to connect. Please try again.</p>
-      <Button variant="outline" onClick={() => setAttempt((value) => value + 1)}>Retry</Button>
-    </div> : <p className="text-sm text-muted-foreground">Loading…</p>}
-  </main>;
+  }, [attempt, lookup]);
+  if (!config) return failed
+    ? <WorkspaceRetry title="Unable to connect" message="Check your connection and try again." failed
+        onRetry={() => { setFailed(false); setAttempt((value) => value + 1); }} />
+    : <WebStartupProgress />;
   const host = configuredPublicHost(window.location.host, config);
   if (!host.member && !host.redeem) return children;
   return <CustomerHost host={host} pathname={pathname}>{children}</CustomerHost>;
@@ -41,7 +40,7 @@ function CustomerHost({ host, pathname, children }: {
   host: { member: boolean; redeem: boolean }; pathname: string; children: ReactNode;
 }) {
   const { flags, ready } = usePublicFlags();
-  if (!ready) return <main className="min-h-screen bg-background" aria-label="Loading" />;
+  if (!ready) return <WebStartupProgress />;
   const page = publicHostPage(host, pathname, flags);
   if (page === "member-root") return <Navigate to="/join" replace />;
   if (page === "customer") return children;

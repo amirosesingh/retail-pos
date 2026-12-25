@@ -62,6 +62,7 @@ import {
 import { subscribeSyncConfig, syncConfig } from "@/lib/sync-config";
 import { DesktopUpdateBanner, DesktopCloseSyncStatus } from "@/platforms/windows/components/DesktopUpdateBanner";
 import { AndroidUpdateBanner } from "@/platforms/mobile/components/AndroidUpdateBanner";
+import { usePublicHostLookup } from "@/lib/use-public-host-lookup";
 import { PublicHostBoundary } from "@/platforms/web/components/pos/PublicHostBoundary";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { bypassPersistentAppShell, isCustomerPublicRoute } from "@/lib/app-shell-routes";
@@ -303,6 +304,7 @@ function RootComponent() {
   const pathname = useLocation({ select: (location) => location.pathname });
   useNativeBackNavigation(router);
   const customerDisplay = pathname === "/display";
+  const lookupHost = usePublicHostLookup(!customerDisplay && !isTerminalApp() && !isRecoveryPath(pathname));
 
   // One long-lived owner for connectivity on every platform. Platform-specific
   // configuration remains separate; this only owns the shared heartbeat
@@ -409,7 +411,7 @@ function RootComponent() {
           <ConnectionProfileBoot>
             <TerminalConnectionSetup>
             <OfflineGate>
-              <PublicHostBoundary pathname={pathname}>
+              <PublicHostBoundary pathname={pathname} lookup={lookupHost}>
               {(isCustomerPublicRoute(pathname) || isRecoveryPath(pathname)) ? (
                 <>
                   <Outlet />
@@ -509,7 +511,7 @@ function ConnectionErrorRecovery({ onRetry }: { onRetry: () => void }) {
 /** Do not resolve a cloud client before Electron restores its DPAPI values. */
 function ConnectionProfileBoot({ children }: { children: ReactNode }) {
   const recovery = useLocation({ select: location => isRecoveryPath(location.pathname) });
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(isConnectionProfileHydrated);
   const [restoreFailed, setRestoreFailed] = useState(false);
   const [registrationIssue, setRegistrationIssue] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);

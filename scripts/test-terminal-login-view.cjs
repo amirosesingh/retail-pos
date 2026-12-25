@@ -178,6 +178,11 @@ async function main() {
         await page.screenshot({ path: path.join(dir, `${width}-entry.png`) });
       await administrator(page, width);
       const busy = await metrics(page);
+      if (platform === "web") {
+        const signing = page.getByRole("button", { name: "Signing in…", exact: true });
+        assert.equal(await signing.isDisabled(), true);
+        assert.equal(await signing.locator("svg").count(), 0);
+      }
       await page.evaluate(() => window.fixtureControl.succeed());
       await page.getByRole("progressbar").waitFor();
       const loading = await metrics(page);
@@ -211,7 +216,12 @@ async function main() {
       }
       if (stalled) await page.clock.fastForward(6000);
       await page.evaluate(() => window.fixtureControl.settings());
-      await page.getByText("Loading store settings…").waitFor();
+      await page.waitForFunction(() => window.firstWorkspaceSize !== undefined);
+      await page.getByText(platform === "web" ? "Loading workspace…" : "Loading store settings…").waitFor();
+      if (platform === "web") {
+        assert.equal(await page.locator(".till-workspace-content").evaluate(el => getComputedStyle(el).animationName), "none");
+        if (!large) assert.equal(await page.locator(".till-progress-track span").evaluate(el => el.getAnimations()[0].startTime), 0);
+      }
       await noOverflow(page);
       const settings = await metrics(page);
       assert.equal(
@@ -241,7 +251,7 @@ async function main() {
           await page.screenshot({ path: path.join(dir, width + "-retry.png") });
         }
         await activate(page, retry, width);
-        await page.getByText("Retrying fixture…").waitFor();
+        await page.getByText(platform === "web" ? "Loading workspace…" : "Retrying fixture…").waitFor();
         assert.equal(await progress.count(), 1);
         assert.equal(await retry.count(), 0);
         assert.equal(await page.getByLabel("Database connections").count(), platform === "web" ? 0 : 1);
@@ -287,7 +297,7 @@ async function main() {
       const page = await pageFor(width, platform);
       await page.clock.install();
       await page.evaluate(() => window.fixtureControl.startup());
-      await page.getByRole("progressbar", { name: "Restoring your workspace…" }).waitFor();
+      await page.getByRole("progressbar", { name: platform === "web" ? "Loading workspace" : "Restoring your workspace…" }).waitFor();
       assert.equal(await page.locator('input[type="password"]').count(), 0);
       assert.equal(await page.getByRole("img").count(), platform === "web" ? 0 : platform === "electron" ? 2 : 1);
       await page.clock.fastForward(13000);

@@ -1,13 +1,13 @@
 import { ApprovalTokenButton } from "@/platform-config/approval-token";
 import { OfflineLoginInterface } from "@/platform-config/offline-interface";
-import { isNative } from "@/platform-config/platform";
+import { isNative, isTerminalApp } from "@/platform-config/platform";
 /**
  * Connection gate for the browser and Android builds.
  *
  * Neither holds business data, so every screen needs the backend. Nothing is
- * ever declared offline on a guess: while the first heartbeat is still in
- * flight the app shows only the pulsing cloud icon — no logo, no toast, no
- * error. A slow check offers recovery without unlocking protected data. The Windows
+ * ever declared offline on a guess. Web keeps its shared progress line while
+ * Android keeps the pulsing cloud during the first heartbeat.
+ * A slow check offers recovery without unlocking protected data. The Windows
  * till never renders the gate: `isOnlineOnly()` is false there.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -15,6 +15,7 @@ import { CloudOff, RefreshCw } from "lucide-react";
 import { useRouterState } from "@tanstack/react-router";
 
 import { EmergencyAccessLink } from "@/components/shared/EmergencyAccessLink";
+import { WebStartupProgress, WorkspaceRetry } from "@/components/shared/WorkspaceScreen";
 import { Button } from "@/components/ui/button";
 import { useStartupGate } from "@/core/activation/registration-status";
 import { subscribeConfigReady, type ConfigReadiness } from "@/lib/platform-config-ready";
@@ -266,6 +267,11 @@ export function OfflineStatus({ force = false }: { force?: boolean } = {}) {
   // Never guess that the service is ready; offer recovery if checking stalls.
   if (state === "connecting" && isNative() && typeof navigator !== "undefined" && navigator.onLine === false)
     return <OfflineLoginInterface />;
+  if (state === "connecting" && !isTerminalApp()) {
+    return connectingDelayed
+      ? <WorkspaceRetry onRetry={retry} checking={checking} />
+      : <WebStartupProgress />;
+  }
   if (state === "connecting")
     return (
       <div

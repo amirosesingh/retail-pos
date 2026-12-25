@@ -4,7 +4,7 @@ import { StartupRing } from "./StartupRing";
 import type { StartupPresentation } from "@/lib/desktop-startup-progress";
 import { useEffect, useState } from "react";
 import { Cloud, Database, ReceiptText } from "lucide-react";
-import { WorkspaceRetry, WorkspaceScreen } from "./WorkspaceScreen";
+import { WebStartupProgress, WorkspaceRetry, WorkspaceScreen } from "./WorkspaceScreen";
 import { Button } from "@/components/ui/button";
 import {
   connectivity,
@@ -118,6 +118,7 @@ export function TillLoader({
   }
 
   if (!compact && !startup) {
+    if (!terminal) return <WebStartupProgress />;
     return (
       <WorkspaceScreen>
         <span className="till-receipt-tile"><ReceiptText aria-hidden /></span>
