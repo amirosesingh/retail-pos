@@ -1,8 +1,7 @@
 import { r2, type Sale } from "@/core/types/pos-types";
-import { canonicalBranchId } from "./branch-id";
 import type { dailySales } from "./daily-sales";
-import { prepareSalesView } from "./filtered-sales";
-import { hiddenAtSale, type VisibilityRules } from "./report-visibility";
+import { prepareSalesView, selectReportLines } from "./filtered-sales";
+import type { VisibilityRules } from "./report-visibility";
 
 export const dailyViews = { all: "All sales", visible: "Exclude hidden", hidden: "Hidden only" };
 export type DailyView = keyof typeof dailyViews;
@@ -36,10 +35,9 @@ export function dailySelection(days: Day[], mode: DailyView, rules?: VisibilityR
       shown.amount = shown.before;
     } else {
       for (const { sale, lines, valid } of prepareSalesView(day.sales)) {
-        const hidden = rules?.get(canonicalBranchId(sale.storeId));
-        const at = Date.parse(sale.createdAt);
-        if (!valid || !hidden || !Number.isFinite(at)) return null;
-        const selected = lines.filter(({ product }) => hiddenAtSale(hidden, product, at) === (mode === "hidden"));
+        if (!valid || !rules) return null;
+        const selected = selectReportLines(sale, lines, rules, mode === "hidden");
+        if (!selected) return null;
         if (!selected.length) continue;
         const amount = selected.reduce((sum, entry) => sum + entry.amount, 0) / 100;
         bills.push({ sale, amount, lines: selected });
@@ -86,10 +84,12 @@ export function soldProducts(days: SelectedDay[]) {
       const items = lines ?? (full?.valid ? full.lines : undefined);
       if (!items) return null;
       for (const { product, line, amount } of items) {
-        const row = products.get(product) ?? { product, name: line.name, units: 0, amount: 0 };
+        const key = line.variantCode ? JSON.stringify([product, line.variantCode]) : product;
+        const name = line.variantCode ? `${line.name} · ${line.variantCode}` : line.name;
+        const row = products.get(key) ?? { product: key, name, units: 0, amount: 0 };
         row.units += line.qty;
         row.amount = r2(row.amount + amount / 100);
-        products.set(product, row);
+        products.set(key, row);
       }
     }
   }

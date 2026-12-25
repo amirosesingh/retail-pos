@@ -66,6 +66,21 @@ export function findExchangeSale(sales: Sale[], query: string) {
   return { sale: null, error: `No bill found for “${query}”` };
 }
 
+/** Return the exact scanned size. A credit is a new line, never a reuse of the original item ID. */
+export function exchangeCreditLine(sale: Sale, src: CartLine, qty: number): CartLine {
+  return {
+    productId: src.productId,
+    name: src.name,
+    ...(src.variantCode ? { variantCode: src.variantCode, variantLabel: src.variantLabel } : {}),
+    price: exchangeUnitCredit(sale, src),
+    qty: -qty,
+    taxRate: src.taxRate,
+    discount: 0,
+    discountType: "amount" as DiscountType,
+    credit: true,
+  };
+}
+
 export function useExchange(deps: ExchangeDeps) {
   const { sales, hasShift, setLines, setExchangeRef, requirePermission } = deps;
 
@@ -116,16 +131,7 @@ export function useExchange(deps: ExchangeDeps) {
       .flatMap(([idx, qty]) => {
         const src = billHit.lines[Number(idx)]!;
         if (!exchangeLineEligible(src)) return [];
-        return [{
-          productId: src.productId,
-          name: src.name,
-          price: exchangeUnitCredit(billHit, src),
-          qty: -qty,
-          taxRate: src.taxRate,
-          discount: 0,
-          discountType: "amount" as DiscountType,
-          credit: true,
-        }];
+        return [exchangeCreditLine(billHit, src, qty)];
       });
     if (!credits.length) {
       toast.error("Select at least one item to exchange");

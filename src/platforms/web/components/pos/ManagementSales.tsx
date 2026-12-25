@@ -34,7 +34,7 @@ export default function ManagementSales({ view, locations, period, history, pric
   const sheet = useReportSheet();
   const ids = useMemo(() => locations.map((s) => canonicalBranchId(s.id)), [locations]);
   const names = new Map(locations.map((s) => [canonicalBranchId(s.id), s.name]));
-  const { rules, error, retry } = useReportVisibility(staff, ids);
+  const { rules, error, retry } = useReportVisibility(staff, ids, "view", history.sales);
   const cost = ready && can("can_view_cost_margin");
   const evidence = useMemo(
     () => (cost ? firstCosts(state.products) : undefined),
@@ -89,7 +89,7 @@ export default function ManagementSales({ view, locations, period, history, pric
   if (!rules || history.loading) return <p role="status">Checking sales for this view…</p>;
   if (!group)
     return (
-      <p role="alert">Incomplete item details. Filtered totals and exports are unavailable.</p>
+      <p role="alert">Check item details and size counts. Filtered totals and exports are unavailable.</p>
     );
   const { summary, rows, profit } = group;
   const max = rows.reduce((n, r) => Math.max(n, Math.abs(r.day.shown.amount)), 1);

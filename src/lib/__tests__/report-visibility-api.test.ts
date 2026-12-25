@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { readRules, saveRules } from "@/core/api/report-visibility";
+import type { Sale } from "@/core/types/pos-types";
+import { readRules, saveRules, saveSizeCount } from "@/core/api/report-visibility";
 import type { VisibilityBatch } from "../report-visibility";
 
 const fixture = vi.hoisted(() => ({
@@ -38,6 +39,50 @@ afterEach(() => {
   Object.assign(fixture, { bridge: true, epoch: 1, windows: false, signedIn: true });
 });
 
+it("pages only the receipts that need size evidence and requires the exact count acknowledgement", async () => {
+  vi.stubGlobal("navigator", { onLine: true });
+  const from = "2026-12-25T00:00:00Z";
+  const header = [
+    {
+      branch: "A",
+      products: [],
+      asOf: from,
+      periods: [],
+      sizePeriods: [{ product: "p", run: "op", from, until: null, review: false }],
+    },
+  ];
+  fixture.rpc.mockImplementation((_name, { req }) => ({
+    abortSignal: async () => ({ data: req.receipts ? [] : header }),
+  }));
+  const sales = Array.from(
+    { length: 252 },
+    (_, i) =>
+      ({
+        id: crypto.randomUUID(),
+        storeId: "A",
+        createdAt: from,
+        lines: [{ productId: i === 251 ? "other" : "p" }],
+      }) as Sale,
+  );
+  await readRules("operator", ["A"], 1, signal, "view", [...sales, sales[0]!]);
+  expect(fixture.rpc.mock.calls.slice(1).map((c) => c[1].req.receipts.length)).toEqual([250, 1]);
+  const change = {
+    product: "p",
+    sizeAction: "close" as const,
+    operation: crypto.randomUUID(),
+    run: "op",
+  };
+  const save = () => saveSizeCount(change, "A", "operator", 1, signal);
+  await expect(save()).rejects.toThrow(/not confirmed/);
+  fixture.rpc.mockReturnValueOnce({
+    abortSignal: async () => ({ data: { operation: change.operation } }),
+  });
+  await save();
+  expect(fixture.rpc.mock.calls[3]).toEqual(fixture.rpc.mock.calls[4]);
+  vi.stubGlobal("navigator", { onLine: false });
+  await expect(save()).rejects.toThrow(/Reconnect/);
+});
+
 it("checks the actual Windows product writer on each attempt while online settings stay available", async () => {
   vi.stubGlobal("navigator", { onLine: true });
   fixture.windows = true;
@@ -56,7 +101,9 @@ it("checks the actual Windows product writer on each attempt while online settin
   expect(fixture.rpc).not.toHaveBeenCalled();
   fixture.getState.mockResolvedValueOnce({ enabled: false, connected: false });
   await saveRules(batch, 1, signal);
-  expect(fixture.rpc).toHaveBeenCalledWith("sales_report_visibility", { req: { ...batch, version: 2 } });
+  expect(fixture.rpc).toHaveBeenCalledWith("sales_report_visibility", {
+    req: { ...batch, version: 2 },
+  });
   const existing = { ...batch, items: batch.items.map((i) => ({ ...i, price: undefined })) };
   await saveRules(existing, 1, signal);
   expect(fixture.rpc).toHaveBeenCalledTimes(2);

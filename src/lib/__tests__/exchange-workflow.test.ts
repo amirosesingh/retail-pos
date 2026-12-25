@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CartLine, Sale } from "@/core/types/pos-types";
 import {
   exchangeBlockReason,
+  exchangeCreditLine,
   exchangeLineEligible,
   exchangePreviewLines,
   exchangeUnitCredit,
@@ -66,6 +67,15 @@ describe("exchange workflow safeguards", () => {
     expect(rows).toEqual([{ line: first, index: 1, unit: 3.20 }, { line: second, index: 3, unit: 6.40 }]);
     expect(rows[0]!.unit * 2).toBe(6.40);
     for (const row of rows) expect(row.unit).toBe(exchangeUnitCredit(original, row.line));
+  });
+
+  it("returns the selected size with its original credit, without reusing a sold line ID", () => {
+    const src = line({ variantCode: "0038", variantLabel: "38", saleItemId: "old", qty: 2 });
+    const bill = sale("B-38", { lines: [src], subtotal: 200, total: 200 });
+    const credit = exchangeCreditLine(bill, src, 1);
+    expect(credit).toMatchObject({variantCode:"0038", variantLabel:"38", qty:-1, credit:true, price:100});
+    expect(credit.saleItemId).toBeUndefined();
+    expect(src.qty).toBe(2);
   });
 
   it("uses the same receipt credit for the displayed unit and selected quantity", () => {

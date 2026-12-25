@@ -482,6 +482,13 @@
   Keep legacy undated rules effective until restored. For dated rules match
   the sale instant against the branch's start-inclusive, end-exclusive
   period. Restoring ends the period. Audit admin date corrections separately.
+- Count sizes against the existing branch quantity. Do not add stock or
+  infer a size split from a combined balance. Keep the scanned variant on
+  receipts, goods received and exchange credits. Allocate counted stock first
+  per barcode and branch in central acceptance order. Reverse newer units
+  first on a mixed receipt. Never classify a missing or ambiguous allocation
+  as a verified split. Keep complete sales available through the original
+  views. Reconcile both filtered views to the signed quantities and cents.
 - Apply preferences only to clearly labelled management views of Home,
   Filtered sales and Daily Sales and to their matching exports. Default
   Daily Sales and Home to all sales in a fresh session. Keep the original
