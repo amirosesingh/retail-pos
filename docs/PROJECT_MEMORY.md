@@ -1,4 +1,10 @@
+### 25 December 2026 — Daily Sales visibility
+
+The owner extended the saved product filter to Daily Sales and its bills. Keep the full amount before filtering visible for comparison, with quantities and sales per item. Apply the selected view consistently to Excel, without changing recorded sales, payments or original receipts. Live Beta test sale QA684 is already posted. Reuse it for read-only verification.
+
 ### 25 December 2026 — Beta implementation authorized
+
+The owner chose to merge #684 after isolated and CI checks, then run the live test on the hosted Beta site. The Beta database migration is installed. Never repeat the migration or a synthetic transaction when resuming without checking the existing records first.
 
 The owner wants to choose the selected shop or its cluster for each saved report visibility change. Use shared database settings, keep actual stock, purchases, sales, invoices and financial records intact and test with synthetic Beta data only. Keep Production unchanged. This supersedes the preview-only limit below. The owner approved migration 20261225075047 for Beta only after checks. Cluster changes apply to the listed active locations at confirmation. Rules are central and require a signed-in online admin. Cashiers continue to sell and receive normally under their existing permissions.
 

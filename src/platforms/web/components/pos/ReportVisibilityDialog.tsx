@@ -210,8 +210,8 @@ export default function ReportVisibilityDialog({
           <DialogHeader>
             <DialogTitle>Manage report visibility</DialogTitle>
             <DialogDescription>
-              Only Filtered sales changes, including earlier dates. Products stay in Inventory,
-              purchasing and selling. Full bills and totals stay available.
+              These rules apply to Filtered sales and the optional Daily Sales filters, including
+              earlier dates. Inventory, purchasing, selling and original bills stay unchanged.
             </DialogDescription>
           </DialogHeader>
           <div className="flex min-w-0 flex-wrap items-center gap-2">

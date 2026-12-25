@@ -17,7 +17,7 @@ export function catalogColumnPositions(tableId: string, labels: readonly string[
       return 0;
     }
     // These reports lay out columns independently of the saved, append-only settings keys.
-    if (tableId === "routes/inventory#1" || tableId === PAYMENTS_BY_BILL) {
+    if (tableId === "routes/inventory#1" || tableId === PAYMENTS_BY_BILL || tableId === "routes/reports.daily#1") {
       const index = catalog.findIndex(candidate => candidate.toLowerCase() === actual ||
         (candidate === "Stock ·" && actual.startsWith("stock ·")));
       if (index >= 0) return index;
