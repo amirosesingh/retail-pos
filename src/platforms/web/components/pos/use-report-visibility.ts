@@ -3,14 +3,22 @@ import { readRules } from "@/core/api/report-visibility";
 import { sessionEpoch } from "@/lib/session-epoch";
 import { createRefreshQueue, subscribeBackgroundRefresh } from "@/lib/background-refresh";
 import type { VisibilityRules } from "@/lib/report-visibility";
+import type { Sale } from "@/core/types/pos-types";
 
 export const reportVisibilityChanged = "pos:report-visibility-changed";
 
-export function useReportVisibility(staff: string | undefined, branches: string[], purpose: "manage" | "view" = "view") {
+export function useReportVisibility(
+  staff: string | undefined,
+  branches: string[],
+  purpose: "manage" | "view" = "view",
+  history?: Sale[],
+) {
+  const sales = staff && history?.length ? history : undefined;
   const epoch = sessionEpoch();
   const key = JSON.stringify([staff, epoch, branches, purpose]);
   const [snapshot, setSnapshot] = useState<{
     key: string;
+    sales?: Sale[];
     rules?: VisibilityRules;
     error?: string;
   }>();
@@ -28,14 +36,15 @@ export function useReportVisibility(staff: string | undefined, branches: string[
     const queue = createRefreshQueue(
       async () => {
         revisionAtRead = generation;
-          const rules = await readRules(staff, JSON.parse(ids), epoch, signal, purpose);
+        const rules = await readRules(staff, JSON.parse(ids), epoch, signal, purpose, sales);
         if (!signal.aborted && revisionAtRead === generation && epoch === sessionEpoch())
-          setSnapshot({ key, rules });
+          setSnapshot({ key, rules, sales });
       },
       (e) => {
         if (!signal.aborted && revisionAtRead === generation)
           setSnapshot({
             key,
+            sales,
             error: e instanceof Error ? e.message : "Cannot verify report visibility.",
           });
       },
@@ -56,10 +65,10 @@ export function useReportVisibility(staff: string | undefined, branches: string[
       window.removeEventListener("offline", invalidate);
       window.removeEventListener(reportVisibilityChanged, invalidate);
     };
-  }, [key, staff, ids, epoch, revision, purpose, branches.length]);
+  }, [key, staff, ids, epoch, revision, purpose, branches.length, sales]);
   return {
-    rules: snapshot?.key === key ? snapshot.rules : undefined,
-    error: snapshot?.key === key ? snapshot.error : undefined,
+    rules: snapshot?.key === key && snapshot.sales === sales ? snapshot.rules : undefined,
+    error: snapshot?.key === key && snapshot.sales === sales ? snapshot.error : undefined,
     retry: () => {
       setSnapshot(undefined);
       setRevision((x) => x + 1);

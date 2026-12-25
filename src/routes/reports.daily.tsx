@@ -77,7 +77,6 @@ function DailyWorkspace({ branch, zone, times }: { branch: string; zone: string;
   const { staff, mode, change: setMode } = useSalesView();
   const [detail, setDetail] = useState<DailyDetail>();
   const filtered = mode !== "all";
-  const {rules, error, retry} = useReportVisibility(filtered ? staff : undefined, [canonicalBranchId(branch)]);
   const fields = dailyFields(filtered);
   const headings = [...Object.keys(fields), "Details"];
   const today = posDayKey(new Date(), zone);
@@ -96,6 +95,7 @@ function DailyWorkspace({ branch, zone, times }: { branch: string; zone: string;
   const { from, to } = range;
   const valid = !!from && !!to && from <= to;
   const sales = useReportSales(state.sales, [branch], from, to, valid);
+  const {rules, error, retry} = useReportVisibility(filtered ? staff : undefined, [canonicalBranchId(branch)], "view", sales.sales);
   const shifts = useReportShifts(times ? state.shifts : [], branch, from, to, valid && times, "auto", "overlap");
   const sponsored = state.settings.integrations.includeSponsorshipInDailySales === true;
   const gifts = useSponsorshipTotals([branch], from, to, valid && sponsored && !filtered);
@@ -118,7 +118,7 @@ function DailyWorkspace({ branch, zone, times }: { branch: string; zone: string;
   const warning = filtered && !selection && <div className="flex flex-wrap items-center gap-2 p-2 text-sm" role={error || rules ? "alert" : "status"}>
     {error ? <>{error}<Button variant="outline" onClick={retry}>Retry</Button></> : !rules
       ? "Checking saved product rules…"
-      : <>Some bills have incomplete item amounts. Filtered totals and exports are unavailable.
+      : <>Some bills need item amounts or verified size counts. Filtered totals and exports are unavailable.
         <Button variant="outline" onClick={() => setMode("all")}>View all sales</Button></>}
   </div>;
   const exportScope = ready && !sales.refreshing && selection && can("can_export_reports") ? selection : null;

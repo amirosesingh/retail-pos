@@ -72,7 +72,7 @@ import {
   topCategories,
   useCategories,
 } from "@/lib/catalog-meta";
-import { checkCodeAvailable, resolveByBarcode } from "@/lib/product-lookup";
+import { checkCodeAvailable, resolveByBarcode, variantForBarcode } from "@/lib/product-lookup";
 import { nextSku, readSkuSettings } from "@/lib/sku";
 import { localTerminalId } from "@/lib/shift-hours";
 import { createReceivingItemSave } from "@/lib/receiving-item-save";
@@ -613,16 +613,17 @@ function Purchasing() {
   const patch = (id: string, next: Partial<Line>) =>
     setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...next } : l)));
 
-  const addLine = (p: Product, qty = 1) =>
+  const addLine = (p: Product, qty = 1, code = p.barcode) =>
     setLines((ls) => {
-      const existing = ls.find((l) => l.productId === p.id);
+      const barcode = variantForBarcode(p, code)?.code ?? p.barcode;
+      const existing = ls.find((l) => l.productId === p.id && l.barcode === barcode);
       if (existing) return ls.map((l) => (l.id === existing.id ? { ...l, qty: l.qty + qty } : l));
       return [
         ...ls,
         {
           id: crypto.randomUUID(),
           productId: p.id,
-          barcode: p.barcode,
+          barcode,
           sku: p.sku,
           name: p.name,
           cost: p.cost,
@@ -639,7 +640,7 @@ function Purchasing() {
     const hit = findProduct(code);
     setScan("");
     if (hit) {
-      addLine(hit);
+      addLine(hit, 1, code);
       logger.log("inventory_edit", "Receiving line scanned", "purchasing", {
         barcode: code,
         productId: hit.id,
@@ -1234,6 +1235,7 @@ function Purchasing() {
                         price: row.price || row.product.price,
                       },
                       Math.max(1, row.quantity),
+                      row.scannedCode,
                     );
                   }
                   logger.log("inventory_edit", "Receiving lines imported from file", "purchasing", {

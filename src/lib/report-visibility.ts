@@ -1,9 +1,10 @@
 import type { Product } from "@/core/types/pos-types";
 import { recordId } from "./sale-identity";
+import { readSizeRules, type SizeRules } from "./size-stock";
 import { IMPORT_SOURCE_ROW, importSourceLine } from "./import-row-source";
 
 type Period = { from: number; until: number; operation: string };
-type BranchRules = ReadonlySet<string> & {
+type BranchRules = ReadonlySet<string> & Partial<SizeRules> & {
   periods?: ReadonlyMap<string, Period[]>;
   scheduled?: ReadonlyMap<string, string>;
 };
@@ -90,7 +91,8 @@ export function readVisibility(value: unknown, branches: string[], dated = false
         scheduled.set(product, p.operation);
       }
     }
-    result.set(recordId(row.branch), Object.assign(products, { periods, scheduled }));
+    result.set(recordId(row.branch), Object.assign(products, { periods, scheduled },
+      row.sizePeriods === undefined ? {} : readSizeRules(row.sizePeriods)));
   }
   if (needed.size || result.size !== branches.length) throw invalid();
   return result;

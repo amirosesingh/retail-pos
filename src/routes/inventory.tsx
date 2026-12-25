@@ -639,6 +639,7 @@ function InventoryPage() {
         {visibilityStaff && visibilityOpen && inventoryReady && <Suspense fallback={<p role="status">Opening report visibility…</p>}>
           <ReportVisibilityDialog key={JSON.stringify([visibilityStaff,currentStore.id,isAdmin,canCreate,canPrice,sheetAccess.sku,visibilityLocations.map(s=>s.id)])}
             admin={isAdmin}
+            countSizes={canAdjustStock}
             staff={visibilityStaff} shop={currentStore} cluster={visibilityLocations} products={catalogProducts}
             create={canCreate && canPrice && permittedColumns.includes("Price")}
             showSku={sheetAccess.sku} close={()=>setVisibilityOpen(false)} />

@@ -155,7 +155,7 @@ export default function FilteredSalesReport() {
   const { ready, isAdmin, user, can } = useAuth();
   const staff =
     ready && (isAdmin || can("can_view_filtered_sales")) && can("can_view_sales_reports") && context ? user?.staffId : undefined;
-  const { rules, error, retry } = useReportVisibility(staff, context?.reportStoreIds ?? []);
+  const { rules, error, retry } = useReportVisibility(staff, context?.reportStoreIds ?? [], "view", context?.history.sales);
   if (!staff || !context || context.history.loading || context.history.error) return null;
   if (error)
     return (
@@ -189,7 +189,7 @@ function Report({
   const [exclude, setExclude] = useState(noExclusions);
   const {mode,change} = useSalesView("visible");
   const useSaved = mode !== "all";
-  const savedCount = [...saved.values()].some(set => set.size || set.periods?.size);
+  const savedCount = [...saved.values()].some(set => set.size || set.periods?.size || set.sizes?.size);
   const products = useMemo(
     () => new Map(state.products.map((p) => [recordId(p.id), p])),
     [state.products],
@@ -379,7 +379,7 @@ function Report({
       </p>
       {unresolved.length > 0 && (
         <div role="alert" className="rounded-xl border border-destructive/40 p-3 text-sm">
-          {unresolved.length} bills have incomplete item amounts. Their full totals are preserved.
+          {unresolved.length} bills need item amounts or verified size counts. Their full totals are preserved.
           Filtered totals and export are unavailable.
           <div className="flex flex-wrap gap-2">
             {unresolved.slice(0, 5).map((sale) => (

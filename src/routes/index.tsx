@@ -3583,7 +3583,7 @@ function Register() {
                       className="flex items-center gap-2 rounded-md border border-border px-3 py-2"
                     >
                       <Checkbox
-                        aria-label={`Exchange ${l.name}`}
+                        aria-label={`Exchange ${l.name} ${l.variantCode ?? ""}`.trim()}
                         checked={picked > 0}
                         onCheckedChange={(checked) =>
                           setPicks((p) => ({ ...p, [idx]: checked === true ? l.qty : 0 }))
@@ -3593,6 +3593,7 @@ function Register() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{l.name}</p>
                         <p className="numeric text-[11px] text-muted-foreground">
+                          {l.variantCode && <span className="block break-all">{l.variantLabel} {l.variantCode}</span>}
                           {l.qty} sold · {money(unit)} credit each
                         </p>
                       </div>

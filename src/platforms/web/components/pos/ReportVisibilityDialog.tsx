@@ -36,10 +36,12 @@ import { useImportWorksheet } from "./use-import-worksheet";
 import { parseProductImportFile } from "./product-import-file";
 import { TablePagination, usePagination } from "./TablePagination";
 import { reportVisibilityChanged, useReportVisibility } from "./use-report-visibility";
+import SizeStockEditor from "./SizeStockEditor";
 
 type Tab = "select" | "excel" | "restore" | "periods";
 type Props = {
   admin: boolean;
+  countSizes?: boolean;
   staff: string;
   shop: Store;
   cluster: Store[];
@@ -63,6 +65,7 @@ async function template() {
 
 export default function ReportVisibilityDialog({
   admin,
+  countSizes,
   staff,
   shop,
   cluster,
@@ -72,6 +75,8 @@ export default function ReportVisibilityDialog({
   close,
 }: Props) {
   const [scope, setScope] = useState<"branch" | "cluster">("branch");
+  const [sizeMode, setSizeMode] = useState(false);
+  const sizing = countSizes && scope === "branch" && sizeMode;
   const [tab, setTab] = useState<Tab>("select");
   const [selected, setSelected] = useState(new Set<string>());
   const [search, setSearch] = useState("");
@@ -164,6 +169,10 @@ export default function ReportVisibilityDialog({
     if (!rules || epoch !== sessionEpoch()) return;
     let from: string | undefined, until: string | undefined;
     try {
+      const conflict = rows.find((row) => branches.some((id) =>
+        rules.get(recordId(id))?.sizes?.get(recordId(row.id))?.some((p) => !Number.isFinite(p.until)),
+      ));
+      if (conflict) throw Error(`End size tracking for ${conflict.barcode} before applying a whole-product rule.`);
       if (tab === "periods" && (!admin || !correction || !start || !reason.trim()))
         throw Error("Select one period, a start and a reason for this correction.");
       const instant = (input: string, original?: number) =>
@@ -277,7 +286,7 @@ export default function ReportVisibilityDialog({
             <select
               id="report-scope"
               className="h-10 min-w-0 max-w-full flex-1 rounded-xl border bg-background px-2 text-sm"
-              disabled={!!busy || review}
+              disabled={!!busy || review || sizing}
               value={scope}
               onChange={(e) => {
                 setScope(e.target.value as typeof scope);
@@ -304,6 +313,9 @@ export default function ReportVisibilityDialog({
             </div>
           ) : !rules ? (
             <p role="status">Checking saved visibility…</p>
+          ) : sizing ? (
+            <SizeStockEditor staff={staff} shop={shop} products={products} rules={rules}
+              back={()=>setSizeMode(false)} close={close} setBusy={setBusy}/>
           ) : review ? (
             <div className="min-w-0 space-y-2">
               <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
@@ -360,6 +372,17 @@ export default function ReportVisibilityDialog({
             </div>
           ) : (
             <>
+              {countSizes && scope === "branch" && (
+                <div className="space-y-1">
+                  <Button disabled={!!busy} variant="outline" size="sm"
+                    onClick={() => { reset("select"); setSizeMode(true); }}>
+                    Size stock · Sell existing first
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    Select products and Import Excel apply to whole products. Use Size stock for individual barcodes.
+                  </p>
+                </div>
+              )}
               <div className="flex flex-wrap gap-1 rounded-xl bg-muted p-1">
                 {(["select", "excel", "restore", "periods"] as const)
                   .filter((t) => t !== "periods" || (admin && scope === "branch"))
@@ -642,7 +665,7 @@ export default function ReportVisibilityDialog({
                 Back
               </Button>
             )}
-            {review ? (
+            {sizing ? null : review ? (
               <Button disabled={!rules || !!busy} onClick={save}>
                 {attempted
                   ? "Retry save"

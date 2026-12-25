@@ -1,5 +1,7 @@
 import { authenticatedExternalClientSnapshot } from "@/integrations/supabase/external-client";
 import { sessionEpoch } from "@/lib/session-epoch";
+import { acceptAllocations, salesWithSizes, type SizeChange } from "@/lib/size-stock";
+import type { Sale } from "@/core/types/pos-types";
 import { readVisibility, type VisibilityBatch } from "@/lib/report-visibility";
 import { isWindowsShell } from "@/platform-config/features";
 import { localConfigurationBridge, localDb } from "@/core/local-db/local-db";
@@ -16,7 +18,14 @@ export async function checkVisibilityCreation() {
     );
 }
 
-type Read = { scope: "read"; branches: string[]; staff: string; purpose: "manage" | "view" };
+type Read = {
+  scope: "read";
+  branches: string[];
+  staff: string;
+  purpose: "manage" | "view";
+  sizeVersion: 1;
+  receipts?: string[];
+};
 async function request(req: Read | VisibilityBatch, epoch: number, signal: AbortSignal) {
   function guard() {
     if (signal.aborted || epoch !== sessionEpoch() || !navigator.onLine)
@@ -62,18 +71,61 @@ export async function readRules(
   epoch: number,
   signal: AbortSignal,
   purpose: "manage" | "view" = "view",
+  sales: Sale[] = [],
 ) {
   const rows: unknown[] = [];
   for (let i = 0; i < branches.length; i += 1000) {
     const response = await request(
-      { scope: "read", staff, purpose, branches: branches.slice(i, i + 1000) },
+      { scope: "read", staff, purpose, branches: branches.slice(i, i + 1000), sizeVersion: 1 },
       epoch,
       signal,
     );
     if (!Array.isArray(response)) throw Error("Could not load saved rules.");
     rows.push(...response);
   }
-  return readVisibility(rows, branches, true);
+  const rules = readVisibility(rows, branches, true);
+  if (purpose === "view" && [...rules.values()].some((r) => r.sizes?.size)) {
+    const ids = salesWithSizes(sales, rules);
+    for (let i = 0; i < ids.length; i += 250) {
+      const receipts = ids.slice(i, i + 250);
+      for (let j = 0; j < branches.length; j += 1000) {
+        const page = await request(
+          {
+            scope: "read",
+            purpose,
+            staff,
+            branches: branches.slice(j, j + 1000),
+            receipts,
+            sizeVersion: 1,
+          },
+          epoch,
+          signal,
+        );
+        acceptAllocations(rules, receipts, page);
+      }
+    }
+  }
+  return rules;
+}
+
+export async function saveSizeCount(
+  change: SizeChange,
+  branch: string,
+  staff: string,
+  epoch: number,
+  signal: AbortSignal,
+) {
+  const payload: Read & SizeChange = {
+    ...change,
+    staff,
+    scope: "read",
+    purpose: "manage",
+    branches: [branch],
+    sizeVersion: 1,
+  };
+  const reply = (await request(payload, epoch, signal)) as { operation?: string } | null;
+  if (reply?.operation !== change.operation)
+    throw Error("Count not confirmed. Retry this same review.");
 }
 
 export async function saveRules(batch: VisibilityBatch, epoch: number, signal: AbortSignal) {
