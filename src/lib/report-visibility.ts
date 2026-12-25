@@ -1,13 +1,15 @@
 import type { Product } from "@/core/types/pos-types";
+import type { SheetGroup } from "@/core/api/catalogue-update";
 import { recordId } from "./sale-identity";
 import { readSizeRules, type SizeRules } from "./size-stock";
 import { IMPORT_SOURCE_ROW, importSourceLine } from "./import-row-source";
 
 type Period = { from: number; until: number; operation: string };
-type BranchRules = ReadonlySet<string> & Partial<SizeRules> & {
-  periods?: ReadonlyMap<string, Period[]>;
-  scheduled?: ReadonlyMap<string, string>;
-};
+type BranchRules = ReadonlySet<string> &
+  Partial<SizeRules> & {
+    periods?: ReadonlyMap<string, Period[]>;
+    scheduled?: ReadonlyMap<string, string>;
+  };
 export type VisibilityRules = ReadonlyMap<string, BranchRules>;
 
 /** The set tracks active or scheduled settings for the editor. Report
@@ -24,6 +26,7 @@ export type VisibilityRow = {
   price?: string;
 };
 export type VisibilityBatch = {
+  pricing?: Omit<SheetGroup["request"], "staff"> & { plan: SheetGroup["plan"] };
   staff: string;
   branch: string;
   branches: string[];
@@ -91,8 +94,14 @@ export function readVisibility(value: unknown, branches: string[], dated = false
         scheduled.set(product, p.operation);
       }
     }
-    result.set(recordId(row.branch), Object.assign(products, { periods, scheduled },
-      row.sizePeriods === undefined ? {} : readSizeRules(row.sizePeriods)));
+    result.set(
+      recordId(row.branch),
+      Object.assign(
+        products,
+        { periods, scheduled },
+        row.sizePeriods === undefined ? {} : readSizeRules(row.sizePeriods),
+      ),
+    );
   }
   if (needed.size || result.size !== branches.length) throw invalid();
   return result;
@@ -106,6 +115,7 @@ export function visibilityBatches(
   rows: VisibilityRow[],
   rules: VisibilityRules,
   scope: Omit<VisibilityBatch, "items" | "operation">,
+  priceCandidates?: ReadonlySet<string>,
 ) {
   if (!scope.branches.includes(scope.branch) || scope.branches.some((b) => !rules.has(recordId(b))))
     throw Error("Check visibility for every location before saving.");
@@ -123,6 +133,7 @@ export function visibilityBatches(
     .filter(
       (item) =>
         scope.correct ||
+        priceCandidates?.has(item.id) ||
         (scope.hidden ? item.before.length < scope.branches.length : item.before.length > 0),
     );
   const batches: VisibilityBatch[] = [];
@@ -142,11 +153,31 @@ export const existingRow = (p: Product, line: number): VisibilityRow => ({
 const key = (text: string) => text.trim().toLowerCase();
 const digits = (text: string) => text.replace(/^0+(?=\d)/, "");
 
-/** Dedicated hidden list. Existing product names/prices are checks only. */
+export type PriceDifference = {
+  id: string;
+  line: number;
+  barcode: string;
+  name: string;
+  current: number;
+  excel: number;
+  revision?: string;
+};
+
+export function filterPriceDifferences(rows: PriceDifference[], search: string) {
+  const q = key(search);
+  if (!q) return rows;
+  const exact = rows.find((row) => key(row.barcode) === q);
+  return exact
+    ? [exact]
+    : rows.filter((row) => key(row.barcode).includes(q) || key(row.name).includes(q));
+}
+
+/** Keep existing price decisions separate from the new-product price field. */
 export function reviewHiddenRows(
   data: Record<string, unknown>[],
   products: Product[],
   create: boolean,
+  canReviewPrices = false,
 ) {
   const codes = new Map<string, Product | null>();
   const reserved = new Set<string>();
@@ -166,6 +197,7 @@ export function reviewHiddenRows(
   }
   const seen = new Map<string, number>();
   const rows: VisibilityRow[] = [];
+  const differences: PriceDifference[] = [];
   const errors: string[] = [];
   for (const [index, row] of data.entries()) {
     const line = importSourceLine(row, index);
@@ -192,9 +224,27 @@ export function reviewHiddenRows(
       if (price && !/^\d{1,8}(?:\.\d{1,2})?$/.test(price))
         throw Error("Selling price needs a number with up to two decimals.");
       if (match) {
-        if (price && !create) throw Error("Leave selling price blank for existing products.");
-        if ((name && name !== match.name) || (price && Number(price) !== match.price))
-          throw Error("Name or selling price differs. Leave both blank for existing products.");
+        if (price && !create && !canReviewPrices)
+          throw Error("Leave selling price blank for existing products.");
+        if (name && name !== match.name)
+          throw Error("Product name differs. Check the barcode or leave the name blank.");
+        if (price && Number(price) !== match.price) {
+          if (!canReviewPrices)
+            throw Error(
+              "The selling price differs. Leave it blank or review prices as an authorized web administrator.",
+            );
+          if (!(Number(price) > 0) || !Number.isFinite(match.price))
+            throw Error("Check the saved price and enter a positive selling price.");
+          differences.push({
+            id: recordId(match.id),
+            name: match.name,
+            barcode,
+            line,
+            current: match.price,
+            excel: Number(price),
+            revision: match.mergeRevision?.rowVersion,
+          });
+        }
         rows.push(existingRow(match, line));
       } else {
         if (!create)
@@ -216,5 +266,5 @@ export function reviewHiddenRows(
     }
   }
   if (!data.length) errors.push("Choose a sheet with product rows.");
-  return { rows: errors.length ? [] : rows, errors };
+  return { rows: errors.length ? [] : rows, differences: errors.length ? [] : differences, errors };
 }

@@ -613,6 +613,8 @@ and production promotion retain their explicit owner-approval requirements.
 
 ### Inventory controls on desktop, tablet and phone
 
+In Inventory → Actions → Manage report visibility → Import Excel, show one price choice per matched product only when its supplied selling price differs. Keep the current price by default. Require the online web catalogue administrator and price-edit grants to choose Excel. Bulk choices follow filtered results. Show the reviewed branch or shared change, effective shop override and report locations before confirmation. Save each reviewed batch atomically and retry the same request on uncertain results. Keep normal price and visibility controls independent. New products use their supplied price and start at zero stock.
+
 Column searches narrow the eligible branch catalogue before pagination. Search and export use the same permitted data columns. Hide inaccessible controls and ignore stale filters after scope changes. Viewing totals, changing layout, filtering or opening a stock report never changes stock. Use the existing independently granted editors, purchasing, transfer, correction and import workflows for changes.
 
 Search all permitted fields or one specific column, combining independent criteria with Match all by default. Match any only affects search conditions. Category, stock, promotion and other advanced filters stay in force. Apply branch, role and display restrictions before searching, sorting, exporting or restoring a visit-only preset. Keep barcode text intact. A search or scan changes the view only. Never create a product or a stock movement from a search.

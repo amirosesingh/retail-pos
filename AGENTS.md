@@ -475,6 +475,12 @@
   start at zero stock. Keep product creation and the saved rule in one
   authorized, auditable batch. Retry the same operation after a lost reply.
   Preserve the registered till's write route and the regular import workflow.
+- In this workbook, compare only a supplied, different regular selling price
+  for an existing product. Keep the current price by default. Let authorized
+  web catalogue administrators review explicit choices and the price scope
+  independently of report locations. Confirm each batch with its visibility
+  settings in one transaction. A reporting group never owns a separate price.
+  Keep unchanged prices, shop overrides, unrelated fields and past bills intact.
 - Keep management under Inventory → Actions. Default non-admin accounts to
   no access. Separate viewing filtered sales from managing product rules
   through the existing Staff permissions and recheck both at the server.

@@ -29,6 +29,7 @@ import {
   reviewHiddenRows,
   visibilityBatches,
   visibilityHeaders,
+  type PriceDifference,
   type VisibilityBatch,
   type VisibilityRow,
 } from "@/lib/report-visibility";
@@ -37,6 +38,7 @@ import { parseProductImportFile } from "./product-import-file";
 import { TablePagination, usePagination } from "./TablePagination";
 import { reportVisibilityChanged, useReportVisibility } from "./use-report-visibility";
 import SizeStockEditor from "./SizeStockEditor";
+import VisibilityPriceReview from "./VisibilityPriceReview";
 
 type Tab = "select" | "excel" | "restore" | "periods";
 type Props = {
@@ -47,6 +49,7 @@ type Props = {
   cluster: Store[];
   products: Product[];
   create: boolean;
+  canReviewPrices?: boolean;
   showSku: boolean;
   close: () => void;
 };
@@ -71,6 +74,7 @@ export default function ReportVisibilityDialog({
   cluster,
   products,
   create,
+  canReviewPrices = false,
   showSku,
   close,
 }: Props) {
@@ -92,6 +96,7 @@ export default function ReportVisibilityDialog({
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState("");
   const [plan, setPlan] = useState<VisibilityBatch[]>([]);
+  const [workbook, setWorkbook] = useState<{name:string; differences:PriceDifference[]}>();
   const [done, setDone] = useState(0);
   const [attempted, setAttempted] = useState(false);
   const [epoch] = useState(sessionEpoch);
@@ -152,6 +157,7 @@ export default function ReportVisibilityDialog({
     setSearch("");
     setErrors([]);
     setPlan([]);
+    setWorkbook(undefined);
     setDone(0);
     setAttempted(false);
     choices.setPage(1);
@@ -165,7 +171,7 @@ export default function ReportVisibilityDialog({
     }
     close();
   }
-  function reviewRows(rows: VisibilityRow[]) {
+  function reviewRows(rows: VisibilityRow[], prices?: typeof workbook) {
     if (!rules || epoch !== sessionEpoch()) return;
     let from: string | undefined, until: string | undefined;
     try {
@@ -202,7 +208,8 @@ export default function ReportVisibilityDialog({
       scope,
       hidden,
       cluster: scope === "cluster" ? shop.groupId?.trim() : undefined,
-    });
+    }, prices && new Set(prices.differences.map(d=>d.id)));
+    setWorkbook(prices);
     setPlan(batches);
     setErrors(batches.length ? [] : ["No changes needed at the selected locations."]);
     preview.setPage(1);
@@ -215,11 +222,12 @@ export default function ReportVisibilityDialog({
     try {
       const data = await parseProductImportFile(input, undefined, chooseWorksheet);
       if (controller.signal.aborted || epoch !== sessionEpoch()) return;
-      const result = reviewHiddenRows(data, products, create);
+      const result = reviewHiddenRows(data, products, create, canReviewPrices);
       if (result.errors.length) setErrors(result.errors);
       else {
         if (result.rows.some((row) => row.price !== undefined)) await checkVisibilityCreation();
-        if (!controller.signal.aborted) reviewRows(result.rows);
+        if (!controller.signal.aborted) reviewRows(result.rows, result.differences.length
+          ? {name:input.name, differences:result.differences} : undefined);
       }
     } catch (e) {
       if ((e as Error).name !== "AbortError") setErrors([(e as Error).message]);
@@ -228,29 +236,31 @@ export default function ReportVisibilityDialog({
       setBusy("");
     }
   }
-  async function save() {
-    if (active.current || !rules || !plan.length) return;
+  async function save(batches: VisibilityBatch[]) {
+    if (active.current || !rules || !batches.length) return;
     const controller = (active.current = new AbortController());
     setAttempted(true);
     setErrors([]);
     try {
-      for (let index = done; index < plan.length; index++) {
-        setBusy("Saving batch " + (index + 1) + " of " + plan.length + "…");
-        await saveRules(plan[index]!, epoch, controller.signal);
+      for (let index = done; index < batches.length; index++) {
+        setBusy("Saving batch " + (index + 1) + " of " + batches.length + "…");
+        await saveRules(batches[index]!, epoch, controller.signal);
         setDone(index + 1);
       }
       if (controller.signal.aborted || epoch !== sessionEpoch()) return;
       window.dispatchEvent(new Event(reportVisibilityChanged));
-      if (newCount) requestBackgroundRefresh();
+      const priceCount = batches.reduce((n,b)=>n+(b.pricing?.items.length ?? 0),0);
+      if (newCount || priceCount) requestBackgroundRefresh();
       toast.success(
-        lines.length +
+        batches.reduce((n,b)=>n+b.items.length,0) +
           " products " +
           (correction
             ? "updated in report history"
             : hidden
               ? "saved in filtered sales"
               : "restored to filtered sales") +
-          (newCount ? " · " + newCount + " created at zero stock" : ""),
+          (newCount ? " · " + newCount + " created at zero stock" : "") +
+          (priceCount ? " · " + priceCount + " prices updated" : ""),
       );
       close();
     } catch (e) {
@@ -262,6 +272,17 @@ export default function ReportVisibilityDialog({
       active.current = null;
       setBusy("");
     }
+  }
+  if (workbook && (!canReviewPrices || epoch !== sessionEpoch())) return null;
+  if (workbook && review) {
+    return <VisibilityPriceReview
+      workbook={workbook} batches={plan} epoch={epoch} shop={shop.name}
+      locations={locations.map(s=>s.name).join(" · ")}
+      period={(start || "From confirmation")+" → "+(end || "Until restored")+" · "+effectiveTimeZone()}
+      reason={reason} save={save} attempted={attempted} done={done} busy={busy}
+      errors={errors} unavailable={error || (!rules ? "Checking saved visibility…" : "")}
+      retry={error ? retry : undefined} close={dismiss}
+    />;
   }
   return (
     <>
@@ -465,7 +486,9 @@ export default function ReportVisibilityDialog({
                   <div className="rounded-xl bg-muted p-3 text-sm">
                     <strong>Review existing matches and new products before saving.</strong>
                     <p>
-                      Use just the barcode for existing products. Their prices stay unchanged.{" "}
+                      {canReviewPrices
+                        ? "Use just the barcode to keep an existing price. Include a selling price to review differences."
+                        : "Use just the barcode for existing products. Their prices stay unchanged."}{" "}
                       {create
                         ? "For a new barcode, add the product name and regular selling price. Confirming creates it at zero stock and applies the rule."
                         : "Add new products in web Inventory first."}
@@ -666,7 +689,7 @@ export default function ReportVisibilityDialog({
               </Button>
             )}
             {sizing ? null : review ? (
-              <Button disabled={!rules || !!busy} onClick={save}>
+              <Button disabled={!rules || !!busy} onClick={()=>void save(plan)}>
                 {attempted
                   ? "Retry save"
                   : correction
