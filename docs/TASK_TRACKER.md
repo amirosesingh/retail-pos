@@ -1,3 +1,9 @@
+### PRICE-PAGES — Full workspace price coverage
+
+- [ ] Owner requested separate Beta fixes to keep stock and selling prices correct. Replace the one-shot startup limit with ordered, complete price pages. Require full coverage before using prices and keep existing authorization. Test service caps below 1,000 rows, large data, concurrent changes, cancellation and failures on synthetic data. This change has no writes or schema changes.
+- [x] Synthetic 5,501-price run with a 241-row provider cap returned the final shop price after 23 reads. A missing count, count drift, duplicates, a gap and a denial failed closed. Vitest passed 546 checks in 43 files, TypeScript and targeted ESLint passed. Hosted timing remains unmeasured.
+- [x] The preceding live refresh fix #693 passed all 12 applicable checks and merged to Beta at `3858668a6`. Hosted device verification is still open.
+
 ### PRICE-113 — Keep shop prices during live product refresh
 
 - [x] Local Beta work from `de25db87c` with synthetic products only. The owner authorized a separate pricing change and tests. Infrastructure remains report-only.

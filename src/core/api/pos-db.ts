@@ -7,6 +7,7 @@ import { productClassification } from "@/lib/product-classification";
 import { productMergeRevision } from "@/lib/stock-history-product-merge";
 import { withoutWorkspacePurpose } from "@/lib/retired-workspace-settings";
 import { commitRowCount, runProgressBatch, yieldToUi } from "@/lib/commit-progress";
+import { readPricePages } from "@/lib/scoped-price-pages";
 import { readHostedCataloguePages } from "@/lib/catalogue-read";
 import { createCataloguePageReader } from "@/lib/catalogue-batch";
 import { isTerminalApp } from "@/platform-config/platform";
@@ -1476,11 +1477,13 @@ export async function loadCloudState(
   ] = await Promise.all([
     slice(() => authenticatedClient.from("membership_tiers").select("id, name").is("deleted_at", null)),
     loadCompleteProductCatalogue(authenticatedClient, showProgress, attempt),
-    slice(() => authenticatedClient
-      .from("settings_scoped")
-      .select("scope, scope_id, key, value")
-      .like("key", "product_price:%")
-      .limit(5000)),
+    readPricePages((from, to) => slice(() => {
+      const query = authenticatedClient.from("settings_scoped")
+        .select("scope,scope_id,key,value", { count: "exact" })
+        .like("key", "product_price:%")
+        .order("scope").order("scope_id").order("key").range(from, to);
+      return attempt ? query.abortSignal(attempt.signal) : query;
+    })),
     slice(() => authenticatedClient
       .from("members")
       .select("*")

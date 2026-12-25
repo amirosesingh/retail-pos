@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { readPricePages } from "../scoped-price-pages";
+import { applyScopedProductPrices, rowToProduct } from "@/core/api/pos-db";
+
+const rows = Array.from({ length: 5501 }, (_, i) => ({
+  scope: "BRANCH", scope_id: "A", key: `product_price:${i.toString().padStart(5, "0")}`,
+  value: { selling_price: 95 },
+}));
+
+describe("complete price evidence", () => {
+  it("covers the final shop override under smaller PostgREST limits", async () => {
+    const page = vi.fn(async (from: number, to: number) => ({
+      data: rows.slice(from, Math.min(to + 1, from + 241)), error: null, count: rows.length,
+    }));
+    const result = await readPricePages(page);
+    expect(result.data).toEqual(rows);
+    expect(page).toHaveBeenCalledTimes(23);
+    const item = rowToProduct({ id: "05500", selling_price: 100 });
+    expect(applyScopedProductPrices([item], result.data!, { branchId: "A" })[0].price).toBe(95);
+  });
+  it("reads an empty list once", async () => {
+    const page = vi.fn(async () => ({ data: [], error: null, count: 0 }));
+    expect((await readPricePages(page)).data).toEqual([]);
+    expect(page).toHaveBeenCalledOnce();
+  });
+  it("requires count and stable unique composite keys", async () => {
+    for (const [first, second] of [[null, 2], [2, 3], [2, 2]] as const) {
+      const result = await readPricePages(async from => ({
+        data: [rows[0]], error: null, count: from === 0 ? first : second,
+      }));
+      expect(result.data).toBeNull();
+      expect(result.error).toBeTruthy();
+    }
+    const changed = await readPricePages(async from => ({ data: [rows[from]], count: from ? 3 : 2, error: null }));
+    expect(changed.data).toBeNull();
+  });
+  it("rejects a gap or denial instead of treating the earlier page as complete", async () => {
+    const denied = { code: "42501", message: "Permission denied" };
+    for (const error of [null, denied]) {
+      const result = await readPricePages(async from => from === 0 ? { data: [rows[0]], error: null, count: 2 }
+        : { data: [], error, count: 2 });
+      expect(result.data).toBeNull();
+      if (error) expect(result.error).toBe(denied);
+      else expect(result.error).toBeTruthy();
+    }
+  });
+  it("allows the same product in distinct scopes", async () => {
+    const data = [rows[0], { ...rows[0], scope_id: "B" }];
+    expect((await readPricePages(async () => ({ data, error: null, count: 2 }))).data).toEqual(data);
+  });
+  it("keeps workspace authorization, ordering and cancellation on every page", () => {
+    const db = readFileSync("src/core/api/pos-db.ts", "utf8");
+    const block = db.slice(db.indexOf("readPricePages(("), db.indexOf('.from("members")', db.indexOf("readPricePages((")));
+    expect(block).toContain('authenticatedClient.from("settings_scoped")');
+    expect(block).toContain('.order("scope").order("scope_id").order("key").range(from, to)');
+    expect(block).toContain("abortSignal(attempt.signal)");
+  });
+});
