@@ -168,7 +168,14 @@ it("posts separate intake, allocates sales, and removes only unsold units with e
     const remove = { ...close, counts: counts(0, 6, 4) };
     await call(remove);
     await call(remove);
-    expect(Number.isFinite((await current()).until)).toBe(true);
+    const closed = await current();
+    expect(Number.isFinite(closed.until)).toBe(true);
+    expect(closed.balances![1]).toMatchObject({
+      fixed: 5,
+      sold: 1,
+      left: 4,
+      entries: [{ units: 5 }, { units: -4 }],
+    });
     expect(await stock()).toEqual({ stock_by_store: { A: 2, B: 11 } });
     const rules = readVisibility(await call(view), ["A"], true);
     acceptAllocations(rules, [receipt], await allocations());

@@ -50,13 +50,31 @@ export function QuantityHistory({
                 {ended && " · Ended " + formatDateTime(period.until)}
               </p>
               {ended &&
-                period.balances?.map((b) =>
-                  b.fixed ? (
-                    <p key={b.code}>
-                      {b.code || product.barcode} · {b.fixed} added · 0 left
-                    </p>
-                  ) : null,
-                )}
+                period.balances?.map((b) => {
+                  const progress = fixedProgress(b);
+                  if (!progress?.selected) return null;
+                  const removed = b.entries?.reduce((n, e) => n + Math.max(0, -e.units), 0);
+                  return (
+                    <div key={b.code}>
+                      {b.code || product.barcode} · {progress.selected} added · {progress.sold} sold
+                      {progress.returned > 0 && " · " + progress.returned + " returned"}
+                      {removed === progress.left ? (
+                        <> · {removed} removed · 0 left</>
+                      ) : (
+                        <span role="alert"> · Check the stock-out record</span>
+                      )}
+                      {b.entries
+                        ?.filter((e) => e.units > 0)
+                        .map((e, i, additions) =>
+                          additions.length > 1 ? (
+                            <div key={i} className="text-xs text-muted-foreground">
+                              {formatDateTime(e.at)} · +{e.units}
+                            </div>
+                          ) : null,
+                        )}
+                    </div>
+                  );
+                })}
               {!ended &&
                 (mismatch ? (
                   <p role="alert">Check the stock count before using this balance.</p>
