@@ -44,7 +44,8 @@ describe("sales realtime refresh", () => {
     expect(store).toContain("loadSalesPage(active, null, 500)");
     expect(store).toContain("loadCloudSettings()");
     expect(store).toContain("subscribeDataChange");
-    expect(store).toContain("loadCloudProducts(ids)");
+    expect(store).toContain("loadCloudProducts(ids, priceScope, currentRead)");
+    expect(store).toContain("const priceScope = { branchId, terminalId, clusterId: cluster() }");
     expect(store).not.toContain("loadCloudProduct(change.entityId!)");
     expect(store).toContain('App.addListener("appStateChange"');
     expect(store).toContain('window.addEventListener("focus", resume)');

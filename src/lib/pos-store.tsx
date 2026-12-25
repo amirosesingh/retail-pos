@@ -1526,19 +1526,31 @@ export function PosProvider({ children }: { children: ReactNode }) {
             const ids = [...pendingProductIds];
             pendingProductIds.clear();
             const requested = new Map(ids.map(id => [canonicalBranchId(id), versions.get(`products:${canonicalBranchId(id)}`)]));
-            void loadCloudProducts(ids)
+            const branch = () => activeBranchId(stateRef.current.currentStoreId) ?? stateRef.current.currentStoreId;
+            const branchId = branch();
+            const terminalId = readTerminalConfig()?.tokenId;
+            const cluster = () => stateRef.current.stores.find(store => store.id === branchId)?.groupId;
+            const priceScope = { branchId, terminalId, clusterId: cluster() };
+            const scopeKey = scopeReadKeyRef.current;
+            const mode = effectiveDatabaseMode();
+            const epoch = sessionEpoch();
+            const generation = bootstrapGeneration.current;
+            const currentRead = () => active && generation === bootstrapGeneration.current &&
+              epoch === sessionEpoch() && mode === effectiveDatabaseMode() && scopeKey === scopeReadKeyRef.current &&
+              branchId === branch() && terminalId === readTerminalConfig()?.tokenId && priceScope.clusterId === cluster();
+            void loadCloudProducts(ids, priceScope, currentRead)
               .then((incoming) => {
-                if (!active) return;
-                const changed = new Set(ids.map(canonicalBranchId).filter(id => requested.get(id) === versions.get(`products:${id}`)));
-                const records = incoming.filter(record => changed.has(canonicalBranchId(record.id)));
+                if (!currentRead()) return;
                 setState((current) => {
-                  const products = applyLiveRowChanges(current.products, changed, records,
+                  if (!currentRead()) return current;
+                  const changed = new Set(ids.map(canonicalBranchId).filter(id => requested.get(id) === versions.get(`products:${id}`)));
+                  const products = applyLiveRowChanges(current.products, changed, incoming,
                     product => canonicalBranchId(product.id));
                   return products === current.products ? current : { ...current, products };
                 });
               })
-              .catch(() => {
-                /* the next reconnect snapshot remains the recovery path */
+              .catch(cause => {
+                if (currentRead()) notifyError(cause, "Refreshing products and prices");
               });
           }, 150),
         );
