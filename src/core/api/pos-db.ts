@@ -8,6 +8,8 @@ import { productMergeRevision } from "@/lib/stock-history-product-merge";
 import { withoutWorkspacePurpose } from "@/lib/retired-workspace-settings";
 import { commitRowCount, runProgressBatch, yieldToUi } from "@/lib/commit-progress";
 import { readHostedCataloguePages } from "@/lib/catalogue-read";
+import { createCataloguePageReader } from "@/lib/catalogue-batch";
+import { isTerminalApp } from "@/platform-config/platform";
 import { workspaceReader, type WorkspaceRead } from "@/lib/read-retry";
 import { normalizeUuidFields } from "@/lib/uuid-fields";
 import { isLegacyExchange } from "@/lib/legacy-exchange";
@@ -1401,16 +1403,25 @@ async function loadCompleteProductCatalogue(client: typeof supabase, showProgres
 async function readProductCatalogue(client: typeof supabase, report: (completed: number, total: number | null) => void, attempt?: WorkspaceRead): Promise<PagedRead<Row>> {
   // Request the capacity check with the first bounded page. Do not introduce
   // a separate round trip before the first products can be displayed.
-  const readProjection = createProductProjectionReader(`${productReadColumns()},${VERIFIED_RECEIVING_CATALOGUE},${INITIAL_COST}`);
-  return readHostedCataloguePages<Row>((afterId, limit, count, throughId) =>
-    readProjection(async columns => {
+  const columns = productReadColumns();
+  const readProjection = createProductProjectionReader(`${columns},${VERIFIED_RECEIVING_CATALOGUE},${INITIAL_COST}`);
+  const read = createCataloguePageReader<Row>(
+    attempt?.retryOnline === true && columns === "*" && !isTerminalApp()
+      ? (after, limit, count, through) => client.rpc("pos_catalogue_page" as never, {
+          p_after: after || null, p_through: through ?? null, p_size: limit, p_count: count,
+        } as never).abortSignal(attempt.signal)
+      : null,
+    (afterId, limit, count, throughId) => readProjection(async columns => {
       let query = client.from("products").select(columns, count ? { count: "exact" } : {})
         .is("deleted_at", null).order("id", { ascending: true }).limit(limit);
       if (afterId) query = query.gt("id", afterId);
       if (throughId) query = query.lte("id", throughId);
       if (attempt) query = query.abortSignal(attempt.signal);
       return await query;
-    }), report, () => hasStaffSession() && (!attempt || (attempt.current() && !attempt.signal.aborted)),
+    }),
+  );
+  return readHostedCataloguePages<Row>(read, report,
+    () => hasStaffSession() && (!attempt || (attempt.current() && !attempt.signal.aborted)),
     { parallelRanges: attempt?.retryOnline === true });
 }
 
