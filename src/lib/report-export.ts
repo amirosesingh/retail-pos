@@ -31,11 +31,11 @@ export async function reportWorksheet(rows: (string | number)[][]): Promise<Work
   return sheet;
 }
 
-export async function exportReportWorkbook(name: string, rows: (string | number)[][]) {
+export async function exportReportWorkbook(name: string, rows: (string | number)[][], current?: () => boolean) {
   const XLSX = await import("xlsx");
   const sheet = await reportWorksheet(rows);
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, sheet, "Report");
   const day = new Date().toLocaleDateString("en-CA");
-  XLSX.writeFile(book, `${name}-${day}.xlsx`, { compression: true });
+  if (!current || current()) XLSX.writeFile(book, `${name}-${day}.xlsx`, { compression: true });
 }

@@ -1,4 +1,6 @@
-import { ReceiptText, Package, WalletCards, ChartColumn } from "lucide-react";
+import { ReceiptText, Package, WalletCards, ChartColumn, ListFilter } from "lucide-react";
+import { pageDataScope } from "@/lib/page-data-cache";
+import { effectiveTimeZone } from "@/lib/time-zone";
 import { companyStoreScope } from "@/lib/company-store-scope";
 import { useAuth } from "@/lib/pos-auth";
 import { salesReportScope } from "@/lib/sales-report-scope";
@@ -25,10 +27,12 @@ const Payments = lazy(() =>
 const Breakdown = lazy(() =>
   import("./SalesBreakdownReport").then(module => ({ default: module.SalesBreakdownReport })),
 );
-export type SalesReportView = "bills" | "items" | "payments" | "breakdown";
+const Filtered = lazy(() => import("./FilteredSalesReport"));
+export type SalesReportView = "bills" | "items" | "payments" | "breakdown" | "filtered";
 export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: SalesReportView }) {
   const { state, stores, currentStore } = usePos();
-  const { user, terminalStoreId, canSwitchStores } = useAuth();
+  const { user, terminalStoreId, canSwitchStores, ready, isAdmin, can } = useAuth();
+  const allowFilter = ready && !!user?.staffId && isAdmin && can("can_view_sales_reports");
   const companyStores = companyStoreScope(stores, terminalStoreId || user?.storeId || currentStore.id,
     !canSwitchStores || !!terminalStoreId || !!user?.storeId);
   const baseFilters = useSalesReportFilters(defaultRange());
@@ -47,8 +51,9 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
     }),
   };
   const availableStores = stores.filter(store => reportScope.allowedStoreIds.includes(canonicalBranchId(store.id)));
-  const [view, setView] = useState<SalesReportView>(initialView);
-  useEffect(() => setView(initialView), [initialView]);
+  const [selectedView, setView] = useState<SalesReportView>(initialView);
+  const view = selectedView === "filtered" && !allowFilter ? "bills" : selectedView;
+  useEffect(() => setView(initialView), [initialView, allowFilter]);
   const exportAction = useRef<(() => void) | undefined>(undefined);
   const tabs = (
     <div
@@ -62,8 +67,9 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
           ["items", "Items"],
           ["payments", "Payments"],
           ["breakdown", "Breakdowns"],
+          ["filtered", "Filtered sales"],
         ] as const
-      ).map(([key, label]) => (
+      ).filter(([key]) => key !== "filtered" || allowFilter).map(([key, label]) => (
         <Button
           key={key}
           size="sm"
@@ -77,7 +83,7 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
             setView(key);
           }}
         >
-          {key === "bills" ? <ReceiptText aria-hidden /> : key === "items" ? <Package aria-hidden /> : key === "payments" ? <WalletCards aria-hidden /> : <ChartColumn aria-hidden />}
+          {key === "bills" ? <ReceiptText aria-hidden /> : key === "items" ? <Package aria-hidden /> : key === "payments" ? <WalletCards aria-hidden /> : key === "filtered" ? <ListFilter aria-hidden /> : <ChartColumn aria-hidden />}
           {label}
         </Button>
       ))}
@@ -118,7 +124,7 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
               }}
               workspaceHeader
               toolbar={tabs}
-              onExport={view !== "breakdown" && available && !history.refreshing ? () => exportAction.current?.() : undefined}
+              onExport={view !== "breakdown" && view !== "filtered" && available && !history.refreshing ? () => exportAction.current?.() : undefined}
               title="Sales Report"
               subtitle={
                 (filters.storeId === "all"
@@ -190,6 +196,10 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
                     {history.error}<Button type="button" variant="outline" onClick={history.refresh}>Retry</Button>
                   </div>
                 : history.loading ? <p role="status" className="p-6">Loading sales history…</p>
+                : view === "filtered" && allowFilter ? <Filtered key={JSON.stringify([
+                    pageDataScope(user), currentStore.id, terminalStoreId, storeIds, filters.storeId,
+                    filters.from, filters.to, effectiveTimeZone(), filters.cashier,
+                  ])} />
                 : view === "bills" ? <Bills /> : view === "items" ? <Items /> : view === "payments" ? <Payments /> : <Breakdown />}
             </Suspense>
           </div>

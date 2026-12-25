@@ -461,6 +461,27 @@
   changes. Do not release files from an earlier authorized view after that
   change.
 
+### Filtered sales and saved product visibility
+
+- Keep the admin visibility manager in Inventory. Default to the current
+  branch. A cluster action lists its current active locations and requires
+  access to every location at save. Store independent branch and product
+  choices, and use the branch of each bill in combined reports. Recheck
+  online authority and refresh the rules on other devices. An unavailable
+  rule set must never be interpreted as an empty one.
+- In the dedicated hidden list workbook, a barcode identifies an existing
+  product. Require a name and selling price for a new product. Show a review
+  before saving, retain leading zeros, allocate the normal global SKU and
+  start at zero stock. Keep product creation and the saved rule in one
+  authorized, auditable batch. Retry the same operation after a lost reply.
+  Preserve the registered till's write route and the regular import workflow.
+- Apply these preferences only to Filtered sales and its labelled export.
+  Leave Inventory quantities, receiving, checkout, stock movements, original
+  receipts, official reports, payment totals, ledger and audit records intact.
+  Keep whole-bill exclusions and Show all temporary. Allocate discounts,
+  tax and rounding before filtering. Reconcile full, included and excluded
+  amounts and withhold unsupported figures if bill detail is incomplete.
+
 ### Stock Report integrity and the first Beta stocktake
 
 - A catalogue-only creation starts at zero. For an existing branch, display its
