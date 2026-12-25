@@ -92,6 +92,21 @@ it("pages only the receipts that need size evidence and requires the exact count
   await expect(save()).rejects.toThrow(/Reconnect/);
 });
 
+it("holds physical intake and removals on local tills, offline and after sign-out", async () => {
+  vi.stubGlobal("navigator", { onLine: true });
+  fixture.windows = true;
+  for (const sizeAction of ["intake", "stockOut"] as const) {
+    const change = { product: "p", operation: crypto.randomUUID(), sizeAction };
+    fixture.getState.mockResolvedValueOnce({ enabled: true, connected: true, state: "ready" });
+    await expect(saveSizeCount(change, "A", "operator", 1, signal)).rejects.toThrow(/local stock/);
+    await expect(saveSizeCount(change, "A", "operator", 0, signal)).rejects.toThrow(/Reconnect/);
+    vi.stubGlobal("navigator", { onLine: false });
+    await expect(saveSizeCount(change, "A", "operator", 1, signal)).rejects.toThrow(/Reconnect/);
+    vi.stubGlobal("navigator", { onLine: true });
+  }
+  expect(fixture.rpc).not.toHaveBeenCalled();
+});
+
 it("checks the actual Windows product writer on each attempt while online settings stay available", async () => {
   vi.stubGlobal("navigator", { onLine: true });
   fixture.windows = true;

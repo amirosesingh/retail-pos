@@ -98,7 +98,7 @@ export function readVisibility(value: unknown, branches: string[], dated = false
       recordId(row.branch),
       Object.assign(
         products,
-        { periods, scheduled },
+        { periods, scheduled, stockIntake: row.stockIntake === true },
         row.sizePeriods === undefined ? {} : readSizeRules(row.sizePeriods),
       ),
     );
