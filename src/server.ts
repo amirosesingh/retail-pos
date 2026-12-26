@@ -1,6 +1,6 @@
 import "./lib/error-capture";
 
-import { consumeLastCapturedError } from "./lib/error-capture";
+import { consumeLastCapturedError, describeError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { setRuntimeEnv, supabaseConfig } from "./lib/external-supabase-config";
 import { withWebSecurityHeaders } from "./lib/web-security-headers";
@@ -51,7 +51,7 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   const body = await response.clone().text();
   if (!isH3SwallowedErrorBody(body)) return response;
 
-  console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
+  console.error(consumeLastCapturedError() ?? describeError({ status: response.status }, "framework"));
   return new Response(renderErrorPage(), {
     status: 500,
     headers: { "content-type": "text/html; charset=utf-8" },
@@ -133,7 +133,7 @@ export default {
       const response = await handler.fetch(request, bindings, ctx);
       return secure(await normalizeCatastrophicSsrResponse(response));
     } catch (error) {
-      console.error(error);
+      console.error(describeError(error, "worker"));
       const misconfigured =
         error instanceof Error && error.name === "SupabaseConfigError" ? error.message : undefined;
       return secure(
