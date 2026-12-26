@@ -5,7 +5,7 @@ export type StartupStage =
   | "terminal"
   | "location"
   | "essential-pos-ready"
-  | "remaining-data-ready";
+  | "bookings-ready";
 
 let startedAt = 0;
 const stages = new Map<StartupStage, number>();
