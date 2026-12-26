@@ -83,6 +83,11 @@
 - [ ] The owner approved the dedicated Beta PR and application of 20261225043233_catalogue_receipt_scope.sql (SHA-256 92236991d567585e5484e21e2bea7b89b5d6bfee669f48620e6f24e1b288cf46) after checks, only on Retail POS Beta irjkmhgrjgcaoixcixut. Confirm the function, privileges, ledger and existing data before and after. Verify active and archived searches and the register in the authenticated hosted app. No Production schema or release approval.
 - [ ] Production sales reads also deserve separate profiling. 59 of 164 took over two seconds in the 24-hour window. Only four sales reads followed the first batched catalogue request in that sample. Do not change sales authorization or extrapolate earlier timings to the new release.
 
+### LOAD-STOCK — Group selected stock adjustment reads
+
+- [ ] Batch selected branches through the existing authorized web reader. Preserve one-store matching for local SQL and legacy identifiers. Keep store-day boundaries, cursor handling and exact row scope. Check cancellation, denied data and 728 synthetic shops.
+- [x] Two cases failed on the original loop. Verified 728 shops with 23 initial reads and peak concurrency of two. Local and legacy filters, pagination, denial and cancellation passed. 528 tests across 43 files, type check and focused lint passed. No hosted load test.
+
 ### 25 December 2026 — Beta verification
 
 - [ ] Check all open PRs. Verify the revised #674 reader, repair the migration list and recheck the previous application and aggregate failures. Review #675–679 separately and verify the combined lockfile, SQL adapter, interface and test runner. Retry #677's failed Android dependency download. Merge passing heads to Beta and verify the deployed result before preparing a draft Production comparison. No Production database, release or installer changes.
@@ -113,6 +118,12 @@
 - [x] 877 focused tests passed across 88 files. Web build and approval checks passed. Offline Chrome exercised progress for 66 simulated seconds, idle expiry, denial, retry and separate connection recovery at 360, 820 and 1440 px. Live Beta baseline had one catalogue read and reached All Shops in 3.4 s.
 - [x] Confirmed final checks and deployed Beta register, Inventory, navigation and Supabase requests in #671. Rollback by scoped revert. No live data edits, schema changes, installers or Production release.
 
+### RELAY-READS — Bound stalls without retrying writes
+
+- [x] Three initial failures reproduced on a synthetic stalled transport. GET, HEAD and identity checks now have a 30-second budget. Existing shorter cancellations, identity denials, desktop availability classification and write semantics are preserved. 733 focused tests in 57 files, affected ESLint and TypeScript passed. No live transport failure injected.
+
+- [ ] Owner authorized separate Beta performance, timeout and reliability fixes. Prove bounded read-only Data API and identity calls with synthetic transport failures. Preserve existing denial, strict authentication, operation and write behavior. Do not alter operator settings or send operational data elsewhere.
+
 ### 24 December 2026 — Fixed clearance across selling client versions
 
 - [x] Reproduced #667 review 5042187089 in isolation. At $20.15 and 50% fixed clearance, the previous $10.08 unit price was rejected by the new $10.07 maximum. Production is on hold. No live schema or sale change.
@@ -131,11 +142,23 @@
 - [x] Request 250 opening rows and up to 500 later rows. Retry timeouts at the same ID with reduced limits. Reject partial results and stop across staff changes. Passed 548 focused Vitest cases including 2,300 protected PostgreSQL rows and 348 costs, a separate simulated 2,292-item read with short pages, timeouts, denials and session changes. Scoped lint, TypeScript, web build and the approval boundary passed.
 - [x] Verified #669 on Beta. Both new page limits appeared in successful hosted reads and all 15 monitored tables matched. Updated #667. Roll back through a scoped revert of the reader if needed. No Production deployment until all gates pass.
 
+### DIAGNOSTICS — Private request failure codes
+
+- [x] Reproduced raw details and missing request isolation in local tests. After correction, 646 checks in 51 files, focused lint and the local web build passed. The comparison build had the same bundler and Wrangler notices. No new logs service or exported trace data. End-to-end hosted failure injection is excluded.
+
+- [ ] Owner authorized structured logging without new destinations or fees. Replace raw server failure details and shared last-error state with bounded classifications in the existing logs. Verify request isolation, secret redaction, existing security middleware and error responses using synthetic tests only.
+
 ### 24 December 2026 — Exchange preview
 
 - [x] Reproduced on Beta 44008c310. A $5 item with 20% off plus a $0.80 bill discount displayed $4 in the exchange dialog. The receipt and cart both gave $3.20. Removed the preview without posting a transaction.
 - [x] Use the cart’s saved receipt credit for both the unit and selected amount. Passed 307 focused tests and 15 rendered checks at 360, 820 and 1440 px covering combined discounts, cent rounding, partial quantities, excluded lines and refunded bills. Isolated PostgreSQL checkout and replay, TypeScript, lint and web build passed.
 - [x] Merged #668 after all 12 applicable checks. On Beta 633fd5230 the receipt, dialog, selected item and unsaved cart agreed on $3.20. Removed the credit, confirmed zero due and unchanged receipt fingerprints, payment count and saved cost periods. No transaction was posted. Roll back only this preview change if needed.
+
+### LOAD-STAFF — Defer staff administration code
+
+- [x] The isolated production-format builds with only this edit differed by 106,479 bytes of static JavaScript. With local synthetic service responses, fresh Chrome visits reached the sign-in form with no uncaught errors and requested 217 vs 212 scripts (2,640,865 vs 2,555,541 uncompressed bytes). This does not measure hosted login time. Staff tab rendering and authorization checks passed in isolation with 606 focused tests, lint and a web build. Revert the staff route and its test to restore eager imports.
+
+- [ ] Owner authorized separate Beta loading improvements. The local production-format Beta browser entry statically imports Staff Manager before sign-in. Preserve direct routes and all permission gates, test the lazy editor with isolated staff roles and measure the built entry and its dependencies before and after.
 
 ### 24 December 2026 — Horizontal workspace loading and retry
 
