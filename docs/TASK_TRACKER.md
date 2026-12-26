@@ -34,6 +34,8 @@
 
 ### LOAD-METRICS — Session-local API latency
 
+- [x] GitHub's stripped renderer test lacked the new timeApiResponse import. Reproduced locally, injected the real timing and session modules, and verified both the 400 and bodyless HEAD responses and their measurements. All 13 startup checks passed.
+
 - [x] Local tests passed for p95, privacy, sign-in changes, cancelled requests, timeouts, a simulated Windows bridge and SSR. Verified the collapsed panel, results and session reset in isolated Chrome at 360, 768 and 1,440 pixels. 589 tests in 49 files, scoped lint and TypeScript passed. Real till and hosted performance baselines remain pending.
 
 - [ ] Owner allows existing free Beta services only, no new charges and no third-party sharing. Measure the direct API path in memory and make p95 and failure counts visible to admins in System status. Bound memory, exclude identifiers and request details, clear on sign-in changes and preserve response and abort semantics. Separate workspace readiness from secondary read completion.
