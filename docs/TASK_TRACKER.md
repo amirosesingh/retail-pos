@@ -41,6 +41,8 @@
 
 ### PRICE-RECEIVE — Post-receiving product refresh
 
+- [x] Review of #697 reproduced overlapping receiving reads showing 5 instead of 12. Keep the latest read per original product, in either response order, without replacing edits or other products. Both regressions and 643 checks in 57 files passed after the correction.
+
 - [x] The previous receiving refresh read unrelated settings and substituted shared prices on denial. Three new tests failed before the change. Verified online and simulated SQL routing, restricted price fields and branch changes. TypeScript, scoped ESLint, 583 focused tests and 43 purchasing checks passed. No hosted transaction or installed till test.
 
 - [ ] Owner authorized the pricing correction and faster reads in separate Beta PRs. Test the remaining receiving refresh against denied settings, shop and terminal overrides, context changes, late responses and existing stock workflows. Reuse the verified router without changing any writers.

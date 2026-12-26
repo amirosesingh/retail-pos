@@ -16,6 +16,7 @@ import { createScopedSettingsReader, scopedSettingsReadKey, type ScopedSettingsR
 import { sessionEpoch } from "./session-epoch";
 import { createRefreshQueue, requestBackgroundRefresh, subscribeBackgroundRefresh } from "./background-refresh";
 import { stockCountChanges } from "./stock-count-plan";
+import { createReceivingRefresh } from "./receiving-refresh";
 import { retainUnchangedFields, applyLiveRowChanges } from "./live-state";
 import { primarySnapshotReadsTable } from "./live-query-tables";
 import { isLegacyExchange } from "@/lib/legacy-exchange";
@@ -703,6 +704,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     });
   }, [signedIn, isAdmin, ready, loadPhase, settingsSnapshotLoaded, state.settings.receipt.companyName]);
   // Latest snapshot for audit logging without re-creating every callback.
+  const receivingRefresh = useRef(createReceivingRefresh<Product>());
   const stateRef = useRef(state);
   stateRef.current = state;
   // Protect a locally committed receipt until a later local/cloud snapshot has
@@ -3686,6 +3688,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     const wanted = [...new Set(ids.filter(Boolean))];
     if (!wanted.length) return;
     const start = stateRef.current;
+    const applyReceived = receivingRefresh.current(start.products, wanted);
     const branchId = start.currentStoreId;
     const cluster = () => stateRef.current.stores.find(store => store.id === branchId)?.groupId;
     const clusterId = cluster();
@@ -3702,13 +3705,10 @@ export function PosProvider({ children }: { children: ReactNode }) {
       if (!currentRead()) return;
       const fresh = await loadProductsByIds(wanted, { branchId, clusterId }, currentRead);
       if (!currentRead() || !fresh.length) return;
-      const byId = new Map(fresh.map(p => [p.id, p]));
-      const previous = new Set(start.products.filter(p => byId.has(p.id)));
       setState(s => {
         if (!currentRead() || s.currentStoreId !== branchId) return s;
-        // An edit or newer stock event can finish while the refresh is in
-        // flight. Never overwrite a row that has been replaced since launch.
-        return { ...s, products: s.products.map(p => previous.has(p) ? byId.get(p.id) ?? p : p) };
+        const products = applyReceived(s.products, fresh);
+        return products === s.products ? s : { ...s, products };
       });
     } catch (cause) {
       // The receiving write has already completed. Never replay it here.
