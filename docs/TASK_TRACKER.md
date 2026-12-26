@@ -32,6 +32,14 @@
 - [x] 317 focused tests passed. A disputed count of six was resolved as two regular and four separate, with the original stock preserved. The authorized web and registered-till dispatch routines denied three when only two were transferable, dispatched two once and preserved the five separate units. The sub-warehouse test skipped protected units and picked the rest from the parent. Chrome tested recount, intake, removal and completed History at three widths in isolation.
 - [ ] #690 is approved for Beta after checks. Apply 20261225114500_fixed_report_quantities.sql SHA-256 9df1f0dfba11ce4205124e2fbf887be6af091f0d2bb77704a1fd229c3a150938 then 20261225123500_regular_stock_transfers.sql SHA-256 43e8862994a7a1587cfc90ea154d06cf8899d6bb9bc474c1296713ee780411ee. These supersede the unapplied drafts. Verify the installation, branch permissions, stock, original receipt and filtered totals using one synthetic Beta Demo Shop workflow. Keep separate intake off on local SQL tills. Record hosted results on the PR before proposing Production. Production, installers and installed-device acceptance are separate.
 
+### LOAD-METRICS — Session-local API latency
+
+- [x] GitHub's stripped renderer test lacked the new timeApiResponse import. Reproduced locally, injected the real timing and session modules, and verified both the 400 and bodyless HEAD responses and their measurements. All 13 startup checks passed.
+
+- [x] Local tests passed for p95, privacy, sign-in changes, cancelled requests, timeouts, a simulated Windows bridge and SSR. Verified the collapsed panel, results and session reset in isolated Chrome at 360, 768 and 1,440 pixels. 589 tests in 49 files, scoped lint and TypeScript passed. Real till and hosted performance baselines remain pending.
+
+- [ ] Owner allows existing free Beta services only, no new charges and no third-party sharing. Measure the direct API path in memory and make p95 and failure counts visible to admins in System status. Bound memory, exclude identifiers and request details, clear on sign-in changes and preserve response and abort semantics. Separate workspace readiness from secondary read completion.
+
 ### 25 December 2026 — Excel price choices in Inventory report visibility
 
 - [x] Owner approved implementing the compact local preview on Beta from 0c090ff14 (#688). This supersedes the preview-only instruction. Previously the import rejected changed prices. Leave the ordinary catalogue import unchanged.
@@ -75,6 +83,11 @@
 - [ ] The owner approved the dedicated Beta PR and application of 20261225043233_catalogue_receipt_scope.sql (SHA-256 92236991d567585e5484e21e2bea7b89b5d6bfee669f48620e6f24e1b288cf46) after checks, only on Retail POS Beta irjkmhgrjgcaoixcixut. Confirm the function, privileges, ledger and existing data before and after. Verify active and archived searches and the register in the authenticated hosted app. No Production schema or release approval.
 - [ ] Production sales reads also deserve separate profiling. 59 of 164 took over two seconds in the 24-hour window. Only four sales reads followed the first batched catalogue request in that sample. Do not change sales authorization or extrapolate earlier timings to the new release.
 
+### LOAD-STOCK — Group selected stock adjustment reads
+
+- [ ] Batch selected branches through the existing authorized web reader. Preserve one-store matching for local SQL and legacy identifiers. Keep store-day boundaries, cursor handling and exact row scope. Check cancellation, denied data and 728 synthetic shops.
+- [x] Two cases failed on the original loop. Verified 728 shops with 23 initial reads and peak concurrency of two. Local and legacy filters, pagination, denial and cancellation passed. 528 tests across 43 files, type check and focused lint passed. No hosted load test.
+
 ### 25 December 2026 — Beta verification
 
 - [ ] Check all open PRs. Verify the revised #674 reader, repair the migration list and recheck the previous application and aggregate failures. Review #675–679 separately and verify the combined lockfile, SQL adapter, interface and test runner. Retry #677's failed Android dependency download. Merge passing heads to Beta and verify the deployed result before preparing a draft Production comparison. No Production database, release or installer changes.
@@ -89,6 +102,14 @@
 - [ ] Revised 20261224062801_batched_catalogue_page.sql (SHA-256 62b8b7a989936a30b628c66f9319de097180f219b4d6d6b3d0adc53e7ac2f443) has exact-file approval for #674 and Retail POS Beta only after checks. Verify migration and business fingerprints, deployment, startup, archived inventory, searches and register through live Beta. Keep the original reader for older databases and native clients.
 - [ ] Use separate reviewed PRs against Beta. Confirm each applicable check and deployed workflow. Revert by scoped PR if needed. No Production change, business data edits or installer release.
 
+### PRICE-HINTS — Refresh after price-only edits
+
+- [x] After integrating #697, invalidate stale receiving lookups on a newer pricing notification and ignore public messages before reconciliation. 625 focused checks, TypeScript and affected ESLint passed. Table-only private hints lack product keys and use the existing shared workspace refresh for the burst.
+
+- [x] Confirmed that existing generic settings events did not refresh product prices. A private database change, completed authenticated pull or committed SQL change can now invalidate a stale price read. Public broadcasts cannot trigger a new broad snapshot. 584 checks, TypeScript and scoped lint passed before the receiving integration. Actual hosted event timing is still unverified.
+
+- [ ] Owner requested consistent branch prices and efficient loading. Reproduce changes without a corresponding product event. Keep the public broadcast free of identifiers, ignore unverified price data, coalesce authenticated refresh and preserve session boundaries.
+
 ### 24 December 2026 — Catalogue startup and retry
 
 - [x] Production v1.4.109 showed all 2,285 visible products. A full paged load took about 18 seconds. Another read followed and the 15-second retry screen appeared before the dashboard. No 57014 in the first post-release sample.
@@ -97,11 +118,23 @@
 - [x] 877 focused tests passed across 88 files. Web build and approval checks passed. Offline Chrome exercised progress for 66 simulated seconds, idle expiry, denial, retry and separate connection recovery at 360, 820 and 1440 px. Live Beta baseline had one catalogue read and reached All Shops in 3.4 s.
 - [x] Confirmed final checks and deployed Beta register, Inventory, navigation and Supabase requests in #671. Rollback by scoped revert. No live data edits, schema changes, installers or Production release.
 
+### RELAY-READS — Bound stalls without retrying writes
+
+- [x] Three initial failures reproduced on a synthetic stalled transport. GET, HEAD and identity checks now have a 30-second budget. Existing shorter cancellations, identity denials, desktop availability classification and write semantics are preserved. 733 focused tests in 57 files, affected ESLint and TypeScript passed. No live transport failure injected.
+
+- [ ] Owner authorized separate Beta performance, timeout and reliability fixes. Prove bounded read-only Data API and identity calls with synthetic transport failures. Preserve existing denial, strict authentication, operation and write behavior. Do not alter operator settings or send operational data elsewhere.
+
 ### 24 December 2026 — Fixed clearance across selling client versions
 
 - [x] Reproduced #667 review 5042187089 in isolation. At $20.15 and 50% fixed clearance, the previous $10.08 unit price was rejected by the new $10.07 maximum. Production is on hold. No live schema or sale change.
 - [x] Passed 609 focused tests, lint, types and web build. Disposable PostgreSQL accepted both prices once across retries and required approval for a further cent. The mixed approval regression passed. Compared 130,000 price and rate pairs per version against v1.4.106 and v1.4.108. The 966 divergent cases and 1,300 controls passed each checkout comparison. No installed device or live offer was changed.
 - [x] #670 passed Beta checks and signed-in preview. Following renewed approval, [#667](https://github.com/amirosesingh/retail-pos/pull/667) released web [v1.4.109](https://github.com/amirosesingh/retail-pos/tree/v1.4.109). Verified the exact cost migration and unchanged totals and fingerprints across 114 application tables. No installers published. The new loading follow-up is tracked separately.
+
+### LOAD-SALES — Refresh recent bills without restarting the workspace
+
+- [x] 50 same-bill notifications use one exact read in isolation. Mixed, missing and moved receipts reconcile the branch. 602 focused tests across 50 files, scoped lint and TypeScript passed. Synthetic tests cover unauthorized and changed scopes, canonical line-item selection, a PIN-only terminal and an authorized all-shop reader. Live and installed-till measurements remain open.
+
+- [ ] Owner requested separate Beta performance improvements. Verify branch and session fences, burst coalescing, no implicit whole workspace for a sales event, pending sale protection and the native SQL path using synthetic records. Keep the normal independent workspace reconciliation.
 
 ### 24 December 2026 — Hosted catalogue timeouts
 
@@ -120,6 +153,12 @@
 - [x] Reproduced on Beta 44008c310. A $5 item with 20% off plus a $0.80 bill discount displayed $4 in the exchange dialog. The receipt and cart both gave $3.20. Removed the preview without posting a transaction.
 - [x] Use the cart’s saved receipt credit for both the unit and selected amount. Passed 307 focused tests and 15 rendered checks at 360, 820 and 1440 px covering combined discounts, cent rounding, partial quantities, excluded lines and refunded bills. Isolated PostgreSQL checkout and replay, TypeScript, lint and web build passed.
 - [x] Merged #668 after all 12 applicable checks. On Beta 633fd5230 the receipt, dialog, selected item and unsaved cart agreed on $3.20. Removed the credit, confirmed zero due and unchanged receipt fingerprints, payment count and saved cost periods. No transaction was posted. Roll back only this preview change if needed.
+
+### LOAD-STAFF — Defer staff administration code
+
+- [x] The isolated production-format builds with only this edit differed by 106,479 bytes of static JavaScript. With local synthetic service responses, fresh Chrome visits reached the sign-in form with no uncaught errors and requested 217 vs 212 scripts (2,640,865 vs 2,555,541 uncompressed bytes). This does not measure hosted login time. Staff tab rendering and authorization checks passed in isolation with 606 focused tests, lint and a web build. Revert the staff route and its test to restore eager imports.
+
+- [ ] Owner authorized separate Beta loading improvements. The local production-format Beta browser entry statically imports Staff Manager before sign-in. Preserve direct routes and all permission gates, test the lazy editor with isolated staff roles and measure the built entry and its dependencies before and after.
 
 ### 24 December 2026 — Horizontal workspace loading and retry
 

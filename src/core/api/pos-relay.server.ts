@@ -400,12 +400,17 @@ export async function serviceRest(
 
   let last: Response | undefined;
   const rejectRedirect = init.redirect === "error";
+  // Share one read budget across credential rotation and body consumption.
+  // Mutations retain their existing operation-specific deadline and retry rules.
+  const method = (init.method ?? "GET").toUpperCase();
+  const deadline = method === "GET" || method === "HEAD" ? AbortSignal.timeout(30_000) : null;
+  const signal = deadline && init.signal ? AbortSignal.any([init.signal, deadline]) : deadline ?? init.signal;
   for (const key of keys) {
     const headers = { ...serviceHeaders(key), ...extra };
     if (init.prefer) headers["Prefer"] = init.prefer;
     // Workers support manual redirects. Preserve the caller's fail-closed
     // behavior without forwarding a service credential to another URL.
-    const res = await fetch(url, { ...init, headers, ...(rejectRedirect ? { redirect: "manual" } : {}) });
+    const res = await fetch(url, { ...init, headers, signal, ...(rejectRedirect ? { redirect: "manual" } : {}) });
     if (rejectRedirect && (res.type === "opaqueredirect" || [301, 302, 303, 307, 308].includes(res.status))) {
       await res.body?.cancel().catch(() => undefined);
       throw new TypeError("The configured POS database redirected the request.");
@@ -993,6 +998,7 @@ export async function verifyRelayCaller(input: {
     let res: Response;
     try {
       res = await fetch(`${supabaseConfig().url}/auth/v1/user`, {
+        signal: AbortSignal.timeout(30_000),
         headers: {
           apikey: supabaseConfig().key,
           Authorization: `Bearer ${input.accessToken}`,
