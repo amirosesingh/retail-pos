@@ -152,7 +152,8 @@ describe("Electron sales visibility", () => {
     expect(store).toContain("attempt => loadPrimaryState(branch, undefined, undefined, false, attempt)");
     expect(store).toContain('databaseMode === "online"');
     expect(store).toContain("localDb()?.sync?.auto?.()");
-    expect(store).toContain(": loadLocalSales()");
+    expect(store).toContain('const result = mode !== "online"');
+    expect(store).toContain('? { targeted: false, rows: await loadLocalSales() }');
     expect(store).not.toContain(".then(() => loadLocalSales())");
     expect(database).toContain("branch_id: s.storeId");
     expect(sync).toContain("desktopBridge.sync?.auto");

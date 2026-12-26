@@ -1,3 +1,4 @@
+import { saleHintId } from "./sale-hints";
 import { sameBranchId } from "./branch-id";
 import { externalClientSnapshot, supabaseExternal } from "@/integrations/supabase/external-client";
 import { logSync } from "./sync-log";
@@ -707,6 +708,7 @@ const BRANCH_LIVE_TABLES = [
 ] as const;
 
 export type LiveChange = {
+  saleId?: string | null;
   reason: string;
   table: string;
   storeId: string | null;
@@ -790,10 +792,10 @@ function announceSettingsChange(
   }
 }
 
-function announceSalesChange(table: string, storeId: string | null): void {
+function announceSalesChange(table: string, storeId: string | null, saleId?: string | null): void {
   for (const fn of salesListeners) {
     try {
-      fn({ reason: `live:${table}`, table, storeId });
+      fn({ reason: `live:${table}`, table, storeId, saleId });
     } catch {
       /* one bad listener must not stop the others */
     }
@@ -838,7 +840,7 @@ function flushLiveChanges(): void {
       announceSettingsChange(change.reason, change.storeId, change.table);
     }
     if (["sales", "sale_items", "payment_transactions"].includes(change.table)) {
-      announceSalesChange(change.table, change.storeId);
+      announceSalesChange(change.table, change.storeId, change.saleId);
     }
     announceDataChange(change);
   }
@@ -1114,6 +1116,7 @@ export function startSyncEngine() {
                   table,
                   storeId: liveBranchId,
                   entityId,
+                  saleId: saleHintId(table, changed),
                 });
               },
             );
