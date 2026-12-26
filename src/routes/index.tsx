@@ -230,6 +230,7 @@ function Register() {
     upsertProduct,
     upsertMember,
   } = usePos();
+  const shiftClosing = shiftIsClosing(activeShift);
   const barcodeTimer = useScreenStart("Register lookup ready", !!activeShift && !shiftClosing);
   const productsById = useMemo(() => new Map(state.products.map(product => [product.id, product])), [state.products]);
   useUiScale();
@@ -624,7 +625,6 @@ function Register() {
   /** Who is actually signed in right now — sales are stamped with this, not
    *  the name captured when the shift was opened (users may switch mid-shift). */
   const activeCashier = user?.name || activeShift?.cashier || cashier;
-  const shiftClosing = shiftIsClosing(activeShift);
   const tillLocked = !activeShift || shiftClosing;
   const lockedReason = shiftClosing ? "Finish closing the shift" : "Open a shift first";
   const {
