@@ -1,9 +1,10 @@
 import { afterEach,beforeEach,expect,it,vi } from "vitest";
-const h=vi.hoisted(()=>({query:vi.fn()}));
+const h=vi.hoisted(()=>({query:vi.fn(), local:false}));
+vi.mock("@/core/local-db/db-mode",()=>({effectiveDatabaseMode:()=>h.local?"local":"online"}));
 vi.mock("@/core/api/db-query",()=>({routedQuery:h.query}));
 import { loadStockAdjustmentReport } from "../stock-adjustment-report";
 import { setPosTimeZone } from "../time-zone";
-beforeEach(()=>{h.query.mockReset();setPosTimeZone("Asia/Kuala_Lumpur");});
+beforeEach(()=>{h.local=false;h.query.mockReset();setPosTimeZone("Asia/Kuala_Lumpur");});
 afterEach(()=>{vi.unstubAllEnvs();setPosTimeZone(undefined);});
 it("uses the store day and SQL date filter regardless of the viewing device timezone",async()=>{
   vi.stubEnv("TZ","America/New_York");
@@ -32,4 +33,38 @@ it("honors the newly selected store zone before the shared formatter effect runs
   setPosTimeZone("UTC");
   h.query.mockResolvedValue([{id:"boundary",store_id:"A",created_at:"2026-10-19T16:00:00Z"}]);
   expect(await loadStockAdjustmentReport(["A"],"2026-10-20","2026-10-20","Asia/Kuala_Lumpur")).toHaveLength(1);
+});
+
+it("groups 728 shops into 23 bounded web reads and discards foreign or unidentified rows",async()=>{
+  const stores=Array.from({length:728},(_,i)=>`store-${i}`);
+  let running=0, peak=0;
+  h.query.mockImplementation(async (_,options)=>{
+    const ids:string[]=options.in?.values??[options.match.store_id];
+    running++;
+    peak=Math.max(peak,running);
+    await Promise.resolve();
+    running--;
+    return [...ids,"outside",null].map(id=>({id,store_id:id,created_at:"2026-10-20T12:00:00Z",delta:1}));
+  });
+  const result=await loadStockAdjustmentReport(stores,"2026-10-20","2026-10-20");
+  expect(h.query).toHaveBeenCalledTimes(23);
+  expect(peak).toBe(2);
+  expect(result.map(row=>row.storeId)).toEqual(stores);
+});
+
+it("keeps SQL and legacy identifiers on per-store reads",async()=>{
+  h.query.mockResolvedValue([]);
+  h.local=true;
+  await loadStockAdjustmentReport(["A","B"],"","");
+  h.local=false;
+  await loadStockAdjustmentReport(["A","Shop, old"],"","");
+  expect(h.query.mock.calls.map(([,options])=>options.match.store_id)).toEqual(["A","B","A","Shop, old"]);
+});
+
+it("stops after cancellation or permission denial instead of publishing partial results",async()=>{
+  const controller=new AbortController();
+  h.query.mockImplementationOnce(async()=>{controller.abort();return [];});
+  await expect(loadStockAdjustmentReport(["A","B"],"","","UTC",controller.signal)).rejects.toThrow(/cancelled/);
+  h.query.mockRejectedValueOnce(Object.assign(new Error("denied"),{code:"42501"}));
+  await expect(loadStockAdjustmentReport(["A","B"],"","")).rejects.toMatchObject({code:"42501"});
 });
