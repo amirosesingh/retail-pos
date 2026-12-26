@@ -109,6 +109,12 @@
 - [x] Request 250 opening rows and up to 500 later rows. Retry timeouts at the same ID with reduced limits. Reject partial results and stop across staff changes. Passed 548 focused Vitest cases including 2,300 protected PostgreSQL rows and 348 costs, a separate simulated 2,292-item read with short pages, timeouts, denials and session changes. Scoped lint, TypeScript, web build and the approval boundary passed.
 - [x] Verified #669 on Beta. Both new page limits appeared in successful hosted reads and all 15 monitored tables matched. Updated #667. Roll back through a scoped revert of the reader if needed. No Production deployment until all gates pass.
 
+### DIAGNOSTICS — Private request failure codes
+
+- [x] Reproduced raw details and missing request isolation in local tests. After correction, 646 checks in 51 files, focused lint and the local web build passed. The comparison build had the same bundler and Wrangler notices. No new logs service or exported trace data. End-to-end hosted failure injection is excluded.
+
+- [ ] Owner authorized structured logging without new destinations or fees. Replace raw server failure details and shared last-error state with bounded classifications in the existing logs. Verify request isolation, secret redaction, existing security middleware and error responses using synthetic tests only.
+
 ### 24 December 2026 — Exchange preview
 
 - [x] Reproduced on Beta 44008c310. A $5 item with 20% off plus a $0.80 bill discount displayed $4 in the exchange dialog. The receipt and cart both gave $3.20. Removed the preview without posting a transaction.
