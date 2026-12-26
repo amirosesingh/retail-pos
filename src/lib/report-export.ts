@@ -1,41 +1,76 @@
-import type { WorkSheet } from "xlsx";
+import { isTerminalApp } from "@/platform-config/platform";
+import { sessionEpoch } from "./session-epoch";
+import { reportBook } from "./report-workbook";
+export { reportWorksheet } from "./report-workbook";
 
-/** Preserve identifiers as text and amounts as numbers in Excel. */
-export async function reportWorksheet(rows: (string | number)[][]): Promise<WorkSheet> {
-  const XLSX = await import("xlsx");
-  const sheet = XLSX.utils.aoa_to_sheet(rows);
-  const headers = rows[0] ?? [];
-  sheet["!cols"] = headers.map((header, index) => ({
-    wch: Math.min(
-      48,
-      Math.max(
-        14,
-        String(header).length + 2,
-        ...rows.slice(1, 201).map((row) => String(row[index] ?? "").length + 2),
-      ),
-    ),
-  }));
-  if (sheet["!ref"]) sheet["!autofilter"] = { ref: sheet["!ref"] };
-  headers.forEach((header, column) => {
-    if (
-      !/amount|revenue|profit|total|subtotal|discount|tax|price|cost|collected|refund|cash|card|credit|balance|value/i.test(
-        String(header),
-      )
-    )
-      return;
-    for (let row = 1; row < rows.length; row++) {
-      const cell = sheet[XLSX.utils.encode_cell({ r: row, c: column })];
-      if (cell?.t === "n") cell.z = "#,##0.00";
-    }
+type Rows = (string | number)[][];
+let pending = 0;
+let tail = Promise.resolve();
+
+function createWorkbook(rows: Rows): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("./report-export.worker.ts", import.meta.url), {
+      type: "module", name: "report-workbook",
+    });
+    const stop = () => {
+      clearTimeout(timeout);
+      worker.terminate();
+    };
+    const timeout = setTimeout(() => {
+      stop();
+      reject(new Error("Creating the Excel report timed out. Try a smaller date range."));
+    }, 120_000);
+    const failed = () => {
+      stop();
+      reject(new Error("Could not create the Excel report. Please try again."));
+    };
+    worker.onerror = failed;
+    worker.onmessageerror = failed;
+    worker.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (!(data instanceof ArrayBuffer) || !data.byteLength) return failed();
+      stop();
+      resolve(data);
+    };
+    try { worker.postMessage(rows); } catch { failed(); }
   });
-  return sheet;
 }
 
-export async function exportReportWorkbook(name: string, rows: (string | number)[][], current?: () => boolean) {
-  const XLSX = await import("xlsx");
-  const sheet = await reportWorksheet(rows);
-  const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, sheet, "Report");
-  const day = new Date().toLocaleDateString("en-CA");
-  if (!current || current()) XLSX.writeFile(book, `${name}-${day}.xlsx`, { compression: true });
+function download(filename: string, bytes: ArrayBuffer) {
+  const url = URL.createObjectURL(new Blob([bytes], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  }));
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    try { link.click(); } finally { link.remove(); }
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}
+
+export async function exportReportWorkbook(name: string, rows: Rows, current?: () => boolean) {
+  const epoch = sessionEpoch();
+  const allowed = () => epoch === sessionEpoch() && (!current || current());
+  if (!allowed()) return;
+  const filename = `${name}-${new Date().toLocaleDateString("en-CA")}.xlsx`;
+  if (rows.length <= 2000 || typeof Worker === "undefined" || isTerminalApp()) {
+    const XLSX = await import("xlsx");
+    const book = await reportBook(rows);
+    if (allowed()) XLSX.writeFile(book, filename, { compression: true });
+    return;
+  }
+
+  // One browser worker plus at most two waiting exports. No durable report
+  // copies and no remote processing. A failed job cannot stall its successors.
+  if (pending >= 3) throw new Error("Excel export is busy. Wait for a report to finish and try again.");
+  pending++;
+  const task = tail.then(async () => {
+    if (!allowed()) return;
+    const bytes = await createWorkbook(rows);
+    if (allowed()) download(filename, bytes);
+  }).finally(() => { pending--; });
+  tail = task.catch(() => {});
+  return task;
 }

@@ -183,6 +183,12 @@
 - [x] Checked the preview and four report tabs at 390, 820 and 1440 px, 638 focused tests, five browser suites and the web authorization boundary. Roll back the route and its preview together.
 - [ ] Verify hosted and installed workflows before any promotion. No release is part of the audit.
 
+### LOAD-EXPORTS — Keep large web workbook exports off the UI thread
+
+- [x] Verified the actual compiled web worker with isolated Chrome downloads of 10,000 and 50,000 synthetic rows and the original small export with 12. All identifiers, filters and totals checked after reopening. Chrome processed 69 timer ticks while creating 50,000 rows. Confirmed queue bounds, failure cleanup, timeout recovery and stale access cancellation. Scoped lint, TypeScript, 631 tests and local web build passed with the existing bundler warnings. Native downloads use their current writer. Roll back the workbook queue and caller together.
+
+- [ ] The synthetic 50,000-row workbook occupied the JS thread for 766 ms. Use a bounded local browser worker for large web reports with session and export eligibility rechecks. Preserve typed cells, current column selection and platform-specific behavior. Verify the output and cancellation in isolation.
+
 ### 23 December 2026 — Audit follow-up for synchronization
 
 - [x] UUID mock initially failed with EHISTORY_INDEX_PROTOCOL. Updated protected headers and checked missing headers, empty continuation, stale cursor and retry. All 133 Node tests passed. Disposable SQL Server passed daily-sync-two-tills, registry-expiry and three legacy-pending runs. Core setup took 16.6–17.8 s. The earlier timeout did not recur. Phase timings now identify future failures. No runtime or connection changes. Revert these test changes to roll back.
