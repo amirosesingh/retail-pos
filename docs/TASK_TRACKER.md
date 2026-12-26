@@ -32,6 +32,14 @@
 - [x] 317 focused tests passed. A disputed count of six was resolved as two regular and four separate, with the original stock preserved. The authorized web and registered-till dispatch routines denied three when only two were transferable, dispatched two once and preserved the five separate units. The sub-warehouse test skipped protected units and picked the rest from the parent. Chrome tested recount, intake, removal and completed History at three widths in isolation.
 - [ ] #690 is approved for Beta after checks. Apply 20261225114500_fixed_report_quantities.sql SHA-256 9df1f0dfba11ce4205124e2fbf887be6af091f0d2bb77704a1fd229c3a150938 then 20261225123500_regular_stock_transfers.sql SHA-256 43e8862994a7a1587cfc90ea154d06cf8899d6bb9bc474c1296713ee780411ee. These supersede the unapplied drafts. Verify the installation, branch permissions, stock, original receipt and filtered totals using one synthetic Beta Demo Shop workflow. Keep separate intake off on local SQL tills. Record hosted results on the PR before proposing Production. Production, installers and installed-device acceptance are separate.
 
+### LOAD-METRICS — Session-local API latency
+
+- [x] GitHub's stripped renderer test lacked the new timeApiResponse import. Reproduced locally, injected the real timing and session modules, and verified both the 400 and bodyless HEAD responses and their measurements. All 13 startup checks passed.
+
+- [x] Local tests passed for p95, privacy, sign-in changes, cancelled requests, timeouts, a simulated Windows bridge and SSR. Verified the collapsed panel, results and session reset in isolated Chrome at 360, 768 and 1,440 pixels. 589 tests in 49 files, scoped lint and TypeScript passed. Real till and hosted performance baselines remain pending.
+
+- [ ] Owner allows existing free Beta services only, no new charges and no third-party sharing. Measure the direct API path in memory and make p95 and failure counts visible to admins in System status. Bound memory, exclude identifiers and request details, clear on sign-in changes and preserve response and abort semantics. Separate workspace readiness from secondary read completion.
+
 ### 25 December 2026 — Excel price choices in Inventory report visibility
 
 - [x] Owner approved implementing the compact local preview on Beta from 0c090ff14 (#688). This supersedes the preview-only instruction. Previously the import rejected changed prices. Leave the ordinary catalogue import unchanged.

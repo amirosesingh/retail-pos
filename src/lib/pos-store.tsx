@@ -902,7 +902,6 @@ export function PosProvider({ children }: { children: ReactNode }) {
         setSnapshotIdentity((current) => attempt.current() ? readIdentity ?? null : current);
         setSettingsSnapshotLoaded((current) => attempt.current() ? true : current);
         markStartupStage("essential-pos-ready");
-        markStartupStage("remaining-data-ready");
         // The locations question now has a real answer, empty or not.
         setStoresLoaded(true);
         setLoadPhase("ready");
@@ -912,7 +911,9 @@ export function PosProvider({ children }: { children: ReactNode }) {
         // without them, so they arrive after the first screen is up.
         void loadBookings()
           .then((cloudBookings) => {
-            if (!attempt.current() || !cloudBookings.length) return;
+            if (!attempt.current()) return;
+            markStartupStage("bookings-ready");
+            if (!cloudBookings.length) return;
             setState((s: PosState) => {
               if (!attempt.current()) return s;
               const seen = new Set(cloudBookings.map((b) => b.id));

@@ -37,16 +37,25 @@ test("native transport bounds request and response bodies",async()=>{
   assert.equal(calls,0);assert.equal((await supabaseRequest(request(),config,fetcher)).ok,false);
 });
 
+// Inject the real timing implementation, including its session guard, into
+// the same stripped renderer harness. Check both the response and the sample.
+function rendererTiming() {
+  const {sessionEpoch}=load("src/lib/session-epoch.ts",{},["sessionEpoch"]);
+  return load("src/lib/local-api-latency.ts",{sessionEpoch,window:{}},["timeApiResponse","latencySnapshot"]);
+}
+
 test("renderer reconstructs HTTP errors and handles bodyless responses",async()=>{
-  const {desktopSupabaseFetch}=load("src/lib/desktop-supabase-fetch.ts",{window:{pos:{supabaseRequest:async input=>input.method==="HEAD"?{ok:true,status:200,body:""}:{ok:true,status:400,body:'{"code":"invalid_credentials"}',headers:{"content-type":"application/json"}}}},fetchWithDeadline:()=>{throw Error("browser fetch must not run");}},["desktopSupabaseFetch"]);
+  const {timeApiResponse,latencySnapshot}=rendererTiming();
+  const {desktopSupabaseFetch}=load("src/lib/desktop-supabase-fetch.ts",{timeApiResponse,window:{pos:{supabaseRequest:async input=>input.method==="HEAD"?{ok:true,status:200,body:""}:{ok:true,status:400,body:'{"code":"invalid_credentials"}',headers:{"content-type":"application/json"}}}},fetchWithDeadline:()=>{throw Error("browser fetch must not run");}},["desktopSupabaseFetch"]);
   const response=await desktopSupabaseFetch(config.url+"/auth/v1/token",{method:"POST",body:"{}"});
   assert.equal(response.status,400);assert.equal((await response.json()).code,"invalid_credentials");
   assert.equal((await desktopSupabaseFetch(config.url+"/rest/v1/public_flags",{method:"HEAD"})).body,null);
+  assert.deepEqual(latencySnapshot().map(({samples,failed})=>[samples,failed]),[[1,1]]);
 });
 
 test("web and storage calls retain browser transport; cancelled requests reject",async()=>{
   let browser=0,native=0;
-  const deps={window:{pos:{supabaseRequest:async()=>{native++;return {ok:true,status:200,body:"[]"};}}},fetchWithDeadline:async()=>{browser++;return new Response("[]");}};
+  const deps={...rendererTiming(),window:{pos:{supabaseRequest:async()=>{native++;return {ok:true,status:200,body:"[]"};}}},fetchWithDeadline:async()=>{browser++;return new Response("[]");}};
   const {desktopSupabaseFetch}=load("src/lib/desktop-supabase-fetch.ts",deps,["desktopSupabaseFetch"]);
   await desktopSupabaseFetch(config.url+"/storage/v1/object/x");assert.equal(browser,1);assert.equal(native,0);
   const controller=new AbortController();controller.abort();
