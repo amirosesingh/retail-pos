@@ -1,3 +1,12 @@
+### PRICE-PAGES — Full workspace price coverage
+
+- [x] Reproduced the idle deadline ignoring completed price pages after a larger catalogue finished. Track validated rows separately and extend the deadline only for forward progress. Duplicate, overlapping and invalid rows do not earn time.
+
+- [ ] Owner requested separate Beta fixes to keep stock and selling prices correct. Replace the one-shot startup limit with ordered, complete price pages. Require full coverage before using prices and keep existing authorization. Test service caps below 1,000 rows, large data, concurrent changes, cancellation and failures on synthetic data. This change has no writes or schema changes.
+- [x] Synthetic 5,501-price run with a 241-row provider cap returned the final shop price after 23 reads. A missing count, count drift, duplicates, a gap and a denial failed closed. Vitest passed 546 checks in 43 files, TypeScript and targeted ESLint passed. Hosted timing remains unmeasured.
+- [x] Review #694 reproduced an unchanged total with shifted prices skipping a retained rule. The reader now verifies an overlapping boundary row on each page and rejects gaps or non-advancing responses. A fresh stable retry returned all four expected prices.
+- [x] The preceding live refresh fix #693 passed all 12 applicable checks and merged to Beta at `3858668a6`. Hosted device verification is still open.
+
 ### PRICE-113 — Keep shop prices during live product refresh
 
 - [x] Local Beta work from `de25db87c` with synthetic products only. The owner authorized a separate pricing change and tests. Infrastructure remains report-only.
@@ -42,6 +51,11 @@
 - [x] #684 head 5ac28a778 passed all applicable GitHub and Cloudflare checks. The first full local run caught the missing migration registry entry and two native checkbox controls. After correction the full Vitest run passed 9,765 with 11 skipped. Rechecked the real Excel worker and two browser sessions at three widths, targeted lint, TypeScript and the Beta web build. Applied 20261225075047 to the verified Beta project only, recorded as 20261225081709. The SQL SHA-256 matched 0b2e8cd5a4d24b37ed37c212c7804187ec8a09b2bc1c45078673412de94e3048. The grants and private function matched. All eight business table checksums were unchanged. No hidden products or batch records at application. The owner confirmed merging before the live transaction test because the PR build has no hosted preview. Beta merge d9845c6f3 has the same file tree.
 - [x] All nine post-merge jobs passed. In hosted Beta Demo Shop the Excel import saved one QA684-251226 and a shop-only rule. Purchased and put away two units, sold one on BETADEMO-WEB01-20261225-0001. Read-only Beta verification found one B$5 payment, one unit in the shop, zero at the hub and one rule. Do not repeat these transactions.
 - [ ] Both tabs returned to sign-in during the fresh report check. Compare full and filtered reports, then restore the test rule and verify. No Production or installer approval.
+
+### LOAD-CATCHUP — Reuse the optimized web catalogue reader
+
+- [ ] Owner requested staged Beta performance improvements. Background reads currently omit the workspace attempt and skip the batched RPC. Supply a bounded and cancelable attempt for the authenticated online route. Preserve local SQL selection, readiness and permissions. Test coalescing, timeouts, stale identity, offline behavior and cursor reads.
+- [x] 558 Vitest checks in 45 files, TypeScript and scoped ESLint passed. Five new cases exercise the background path. No installed devices or hosted transactions used. Compare network cost on a signed-in Beta session after integration.
 
 ### 25 December 2026 — Web startup and catalogue latency
 
