@@ -168,6 +168,8 @@
 
 ### LOAD-SCREENS — Measure usable screens locally
 
+- [x] The password-submit tests directly construct the form using its existing hook adapters. Reproduced both invalid-hook failures and initialized the sign-in timer once per form with the same lifecycle as its login state. All 655 focused tests including both password retries, 35 real-browser fixture scenarios, TypeScript and lint passed again. No test or access checks changed.
+
 - [x] Added one browser timeline mark for the login form and scoped timings in the admin panel. No requests, identifiers or persisted measurements. Passed 618 focused tests, scoped lint, local web build with existing warnings, 35 isolated browser login checks and panel checks at 360, 768 and 1440 px. A synthetic Worker with local fixtures reached the login form and recorded the mark. Live device and hosted timings remain separate. Revert these timing hooks and panel additions together.
 
 - [ ] Measure the first ready login, register lookup, Inventory results and verified Home summary in the current client only. Keep user activity and sales data out of diagnostics. Validate access and session changes in isolation.

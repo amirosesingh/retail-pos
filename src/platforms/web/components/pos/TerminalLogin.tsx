@@ -1,4 +1,4 @@
-import { useScreenStart, useScreenReady } from "@/lib/screen-timing";
+import { beginScreenTiming, useScreenReady } from "@/lib/screen-timing";
 import { ApprovalTokenButton } from "@/platform-config/approval-token";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Lock, ReceiptText } from "lucide-react";
@@ -18,7 +18,7 @@ import { hasNativePasswordManager, offerSaveLogin, requestSavedLogin } from "@/p
 import { createLoginView, type LoginView } from "@/lib/login-view";
 
 export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {}) {
-  const formTimer = useScreenStart("Sign in");
+  const [formTimer] = useState(() => beginScreenTiming("Sign in"));
   const { login } = useAuth();
   const brand = useBranding();
   const [localView] = useState(createLoginView);
