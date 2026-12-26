@@ -1,3 +1,4 @@
+import { useScreenStart, useScreenReady } from "@/lib/screen-timing";
 import { ApprovalTokenButton } from "@/platform-config/approval-token";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Lock, ReceiptText } from "lucide-react";
@@ -17,6 +18,7 @@ import { hasNativePasswordManager, offerSaveLogin, requestSavedLogin } from "@/p
 import { createLoginView, type LoginView } from "@/lib/login-view";
 
 export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {}) {
+  const formTimer = useScreenStart("Sign in");
   const { login } = useAuth();
   const brand = useBranding();
   const [localView] = useState(createLoginView);
@@ -25,6 +27,7 @@ export function TerminalLogin({ view: suppliedView }: { view?: LoginView } = {})
   // Every browser, including localhost preview, is back-office access.
   // Registration and the PIN staff-list flow belong only to native shells.
   const [terminal, setTerminal] = useState(false);
+  useScreenReady(formTimer, !busy && terminal === isTerminalApp());
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;

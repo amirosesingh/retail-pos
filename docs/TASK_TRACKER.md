@@ -143,6 +143,12 @@
 - [x] Verified 35 isolated browser scenarios with the compiled stylesheet, including reduced motion and repeated delays. All 13 branch-switch groups passed. The full suite passed 9,689 tests with 11 opt-in skips. TypeScript, scoped lint, the web build and approval bundle check passed.
 - [ ] Check the Beta build and hosted sign-in before Production. Revert the scoped PR to restore the previous presentation.
 
+### LOAD-SCREENS — Measure usable screens locally
+
+- [x] Added one browser timeline mark for the login form and scoped timings in the admin panel. No requests, identifiers or persisted measurements. Passed 618 focused tests, scoped lint, local web build with existing warnings, 35 isolated browser login checks and panel checks at 360, 768 and 1440 px. A synthetic Worker with local fixtures reached the login form and recorded the mark. Live device and hosted timings remain separate. Revert these timing hooks and panel additions together.
+
+- [ ] Measure the first ready login, register lookup, Inventory results and verified Home summary in the current client only. Keep user activity and sales data out of diagnostics. Validate access and session changes in isolation.
+
 ### 24 December 2026 — Responsive sign-in and loading
 
 - [x] Reproduced the post-password collapse on Beta 0f6c684c3. At 390 px wide the panel dropped from 349 px to 79 px. The revised panel held at 385 px through both loading stages. All 18 tested transitions held their height, including small windows and enlarged text. All 32 synthetic Chrome scenarios passed, including keyboard insets, offline recovery and retry. No live credentials or business records were used.
