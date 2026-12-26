@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { useAuth } from "@/lib/pos-auth";
 import { pageDataScope } from "@/lib/page-data-cache";
@@ -23,7 +24,6 @@ import { useReportSales } from "@/lib/use-report-sales";
 import {
   ReportHeader,
   defaultRange,
-  downloadReport,
   inRange,
   stamp,
 } from "@/platforms/web/components/pos/report-kit";
@@ -98,6 +98,10 @@ export function BillsReport() {
   const showTaxColumn = rows.some(sale => Math.abs(sale.tax) >= 0.005);
   const pager = usePagination(rows);
 
+  const downloadReport = useReportDownload(
+    [from, to, storeId, cashier, q, currentStore.id, shared?.reportStoreIds, showTaxColumn, history.loading, !!history.error],
+    rows,
+  );
   return (
     <AppShell>
       <div className="pos-page-container">

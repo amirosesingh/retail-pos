@@ -219,7 +219,8 @@
 
 - [x] Verified the actual compiled web worker with isolated Chrome downloads of 10,000 and 50,000 synthetic rows and the original small export with 12. All identifiers, filters and totals checked after reopening. Chrome processed 69 timer ticks while creating 50,000 rows. Confirmed queue bounds, failure cleanup, timeout recovery and stale access cancellation. Scoped lint, TypeScript, 631 tests and local web build passed with the existing bundler warnings. Native downloads use their current writer. Roll back the workbook queue and caller together.
 
-- [ ] The synthetic 50,000-row workbook occupied the JS thread for 766 ms. Use a bounded local browser worker for large web reports with session and export eligibility rechecks. Preserve typed cells, current column selection and platform-specific behavior. Verify the output and cancellation in isolation.
+- [x] Reproduced a cancelled export still running before the fix. All 16 Excel report views now cancel on a new report, branch, filter, time zone, permission, source revision or unmount. Tested return to an earlier scope, stale handlers, failed and timed-out workers, and queued cancellation. 1,251 tests passed in 119 files. Reopened the compiled Chrome exports for 12, 10,000 and 50,000 rows with correct totals. No live data used.
+- [x] The synthetic 50,000-row workbook occupied the JS thread for 766 ms. Use a bounded local browser worker for large web reports with session and export eligibility rechecks. Preserve typed cells, current column selection and platform-specific behavior. Verify the output and cancellation in isolation.
 
 ### 23 December 2026 — Audit follow-up for synchronization
 

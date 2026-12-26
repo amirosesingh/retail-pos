@@ -7,12 +7,13 @@ type Rows = (string | number)[][];
 let pending = 0;
 let tail = Promise.resolve();
 
-function createWorkbook(rows: Rows): Promise<ArrayBuffer> {
+function createWorkbook(rows: Rows, signal?: AbortSignal): Promise<ArrayBuffer | null> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./report-export.worker.ts", import.meta.url), {
       type: "module", name: "report-workbook",
     });
     const stop = () => {
+      signal?.removeEventListener("abort", cancel);
       clearTimeout(timeout);
       worker.terminate();
     };
@@ -24,6 +25,11 @@ function createWorkbook(rows: Rows): Promise<ArrayBuffer> {
       stop();
       reject(new Error("Could not create the Excel report. Please try again."));
     };
+    const cancel = () => {
+      stop();
+      resolve(null);
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
     worker.onerror = failed;
     worker.onmessageerror = failed;
     worker.onmessage = ({ data }: MessageEvent<unknown>) => {
@@ -50,13 +56,14 @@ function download(filename: string, bytes: ArrayBuffer) {
   }
 }
 
-export async function exportReportWorkbook(name: string, rows: Rows, current?: () => boolean) {
+export async function exportReportWorkbook(name: string, rows: Rows, current?: () => boolean, signal?: AbortSignal) {
   const epoch = sessionEpoch();
-  const allowed = () => epoch === sessionEpoch() && (!current || current());
+  const allowed = () => !signal?.aborted && epoch === sessionEpoch() && (!current || current());
   if (!allowed()) return;
   const filename = `${name}-${new Date().toLocaleDateString("en-CA")}.xlsx`;
   if (rows.length <= 2000 || typeof Worker === "undefined" || isTerminalApp()) {
     const XLSX = await import("xlsx");
+    if (!allowed()) return;
     const book = await reportBook(rows);
     if (allowed()) XLSX.writeFile(book, filename, { compression: true });
     return;
@@ -68,8 +75,8 @@ export async function exportReportWorkbook(name: string, rows: Rows, current?: (
   pending++;
   const task = tail.then(async () => {
     if (!allowed()) return;
-    const bytes = await createWorkbook(rows);
-    if (allowed()) download(filename, bytes);
+    const bytes = await createWorkbook(rows, signal);
+    if (bytes && allowed()) download(filename, bytes);
   }).finally(() => { pending--; });
   tail = task.catch(() => {});
   return task;

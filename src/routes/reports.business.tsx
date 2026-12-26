@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useProfitBasis } from "@/lib/use-profit-basis";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
 import { firstCosts, profitReport } from "@/lib/profit-report";
@@ -28,7 +29,6 @@ import {
   ReportHeader,
   StatCard,
   defaultRange,
-  downloadReport,
   inRange,
 } from "@/platforms/web/components/pos/report-kit";
 import { loadCompleteReceivingHistory } from "@/core/api/pos-db";
@@ -248,6 +248,10 @@ function BusinessReport() {
   const prodPage = usePagination(productRows);
   const cashPage = usePagination(cashiers);
 
+  const downloadReport = useReportDownload(
+    [from, to, storeId, view, reportStoreIds, currentStore.id, pricing.basis, showCostMargin, reportReady],
+    view === "cashiers" ? cashiers : productRows,
+  );
   const exportCsv = () => {
     const suffix = showCostMargin && pricing.basis === "total" ? "-estimated-total-cost" : "";
     if (view !== "cashiers") {

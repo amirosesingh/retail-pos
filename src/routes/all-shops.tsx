@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { SalesView } from "@/platforms/web/components/pos/SalesView";
 import { useSalesView } from "@/platforms/web/components/pos/use-sales-view";
 import { HomeSalesView } from "@/platforms/web/components/pos/HomeSalesView";
@@ -54,7 +55,6 @@ import {
   isoDay,
   inRange,
   ReportFilters,
-  downloadReport,
 } from "@/platforms/web/components/pos/report-kit";
 import { ReportReceiptLink } from "@/platforms/web/components/pos/ReportReceiptLink";
 
@@ -209,6 +209,10 @@ function AllShops() {
   const confirmedShops = useConfirmedPresentation(stores.length > 0 ? JSON.stringify([pageDataScope(user), storeIds, today, showMoney, showCostMargin]) : null,
     perStore, inventoryReady && (!showMoney || (!lifetime.loading && !lifetime.error && !!lifetime.totals)));
 
+  const downloadReport = useReportDownload(
+    [period, query, lowOnly, category, periodStoreIds, [...stockStoreIds], currentStore.id, canExport, allowed, inventoryReady],
+    exportProducts,
+  );
   function exportCsv() {
     const needle = query.toLowerCase();
     const rows = exportProducts.filter((p) => {

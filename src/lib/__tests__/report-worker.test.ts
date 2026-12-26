@@ -55,6 +55,22 @@ it("keeps a single large export running and drops obsolete queued or in-flight w
   expect(click).toHaveBeenCalledOnce();
 });
 
+it("stops obsolete workers immediately and skips their queued jobs after leaving the report", async () => {
+  const controller = new AbortController();
+  const exportOldView = () => exportReportWorkbook("sales", rows, undefined, controller.signal);
+  const running = exportOldView(), queued = exportOldView(), other = start();
+  await vi.advanceTimersByTimeAsync(0);
+  controller.abort();
+  expect(LocalWorker.started[0].terminate).toHaveBeenCalledOnce();
+  await Promise.all([running, queued]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(LocalWorker.started).toHaveLength(2);
+  expect(click).not.toHaveBeenCalled();
+  LocalWorker.started[1].finish();
+  await other;
+  expect(click).toHaveBeenCalledOnce();
+});
+
 it("does not download when access is revoked during creation", async () => {
   let permitted = true;
   const running = start(() => permitted);
