@@ -91,6 +91,8 @@
 
 ### PRICE-HINTS — Refresh after price-only edits
 
+- [x] After integrating #697, invalidate stale receiving lookups on a newer pricing notification and ignore public messages before reconciliation. 625 focused checks, TypeScript and affected ESLint passed. Table-only private hints lack product keys and use the existing shared workspace refresh for the burst.
+
 - [x] Confirmed that existing generic settings events did not refresh product prices. A private database change, completed authenticated pull or committed SQL change can now invalidate a stale price read. Public broadcasts cannot trigger a new broad snapshot. 584 checks, TypeScript and scoped lint passed before the receiving integration. Actual hosted event timing is still unverified.
 
 - [ ] Owner requested consistent branch prices and efficient loading. Reproduce changes without a corresponding product event. Keep the public broadcast free of identifiers, ignore unverified price data, coalesce authenticated refresh and preserve session boundaries.

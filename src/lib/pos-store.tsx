@@ -1399,6 +1399,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       if (!currentRead()) return;
       if (change.storeId && state.currentStoreId && !sameBranchId(change.storeId, state.currentStoreId)) return;
       if (!primarySnapshotReadsTable(change.table)) return;
+      if (change.table === "settings_scoped" && !needsPriceReconciliation(change)) return;
       revision += 1;
       // The private settings signal carries no affected key. Reuse the
       // authorized snapshot (including removals) once for the burst. Never
@@ -1414,7 +1415,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         if (deferredPrimaryRefresh.current.identity === readIdentity) deferredPrimaryRefresh.current.dirty = true;
         return;
       }
-      if (timer) clearTimeout(timer);
+      if (timer !== undefined) return;
       timer = setTimeout(() => { timer = undefined; void refresh.refresh(); }, 200);
     });
     if (snapshotCurrent && deferredPrimaryRefresh.current.identity === readIdentity && deferredPrimaryRefresh.current.dirty) {
@@ -1422,7 +1423,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
       void refresh.refresh();
     }
     return () => { cancelled = true; refresh.stop(); offCatchup(); offData(); if (timer) clearTimeout(timer); };
-  }, [readsReady, readIdentity, state.currentStoreId, loadPhase, snapshotIdentity, refreshPrimarySnapshot]);
+  }, [readsReady, readIdentity, state.currentStoreId, loadPhase, snapshotIdentity, refreshPrimarySnapshot,
+    scopeReadEpoch, assignment, reloadTick, bootstrapBranch]);
 
   useEffect(() => {
     if (!readsReady) return;
@@ -3702,6 +3704,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     if (!wanted.length) return;
     const start = stateRef.current;
     const applyReceived = receivingRefresh.current(start.products, wanted);
+    const priceAtStart = priceRevision.current;
     const branchId = start.currentStoreId;
     const cluster = () => stateRef.current.stores.find(store => store.id === branchId)?.groupId;
     const clusterId = cluster();
@@ -3711,7 +3714,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     const epoch = sessionEpoch();
     const generation = bootstrapGeneration.current;
     const currentRead = () => generation === bootstrapGeneration.current && epoch === sessionEpoch() &&
-      mode === effectiveDatabaseMode() && scopeKey === scopeReadKeyRef.current &&
+      priceAtStart === priceRevision.current && mode === effectiveDatabaseMode() && scopeKey === scopeReadKeyRef.current &&
       branchId === stateRef.current.currentStoreId && terminalId === readTerminalConfig()?.tokenId && clusterId === cluster();
     try {
       const { loadProductsByIds } = await import("@/core/api/pos-db");
