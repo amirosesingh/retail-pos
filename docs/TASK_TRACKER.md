@@ -81,6 +81,12 @@
 - [ ] Revised 20261224062801_batched_catalogue_page.sql (SHA-256 62b8b7a989936a30b628c66f9319de097180f219b4d6d6b3d0adc53e7ac2f443) has exact-file approval for #674 and Retail POS Beta only after checks. Verify migration and business fingerprints, deployment, startup, archived inventory, searches and register through live Beta. Keep the original reader for older databases and native clients.
 - [ ] Use separate reviewed PRs against Beta. Confirm each applicable check and deployed workflow. Revert by scoped PR if needed. No Production change, business data edits or installer release.
 
+### PRICE-HINTS — Refresh after price-only edits
+
+- [x] Confirmed that existing generic settings events did not refresh product prices. A private database change, completed authenticated pull or committed SQL change can now invalidate a stale price read. Public broadcasts cannot trigger a new broad snapshot. 584 checks, TypeScript and scoped lint passed before the receiving integration. Actual hosted event timing is still unverified.
+
+- [ ] Owner requested consistent branch prices and efficient loading. Reproduce changes without a corresponding product event. Keep the public broadcast free of identifiers, ignore unverified price data, coalesce authenticated refresh and preserve session boundaries.
+
 ### 24 December 2026 — Catalogue startup and retry
 
 - [x] Production v1.4.109 showed all 2,285 visible products. A full paged load took about 18 seconds. Another read followed and the 15-second retry screen appeared before the dashboard. No 57014 in the first post-release sample.
