@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
@@ -22,7 +23,6 @@ import {
   ReportHeader,
   StatCard,
   defaultRange,
-  downloadReport,
   stamp,
 } from "@/platforms/web/components/pos/report-kit";
 
@@ -96,6 +96,10 @@ function StockReport() {
   const impact = rows.reduce((a, r) => a + r.cost, 0);
   const storeName = (id: string) => stores.find((s) => sameBranchId(s.id, id))?.name ?? "—";
 
+  const downloadReport = useReportDownload(
+    [from, to, query, reason, store, direction, storeIds, showCostMargin, reportZone, history.isFetching, history.isError],
+    rows,
+  );
   return (
     <AppShell>
       <div className="pos-page-container">

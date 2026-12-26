@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { useAuth } from "@/lib/pos-auth";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
@@ -17,7 +18,6 @@ import {
   ReportHeader,
   StatCard,
   defaultRange,
-  downloadReport,
   inRange,
   stamp,
 } from "@/platforms/web/components/pos/report-kit";
@@ -156,6 +156,10 @@ function VoidsReport() {
   const voids = rows.filter((e) => e.kind === "void").length;
   const storeName = (id: string | null) => (id && stores.find((s) => s.id === id)?.code) || "—";
 
+  const downloadReport = useReportDownload(
+    [from, to, kind, staff, q, readAudit],
+    rows,
+  );
   return (
     <AppShell>
       <div className="pos-page-container">

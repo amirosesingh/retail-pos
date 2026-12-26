@@ -1,10 +1,10 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { reportCsv } from "@/lib/report-columns";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { ReportBack } from "@/platforms/web/components/pos/ReportBack";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import {
   ReportTable as Table,
-  downloadReport,
   ReportSearch,
 } from "@/platforms/web/components/pos/report-kit";
 import { createFileRoute } from "@tanstack/react-router";
@@ -144,6 +144,10 @@ function NotificationsReport() {
   const eventKey = useCallback((row: ActivityEvent) => row.id, []);
   const animated = useAnimatedItems(visible, eventKey);
 
+  const downloadReport = useReportDownload(
+    [type, severity, status, actor, meKey, mayViewAudit],
+    filtered,
+  );
   const eventRows = () => sheet("routes/reports.notifications#1", filtered, {
     When: row => when(row.createdAt),
     Event: row => EVENT_LABELS[row.type] ?? row.type,
