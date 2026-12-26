@@ -1145,6 +1145,13 @@ html, main, .pos-popup-surface, .overflow-auto, .overflow-y-auto, .overflow-x-au
     transition-delay: 0ms !important;
     transition-duration: 0.01ms !important;
   }
+
+  /* Even a fraction of a millisecond can leave the first frame at the
+     previous font scale. Apply sign-in layout changes in the same frame. */
+  .till-entry,
+  .till-entry * {
+    transition-property: none !important;
+  }
 }
 
 /* ── Dynamic register scaling ─────────────────────────────────────────────
