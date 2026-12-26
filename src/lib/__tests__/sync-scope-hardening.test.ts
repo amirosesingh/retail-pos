@@ -138,7 +138,7 @@ describe("scoped SQL Server synchronization", () => {
       /upsertProductPriceOverride\(\s*draft\.id,\s*draft\.price,\s*canEcom \? draft\.ecomPrice : undefined,?\s*\)/,
     );
     expect(store).toContain("db.commitProductPriceOverride");
-    expect(store).toContain("loadProductsByIds(wanted, { branchId, clusterId })");
+    expect(store).toContain("loadProductsByIds(wanted, { branchId, clusterId }, currentRead)");
     expect(read("supabase/schema.sql")).toContain(
       "NULLIF(r->>'foc_product_id','') IS NOT NULL AND NOT EXISTS",
     );
