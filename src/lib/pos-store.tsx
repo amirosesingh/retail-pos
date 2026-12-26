@@ -21,6 +21,7 @@ import { primarySnapshotReadsTable } from "./live-query-tables";
 import { isLegacyExchange } from "@/lib/legacy-exchange";
 import { redeemedPoints } from "./points-redemption";
 import { CUSTOMER_REFUNDS_ALLOWED, NO_REFUND_MESSAGE, exchangePolicyError } from "./returns-policy";
+import { recentSalesAfterHint, verifiedReceiptWindow } from "./sale-hints";
 import { uniqueSales, sameRecordId } from "./sale-identity";
 import { stockRequestFulfilmentId } from "./stock-request-identity";
 import { staffSettingsTarget } from "./settings-edit-policy";
@@ -78,7 +79,7 @@ import {
   dbError,
   isDuplicateBillNumber,
   loadActiveShift,
-  loadCloudState,
+  loadWorkspaceBills,
   loadLocationDirectory,
   loadPrimaryState,
   loadLocalSales,
@@ -597,14 +598,16 @@ function applySalesSnapshot(
   active: string | null | undefined,
   pendingSales: Set<string>,
   confirmPending: boolean,
+  mode: "branch" | "all" | "target" = "branch",
 ): PosState {
   const ids = new Set(rows.map((sale) => sale.id));
   if (confirmPending) for (const id of ids) pendingSales.delete(id);
   const pending = current.sales.filter((sale) => pendingSales.has(sale.id) && !ids.has(sale.id));
-  const otherBranches = current.sales.filter(
+  const otherBranches = mode === "all" ? [] : current.sales.filter(
     (sale) => !sameBranchId(sale.storeId, active) && !ids.has(sale.id),
   );
-  const sales = uniqueSales([...otherBranches, ...pending, ...rows])
+  const windowRows = verifiedReceiptWindow(current.sales, rows, mode === "target");
+  const sales = uniqueSales([...otherBranches, ...pending, ...windowRows])
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 500);
   return retainUnchangedFields(current, {
@@ -1609,47 +1612,57 @@ export function PosProvider({ children }: { children: ReactNode }) {
     if (!readsReady) return;
     let cancelled = false;
     let timer: number | undefined;
+    const generation = bootstrapGeneration.current;
+    const epoch = sessionEpoch();
+    const mode = effectiveDatabaseMode();
+    const branch = () => activeBranchId(stateRef.current.currentStoreId) ?? stateRef.current.currentStoreId;
+    const active = branch();
+    const currentRead = () => !cancelled && generation === bootstrapGeneration.current &&
+      epoch === sessionEpoch() && mode === effectiveDatabaseMode() && sameBranchId(active, branch());
+    let hints: (string | null)[] = [];
+    const refresh = createRefreshQueue(async () => {
+      if (!currentRead() || !hints.length) return;
+      const batch = hints;
+      hints = [];
+      try {
+        // Native receipts may still be waiting for upload. Never substitute
+        // cloud rows for the local SQL window.
+        const result = mode !== "online"
+          ? { targeted: false, rows: await loadLocalSales() }
+          : !active
+            ? { targeted: false, rows: await loadWorkspaceBills() }
+            : await recentSalesAfterHint(batch, active, stateRef.current.sales,
+              async id => (await loadSalesPage(active, null, 2, { exact: { field: "id", value: id } })).rows,
+              async () => (await loadSalesPage(active, null, 500)).rows, currentRead);
+        if (!currentRead()) return;
+        setState(current => currentRead() ? applySalesSnapshot(current, result.rows, active, pendingSalesRef.current, true,
+          result.targeted ? "target" : active ? "branch" : "all") : current);
+      } catch {
+        // The next real hint must reconcile anything the failed read missed.
+        // The existing sparse reconciliation also covers a quiet register.
+        hints = [null];
+      }
+    });
     const unsubscribe = subscribeSalesChange((change) => {
-      const active =
-        activeBranchId(stateRef.current.currentStoreId) ?? stateRef.current.currentStoreId;
+      if (!currentRead()) return;
       if (change.storeId && active && !sameBranchId(change.storeId, active)) return;
-      if (timer) window.clearTimeout(timer);
+      const id = change.saleId ?? null;
+      if (!hints.length) hints.push(id);
+      else if (hints[0] !== id) hints = [null];
+      // Bound latency under sustained activity. No overlapping window reads.
+      if (timer !== undefined) return;
       timer = window.setTimeout(() => {
         timer = undefined;
-        // Electron must re-read SQL Server after the main worker pulls; a
-        // cloud-only read would hide locally committed receipts still queued
-        // for upload. Browser/mobile continue to read their cloud authority.
-        const refresh =
-          effectiveDatabaseMode() === "online"
-            ? active
-              ? loadSalesPage(active, null, 500).then(({ rows }) => {
-                  if (cancelled) return;
-                  setState((current) =>
-                    applySalesSnapshot(current, rows, active, pendingSalesRef.current, true),
-                  );
-                })
-              : loadCloudState().then((cloud) => {
-                  if (cancelled) return;
-                  setState((current) => applyCloud(current, cloud, pendingSalesRef.current));
-                })
-            : loadLocalSales()
-                .then((rows) => {
-                  if (cancelled) return;
-                  setState((current) =>
-                    applySalesSnapshot(current, rows, active, pendingSalesRef.current, true),
-                  );
-                });
-        void refresh.catch(() => {
-          /* reconnect/pull remains the eventual-convergence fallback */
-        });
+        void refresh.refresh();
       }, 250);
     });
     return () => {
       cancelled = true;
-      if (timer) window.clearTimeout(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
+      refresh.stop();
       unsubscribe();
     };
-  }, [readsReady, readIdentity, state.currentStoreId]);
+  }, [readsReady, readIdentity, state.currentStoreId, loadPhase, scopeReadEpoch, assignment, reloadTick, bootstrapBranch]);
 
   // The Electron main process confirms a transaction only after SQL Server has
   // committed it. Re-read just the local receipt set on that signal so every

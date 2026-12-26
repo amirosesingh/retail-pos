@@ -95,6 +95,12 @@
 - [x] Passed 609 focused tests, lint, types and web build. Disposable PostgreSQL accepted both prices once across retries and required approval for a further cent. The mixed approval regression passed. Compared 130,000 price and rate pairs per version against v1.4.106 and v1.4.108. The 966 divergent cases and 1,300 controls passed each checkout comparison. No installed device or live offer was changed.
 - [x] #670 passed Beta checks and signed-in preview. Following renewed approval, [#667](https://github.com/amirosesingh/retail-pos/pull/667) released web [v1.4.109](https://github.com/amirosesingh/retail-pos/tree/v1.4.109). Verified the exact cost migration and unchanged totals and fingerprints across 114 application tables. No installers published. The new loading follow-up is tracked separately.
 
+### LOAD-SALES — Refresh recent bills without restarting the workspace
+
+- [x] 50 same-bill notifications use one exact read in isolation. Mixed, missing and moved receipts reconcile the branch. 602 focused tests across 50 files, scoped lint and TypeScript passed. Synthetic tests cover unauthorized and changed scopes, canonical line-item selection, a PIN-only terminal and an authorized all-shop reader. Live and installed-till measurements remain open.
+
+- [ ] Owner requested separate Beta performance improvements. Verify branch and session fences, burst coalescing, no implicit whole workspace for a sales event, pending sale protection and the native SQL path using synthetic records. Keep the normal independent workspace reconciliation.
+
 ### 24 December 2026 — Hosted catalogue timeouts
 
 - [x] Production logs showed three 57014 errors on the 1,000-product opening request with an exact count, receiving scope and purchase cost evidence. The Auth and Realtime services logged separate interruptions. No changes to data, permissions, provider settings or query deadlines.
