@@ -89,6 +89,12 @@
 - [x] 877 focused tests passed across 88 files. Web build and approval checks passed. Offline Chrome exercised progress for 66 simulated seconds, idle expiry, denial, retry and separate connection recovery at 360, 820 and 1440 px. Live Beta baseline had one catalogue read and reached All Shops in 3.4 s.
 - [x] Confirmed final checks and deployed Beta register, Inventory, navigation and Supabase requests in #671. Rollback by scoped revert. No live data edits, schema changes, installers or Production release.
 
+### RELAY-READS — Bound stalls without retrying writes
+
+- [x] Three initial failures reproduced on a synthetic stalled transport. GET, HEAD and identity checks now have a 30-second budget. Existing shorter cancellations, identity denials, desktop availability classification and write semantics are preserved. 733 focused tests in 57 files, affected ESLint and TypeScript passed. No live transport failure injected.
+
+- [ ] Owner authorized separate Beta performance, timeout and reliability fixes. Prove bounded read-only Data API and identity calls with synthetic transport failures. Preserve existing denial, strict authentication, operation and write behavior. Do not alter operator settings or send operational data elsewhere.
+
 ### 24 December 2026 — Fixed clearance across selling client versions
 
 - [x] Reproduced #667 review 5042187089 in isolation. At $20.15 and 50% fixed clearance, the previous $10.08 unit price was rejected by the new $10.07 maximum. Production is on hold. No live schema or sale change.
