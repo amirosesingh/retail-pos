@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { readPricePages } from "../scoped-price-pages";
+import { readPricePages, workspacePageProgress } from "../scoped-price-pages";
 import { applyScopedProductPrices, rowToProduct } from "@/core/api/pos-db";
 
 const rows = Array.from({ length: 5501 }, (_, i) => ({
@@ -19,6 +19,26 @@ describe("complete price evidence", () => {
     const item = rowToProduct({ id: "05500", selling_price: 100 });
     expect(applyScopedProductPrices([item], result.data!, { branchId: "A" })[0].price).toBe(95);
   });
+  it("extends the deadline for validated pages even after a larger catalogue completes", async () => {
+    const report = vi.fn();
+    const progress = workspacePageProgress(report);
+    progress.products(6000);
+    progress.products(6000);
+    progress.products(3);
+    await readPricePages(async from => ({ data: rows.slice(from, from + 2), count: 4, error: null }), progress.prices);
+    progress.prices(4);
+    progress.products(6500);
+    expect(report.mock.calls.flat()).toEqual([6000,6002,6003,6004,6504]);
+  });
+  it("never counts an invalid price page or the overlap as progress", async () => {
+    const report = vi.fn();
+    const result = await readPricePages(async from => ({
+      data: from ? [rows[1],rows[0]] : rows.slice(0,2), count: 3, error: null,
+    }), report);
+    expect(result.error).toBeTruthy();
+    expect(report.mock.calls.flat()).toEqual([2]);
+  });
+
   it("reads an empty list once", async () => {
     const page = vi.fn(async () => ({ data: [], error: null, count: 0 }));
     expect((await readPricePages(page)).data).toEqual([]);

@@ -2,10 +2,27 @@ import { MAX_ROWS, type PageResult } from "./paged-read";
 
 type PriceRecord = { scope: unknown; scope_id: unknown; key: unknown };
 
+/** Each reader has its own high-water mark. A smaller price list can
+ * still make progress after a much larger catalogue finishes. */
+export function workspacePageProgress(report: (rows: number) => void) {
+  let total = 0;
+  const channel = () => {
+    let high = 0;
+    return (rows: number) => {
+      if (!Number.isSafeInteger(rows) || rows <= high) return;
+      total += rows - high;
+      high = rows;
+      report(total);
+    };
+  };
+  return { products: channel(), prices: channel() };
+}
+
 /** PostgREST may serve fewer rows than requested. A partial price list
  * would silently substitute catalogue prices for valid shop prices. */
 export async function readPricePages<T extends PriceRecord>(
   read: (from: number, to: number) => PromiseLike<PageResult<T>>,
+  progress?: (rows: number) => void,
 ): Promise<PageResult<T>> {
   const rows: T[] = [];
   const seen = new Set<string>();
@@ -31,6 +48,7 @@ export async function readPricePages<T extends PriceRecord>(
       seen.add(id);
       rows.push(row);
     }
+    if (page.data.length > overlap) progress?.(rows.length);
     if (rows.length === expected) return { data: rows, error: null, count: expected };
   }
 }

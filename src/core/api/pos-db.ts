@@ -7,7 +7,7 @@ import { productClassification } from "@/lib/product-classification";
 import { productMergeRevision } from "@/lib/stock-history-product-merge";
 import { withoutWorkspacePurpose } from "@/lib/retired-workspace-settings";
 import { commitRowCount, runProgressBatch, yieldToUi } from "@/lib/commit-progress";
-import { readPricePages } from "@/lib/scoped-price-pages";
+import { readPricePages, workspacePageProgress } from "@/lib/scoped-price-pages";
 import { readHostedCataloguePages } from "@/lib/catalogue-read";
 import { createCataloguePageReader } from "@/lib/catalogue-batch";
 import { isTerminalApp } from "@/platform-config/platform";
@@ -1436,6 +1436,7 @@ export async function loadCloudState(
   attempt?: WorkspaceRead,
 ): Promise<CloudSlice> {
   const slice = workspaceReader(attempt);
+  const pages = workspacePageProgress(rows => attempt?.progress(rows));
   await hydrateTerminalConfig();
   // A Windows till with no network must not wait for a cloud timeout before
   // loading its durable SQL Server snapshot. Browser and mobile clients have
@@ -1476,14 +1477,14 @@ export async function loadCloudState(
     shifts,
   ] = await Promise.all([
     slice(() => authenticatedClient.from("membership_tiers").select("id, name").is("deleted_at", null)),
-    loadCompleteProductCatalogue(authenticatedClient, showProgress, attempt),
+    loadCompleteProductCatalogue(authenticatedClient, showProgress, attempt && { ...attempt, progress: pages.products }),
     readPricePages((from, to) => slice(() => {
       const query = authenticatedClient.from("settings_scoped")
         .select("scope,scope_id,key,value", { count: "exact" })
         .like("key", "product_price:%")
         .order("scope").order("scope_id").order("key").range(from, to);
       return attempt ? query.abortSignal(attempt.signal) : query;
-    })),
+    }), pages.prices),
     slice(() => authenticatedClient
       .from("members")
       .select("*")
