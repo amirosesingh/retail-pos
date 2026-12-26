@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { loadCloudProducts } from "@/core/api/pos-db";
+import { loadCloudProducts, loadProductsByIds } from "@/core/api/pos-db";
 
 const route = vi.hoisted(() => ({
   local: false, signedIn: true, query: vi.fn(), select: vi.fn(), range: vi.fn(), filter: vi.fn(),
@@ -42,6 +42,34 @@ describe("price refresh through the existing database router", () => {
     vi.resetAllMocks();
     route.local = false;
     route.signedIn = true;
+  });
+
+  it("rechecks only the received items and never publishes shared prices on denial", async () => {
+    route.range.mockResolvedValueOnce({ data: [item], error: null })
+      .mockResolvedValueOnce({ data: null, status: 403, error: { code: "42501", message: "Access denied" } });
+    await expect(loadProductsByIds(["shoe"], { branchId: "A" })).rejects.toMatchObject({ code: "42501" });
+    expect(route.filter.mock.calls.at(-1)).toEqual(["settings_scoped", "key", [override.key]]);
+  });
+
+  it("keeps terminal projection and branch overrides on a local receiving refresh", async () => {
+    route.local = true;
+    route.signedIn = false;
+    route.query.mockResolvedValueOnce({ ok: true, rows: [item] })
+      .mockResolvedValueOnce({ ok: true, rows: [override] });
+    const rows = await loadProductsByIds(["shoe", "shoe"], { branchId: "A" });
+    expect(rows[0]).toMatchObject({ price: 95, ecomPrice: undefined });
+    expect(route.query.mock.calls[1][1].in).toEqual({ column: "key", values: [override.key] });
+    expect(route.select).not.toHaveBeenCalled();
+  });
+
+  it("abandons the receiving read when its active branch changes", async () => {
+    let current = true;
+    route.range.mockImplementationOnce(async () => {
+      current = false;
+      return { data: [item], error: null };
+    });
+    await expect(loadProductsByIds(["shoe"], { branchId: "A" }, () => current)).rejects.toThrow(/scope change/);
+    expect(route.select).toHaveBeenCalledOnce();
   });
 
   it("reads every matching price page through the verified web session", async () => {
