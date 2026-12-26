@@ -83,6 +83,11 @@
 - [ ] The owner approved the dedicated Beta PR and application of 20261225043233_catalogue_receipt_scope.sql (SHA-256 92236991d567585e5484e21e2bea7b89b5d6bfee669f48620e6f24e1b288cf46) after checks, only on Retail POS Beta irjkmhgrjgcaoixcixut. Confirm the function, privileges, ledger and existing data before and after. Verify active and archived searches and the register in the authenticated hosted app. No Production schema or release approval.
 - [ ] Production sales reads also deserve separate profiling. 59 of 164 took over two seconds in the 24-hour window. Only four sales reads followed the first batched catalogue request in that sample. Do not change sales authorization or extrapolate earlier timings to the new release.
 
+### LOAD-STOCK — Group selected stock adjustment reads
+
+- [ ] Batch selected branches through the existing authorized web reader. Preserve one-store matching for local SQL and legacy identifiers. Keep store-day boundaries, cursor handling and exact row scope. Check cancellation, denied data and 728 synthetic shops.
+- [x] Two cases failed on the original loop. Verified 728 shops with 23 initial reads and peak concurrency of two. Local and legacy filters, pagination, denial and cancellation passed. 528 tests across 43 files, type check and focused lint passed. No hosted load test.
+
 ### 25 December 2026 — Beta verification
 
 - [ ] Check all open PRs. Verify the revised #674 reader, repair the migration list and recheck the previous application and aggregate failures. Review #675–679 separately and verify the combined lockfile, SQL adapter, interface and test runner. Retry #677's failed Android dependency download. Merge passing heads to Beta and verify the deployed result before preparing a draft Production comparison. No Production database, release or installer changes.
