@@ -2346,24 +2346,14 @@ export async function invoiceNumberTaken(invoiceNo: string, exceptId?: string, s
 export async function loadProductsByIds(
   ids: string[],
   scope: { branchId?: string | null; clusterId?: string | null } = {},
+  isCurrent: () => boolean = () => true,
 ): Promise<Product[]> {
-  if (!ids.length) return [];
-  const rows: Row[] = [];
-  for (let start = 0; start < ids.length; start += 500) {
-    rows.push(
-      ...((await routedQuery("products", {
-        in: { column: "id", values: ids.slice(start, start + 500) },
-        limit: 500,
-      })) as Row[]),
-    );
-  }
   const terminal = readTerminalConfig();
-  const overrides = await routedQuery("settings_scoped", { limit: 5000 }).catch(() => [] as Row[]);
-  return applyScopedProductPrices(rows.map(rowToProduct), overrides as Row[], {
+  return loadCloudProducts(ids, {
     branchId: scope.branchId ?? terminal?.locationId,
     terminalId: terminal?.tokenId,
     clusterId: scope.clusterId,
-  });
+  }, isCurrent);
 }
 
 /**

@@ -3685,20 +3685,34 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const syncProducts = useCallback(async (ids: string[]) => {
     const wanted = [...new Set(ids.filter(Boolean))];
     if (!wanted.length) return;
+    const start = stateRef.current;
+    const branchId = start.currentStoreId;
+    const cluster = () => stateRef.current.stores.find(store => store.id === branchId)?.groupId;
+    const clusterId = cluster();
+    const terminalId = readTerminalConfig()?.tokenId;
+    const scopeKey = scopeReadKeyRef.current;
+    const mode = effectiveDatabaseMode();
+    const epoch = sessionEpoch();
+    const generation = bootstrapGeneration.current;
+    const currentRead = () => generation === bootstrapGeneration.current && epoch === sessionEpoch() &&
+      mode === effectiveDatabaseMode() && scopeKey === scopeReadKeyRef.current &&
+      branchId === stateRef.current.currentStoreId && terminalId === readTerminalConfig()?.tokenId && clusterId === cluster();
     try {
       const { loadProductsByIds } = await import("@/core/api/pos-db");
-      const current = stateRef.current;
-      const branchId = current.currentStoreId;
-      const clusterId = current.stores.find((store) => store.id === branchId)?.groupId;
-      const fresh = await loadProductsByIds(wanted, { branchId, clusterId });
-      if (!fresh.length) return;
-      const byId = new Map(fresh.map((p) => [p.id, p]));
-      setState((s) => ({
-        ...s,
-        products: s.products.map((p) => byId.get(p.id) ?? p),
-      }));
-    } catch {
-      /* offline — the local figures stay as they are and sync later */
+      if (!currentRead()) return;
+      const fresh = await loadProductsByIds(wanted, { branchId, clusterId }, currentRead);
+      if (!currentRead() || !fresh.length) return;
+      const byId = new Map(fresh.map(p => [p.id, p]));
+      const previous = new Set(start.products.filter(p => byId.has(p.id)));
+      setState(s => {
+        if (!currentRead() || s.currentStoreId !== branchId) return s;
+        // An edit or newer stock event can finish while the refresh is in
+        // flight. Never overwrite a row that has been replaced since launch.
+        return { ...s, products: s.products.map(p => previous.has(p) ? byId.get(p.id) ?? p : p) };
+      });
+    } catch (cause) {
+      // The receiving write has already completed. Never replay it here.
+      if (currentRead()) notifyError(cause, "Refreshing received products and prices");
     }
   }, []);
 
