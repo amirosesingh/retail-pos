@@ -137,6 +137,12 @@
 - [x] Use the cart’s saved receipt credit for both the unit and selected amount. Passed 307 focused tests and 15 rendered checks at 360, 820 and 1440 px covering combined discounts, cent rounding, partial quantities, excluded lines and refunded bills. Isolated PostgreSQL checkout and replay, TypeScript, lint and web build passed.
 - [x] Merged #668 after all 12 applicable checks. On Beta 633fd5230 the receipt, dialog, selected item and unsaved cart agreed on $3.20. Removed the credit, confirmed zero due and unchanged receipt fingerprints, payment count and saved cost periods. No transaction was posted. Roll back only this preview change if needed.
 
+### LOAD-STAFF — Defer staff administration code
+
+- [x] The isolated production-format builds with only this edit differed by 106,479 bytes of static JavaScript. With local synthetic service responses, fresh Chrome visits reached the sign-in form with no uncaught errors and requested 217 vs 212 scripts (2,640,865 vs 2,555,541 uncompressed bytes). This does not measure hosted login time. Staff tab rendering and authorization checks passed in isolation with 606 focused tests, lint and a web build. Revert the staff route and its test to restore eager imports.
+
+- [ ] Owner authorized separate Beta loading improvements. The local production-format Beta browser entry statically imports Staff Manager before sign-in. Preserve direct routes and all permission gates, test the lazy editor with isolated staff roles and measure the built entry and its dependencies before and after.
+
 ### 24 December 2026 — Horizontal workspace loading and retry
 
 - [x] Match the approved full-page preview before and after sign-in. Keep the form, real connection signals and protected startup checks. Replace progress with one retry view after a delay. Preserve recovery and offline actions above the retry button.

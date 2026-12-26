@@ -1,16 +1,32 @@
+import { lazy, Suspense, type ReactNode } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useVisibility } from "@/lib/ui-visibility";
 import { Button } from "@/components/ui/button";
-import { RulesSettings } from "./settings.rules";
 import { createFileRoute, useSearch, Link } from "@tanstack/react-router";
 import { ShieldAlert, Users, ShieldCheck, ChevronLeft } from "lucide-react";
 import { usePos } from "@/lib/pos-store";
-import { AuthorizationRulesPanel } from "@/platforms/web/components/pos/settings/AuthorizationRulesPanel";
 
-import { RoleManager } from "@/platforms/web/components/admin/RoleManager";
-import { StaffManager } from "@/platforms/web/components/admin/StaffManager";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/pos-auth";
+
+const StaffManager = lazy(() => import("@/platforms/web/components/admin/StaffManager").then(module => ({ default: module.StaffManager })));
+const RoleManager = lazy(() => import("@/platforms/web/components/admin/RoleManager").then(module => ({ default: module.RoleManager })));
+const RulesSettings = lazy(() => import("./settings.rules").then(module => ({ default: module.RulesSettings })));
+const AuthorizationRulesPanel = lazy(() => import("@/platforms/web/components/pos/settings/AuthorizationRulesPanel").then(module => ({ default: module.AuthorizationRulesPanel })));
+
+function StaffTab({ children }: { children: ReactNode }) {
+  return (
+    <Suspense fallback={
+      <div className="min-h-48 space-y-3" role="status" aria-label="Loading staff settings">
+        <Skeleton className="h-9 w-full max-w-sm" />
+        {[0,1,2].map(row => <Skeleton key={row} className="h-10 w-full" />)}
+      </div>
+    }>
+      {children}
+    </Suspense>
+  );
+}
 
 export const Route = createFileRoute("/staff")({
   validateSearch: (search: Record<string, unknown>): { tab?: "accounts" | "roles" | "policies" | "approvals" } => ({
@@ -73,14 +89,14 @@ export function StaffPermissionsPanel({ defaultTab = "accounts" }: { defaultTab?
             {policiesAllowed && <TabsTrigger value="policies"><ShieldCheck className="mr-1.5 size-4" aria-hidden />Operational policies</TabsTrigger>}
           </TabsList>
           <TabsContent value="accounts" className="pt-4">
-            <StaffManager />
+            <StaffTab><StaffManager /></StaffTab>
           </TabsContent>
           <TabsContent value="roles" className="pt-4">
-            <RoleManager />
+            <StaffTab><RoleManager /></StaffTab>
           </TabsContent>
-          {policiesAllowed && <TabsContent value="policies" className="pt-4"><RulesSettings embedded /></TabsContent>}
+          {policiesAllowed && <TabsContent value="policies" className="pt-4"><StaffTab><RulesSettings embedded /></StaffTab></TabsContent>}
           {accessAllowed && <TabsContent value="approvals" className="pt-4">
-            {currentStore ? <AuthorizationRulesPanel storeId={currentStore.id} storeName={currentStore.name} mayEdit={isAdmin || can("can_access_pos_settings")} canEditGlobal={isAdmin} /> : <p>Select a branch to manage approval rules.</p>}
+            {currentStore ? <StaffTab><AuthorizationRulesPanel storeId={currentStore.id} storeName={currentStore.name} mayEdit={isAdmin || can("can_access_pos_settings")} canEditGlobal={isAdmin} /></StaffTab> : <p>Select a branch to manage approval rules.</p>}
           </TabsContent>}
         </Tabs>
       </main>
