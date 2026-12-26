@@ -8,6 +8,7 @@ import { createSerialChannelReplacer } from "./realtime-channel-replacer";
 import { createSyncWakeChannels, syncWakeAccess } from "./sync-wake-channels";
 import { subscribeTerminalConfig } from "@/core/activation/terminal-tokens";
 
+import { preferPriceSignal } from "./price-hint";
 import { needsIdleCatchup } from "./live-query-tables";
 import { tableSyncAllowed } from "./sync-policy";
 import { canRelay, hasStaffSession, relayOp } from "@/core/api/sync-relay";
@@ -844,10 +845,8 @@ function flushLiveChanges(): void {
 }
 
 function queueLiveChange(change: LiveChange): void {
-  pendingLiveChanges.set(
-    `${change.table}:${change.storeId ?? ""}:${change.entityId ?? ""}`,
-    change,
-  );
+  const key = `${change.table}:${change.storeId ?? ""}:${change.entityId ?? ""}`;
+  pendingLiveChanges.set(key, preferPriceSignal(pendingLiveChanges.get(key), change));
   if (liveTimer) return;
   // One catch-up for a burst of related edits.
   liveTimer = window.setTimeout(flushLiveChanges, 100);
