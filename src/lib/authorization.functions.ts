@@ -926,7 +926,7 @@ export const listAuthorizationRequests = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     try {
       const who = await assertCaller(data);
-      const { expirePendingRequests, listRequests, loadRuleRows, writeLog } =
+      const { expirePendingRequests, listRequests, loadRuleRows, loadQueueRuleRows, writeLog } =
         await import("./authorization.server");
       const { resolveRules, canViewAuthorizationRequest, isRoutedApprover, canAuthorize, canAuthorizeEscalated } =
         await import("./authorization");
@@ -992,9 +992,18 @@ export const listAuthorizationRequests = createServerFn({ method: "POST" })
             role: who.isAdmin ? "admin" : who.role, permissions: who.permissions,
           })) : rows;
         // Completed rows use recorded identities. No need to load today's rules for those.
-        for (const branch of new Set(all.filter(request => request.status === "pending").map(request => request.storeId))) {
-          if (!rulesByStore.has(branch))
-            rulesByStore.set(branch, resolveRules(await loadRuleRows(branch), branch));
+        const missing = [...new Set(all.filter(request => request.status === "pending")
+          .map(request => request.storeId))].filter(branch => !rulesByStore.has(branch));
+        if (missing.length === 1) {
+          const [branch] = missing;
+          rulesByStore.set(branch, resolveRules(await loadRuleRows(branch), branch));
+        } else if (missing.length) {
+          const grouped = await loadQueueRuleRows(missing);
+          for (const branch of missing) {
+            const rules = grouped.get(branch);
+            if (!rules) throw new Error("Missing approval rule scope.");
+            rulesByStore.set(branch, resolveRules(rules, branch));
+          }
         }
         return all.filter(r => {
           if (data.status !== "all" && r.status !== data.status) return false;

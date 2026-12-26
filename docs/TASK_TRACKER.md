@@ -165,6 +165,12 @@
 - [x] Reproduced ENOENT on the first isolated fourth-shift fixture because a debug dump depended on a pre-existing .tmp folder. Removed the unused write. All four cases passed without the directory, including the SQL Server rollback and retry checks. Scoped lint passed.
 - [x] All 42 opt-in tests passed on the combined Beta tree at 0f6c684c3. Revert only the test change if needed. The application's recovery logic, SQL files, live records and connection settings are unchanged.
 
+### LOAD-RULES — Bounded reads for pending approval lists
+
+- [x] Compare grouped results with the single-scope rule set. Verified 728 simple branch keys used 46 synthetic rule reads, global and branch precedence, capped and malformed responses, and legacy keys. All 26 focused approval tests passed in isolation. No live decisions. Revert the list reader, helper and tests together if needed.
+
+- [ ] Batch repeated rule lookups for distinct pending branches within one authorized list read only. Preserve all recipient, branch, expiry, decision and permission checks. Verify incomplete responses are rejected and compare the results with individual reads using disposable fixtures.
+
 ### 23 December 2026 — Preserve receipt discount rounding
 
 - [x] Reproduced the one-cent difference on a saved 20.15 receipt with a 10.07 discount. Keep the earlier 10.08 exchange credit and report the original discount. A fresh half-price sale still gives 10.08 off. Use a single pricing rule per bill. Preserve the combined discount when line and header evidence cannot be reconciled.
