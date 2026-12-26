@@ -52,6 +52,49 @@ export async function loadRuleRows(storeId: string, signal?: AbortSignal): Promi
   return rows.map(normalizeRule);
 }
 
+/** Only for one pending list read. Never reuse a rule between actors, requests
+ * or decisions. Keep the single-branch API unchanged for other workflows. */
+export async function loadQueueRuleRows(storeIds: string[]) {
+  const stores = [...new Set(storeIds)];
+  const result = new Map<string, AuthorizationRule[]>();
+  const read = async (group: string[]): Promise<void> => {
+    // Only plain branch keys can be part of the OR expression.
+    const filters = group.map(key => "scope_id.eq." + key);
+    const response = await rest("authorization_actions?select=*&or=(scope_id.eq.," + filters.join(",") + ")",
+      { prefer: "count=exact" });
+    if (!response.ok) throw new Error("Approval rules unavailable.");
+    const rows: unknown = await response.json();
+    const range = response.headers.get("content-range") ?? "";
+    if (!Array.isArray(rows)) throw new Error("Invalid approval rules.");
+    const total = Number(range.split("/")[1]);
+    const expected = (rows.length ? "0-" + (rows.length - 1) : "*") + "/" + total;
+    if (!Number.isSafeInteger(total) || total < rows.length || range !== expected)
+      throw new Error("Incomplete approval rules.");
+    if (total > rows.length) {
+      // Never treat a hidden override on a truncated page as a default rule.
+      if (group.length === 1) throw new Error("Incomplete approval rules.");
+      const middle = Math.ceil(group.length / 2);
+      await read(group.slice(0, middle));
+      await read(group.slice(middle));
+      return;
+    }
+    const rules = rows.map(row => {
+      if (!row || typeof row.scope_id !== "string" ||
+          (row.scope_id !== "" && !group.includes(row.scope_id)) ||
+          typeof row.action_key !== "string" || !row.action_key ||
+          typeof row.is_enabled !== "boolean" || !["global", "branch", "cluster"].includes(row.scope_type))
+        throw new Error("Invalid approval rule scope.");
+      return normalizeRule(row);
+    });
+    for (const key of group) result.set(key, rules.filter(rule => !rule.scopeId || rule.scopeId === key));
+  };
+  const simple = stores.filter(key => typeof key === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(key));
+  const grouped = new Set(simple);
+  for (let i = 0; i < simple.length; i += 16) await read(simple.slice(i, i + 16));
+  for (const key of stores) if (!grouped.has(key)) result.set(key, await loadRuleRows(key));
+  return result;
+}
+
 export async function saveRuleRow(rule: {
   actionKey: string;
   scopeType: string;
