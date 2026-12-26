@@ -18,6 +18,7 @@ import { createRefreshQueue, requestBackgroundRefresh, subscribeBackgroundRefres
 import { stockCountChanges } from "./stock-count-plan";
 import { createReceivingRefresh } from "./receiving-refresh";
 import { retainUnchangedFields, applyLiveRowChanges } from "./live-state";
+import { needsPriceReconciliation } from "./price-hint";
 import { primarySnapshotReadsTable } from "./live-query-tables";
 import { isLegacyExchange } from "@/lib/legacy-exchange";
 import { redeemedPoints } from "./points-redemption";
@@ -666,6 +667,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const personIdentity = terminalUser?.userCode ?? authUserId;
   const bootstrapBranch = activeBranchId(state.currentStoreId) ?? state.currentStoreId;
   const readIdentity = dataReadIdentity(personIdentity, databaseMode, bootstrapBranch);
+  const priceRevision = useRef(0);
   const primaryReadFlights = useRef(createScopedReadFlight<CloudSlice>());
   const deferredPrimaryRefresh = useRef({ identity: readIdentity, dirty: false });
   if (deferredPrimaryRefresh.current.identity !== readIdentity)
@@ -678,11 +680,12 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const refreshPrimarySnapshot = useCallback((branch: string | null) => {
     const generation = bootstrapGeneration.current;
     const epoch = sessionEpoch();
-    const key = JSON.stringify([readIdentity, generation, epoch, canonicalBranchId(branch ?? "")]);
+    const prices = priceRevision.current;
+    const key = JSON.stringify([readIdentity, generation, epoch, prices, canonicalBranchId(branch ?? "")]);
     return primaryReadFlights.current.read(key, () => readWorkspaceCatchup(
       databaseMode === "online",
       () => generation === bootstrapGeneration.current && epoch === sessionEpoch() &&
-        readIdentity === recoveryIdentity.current && databaseMode === effectiveDatabaseMode() &&
+        readIdentity === recoveryIdentity.current && prices === priceRevision.current && databaseMode === effectiveDatabaseMode() &&
         sameBranchId(branch, activeBranchId(stateRef.current.currentStoreId) ?? stateRef.current.currentStoreId),
       attempt => loadPrimaryState(branch, undefined, undefined, false, attempt),
     ));
@@ -905,7 +908,6 @@ export function PosProvider({ children }: { children: ReactNode }) {
         setSnapshotIdentity((current) => attempt.current() ? readIdentity ?? null : current);
         setSettingsSnapshotLoaded((current) => attempt.current() ? true : current);
         markStartupStage("essential-pos-ready");
-        markStartupStage("remaining-data-ready");
         // The locations question now has a real answer, empty or not.
         setStoresLoaded(true);
         setLoadPhase("ready");
@@ -915,7 +917,9 @@ export function PosProvider({ children }: { children: ReactNode }) {
         // without them, so they arrive after the first screen is up.
         void loadBookings()
           .then((cloudBookings) => {
-            if (!attempt.current() || !cloudBookings.length) return;
+            if (!attempt.current()) return;
+            markStartupStage("bookings-ready");
+            if (!cloudBookings.length) return;
             setState((s: PosState) => {
               if (!attempt.current()) return s;
               const seen = new Set(cloudBookings.map((b) => b.id));
@@ -1399,14 +1403,23 @@ export function PosProvider({ children }: { children: ReactNode }) {
       if (!currentRead()) return;
       if (change.storeId && state.currentStoreId && !sameBranchId(change.storeId, state.currentStoreId)) return;
       if (!primarySnapshotReadsTable(change.table)) return;
+      if (change.table === "settings_scoped" && !needsPriceReconciliation(change)) return;
       revision += 1;
-      if (change.entityId && !["product_barcodes", "stores"].includes(change.table)) return;
-      if (!["products", "product_barcodes", "members", "promotions", "shifts", "stores"].includes(change.table)) return;
+      // The private settings signal carries no affected key. Reuse the
+      // authorized snapshot (including removals) once for the burst. Never
+      // start this heavier read from an unauthenticated public broadcast.
+      if (needsPriceReconciliation(change)) {
+        if (effectiveDatabaseMode() !== "online" && change.reason !== "desktop:committed") return;
+        priceRevision.current++;
+      } else {
+        if (change.entityId && !["product_barcodes", "stores"].includes(change.table)) return;
+        if (!["products", "product_barcodes", "members", "promotions", "shifts", "stores"].includes(change.table)) return;
+      }
       if (!snapshotCurrent) {
         if (deferredPrimaryRefresh.current.identity === readIdentity) deferredPrimaryRefresh.current.dirty = true;
         return;
       }
-      if (timer) clearTimeout(timer);
+      if (timer !== undefined) return;
       timer = setTimeout(() => { timer = undefined; void refresh.refresh(); }, 200);
     });
     if (snapshotCurrent && deferredPrimaryRefresh.current.identity === readIdentity && deferredPrimaryRefresh.current.dirty) {
@@ -1414,7 +1427,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
       void refresh.refresh();
     }
     return () => { cancelled = true; refresh.stop(); offCatchup(); offData(); if (timer) clearTimeout(timer); };
-  }, [readsReady, readIdentity, state.currentStoreId, loadPhase, snapshotIdentity, refreshPrimarySnapshot]);
+  }, [readsReady, readIdentity, state.currentStoreId, loadPhase, snapshotIdentity, refreshPrimarySnapshot,
+    scopeReadEpoch, assignment, reloadTick, bootstrapBranch]);
 
   useEffect(() => {
     if (!readsReady) return;
@@ -1544,13 +1558,15 @@ export function PosProvider({ children }: { children: ReactNode }) {
             const terminalId = readTerminalConfig()?.tokenId;
             const cluster = () => stateRef.current.stores.find(store => store.id === branchId)?.groupId;
             const priceScope = { branchId, terminalId, clusterId: cluster() };
+            const prices = priceRevision.current;
             const scopeKey = scopeReadKeyRef.current;
             const mode = effectiveDatabaseMode();
             const epoch = sessionEpoch();
             const generation = bootstrapGeneration.current;
             const currentRead = () => active && generation === bootstrapGeneration.current &&
               epoch === sessionEpoch() && mode === effectiveDatabaseMode() && scopeKey === scopeReadKeyRef.current &&
-              branchId === branch() && terminalId === readTerminalConfig()?.tokenId && priceScope.clusterId === cluster();
+              prices === priceRevision.current && branchId === branch() &&
+              terminalId === readTerminalConfig()?.tokenId && priceScope.clusterId === cluster();
             void loadCloudProducts(ids, priceScope, currentRead)
               .then((incoming) => {
                 if (!currentRead()) return;
@@ -3702,6 +3718,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     if (!wanted.length) return;
     const start = stateRef.current;
     const applyReceived = receivingRefresh.current(start.products, wanted);
+    const priceAtStart = priceRevision.current;
     const branchId = start.currentStoreId;
     const cluster = () => stateRef.current.stores.find(store => store.id === branchId)?.groupId;
     const clusterId = cluster();
@@ -3711,7 +3728,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     const epoch = sessionEpoch();
     const generation = bootstrapGeneration.current;
     const currentRead = () => generation === bootstrapGeneration.current && epoch === sessionEpoch() &&
-      mode === effectiveDatabaseMode() && scopeKey === scopeReadKeyRef.current &&
+      priceAtStart === priceRevision.current && mode === effectiveDatabaseMode() && scopeKey === scopeReadKeyRef.current &&
       branchId === stateRef.current.currentStoreId && terminalId === readTerminalConfig()?.tokenId && clusterId === cluster();
     try {
       const { loadProductsByIds } = await import("@/core/api/pos-db");

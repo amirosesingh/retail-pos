@@ -1,3 +1,4 @@
+import { ApiLatencyPanel } from "./ApiLatencyPanel";
 import { copyText } from "@/platform-config/clipboard";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { useEffect, useState } from "react";
@@ -224,6 +225,8 @@ Switching one off keeps its unavailable page at the same address. The POS stays 
           </Button>
         </div>
       </section>
+
+      {isAdmin && <ApiLatencyPanel />}
 
       <UnpairTerminalCard />
 
