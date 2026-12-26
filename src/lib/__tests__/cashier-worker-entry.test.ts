@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   framework: vi.fn(), login: vi.fn(), env: vi.fn(), entryLoads: 0, endpointLoads: 0,
 }));
-vi.mock("../error-capture", () => ({ consumeLastCapturedError: () => undefined }));
+import "../error-capture";
 vi.mock("../external-supabase-config", () => ({
   setRuntimeEnv: h.env, supabaseConfig: () => ({ url: "https://database.test" }),
 }));
@@ -113,6 +113,9 @@ describe("direct cashier Worker dispatch", () => {
       expect(response.status).toBe(500); expect(response.headers.get("content-type")).toContain("text/html");
       expect(await response.text()).toMatch(/<!doctype html>/i); secured(response);
       expect(h.framework).not.toHaveBeenCalled();
+      expect(JSON.parse(String(error.mock.calls.at(-1)?.[0]))).toMatchObject({
+        event: "pos.request.failure", phase: "framework", status: 500,
+      });
     } finally { error.mockRestore(); }
   });
 });

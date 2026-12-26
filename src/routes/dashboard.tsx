@@ -1,3 +1,4 @@
+import { useScreenStart, useScreenReady } from "@/lib/screen-timing";
 import { SalesView } from "@/platforms/web/components/pos/SalesView";
 import { useSalesView } from "@/platforms/web/components/pos/use-sales-view";
 import { HomeSalesView } from "@/platforms/web/components/pos/HomeSalesView";
@@ -85,6 +86,7 @@ export const Route = createFileRoute("/dashboard")({
 });
 
 function Dashboard() {
+  const totalsTimer = useScreenStart("Home totals");
   const { state, currentStore, ready: inventoryReady, loadPhase } = usePos();
   const { ready: authReady, can, canSwitchStores, terminalStoreId, user } = useAuth();
   const { visible } = useVisibility();
@@ -220,6 +222,8 @@ function Dashboard() {
         <p>These events add no sales or receipts.</p>
       </FinancialBreakdown>} />,
   ].filter(Boolean);
+  useScreenReady(totalsTimer, authReady && !!user && storeIds.length > 0 && inventoryReady &&
+    !reportLoading && !reportError && (!includeSponsorship || (!sponsorship.loading && !sponsorship.error)));
   const confirmedCards = useConfirmedPresentation(
     authReady && user && storeIds.length > 0 ? JSON.stringify([pageDataScope(user), storeIds, today, effectiveTimeZone(), showCostMargin, pricing.basis, includeSponsorship]) : null,
     summaryCards, inventoryReady && !reportLoading && !reportError &&
