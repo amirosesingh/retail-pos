@@ -155,6 +155,12 @@
 - [x] Verified 444 focused tests, TypeScript, scoped lint, the web build and the web approval bundle boundary. The existing Nitro notice about the Wrangler entry remains.
 - [x] PR #665 passed its applicable checks and the deployed signed-out Beta login fit all three tested widths. Installed-device and operator-session acceptance are separate. Roll back only this presentation change if needed.
 
+### LOAD-DEMAND — Repeatable isolated workload
+
+- [x] Added an integration fixture for exact page coverage, discounted approvals, repeated receipt notifications, denied reads, refund replay and worksheet totals. To include the large catalogue, set POS_DEMAND_PROBE=1 and run Vitest on src/lib/__tests__/isolated-demand.integration.test.ts with --silent=false. The 50,000-item sequential fixture used 102 reads. 728 shops used 23 groups with two in flight. Ten refunds and duplicate notifications left 718 receipts totaling 7,359.50. This is a client simulation, with no live service or device claims. Remove the fixture to roll back.
+
+- [ ] Exercise the production catalogue, barcode, receipt, approval and report helpers with synthetic data. Check exact outcomes before reporting timings. Never call the network, persist fixtures or infer live capacity from these measurements.
+
 ### 23 December 2026 — Clean checkout SQL Server regression
 
 - [x] Reproduced ENOENT on the first isolated fourth-shift fixture because a debug dump depended on a pre-existing .tmp folder. Removed the unused write. All four cases passed without the directory, including the SQL Server rollback and retry checks. Scoped lint passed.
