@@ -16,6 +16,7 @@ import { createScopedSettingsReader, scopedSettingsReadKey, type ScopedSettingsR
 import { sessionEpoch } from "./session-epoch";
 import { createRefreshQueue, requestBackgroundRefresh, subscribeBackgroundRefresh } from "./background-refresh";
 import { stockCountChanges } from "./stock-count-plan";
+import { createReceivingRefresh } from "./receiving-refresh";
 import { retainUnchangedFields, applyLiveRowChanges } from "./live-state";
 import { primarySnapshotReadsTable } from "./live-query-tables";
 import { isLegacyExchange } from "@/lib/legacy-exchange";
@@ -703,6 +704,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     });
   }, [signedIn, isAdmin, ready, loadPhase, settingsSnapshotLoaded, state.settings.receipt.companyName]);
   // Latest snapshot for audit logging without re-creating every callback.
+  const receivingRefresh = useRef(createReceivingRefresh<Product>());
   const stateRef = useRef(state);
   stateRef.current = state;
   // Protect a locally committed receipt until a later local/cloud snapshot has
@@ -3686,20 +3688,32 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const syncProducts = useCallback(async (ids: string[]) => {
     const wanted = [...new Set(ids.filter(Boolean))];
     if (!wanted.length) return;
+    const start = stateRef.current;
+    const applyReceived = receivingRefresh.current(start.products, wanted);
+    const branchId = start.currentStoreId;
+    const cluster = () => stateRef.current.stores.find(store => store.id === branchId)?.groupId;
+    const clusterId = cluster();
+    const terminalId = readTerminalConfig()?.tokenId;
+    const scopeKey = scopeReadKeyRef.current;
+    const mode = effectiveDatabaseMode();
+    const epoch = sessionEpoch();
+    const generation = bootstrapGeneration.current;
+    const currentRead = () => generation === bootstrapGeneration.current && epoch === sessionEpoch() &&
+      mode === effectiveDatabaseMode() && scopeKey === scopeReadKeyRef.current &&
+      branchId === stateRef.current.currentStoreId && terminalId === readTerminalConfig()?.tokenId && clusterId === cluster();
     try {
       const { loadProductsByIds } = await import("@/core/api/pos-db");
-      const current = stateRef.current;
-      const branchId = current.currentStoreId;
-      const clusterId = current.stores.find((store) => store.id === branchId)?.groupId;
-      const fresh = await loadProductsByIds(wanted, { branchId, clusterId });
-      if (!fresh.length) return;
-      const byId = new Map(fresh.map((p) => [p.id, p]));
-      setState((s) => ({
-        ...s,
-        products: s.products.map((p) => byId.get(p.id) ?? p),
-      }));
-    } catch {
-      /* offline — the local figures stay as they are and sync later */
+      if (!currentRead()) return;
+      const fresh = await loadProductsByIds(wanted, { branchId, clusterId }, currentRead);
+      if (!currentRead() || !fresh.length) return;
+      setState(s => {
+        if (!currentRead() || s.currentStoreId !== branchId) return s;
+        const products = applyReceived(s.products, fresh);
+        return products === s.products ? s : { ...s, products };
+      });
+    } catch (cause) {
+      // The receiving write has already completed. Never replay it here.
+      if (currentRead()) notifyError(cause, "Refreshing received products and prices");
     }
   }, []);
 
