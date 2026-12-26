@@ -232,6 +232,11 @@
 - [x] Define how to investigate warnings, prioritize confirmed POS defects, verify scoped fixes and record gaps. Keep existing approval, data and release boundaries. This documents the workflow only. No application audit or fixes are included.
 - [x] Verified the new review section fits in the first 32 KiB. Compared the original text of all three files with Beta e6c3afdee, checked section names and the tracker link, and ran git diff --check. Record CI and Beta results on the PR.
 
+### LOAD-ENTRY — Keep enlarged login text stable with reduced motion
+
+- [x] Disable layout transitions only inside reduced-motion sign-in. New assertion failed on unchanged CSS. Two isolated browser runs passed all 35 scenarios each with zero external requests. The concurrent run timed out before the first fixture loaded. Standalone tests passed again with the original deadline. 336 login and related tests and 13 startup tests passed. Roll back the scoped CSS and test together.
+- [x] A 390 × 844 browser with enlarged text sometimes showed the sign-in panel at 388.8 px before expanding to 525 px on submit. In src/styles.css near line 1146, a universal 0.01 ms transition created real transitions for padding and minimum height during text resizing. Verify stable sign-in and loading without changing motion elsewhere, authentication or saved appearance.
+
 ### 23 December 2026 — Restore standalone browser coverage
 
 - [x] Verify all five synthetic Chrome suites. Correct missing reorder level formatting and mobile labels for the selected-date inventory balances. Verify 44 stock report groups, retained history and branch-switch isolation, metrics, dashboard motion at phone/tablet/desktop widths and 658 focused checks. No hosted profile or data changes.
