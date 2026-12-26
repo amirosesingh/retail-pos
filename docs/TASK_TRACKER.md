@@ -39,6 +39,14 @@
 - [x] 160 focused Vitest checks passed. Isolated Chrome at 320, 390, 820 and 1366 px used the Excel worker and disposable PostgreSQL. The 243-row sheet showed 240 differences. Cancel made no writes. The three-batch save with a lost first reply confirmed 239 branch prices once, retained the other prices and created one zero-stock product. Tested shared pricing, stale decisions, denied writes and rollback in PostgreSQL. An ambiguous padded test code was correctly blocked and a test-only role declaration was moved back into the SQL tests after a route guard flagged the shared fixture. The guard passed on rerun.
 - [ ] Verify all Beta checks, application of approved 20261225104255_visibility_import_prices.sql (SHA-256 88b941fd11a668ac10fc951fed7ab46a64b6141139f4c1438bb65d98d576feab), merge, deployment and hosted read-only review separately. Transactions stay disposable. No Production or installers.
 
+### PRICE-RECEIVE — Post-receiving product refresh
+
+- [x] Review of #697 reproduced overlapping receiving reads showing 5 instead of 12. Keep the latest read per original product, in either response order, without replacing edits or other products. Both regressions and 643 checks in 57 files passed after the correction.
+
+- [x] The previous receiving refresh read unrelated settings and substituted shared prices on denial. Three new tests failed before the change. Verified online and simulated SQL routing, restricted price fields and branch changes. TypeScript, scoped ESLint, 583 focused tests and 43 purchasing checks passed. No hosted transaction or installed till test.
+
+- [ ] Owner authorized the pricing correction and faster reads in separate Beta PRs. Test the remaining receiving refresh against denied settings, shop and terminal overrides, context changes, late responses and existing stock workflows. Reuse the verified router without changing any writers.
+
 ### 25 December 2026 — Daily Sales visibility
 
 - [x] From Beta d9845c6f3, an authorized admin can apply saved product rules to Daily Sales, daily bills and Excel. One selection controls all sales, excluding hidden products or only hidden products. Show the original amount, matching totals and item quantities and values. Preserve original receipts, ordinary totals, access and export restrictions.
