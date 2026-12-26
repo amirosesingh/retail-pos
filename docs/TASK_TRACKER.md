@@ -203,6 +203,12 @@
 - [x] Verified synthetic old and new discounts across 10,000 prices, reprints, message previews, exchanges, multiple items and bill coupons. 1,915 focused tests, lint and TypeScript passed. Two optional cases run separately.
 - [ ] Verify hosted Beta before any promotion. No correction to financial records, payment, authorization or database configuration. Revert the saved-receipt compatibility change as one unit if needed.
 
+### LOAD-OWNERSHIP — Group related ownership reads
+
+- [x] Eleven regression failures reproduced in the old per-row path. For 64 distinct synthetic lines and parents, verified four bounded reads with the same ownership requirements. Checked shared parents, existing foreign links, multiple branches, incomplete and malformed results and remained fail-closed. Passed 777 focused tests, type check and lint. Restore the prior checks and test together if needed. No live operations.
+
+- [ ] Keep every old and requested parent check for relay child writes. Use bounded, complete results for repeated UUID checks, with no shared cache or changes to writers, supervisor access or legacy ID lookup. Verify denied, incomplete and mixed-scope batches using mock services only.
+
 ### 23 December 2026 — Web startup and Stock Report
 
 - [x] Split Stock Report at the existing route boundary. Local web entry fell from 950 to 404 kB. The compressed static import graph fell from 913,306 to 757,557 bytes without import cycles. These are build sizes, not device timing. Verified the compiled route loads its own chunk and the start page omits it with an isolated Worker and outbound requests blocked. No authenticated session was used.
