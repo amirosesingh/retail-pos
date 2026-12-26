@@ -97,6 +97,14 @@
 - [ ] Revised 20261224062801_batched_catalogue_page.sql (SHA-256 62b8b7a989936a30b628c66f9319de097180f219b4d6d6b3d0adc53e7ac2f443) has exact-file approval for #674 and Retail POS Beta only after checks. Verify migration and business fingerprints, deployment, startup, archived inventory, searches and register through live Beta. Keep the original reader for older databases and native clients.
 - [ ] Use separate reviewed PRs against Beta. Confirm each applicable check and deployed workflow. Revert by scoped PR if needed. No Production change, business data edits or installer release.
 
+### PRICE-HINTS — Refresh after price-only edits
+
+- [x] After integrating #697, invalidate stale receiving lookups on a newer pricing notification and ignore public messages before reconciliation. 625 focused checks, TypeScript and affected ESLint passed. Table-only private hints lack product keys and use the existing shared workspace refresh for the burst.
+
+- [x] Confirmed that existing generic settings events did not refresh product prices. A private database change, completed authenticated pull or committed SQL change can now invalidate a stale price read. Public broadcasts cannot trigger a new broad snapshot. 584 checks, TypeScript and scoped lint passed before the receiving integration. Actual hosted event timing is still unverified.
+
+- [ ] Owner requested consistent branch prices and efficient loading. Reproduce changes without a corresponding product event. Keep the public broadcast free of identifiers, ignore unverified price data, coalesce authenticated refresh and preserve session boundaries.
+
 ### 24 December 2026 — Catalogue startup and retry
 
 - [x] Production v1.4.109 showed all 2,285 visible products. A full paged load took about 18 seconds. Another read followed and the 15-second retry screen appeared before the dashboard. No 57014 in the first post-release sample.
@@ -110,6 +118,12 @@
 - [x] Reproduced #667 review 5042187089 in isolation. At $20.15 and 50% fixed clearance, the previous $10.08 unit price was rejected by the new $10.07 maximum. Production is on hold. No live schema or sale change.
 - [x] Passed 609 focused tests, lint, types and web build. Disposable PostgreSQL accepted both prices once across retries and required approval for a further cent. The mixed approval regression passed. Compared 130,000 price and rate pairs per version against v1.4.106 and v1.4.108. The 966 divergent cases and 1,300 controls passed each checkout comparison. No installed device or live offer was changed.
 - [x] #670 passed Beta checks and signed-in preview. Following renewed approval, [#667](https://github.com/amirosesingh/retail-pos/pull/667) released web [v1.4.109](https://github.com/amirosesingh/retail-pos/tree/v1.4.109). Verified the exact cost migration and unchanged totals and fingerprints across 114 application tables. No installers published. The new loading follow-up is tracked separately.
+
+### LOAD-SALES — Refresh recent bills without restarting the workspace
+
+- [x] 50 same-bill notifications use one exact read in isolation. Mixed, missing and moved receipts reconcile the branch. 602 focused tests across 50 files, scoped lint and TypeScript passed. Synthetic tests cover unauthorized and changed scopes, canonical line-item selection, a PIN-only terminal and an authorized all-shop reader. Live and installed-till measurements remain open.
+
+- [ ] Owner requested separate Beta performance improvements. Verify branch and session fences, burst coalescing, no implicit whole workspace for a sales event, pending sale protection and the native SQL path using synthetic records. Keep the normal independent workspace reconciliation.
 
 ### 24 December 2026 — Hosted catalogue timeouts
 

@@ -1428,6 +1428,34 @@ async function readProductCatalogue(client: typeof supabase, report: (completed:
     { parallelRanges: attempt?.retryOnline === true });
 }
 
+async function readWorkspaceBills(authenticatedClient: typeof supabase, storeId?: string | null) {
+  const read = () => {
+    let query = authenticatedClient.from("sales").select(saleColumns());
+    if (storeId) query = query.eq("store_id", storeId);
+    return query.order("created_at", { ascending: false }).limit(500);
+  };
+  const first = await read();
+  if (first.error && isMissingTxnColumn(first.error.message)) {
+    forgetTxnColumn(first.error.message);
+    return await read();
+  }
+  return first;
+}
+
+/** Same authorized window as workspace startup, without the ten unrelated reads. */
+export async function loadWorkspaceBills(): Promise<Sale[]> {
+  await hydrateTerminalConfig();
+  if (localDb() && ((typeof navigator !== "undefined" && !navigator.onLine) || !hasStaffSession()))
+    return loadLocalSales();
+  if (!hasStaffSession()) throw new Error("No verified cloud staff session is active.");
+  const client = await authenticatedExternalClientSnapshot();
+  if (!client || !hasStaffSession()) throw new Error("The verified cloud staff session is still being restored.");
+  const result = await readWorkspaceBills(client);
+  if (result.error) throw result.error;
+  if (!Array.isArray(result.data)) throw new Error("Incomplete receipt window.");
+  return result.data.map(rowToSale);
+}
+
 export async function loadCloudState(
   storeId?: string | null,
   locationTask?: Promise<LocationDirectoryResult>,
@@ -1493,19 +1521,7 @@ export async function loadCloudState(
       .order("id")
       .limit(1000)),
 
-    slice(async () => {
-      const read = () => {
-        let query = authenticatedClient.from("sales").select(saleColumns());
-        if (storeId) query = query.eq("store_id", storeId);
-        return query.order("created_at", { ascending: false }).limit(500);
-      };
-      const first = await read();
-      if (first.error && isMissingTxnColumn(first.error.message)) {
-        forgetTxnColumn(first.error.message);
-        return await read();
-      }
-      return first;
-    }),
+    slice(() => readWorkspaceBills(authenticatedClient, storeId)),
     readAllPages<Row>((from, to, withCount) => slice(() => authenticatedClient.from("promotions")
       .select("*", withCount ? { count: "exact" } : {})
       .is("deleted_at", null)
