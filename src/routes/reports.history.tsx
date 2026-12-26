@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
 import { createFileRoute } from "@tanstack/react-router";
@@ -14,7 +15,6 @@ import { TablePagination, usePagination } from "@/platforms/web/components/pos/T
 import {
   ReportHeader,
   defaultRange,
-  downloadReport,
   inRange,
   stamp,
 } from "@/platforms/web/components/pos/report-kit";
@@ -121,6 +121,10 @@ function EditHistoryReport() {
 
   const page = usePagination(filtered);
 
+  const downloadReport = useReportDownload(
+    [from, to, q, zone, allowed, !!error],
+    filtered,
+  );
   const exportCsv = () => {
     const changes = filtered.map(row => ({ row, display: auditReportFields(row) }));
     downloadReport("edit-history", sheet("routes/reports.history#1", changes, {

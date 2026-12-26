@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { useAuth } from "@/lib/pos-auth";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
@@ -14,7 +15,6 @@ import {
   ReportHeader,
   StatCard,
   defaultRange,
-  downloadReport,
   inRange,
   stamp,
 } from "@/platforms/web/components/pos/report-kit";
@@ -69,6 +69,10 @@ function ActivityReport() {
   const count = (re: RegExp) => rows.filter((l) => re.test(l.action)).length;
   const pager = usePagination(rows);
 
+  const downloadReport = useReportDownload(
+    [from, to, q, readAudit],
+    rows,
+  );
   return (
     <AppShell>
       <div className="pos-page-container">

@@ -173,6 +173,14 @@ async function main() {
         ),
       );
       await noOverflow(page);
+      if (large) {
+        const transitions = await page.locator(".till-entry").evaluate(entry =>
+          [entry, entry.querySelector(".till-panel"), entry.querySelector(".till-hint")].map(el =>
+            getComputedStyle(el).transitionProperty,
+          ),
+        );
+        assert.deepEqual(transitions, ["none", "none", "none"], currentScenario + " scale without layout transitions");
+      }
       const before = await metrics(page);
       if (!large && height > 540 && [390, 1440, 360].includes(width))
         await page.screenshot({ path: path.join(dir, `${width}-entry.png`) });

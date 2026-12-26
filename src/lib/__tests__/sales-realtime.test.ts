@@ -6,7 +6,7 @@ describe("sales realtime refresh", () => {
     const engine = readFileSync("src/lib/sync-engine.ts", "utf8");
     const store = readFileSync("src/lib/pos-store.tsx", "utf8");
     expect(engine).toMatch(/BRANCH_LIVE_TABLES[\s\S]*"sales"/);
-    expect(engine).toContain("announceSalesChange(change.table, change.storeId)");
+    expect(engine).toContain("announceSalesChange(change.table, change.storeId, change.saleId)");
     expect(engine).toContain("pendingLiveChanges");
     expect(engine).toContain("for (const change of changes)");
     for (const table of [
@@ -42,9 +42,15 @@ describe("sales realtime refresh", () => {
     expect(store).toContain('["desktop:pull-complete", "reconnect", "realtime:subscribed"].includes(change.reason)');
     expect(store).toContain("if (change.storeId && active && !sameBranchId(change.storeId, active)) return;");
     expect(store).toContain("loadSalesPage(active, null, 500)");
+    expect(store).toContain('loadSalesPage(active, null, 2, { exact: { field: "id", value: id } })');
+    expect(store).toContain("rows: await loadWorkspaceBills()");
+    expect(store).not.toContain("loadCloudState().then");
+    expect(engine).toContain("saleId: saleHintId(table, changed)");
+    expect(store).toContain("currentRead() ? applySalesSnapshot");
     expect(store).toContain("loadCloudSettings()");
     expect(store).toContain("subscribeDataChange");
-    expect(store).toContain("loadCloudProducts(ids)");
+    expect(store).toContain("loadCloudProducts(ids, priceScope, currentRead)");
+    expect(store).toContain("const priceScope = { branchId, terminalId, clusterId: cluster() }");
     expect(store).not.toContain("loadCloudProduct(change.entityId!)");
     expect(store).toContain('App.addListener("appStateChange"');
     expect(store).toContain('window.addEventListener("focus", resume)');

@@ -1,3 +1,4 @@
+import { timeApiResponse } from "./local-api-latency";
 import { fetchWithDeadline } from "./fetch-deadline";
 
 type DesktopHttp = {
@@ -16,7 +17,7 @@ export const desktopSupabaseFetch: typeof fetch = async (input, init) => {
   request.signal.throwIfAborted();
   const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.text();
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
-  return new Promise<Response>((resolve, reject) => {
+  return timeApiResponse(input, signal, () => new Promise<Response>((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener("abort", abort, { once:true });
     if (signal.aborted) { signal.removeEventListener("abort", abort); reject(signal.reason); return; }
@@ -25,5 +26,5 @@ export const desktopSupabaseFetch: typeof fetch = async (input, init) => {
         if (!result.ok) throw new TypeError(result.error ?? "Supabase network request failed.");
         resolve(new Response(request.method === "HEAD" || [204,205,304].includes(result.status!) ? null : result.body ?? "", {status:result.status,headers:result.headers}));
       }).catch(reject).finally(() => signal.removeEventListener("abort", abort));
-  });
+  }), true);
 };

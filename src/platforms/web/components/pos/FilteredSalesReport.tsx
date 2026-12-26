@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Download, ListFilter, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,7 @@ import {
   noExclusions,
   prepareSalesView,
 } from "@/lib/filtered-sales";
-import { ReportTable, downloadReport, inRange, stamp } from "./report-kit";
+import { ReportTable, inRange, stamp } from "./report-kit";
 import { ReportReceiptLink } from "./ReportReceiptLink";
 import { TablePagination, usePagination } from "./TablePagination";
 import { useReportVisibility } from "./use-report-visibility";
@@ -254,6 +255,10 @@ function Report({
       active.current = null;
     };
   }, [result, exportable]);
+  const downloadReport = useReportDownload(
+    [from, to, cashier, q, storeKey, mode, exportable],
+    result,
+  );
   function download() {
     if (!exportable || active.current !== result) return;
     downloadReport(

@@ -981,6 +981,41 @@ async function transferInvolvesCaller(
   return { ok: true, op };
 }
 
+// Only canonical UUIDs use the list syntax. Legacy IDs and single-row calls
+// retain their original equality check. Tables and fields come from PARENT_OF.
+function groupedKeys(keys: unknown[]): keys is string[] {
+  return keys.length > 1 && keys.every(key => typeof key === "string" &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(key));
+}
+
+async function ownershipValues(child: string, side: "child" | "parent", keys: string[]) {
+  const parent = PARENT_OF[child]!;
+  const table = side === "child" ? child : parent.table;
+  const field = side === "child" ? parent.fk : parent.parentStoreColumn;
+  const values = new Map<string, string>();
+  for (let i = 0; i < keys.length; i += 32) {
+    const batch = keys.slice(i, i + 32);
+    const response = await serviceRest(
+      `${table}?id=in.(${batch.join(",")})&select=id,${field}`,
+      { prefer: "count=exact" },
+    );
+    if (!response.ok) return null;
+    const rows: unknown = await response.json();
+    if (!Array.isArray(rows) || rows.length > batch.length) return null;
+    // An omitted existing child might belong to a different store. Only a
+    // complete, counted response can prove that the child is actually new.
+    const range = rows.length ? `0-${rows.length - 1}/${rows.length}` : "*/0";
+    if (response.headers.get("content-range") !== range) return null;
+    if (side === "parent" && rows.length !== batch.length) return null;
+    for (const row of rows) {
+      if (!row || !batch.includes(row.id) || values.has(row.id) ||
+          typeof row[field] !== "string" || !row[field]) return null;
+      values.set(row.id, row[field]);
+    }
+  }
+  return values;
+}
+
 async function authorizeChild(
   op: RelayOp,
   scope: RelayScope,
@@ -1011,22 +1046,38 @@ async function authorizeChild(
     // change the ownership of the row selected by this later PATCH/DELETE.
     op = { ...op, match: { ...op.match, [parent.fk]: currentParent } };
   } else {
-    for (const row of op.rows) {
-      if (row.id == null) continue;
-      const response = await serviceRest(`${op.table}?id=eq.${encodeURIComponent(String(row.id))}&select=${parent.fk}&limit=1`);
-      if (!response.ok) return deny("STORE_FORBIDDEN", "The existing record could not be checked.");
-      const rows = await response.json() as Record<string, unknown>[];
-      if (rows.length) ids.push(rows[0][parent.fk]);
+    const childKeys = [...new Set(op.rows.map(row => row.id).filter(id => id != null))];
+    if (groupedKeys(childKeys)) {
+      const existing = await ownershipValues(op.table, "child", childKeys);
+      if (!existing) return deny("STORE_FORBIDDEN", "The existing records could not be checked.");
+      ids.push(...existing.values());
+    } else {
+      for (const key of childKeys) {
+        const response = await serviceRest(`${op.table}?id=eq.${encodeURIComponent(String(key))}&select=${parent.fk}&limit=1`);
+        if (!response.ok) return deny("STORE_FORBIDDEN", "The existing record could not be checked.");
+        const rows = await response.json() as Record<string, unknown>[];
+        if (rows.length) ids.push(rows[0][parent.fk]);
+      }
     }
   }
 
   const known = batchIds?.get(parent.table);
+  const persisted = new Set<unknown>();
   for (const id of ids) {
     if (id === undefined || id === null)
       return deny("STORE_FORBIDDEN", "This record does not say which order it belongs to.");
     // A parent pushed earlier in this same request was already pinned to the
     // caller's branch, so the child rides on that check.
-    if (known?.has(String(id))) continue;
+    if (!known?.has(String(id))) persisted.add(id);
+  }
+  const parentKeys = [...persisted];
+  if (groupedKeys(parentKeys)) {
+    const stores = await ownershipValues(op.table, "parent", parentKeys);
+    if (!stores || parentKeys.some(key => !visibleStore(scope, stores.get(key))))
+      return deny("STORE_FORBIDDEN", "You cannot change another branch's records.");
+    return { ok: true, op };
+  }
+  for (const id of persisted) {
     const store = await parentStore(op.table, id);
     // Anything else must be a parent the server already holds, in this branch.
     if (store === undefined || !visibleStore(scope, store))

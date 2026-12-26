@@ -1,3 +1,4 @@
+import { sessionEpoch } from "@/lib/session-epoch";
 import { ChevronLeft, Download, Search, X, CalendarRange } from "lucide-react";
 import "./reports.css";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
@@ -108,10 +109,11 @@ export function downloadCsv(name: string, rows: (string | number)[][]) {
 }
 /** Native Excel export with typed amounts, readable columns and header filters. */
 // eslint-disable-next-line react-refresh/only-export-components -- Shared report actions accompany the report presentation helpers.
-export function downloadReport(name: string, rows: (string | number)[][], current?: () => boolean) {
+export function downloadReport(name: string, rows: (string | number)[][], current?: () => boolean, signal?: AbortSignal) {
+  const epoch = sessionEpoch();
   const task = beginDataTask("Exporting Excel report");
   void import("@/lib/report-export")
-    .then((module) => module.exportReportWorkbook(name, rows, current))
+    .then((module) => module.exportReportWorkbook(name, rows, () => epoch === sessionEpoch() && (!current || current()), signal))
     .catch((cause) => notifyError(cause, "Exporting report"))
     .finally(() => task.finish());
 }

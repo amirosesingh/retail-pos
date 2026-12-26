@@ -7,6 +7,7 @@ import { productClassification } from "@/lib/product-classification";
 import { productMergeRevision } from "@/lib/stock-history-product-merge";
 import { withoutWorkspacePurpose } from "@/lib/retired-workspace-settings";
 import { commitRowCount, runProgressBatch, yieldToUi } from "@/lib/commit-progress";
+import { readPricePages, workspacePageProgress } from "@/lib/scoped-price-pages";
 import { readHostedCataloguePages } from "@/lib/catalogue-read";
 import { createCataloguePageReader } from "@/lib/catalogue-batch";
 import { isTerminalApp } from "@/platform-config/platform";
@@ -190,6 +191,8 @@ export const rowToProduct = (r: Row): Product => normalizeUuidFields({
   ].filter((id): id is string => typeof id === "string"))],
 });
 
+type ProductPriceScope = { branchId?: string | null; terminalId?: string | null; clusterId?: string | null };
+
 /**
  * Resolve scoped price records without ever rewriting the product's global
  * price. The current deployment models a physical register as its terminal;
@@ -198,7 +201,7 @@ export const rowToProduct = (r: Row): Product => normalizeUuidFields({
 export function applyScopedProductPrices(
   products: Product[],
   rows: Row[],
-  scope: { branchId?: string | null; terminalId?: string | null; clusterId?: string | null },
+  scope: ProductPriceScope,
 ): Product[] {
   const priority: Record<string, number> = { global: 0, cluster: 1, branch: 2, terminal: 3 };
   const selected = new Map<string, { priority: number; value: Row }>();
@@ -1425,6 +1428,34 @@ async function readProductCatalogue(client: typeof supabase, report: (completed:
     { parallelRanges: attempt?.retryOnline === true });
 }
 
+async function readWorkspaceBills(authenticatedClient: typeof supabase, storeId?: string | null) {
+  const read = () => {
+    let query = authenticatedClient.from("sales").select(saleColumns());
+    if (storeId) query = query.eq("store_id", storeId);
+    return query.order("created_at", { ascending: false }).limit(500);
+  };
+  const first = await read();
+  if (first.error && isMissingTxnColumn(first.error.message)) {
+    forgetTxnColumn(first.error.message);
+    return await read();
+  }
+  return first;
+}
+
+/** Same authorized window as workspace startup, without the ten unrelated reads. */
+export async function loadWorkspaceBills(): Promise<Sale[]> {
+  await hydrateTerminalConfig();
+  if (localDb() && ((typeof navigator !== "undefined" && !navigator.onLine) || !hasStaffSession()))
+    return loadLocalSales();
+  if (!hasStaffSession()) throw new Error("No verified cloud staff session is active.");
+  const client = await authenticatedExternalClientSnapshot();
+  if (!client || !hasStaffSession()) throw new Error("The verified cloud staff session is still being restored.");
+  const result = await readWorkspaceBills(client);
+  if (result.error) throw result.error;
+  if (!Array.isArray(result.data)) throw new Error("Incomplete receipt window.");
+  return result.data.map(rowToSale);
+}
+
 export async function loadCloudState(
   storeId?: string | null,
   locationTask?: Promise<LocationDirectoryResult>,
@@ -1433,6 +1464,7 @@ export async function loadCloudState(
   attempt?: WorkspaceRead,
 ): Promise<CloudSlice> {
   const slice = workspaceReader(attempt);
+  const pages = workspacePageProgress(rows => attempt?.progress(rows));
   await hydrateTerminalConfig();
   // A Windows till with no network must not wait for a cloud timeout before
   // loading its durable SQL Server snapshot. Browser and mobile clients have
@@ -1473,12 +1505,14 @@ export async function loadCloudState(
     shifts,
   ] = await Promise.all([
     slice(() => authenticatedClient.from("membership_tiers").select("id, name").is("deleted_at", null)),
-    loadCompleteProductCatalogue(authenticatedClient, showProgress, attempt),
-    slice(() => authenticatedClient
-      .from("settings_scoped")
-      .select("scope, scope_id, key, value")
-      .like("key", "product_price:%")
-      .limit(5000)),
+    loadCompleteProductCatalogue(authenticatedClient, showProgress, attempt && { ...attempt, progress: pages.products }),
+    readPricePages((from, to) => slice(() => {
+      const query = authenticatedClient.from("settings_scoped")
+        .select("scope,scope_id,key,value", { count: "exact" })
+        .like("key", "product_price:%")
+        .order("scope").order("scope_id").order("key").range(from, to);
+      return attempt ? query.abortSignal(attempt.signal) : query;
+    }), pages.prices),
     slice(() => authenticatedClient
       .from("members")
       .select("*")
@@ -1487,19 +1521,7 @@ export async function loadCloudState(
       .order("id")
       .limit(1000)),
 
-    slice(async () => {
-      const read = () => {
-        let query = authenticatedClient.from("sales").select(saleColumns());
-        if (storeId) query = query.eq("store_id", storeId);
-        return query.order("created_at", { ascending: false }).limit(500);
-      };
-      const first = await read();
-      if (first.error && isMissingTxnColumn(first.error.message)) {
-        forgetTxnColumn(first.error.message);
-        return await read();
-      }
-      return first;
-    }),
+    slice(() => readWorkspaceBills(authenticatedClient, storeId)),
     readAllPages<Row>((from, to, withCount) => slice(() => authenticatedClient.from("promotions")
       .select("*", withCount ? { count: "exact" } : {})
       .is("deleted_at", null)
@@ -1651,11 +1673,19 @@ export async function loadCloudSettings(): Promise<AppSettings> {
  * one-row requests, which Chromium eventually rejects with
  * ERR_INSUFFICIENT_RESOURCES.
  */
-export async function loadCloudProducts(ids: string[]): Promise<Product[]> {
-  const wanted = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+export async function loadCloudProducts(
+  ids: string[],
+  scope: ProductPriceScope,
+  isCurrent: () => boolean = () => true,
+): Promise<Product[]> {
+  const wanted = [...new Set(ids.map(id => recordId(id.trim())).filter(Boolean))];
   if (!wanted.length) return [];
+  const checkScope = () => {
+    if (!isCurrent()) throw new Error("The product refresh was superseded by a scope change.");
+  };
   const rows: Row[] = [];
   for (let start = 0; start < wanted.length; start += 500) {
+    checkScope();
     const group = wanted.slice(start, start + 500);
     rows.push(
       ...(await routedQuery("products", {
@@ -1665,12 +1695,29 @@ export async function loadCloudProducts(ids: string[]): Promise<Product[]> {
       })),
     );
   }
-  return rows.map((row) => rowToProduct(row));
+  // The product row carries the shared price. Resolve the same overrides as
+  // startup, only for rows returned by the authorized product read. Keep IN
+  // lists short for PostgREST and let the router page all matching scopes.
+  // A failed price read must reject the batch, never publish shared prices.
+  const overrides: Row[] = [];
+  for (let start = 0; start < rows.length; start += 64) {
+    checkScope();
+    const keys = rows.slice(start, start + 64).map(row => `product_price:${recordId(row.id)}`);
+    overrides.push(...await routedQuery("settings_scoped", {
+      columns: "scope,scope_id,key,value",
+      in: { column: "key", values: keys },
+    }));
+  }
+  checkScope();
+  const priced = applyScopedProductPrices(rows.map(rowToProduct), overrides, scope);
+  // A setting may carry both prices even when the device's projection
+  // deliberately excludes online sales fields.
+  return canUseEcommerceDevice() ? priced : priced.map(product => ({ ...product, ecomPrice: undefined }));
 }
 
 /** Fetch one changed catalogue row after a Realtime invalidation. */
-export async function loadCloudProduct(id: string): Promise<Product | null> {
-  return (await loadCloudProducts([id]))[0] ?? null;
+export async function loadCloudProduct(id: string, scope: ProductPriceScope): Promise<Product | null> {
+  return (await loadCloudProducts([id], scope))[0] ?? null;
 }
 
 /** Fetch one changed member without re-reading the full member directory. */
@@ -2319,24 +2366,14 @@ export async function invoiceNumberTaken(invoiceNo: string, exceptId?: string, s
 export async function loadProductsByIds(
   ids: string[],
   scope: { branchId?: string | null; clusterId?: string | null } = {},
+  isCurrent: () => boolean = () => true,
 ): Promise<Product[]> {
-  if (!ids.length) return [];
-  const rows: Row[] = [];
-  for (let start = 0; start < ids.length; start += 500) {
-    rows.push(
-      ...((await routedQuery("products", {
-        in: { column: "id", values: ids.slice(start, start + 500) },
-        limit: 500,
-      })) as Row[]),
-    );
-  }
   const terminal = readTerminalConfig();
-  const overrides = await routedQuery("settings_scoped", { limit: 5000 }).catch(() => [] as Row[]);
-  return applyScopedProductPrices(rows.map(rowToProduct), overrides as Row[], {
+  return loadCloudProducts(ids, {
     branchId: scope.branchId ?? terminal?.locationId,
     terminalId: terminal?.tokenId,
     clusterId: scope.clusterId,
-  });
+  }, isCurrent);
 }
 
 /**

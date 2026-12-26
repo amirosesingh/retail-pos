@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useProfitBasis } from "@/lib/use-profit-basis";
 import { GrossProfitCard, ProfitCoverage } from "@/platforms/web/components/pos/ProfitBasisControl";
 import { firstCosts, profitReport } from "@/lib/profit-report";
@@ -23,7 +24,6 @@ import {
   ReportHeader,
   StatCard,
   defaultRange,
-  downloadReport,
   inRange,
   stamp,
 } from "@/platforms/web/components/pos/report-kit";
@@ -90,6 +90,10 @@ export function ItemSalesReport() {
   const pager = usePagination(rows);
   const storeName = (id: string) => branchDisplayName(stores, id);
 
+  const downloadReport = useReportDownload(
+    [from, to, storeId, cashier, q, shared?.reportStoreIds ?? reportStoreIds, pricing.basis, showCostMargin, history.loading, !!history.error],
+    rows,
+  );
   return (
     <AppShell>
       <div className="pos-page-container">

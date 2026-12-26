@@ -33,6 +33,8 @@ vi.mock("../authorization.server", () => ({
   expirePendingRequests: async () => [],
   listRequests: async () => state.rows,
   loadRuleRows: state.rules,
+  loadQueueRuleRows: async (stores: string[]) =>
+    new Map(await Promise.all(stores.map(async key => [key, await state.rules(key)] as const))),
   writeLog: vi.fn(),
   decideRequest: vi.fn(),
   getRequest: async () => state.rows[0],
@@ -94,6 +96,11 @@ describe("approval queue branch enforcement", () => {
     const result = await load();
     expect(result.ok).toBe(true);
     expect(result.requests.map((row) => row.id)).toEqual([state.rows[1].id]);
+  });
+  it("does not return the first branch when a later rule read fails", async () => {
+    state.scope.permissions = withApprovalScope({}, "all");
+    state.rules.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("Approval rules unavailable."));
+    expect(await load(true)).toMatchObject({ ok: false, requests: [], rules: [] });
   });
   it("requires an explicit all-branch grant and still excludes another person's route", async () => {
     state.scope.permissions = withApprovalScope({}, "all");

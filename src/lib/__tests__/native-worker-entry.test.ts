@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ framework: vi.fn(), sync: vi.fn(), adopt: vi.fn(), enroll: vi.fn(), env: vi.fn(), frameworkLoads: 0 }));
-vi.mock("../error-capture", () => ({ consumeLastCapturedError: () => undefined }));
+import "../error-capture";
 vi.mock("../external-supabase-config", () => ({ setRuntimeEnv: h.env, supabaseConfig: () => ({ url: "https://database.fixture" }) }));
 const paths = ["/api/v1/pos/sync", "/api/v1/pos/ipc-adopt", "/api/v1/pos/shift-author-enroll"] as const;
 const input = (path: string, method = "POST", ...metadata: unknown[]) => {
@@ -111,6 +111,9 @@ describe("guarded native Worker dispatch", () => {
       const response = await (await entry()).fetch(input(paths[0]), {}, {});
       expect(response.status).toBe(500); expect(response.headers.get("content-type")).toContain("text/html"); headers(response);
       expect(h.framework).not.toHaveBeenCalled();
+      expect(JSON.parse(String(error.mock.calls.at(-1)?.[0]))).toMatchObject({
+        event: "pos.request.failure", phase: "framework", status: 500,
+      });
     } finally { error.mockRestore(); }
   });
 });

@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useMemo, useState } from "react";
 import { Clock3, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,6 @@ import { money } from "@/lib/pos-store";
 import { effectiveTimeZone, formatDateTime, posHour } from "@/lib/time-zone";
 import { receiptsForHours } from "@/lib/home-trading";
 import type { Sale } from "@/core/types/pos-types";
-import { downloadReport } from "./report-kit";
 import { ReportReceiptLink } from "@/platforms/web/components/pos/ReportReceiptLink";
 
 const hourText = (h: number) => String(h).padStart(2, "0") + ":00";
@@ -62,6 +62,10 @@ export function HomeBills({
           )
         : [],
     [opened, sales, hours],
+  );
+  const downloadReport = useReportDownload(
+    [opened, hours, label, isAdmin, visibleRoute?.("/receipts"), can("can_view_sales_reports"), pending, !!error],
+    rows,
   );
   if (
     !(isAdmin || can("can_view_sales_reports")) ||
