@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { paymentsLabel } from "@/core/types/pos-types";
@@ -11,7 +12,7 @@ import { useSalesReportContext } from "@/lib/sales-report-context";
 import { saleMatchesSearch } from "@/lib/sales-report-search";
 import { PAYMENTS_BY_BILL, tableColumnHidden } from "@/lib/table-column-policy";
 import { effectiveTimeZone } from "@/lib/time-zone";
-import { downloadReport, ReportTable as Table } from "./report-kit";
+import { ReportTable as Table } from "./report-kit";
 import { TablePagination, usePagination } from "./TablePagination";
 import { ThemedSelect } from "./ThemedSelect";
 
@@ -43,6 +44,10 @@ export function SalesBreakdownReport() {
   }, [history.sales, from, to, branchKey, zone, kind, state.products, q, cashier]);
   const pager = usePagination(data.rows);
   const exportable = !!data.rows.length && !data.incomplete && !history.loading && !history.refreshing && !history.error;
+  const downloadReport = useReportDownload(
+    [from, to, branchKey, cashier, q, kind, zone, exportable],
+    data,
+  );
   const exportRows = () => {
     if (!exportable || !can("can_export_reports")) return;
     const indices = spec.columns.map((_, index) => index).filter(index => index === 0 ||

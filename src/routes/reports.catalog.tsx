@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { useAuth } from "@/lib/pos-auth";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
@@ -14,7 +15,6 @@ import {
   ReportHeader,
   StatCard,
   defaultRange,
-  downloadReport,
   inRange,
   stamp,
 } from "@/platforms/web/components/pos/report-kit";
@@ -68,6 +68,10 @@ function CatalogReport() {
   const stocked = rows.filter((l) => /stock|received/i.test(l.action)).length;
   const pager = usePagination(rows);
 
+  const downloadReport = useReportDownload(
+    [from, to, q, readAudit],
+    rows,
+  );
   return (
     <AppShell>
       <div className="pos-page-container">

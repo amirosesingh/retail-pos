@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { recordedRedemptions } from "@/lib/report-display";
 import { sameBranchId } from "@/lib/branch-id";
@@ -21,7 +22,6 @@ import {
   ReportHeader,
   StatCard,
   defaultRange,
-  downloadReport,
   inRange,
   stamp,
 } from "@/platforms/web/components/pos/report-kit";
@@ -184,6 +184,10 @@ function CouponReport() {
     setStore(ALL);
   };
 
+  const downloadReport = useReportDownload(
+    [from, to, codeQuery, partner, scope, status, staff, store, reportStoreIds, readAudit, history.loading, !!history.error],
+    rows,
+  );
   return (
     <AppShell>
       <div className="pos-page-container">

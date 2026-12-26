@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
 import { methodLabel, paymentsLabel } from "@/core/types/pos-types";
@@ -23,7 +24,7 @@ import { sessionEpoch } from "@/lib/session-epoch";
 import { formatDate, formatDateTime } from "@/lib/time-zone";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { ReportReceiptLink } from "./ReportReceiptLink";
-import { downloadReport, ReportTable as Table } from "./report-kit";
+import { ReportTable as Table } from "./report-kit";
 import { TablePagination, usePagination } from "./TablePagination";
 
 export type DailyDetail = { kind: "bills"; day: string } | { kind: "items" };
@@ -44,6 +45,10 @@ export function DailyExport({
       active.current = null;
     };
   }, [scope, allowed]);
+  const downloadReport = useReportDownload(
+    [name, allowed],
+    scope,
+  );
   if (!allowed) return null;
   const download = () => {
     if (!scope || active.current !== scope) return;

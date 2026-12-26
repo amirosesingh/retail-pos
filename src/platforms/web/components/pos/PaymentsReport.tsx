@@ -1,3 +1,4 @@
+import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { usePersonalAppearance } from "@/lib/personal-appearance";
 import { useAuth } from "@/lib/pos-auth";
 import { catalogColumnPositions, PAYMENTS_BY_BILL, tableColumnHidden } from "@/lib/table-column-policy";
@@ -23,7 +24,6 @@ import {
   ReportHeader,
   StatCard,
   defaultRange,
-  downloadReport,
   inRange,
   stamp,
 } from "@/platforms/web/components/pos/report-kit";
@@ -139,6 +139,10 @@ export function PaymentsReport() {
   const pager = usePagination(rows);
   const storeName = (id: string) => stores.find((s) => s.id === id)?.code ?? id;
 
+  const downloadReport = useReportDownload(
+    [from, to, storeId, cashier, q, tender, shared?.reportStoreIds ?? reportStoreIds, visible, history.loading, !!history.error],
+    rows,
+  );
   return (
     <AppShell>
       <div className="pos-page-container">
