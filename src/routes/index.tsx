@@ -1,3 +1,4 @@
+import { measureFirstScan, useScreenStart, useScreenReady } from "@/lib/screen-timing";
 import { useCampaignTime } from "@/lib/use-campaign-time";
 import { clearanceApprovalPercent, clearanceBreaches } from "../../electron/shared/clearance-approval.mjs";
 import { recordId } from "@/lib/sale-identity";
@@ -220,6 +221,7 @@ type AppliedApproval = {
 
 function Register() {
   const {
+    ready: registerReady,
     state,
     activeShift,
     updateBookingSpecs,
@@ -228,6 +230,8 @@ function Register() {
     upsertProduct,
     upsertMember,
   } = usePos();
+  const shiftClosing = shiftIsClosing(activeShift);
+  const barcodeTimer = useScreenStart("Register lookup ready", !!activeShift && !shiftClosing);
   const productsById = useMemo(() => new Map(state.products.map(product => [product.id, product])), [state.products]);
   useUiScale();
   const { user, can, isAdmin } = useAuth();
@@ -621,7 +625,6 @@ function Register() {
   /** Who is actually signed in right now — sales are stamped with this, not
    *  the name captured when the shift was opened (users may switch mid-shift). */
   const activeCashier = user?.name || activeShift?.cashier || cashier;
-  const shiftClosing = shiftIsClosing(activeShift);
   const tillLocked = !activeShift || shiftClosing;
   const lockedReason = shiftClosing ? "Finish closing the shift" : "Open a shift first";
   const {
@@ -902,6 +905,8 @@ function Register() {
     () => frequentRecentProducts(visibleProducts, state.sales, currentStore.id, 8),
     [visibleProducts, state.sales, currentStore.id],
   );
+  const scanProduct = useMemo(() => measureFirstScan(lookup.scan), [lookup]);
+  useScreenReady(barcodeTimer, registerReady && !!user);
   const [lookupLimit, setLookupLimit] = useState(20);
   useEffect(() => setLookupLimit(20), [deferredProductQuery, state.currentStoreId]);
   const allLookupProducts = useMemo(() => {
@@ -1303,7 +1308,7 @@ function Register() {
       setOpenShiftOpen(true);
       return;
     }
-    const matches = lookup.scan(code);
+    const matches = scanProduct(code);
     if (matches.length > 1) {
       toast.error(`Barcode “${code}” belongs to more than one product. Select the correct item and correct the duplicate code in Inventory.`);
       setQuery(code);

@@ -1,3 +1,4 @@
+import { useScreenStart, useScreenReady } from "@/lib/screen-timing";
 import { useCampaignTime } from "@/lib/use-campaign-time";
 import { itemSaleOffers, itemSalePrice, upToOffer } from "@/lib/item-sales";
 import { formatDateTime as posCampaignDate, posDayKey as offerDayKey } from "@/lib/time-zone";
@@ -191,6 +192,7 @@ function Inventory() {
 }
 
 function InventoryPage() {
+  const inventoryTimer = useScreenStart("Inventory");
   const {
     state,
     ready: inventoryReady,
@@ -627,6 +629,7 @@ function InventoryPage() {
   const conditions = activeTerms(draftSearch);
   const invalidSearch = conditions.find(([, condition]) => searchError(condition));
   const pendingSearch = draftSearch !== settledSearch || !!invalidSearch;
+  useScreenReady(inventoryTimer, !!user && inventoryReady && !pendingSearch && !search.error);
   const activeCount = chips.length + conditions.length;
   const selectMatches = canSetCosts && inventoryReady && !pendingSearch && rows.length > selected.length
     ? <Button variant="outline" size="sm" onClick={() => setSelected(rows.map(p => p.id))}>

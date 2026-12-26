@@ -118,6 +118,12 @@
 - [x] 877 focused tests passed across 88 files. Web build and approval checks passed. Offline Chrome exercised progress for 66 simulated seconds, idle expiry, denial, retry and separate connection recovery at 360, 820 and 1440 px. Live Beta baseline had one catalogue read and reached All Shops in 3.4 s.
 - [x] Confirmed final checks and deployed Beta register, Inventory, navigation and Supabase requests in #671. Rollback by scoped revert. No live data edits, schema changes, installers or Production release.
 
+### RELAY-READS — Bound stalls without retrying writes
+
+- [x] Three initial failures reproduced on a synthetic stalled transport. GET, HEAD and identity checks now have a 30-second budget. Existing shorter cancellations, identity denials, desktop availability classification and write semantics are preserved. 733 focused tests in 57 files, affected ESLint and TypeScript passed. No live transport failure injected.
+
+- [ ] Owner authorized separate Beta performance, timeout and reliability fixes. Prove bounded read-only Data API and identity calls with synthetic transport failures. Preserve existing denial, strict authentication, operation and write behavior. Do not alter operator settings or send operational data elsewhere.
+
 ### 24 December 2026 — Fixed clearance across selling client versions
 
 - [x] Reproduced #667 review 5042187089 in isolation. At $20.15 and 50% fixed clearance, the previous $10.08 unit price was rejected by the new $10.07 maximum. Production is on hold. No live schema or sale change.
@@ -135,6 +141,12 @@
 - [x] Production logs showed three 57014 errors on the 1,000-product opening request with an exact count, receiving scope and purchase cost evidence. The Auth and Realtime services logged separate interruptions. No changes to data, permissions, provider settings or query deadlines.
 - [x] Request 250 opening rows and up to 500 later rows. Retry timeouts at the same ID with reduced limits. Reject partial results and stop across staff changes. Passed 548 focused Vitest cases including 2,300 protected PostgreSQL rows and 348 costs, a separate simulated 2,292-item read with short pages, timeouts, denials and session changes. Scoped lint, TypeScript, web build and the approval boundary passed.
 - [x] Verified #669 on Beta. Both new page limits appeared in successful hosted reads and all 15 monitored tables matched. Updated #667. Roll back through a scoped revert of the reader if needed. No Production deployment until all gates pass.
+
+### DIAGNOSTICS — Private request failure codes
+
+- [x] Reproduced raw details and missing request isolation in local tests. After correction, 646 checks in 51 files, focused lint and the local web build passed. The comparison build had the same bundler and Wrangler notices. No new logs service or exported trace data. End-to-end hosted failure injection is excluded.
+
+- [ ] Owner authorized structured logging without new destinations or fees. Replace raw server failure details and shared last-error state with bounded classifications in the existing logs. Verify request isolation, secret redaction, existing security middleware and error responses using synthetic tests only.
 
 ### 24 December 2026 — Exchange preview
 
@@ -154,16 +166,36 @@
 - [x] Verified 35 isolated browser scenarios with the compiled stylesheet, including reduced motion and repeated delays. All 13 branch-switch groups passed. The full suite passed 9,689 tests with 11 opt-in skips. TypeScript, scoped lint, the web build and approval bundle check passed.
 - [ ] Check the Beta build and hosted sign-in before Production. Revert the scoped PR to restore the previous presentation.
 
+### LOAD-SCREENS — Measure usable screens locally
+
+- [x] The password-submit tests directly construct the form using its existing hook adapters. Reproduced both invalid-hook failures and initialized the sign-in timer once per form with the same lifecycle as its login state. All 655 focused tests including both password retries, 35 real-browser fixture scenarios, TypeScript and lint passed again. No test or access checks changed.
+
+- [x] Added one browser timeline mark for the login form and scoped timings in the admin panel. No requests, identifiers or persisted measurements. Passed 618 focused tests, scoped lint, local web build with existing warnings, 35 isolated browser login checks and panel checks at 360, 768 and 1440 px. A synthetic Worker with local fixtures reached the login form and recorded the mark. Live device and hosted timings remain separate. Revert these timing hooks and panel additions together.
+
+- [ ] Measure the first ready login, register lookup, Inventory results and verified Home summary in the current client only. Keep user activity and sales data out of diagnostics. Validate access and session changes in isolation.
+
 ### 24 December 2026 — Responsive sign-in and loading
 
 - [x] Reproduced the post-password collapse on Beta 0f6c684c3. At 390 px wide the panel dropped from 349 px to 79 px. The revised panel held at 385 px through both loading stages. All 18 tested transitions held their height, including small windows and enlarged text. All 32 synthetic Chrome scenarios passed, including keyboard insets, offline recovery and retry. No live credentials or business records were used.
 - [x] Verified 444 focused tests, TypeScript, scoped lint, the web build and the web approval bundle boundary. The existing Nitro notice about the Wrangler entry remains.
 - [x] PR #665 passed its applicable checks and the deployed signed-out Beta login fit all three tested widths. Installed-device and operator-session acceptance are separate. Roll back only this presentation change if needed.
 
+### LOAD-DEMAND — Repeatable isolated workload
+
+- [x] Added an integration fixture for exact page coverage, discounted approvals, repeated receipt notifications, denied reads, refund replay and worksheet totals. To include the large catalogue, set POS_DEMAND_PROBE=1 and run Vitest on src/lib/__tests__/isolated-demand.integration.test.ts with --silent=false. The 50,000-item sequential fixture used 102 reads. 728 shops used 23 groups with two in flight. Ten refunds and duplicate notifications left 718 receipts totaling 7,359.50. This is a client simulation, with no live service or device claims. Remove the fixture to roll back.
+
+- [ ] Exercise the production catalogue, barcode, receipt, approval and report helpers with synthetic data. Check exact outcomes before reporting timings. Never call the network, persist fixtures or infer live capacity from these measurements.
+
 ### 23 December 2026 — Clean checkout SQL Server regression
 
 - [x] Reproduced ENOENT on the first isolated fourth-shift fixture because a debug dump depended on a pre-existing .tmp folder. Removed the unused write. All four cases passed without the directory, including the SQL Server rollback and retry checks. Scoped lint passed.
 - [x] All 42 opt-in tests passed on the combined Beta tree at 0f6c684c3. Revert only the test change if needed. The application's recovery logic, SQL files, live records and connection settings are unchanged.
+
+### LOAD-RULES — Bounded reads for pending approval lists
+
+- [x] Compare grouped results with the single-scope rule set. Verified 728 simple branch keys used 46 synthetic rule reads, global and branch precedence, capped and malformed responses, and legacy keys. All 26 focused approval tests passed in isolation. No live decisions. Revert the list reader, helper and tests together if needed.
+
+- [ ] Batch repeated rule lookups for distinct pending branches within one authorized list read only. Preserve all recipient, branch, expiry, decision and permission checks. Verify incomplete responses are rejected and compare the results with individual reads using disposable fixtures.
 
 ### 23 December 2026 — Preserve receipt discount rounding
 
