@@ -19,7 +19,7 @@ const cashier: RelayScope = {
 
 const admin: RelayScope = { ...cashier, role: "admin", roleSlug: "admin", isSupervisor: true };
 
-beforeEach(() => restMock.mockReset());
+beforeEach(() => { restMock.mockReset(); });
 
 describe('stable relay account identity',()=>{
  it("checks a second request while the first lookup for the same account is still pending", async () => {
@@ -539,4 +539,68 @@ describe("management and branch-bound devices", () => {
 it("refuses a disabled supervisor on a management phone", async () => {
   restMock.mockResolvedValue(Response.json([{ user_id: "u", role: "manager", role_slug: "supervisor", is_active: false, store_id: null }]));
   await expect(resolveRelayScope({ kind: "staff", label: "User", authUserId: "auth-id", managementDevice: true })).rejects.toThrow("administrator or supervisor");
+});
+
+describe("bounded relay ownership checks", () => {
+  const key = (i: number) => "00000000-0000-4000-8000-" + String(i).padStart(12, "0");
+  const operation = (count = 2) => ({
+    kind: "insert" as const, table: "sale_items",
+    rows: Array.from({ length: count }, (_,i) => ({ id: key(i + 1), sale_id: key(100 + i) })),
+  });
+  const page = (rows: unknown[], count = rows.length) => Response.json(rows, {
+    headers: { "content-range": (rows.length ? "0-" + (rows.length-1) : "*") + "/" + count },
+  });
+
+  it("checks both ownership levels for 64 items in four bounded reads", async () => {
+    restMock.mockImplementation(async (path: string, init: {prefer:string}) => {
+      expect(init.prefer).toBe("count=exact");
+      const ids = path.match(/id=in\.\(([^)]+)\)/)?.[1].split(",") ?? [];
+      expect(ids).toHaveLength(32);
+      if (path.startsWith("sale_items?")) return page([]);
+      return page(ids.map(id => ({ id, store_id: "STORE-A" })).reverse());
+    });
+    const op = operation(64);
+    expect(await safeAuthorizeRelayOp(op, cashier)).toMatchObject({ ok: true, op });
+    expect(restMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("checks a single shared parent just once and handles a partial final key batch", async () => {
+    const op = operation(33);
+    for (const item of op.rows) item.sale_id = key(100);
+    restMock.mockResolvedValueOnce(page([])).mockResolvedValueOnce(page([{ id: key(33), sale_id: key(100) }]))
+      .mockResolvedValueOnce(Response.json([{ store_id: "STORE-A" }]));
+    expect(await safeAuthorizeRelayOp(op, cashier)).toMatchObject({ ok: true, op });
+    expect(restMock).toHaveBeenCalledTimes(3);
+    expect(restMock.mock.calls[2][0]).toContain("sales?id=eq." + key(100));
+  });
+
+  it("checks a previously saved parent even if two requested parents are permitted", async () => {
+    restMock.mockResolvedValueOnce(page([{ id: key(2), sale_id: key(300) }]))
+      .mockResolvedValueOnce(page([100,101,300].map(i => ({ id: key(i), store_id: i === 300 ? "B" : "STORE-A" }))));
+    expect(await safeAuthorizeRelayOp(operation(), cashier)).toMatchObject({ ok: false, code: "STORE_FORBIDDEN" });
+    expect(restMock.mock.calls[1][0]).toContain(key(300));
+  });
+
+  it.each([
+    () => page([], 1),
+    () => Response.json([]),
+    () => page([{ id: key(9), sale_id: key(100) }]),
+    () => page([{ id: key(1) }]),
+    () => page([null]),
+    () => new Response(null, { status: 403 }),
+  ])("stops before checking new parents on an unproven child result", async answer => {
+    restMock.mockResolvedValueOnce(answer());
+    expect(await safeAuthorizeRelayOp(operation(), cashier)).toMatchObject({ ok: false });
+    expect(restMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    () => page([{ id: key(100), store_id: "STORE-A" }]),
+    () => page([{ id: key(100), store_id: "STORE-A" }, {id: key(101), store_id: "B"}]),
+    () => page([100,100].map(i => ({ id: key(i), store_id: "STORE-A" }))),
+    () => page([100,101].map(i => ({ id: key(i), store_id: "STORE-A" })), 3),
+  ])("denies missing, foreign, duplicate and incomplete parent results", async answer => {
+    restMock.mockResolvedValueOnce(page([])).mockResolvedValueOnce(answer());
+    expect(await safeAuthorizeRelayOp(operation(), cashier)).toMatchObject({ ok: false });
+  });
 });
