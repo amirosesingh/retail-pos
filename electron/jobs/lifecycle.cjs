@@ -61,7 +61,23 @@ class LocalDataLifecycle {
     const source=this.cloud.requestContext(false),prior=this.historyRecoveryIdentity;
     const samePrior=prior&&prior.pool===source.pool&&prior.fingerprint===source.fingerprint&&prior.scopeTag===scopeTag&&this.historyRecoveryState?.branchId===branchId;
     this.historyIndexRecovery.onActivity=onActivity;
-    const result=await this.historyIndexRecovery.step({branchId,force,scopeTag});
+    let result=await this.historyIndexRecovery.step({branchId,force,scopeTag});
+    const hold = this.syncCoordinator.status?.historyUploadHeld;
+    if (!scopeTag && hold?.table==="change_history" && hold.code==="ECHANGEGAP" &&
+        (result.completed || result.status==="completed") &&
+        binding(this.cloud.terminalStore?.read?.())?.mode==="operations") {
+      try {
+        const proof = await require("../sync/history-upload-proof.cjs").proveHistoryUpload(this,branchId,
+          activity=>reportActivity(onActivity,activity));
+        if (proof.refreshIndex) result = await this.historyIndexRecovery.step({branchId,force:true,scopeTag});
+        else if (proof.pending) result = {pending:true,status:"checking"};
+        else if (proof.historyUploadVerified) result = {...result,historyUploadVerified:true};
+      } catch(error) {
+        if (error?.code!=="EHISTORY_UPLOAD_REVIEW") throw error;
+        result = {pending:true,status:"retrying",error_code:error.code,error_message:error.message,
+          next_retry_at:new Date(Date.now()+300000).toISOString()};
+      }
+    }
     const current=this.cloud.requestContext(false);
     if(current.pool!==source.pool||current.fingerprint!==source.fingerprint)throw Object.assign(new Error('The database or terminal changed during history recovery.'),{code:'ESYNC_REQUEST_CONTEXT_CHANGED',table:'change_history'});
     const waiting=result.busy||result.paused,previous=samePrior?this.historyRecoveryState:null;
