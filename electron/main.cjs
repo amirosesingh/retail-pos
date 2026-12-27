@@ -639,7 +639,7 @@ async function observedDatabaseOperation(category, stage, work) {
     diagnostics.logConnection(`${category}.${stage}.failed`, {
       category, stage, code: error?.code ?? "EDATABASE", message: error?.message ?? String(error),
       ...diagnostics.sqlErrorDiagnostic?.(error),
-      ...(["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN","ESYNC_PAUSED"].includes(error?.code)
+      ...(["ELOCAL_UPLOAD_PENDING","ELOCAL_PENDING_UNVERIFIED","ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN","ESYNC_PAUSED"].includes(error?.code)
         ? diagnostics.bootstrapDiagnostic(error,syncRegistry.tables.map(table=>table.cloudTable)) : {}),
     });
     throw error;
@@ -682,9 +682,10 @@ function prepareLocalData({force=false}={}){
           ? "Retail could not reach the central service to finish verifying store data. Verification will retry when the connection returns."
           : String(error?.message??error),
         differences:error?.differences,...(retryableConnection?{retryableConnection:true,retryForce:force}:{}),...(table?{table}:{})};
-      if(["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN","ESYNC_PAUSED"].includes(error?.code) && failureDiagnostic.bootstrapOrigin==="gap_recovery" && table){
+      if(["ELOCAL_UPLOAD_PENDING","ELOCAL_PENDING_UNVERIFIED","ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN","ESYNC_PAUSED"].includes(error?.code) && failureDiagnostic.bootstrapOrigin==="gap_recovery" && table){
         detail.bootstrapOrigin="gap_recovery";
-        detail.retryPendingMirror=error.code==="ELOCAL_UPLOAD_PENDING" || error.code==="ESYNC_PAUSED";
+        detail.retryPendingMirror=error.code==="ELOCAL_UPLOAD_PENDING" || error.code==="ESYNC_PAUSED" ||
+          error.code==="ELOCAL_PENDING_UNVERIFIED" || error.code==="ESYNC_GAP_REVIEW";
         detail.branchId=localBranchId();
         detail.retryForce=force;
       }
@@ -836,7 +837,8 @@ async function runAutomaticSync() {
   // lifecycle so the original preparation checks also finish.
   if(databaseState.detail?.retryPendingMirror===true &&
       (databaseState.detail.code==="ELOCAL_UPLOAD_PENDING" ||
-       (databaseState.detail.code==="ESYNC_PAUSED" && databaseState.detail.branchId===localBranchId()))){
+       (["ESYNC_PAUSED","ELOCAL_PENDING_UNVERIFIED","ESYNC_GAP_REVIEW"].includes(databaseState.detail.code) &&
+         databaseState.detail.bootstrapOrigin==="gap_recovery" && databaseState.detail.branchId===localBranchId()))){
     let ok=false;
     try{
       const result=await expiryPlan.inBackground(()=>prepareLocalData({force:databaseState.detail.retryForce===true}));
@@ -3062,7 +3064,7 @@ function registerIpc() {
       // surface as "Error invoking remote method" and duplicate the log.
       const detail=diagnostics.bootstrapDiagnostic(error,syncRegistry.tables.map(t=>t.cloudTable));
       if(detail.bootstrapOrigin!=="gap_recovery" || !detail.table ||
-          !["ESYNC_GAP_REVIEW","ELOCAL_UPLOAD_PENDING","ESYNC_PAUSED","SYNC_BRANCH_FORBIDDEN"].includes(error?.code))throw error;
+          !["ESYNC_GAP_REVIEW","ELOCAL_PENDING_UNVERIFIED","ELOCAL_UPLOAD_PENDING","ESYNC_PAUSED","SYNC_BRANCH_FORBIDDEN"].includes(error?.code))throw error;
       return {ok:false,code:error.code,table:detail.table,recoveryPending:true,
         paused:error.code==="ESYNC_PAUSED",error:String(error.message)};
     });
@@ -3730,7 +3732,7 @@ app.whenReady().then(async () => {
       // retained review isn't a second application crash.
       const diagnostic=diagnostics.bootstrapDiagnostic(error,syncRegistry.tables.map(t=>t.cloudTable));
       if(diagnostic.bootstrapOrigin==="gap_recovery" && diagnostic.table &&
-          ["ESYNC_PAUSED","ESYNC_GAP_REVIEW","ELOCAL_UPLOAD_PENDING","SYNC_BRANCH_FORBIDDEN"].includes(error?.code))return;
+          ["ESYNC_PAUSED","ESYNC_GAP_REVIEW","ELOCAL_PENDING_UNVERIFIED","ELOCAL_UPLOAD_PENDING","SYNC_BRANCH_FORBIDDEN"].includes(error?.code))return;
       recordFault("local-data.prepare",error);
     });
   scheduleAutomaticSync(5_000);

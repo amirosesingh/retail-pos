@@ -131,6 +131,18 @@ describe("Windows renderer background synchronization", () => {
 });
 
 describe("actual Main scoped recovery reports the final operation outcome", () => {
+  it("returns a structured closing hold and resumes the same branch verification without another gap",async()=>{
+    const f=fixture(),code="ELOCAL_PENDING_UNVERIFIED",table="shifts";
+    const failure=f.log.tagBootstrapDiagnostic(Object.assign(Error("Saved shift requires verification"),{code,table}),
+      {table,phase:"local_apply",origin:"gap_recovery"});
+    f.gap(); f.ensure.mockRejectedValueOnce(failure);
+    await expect(f.manual()).resolves.toMatchObject({ok:false,code,table,recoveryPending:true});
+    expect(f.log.databaseErrors()).toMatchObject([{stage:"bootstrap",code}]);
+    f.databaseState.detail=f.context.databaseService.transition.mock.calls.at(-1)![1];
+    await f.context.runAutomaticSync();
+    expect(f.ensure).toHaveBeenCalledTimes(2);
+    expect(f.log.databaseErrors()).toEqual([]);
+  });
   it("groups the SQL state and sync hold, then retries the lifecycle even if the ordinary gap is gone", async () => {
     const f=fixture();
     const table="authorization_log",code="ELOCAL_UPLOAD_PENDING",message="Approval history awaiting upload";

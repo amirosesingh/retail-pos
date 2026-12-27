@@ -811,9 +811,12 @@ class ChangeReader {
   exactShiftFingerprint(transaction,branchId,graph){
     return this.exactShiftGraphNoop(transaction,branchId,graph)?this.exactGraphChecks.get(transaction).get(recordId(String(branchId))+":"+recordId(graph.shiftId)).fingerprint:null;
   }
-  async proveExactShiftGraph(query,branch,shift,incomingGraph){
+  async proveExactShiftGraph(query,branch,shift,incomingGraph,issue={}){
     const remote=exactGraph(incomingGraph,branch,shift);
-    if(!remote||!Array.isArray(remote.tables)||remote.tables.length!==SHIFT_GRAPH_TABLES.length)return false;
+    if(!remote||!Array.isArray(remote.tables)||remote.tables.length!==SHIFT_GRAPH_TABLES.length){
+      issue.reason="Complete cloud closing evidence unavailable";
+      return false;
+    }
     const seen=new Set(),collected=[];let total=0;
     for(const name of SHIFT_GRAPH_TABLES){
       const parts=remote.tables.filter(part=>part.table===name);
@@ -823,7 +826,18 @@ class ChangeReader {
         WHERE ${name==='shifts'?'id':'shift_id'}=@shift ORDER BY id;`,{shift})).recordset??[];
       total+=local.length;if(total>2000)return false;
       if(local.some(row=>recordId(String(row.store_id))!==branch)||parts[0].rows.some(row=>recordId(row.store_id)!==branch||recordId(name==='shifts'?row.id:row.shift_id)!==shift))return false;
-      if(!exactRows(table,local,parts[0].rows))return false;seen.add(name);collected.push({table:name,rows:local});
+      if(!exactRows(table,local,parts[0].rows)){
+        const rows=parts[0].rows;
+        const label=name.replaceAll("_"," ");
+        if(local.length!==rows.length)issue.reason=label+" row count differs";
+        else if(!exactRows({columns:[]},local,rows))issue.reason=label+" record identities differ";
+        else {
+          const field=table.columns.find(column=>!exactRows({columns:[column]},local,rows));
+          if(field)issue.reason=label+" differs in "+field.cloudColumn.replaceAll("_"," ");
+        }
+        return false;
+      }
+      seen.add(name);collected.push({table:name,rows:local});
     }
     const unaccepted=await query('SELECT TOP(1) intent_id FROM dbo.pos_sync_shift_intents WITH(UPDLOCK,HOLDLOCK) WHERE branch_id=@branch AND shift_id=@shift AND acknowledged_at IS NULL;',{branch,shift});
     return seen.size===SHIFT_GRAPH_TABLES.length&&!unaccepted.recordset?.length?createHash('sha256').update(JSON.stringify(collected)).digest('hex'):false;
@@ -883,7 +897,15 @@ class ChangeReader {
     const checked = this.pendingGraphChecks.get(transaction);
     if (!requireExact && !incomingGraph && shiftIds.length && checked?.branch === branch && shiftIds.every(id => checked.shifts.has(id))) return false;
     const graph = new Map();
-    let matchedExpired=false;
+    let matchedExpired=false,attempted=false;
+    const issue={};
+    const compareOnce=async()=>{
+      if(attempted || shiftIds.length!==1 || !incomingGraph)return;
+      attempted=true;
+      matchedExpired=await this.proveExactShiftGraph(query,branch,shiftIds[0],incomingGraph,issue);
+    };
+    const unverified=(message,name)=>require("./recovery-reason.cjs").note(
+      Object.assign(new Error(message),{code:"ELOCAL_PENDING_UNVERIFIED",table:name}),issue.reason);
     let total = 0;
     for (const name of SHIFT_GRAPH_TABLES) {
       const rows = (await query(`SELECT TOP (2001) id,store_id${name === "shifts" ? "" : ",shift_id"} FROM dbo.[${name}] WITH (UPDLOCK,HOLDLOCK)
@@ -900,7 +922,7 @@ class ChangeReader {
         WHERE id IN (SELECT TRY_CONVERT(uniqueidentifier,[value]) FROM OPENJSON(@ids));`, { ids: JSON.stringify(ids) })).recordset ?? [];
       if (revalidated.some(row => !shiftIds.includes(recordId(String(row.shift_id))) || recordId(String(row.store_id)) !== branch)) return true;
     }
-    if(requireExact&&shiftIds.length===1&&incomingGraph)matchedExpired=await this.proveExactShiftGraph(query,branch,shiftIds[0],incomingGraph);
+    if(requireExact)await compareOnce();
     let reviewed=null;
     for (const name of SHIFT_GRAPH_TABLES) {
       const keys = new Set(graph.get(name));
@@ -924,9 +946,8 @@ class ChangeReader {
       // empty graph may bootstrap without inventing a checkpoint.
       if (!valid) {
         if (graph.get(name).size) {
-          if(!matchedExpired && shiftIds.length===1 && incomingGraph)matchedExpired=await this.proveExactShiftGraph(query,branch,shiftIds[0],incomingGraph);
-          if(!matchedExpired)throw Object.assign(new Error("Local closing Change Tracking history is missing or expired. Retained local work must be reviewed before this download can advance."),
-            { code: "ELOCAL_PENDING_UNVERIFIED", table: name });
+          await compareOnce();
+          if(!matchedExpired)throw unverified("Local closing Change Tracking history is missing or expired. Retained local work must be reviewed before this download can advance.",name);
         }
         continue;
       }
@@ -946,8 +967,8 @@ class ChangeReader {
         { code: "ELOCAL_CT_PENDING", table: name });
     }
     if(requireExact&&!matchedExpired){
-      if(shiftIds.length===1&&incomingGraph)matchedExpired=await this.proveExactShiftGraph(query,branch,shiftIds[0],incomingGraph);
-      if(!matchedExpired)throw Object.assign(new Error("A retained closing graph no longer exactly matches the verified cloud snapshot."),{code:"ELOCAL_PENDING_UNVERIFIED",table:table.cloudTable});
+      await compareOnce();
+      if(!matchedExpired)throw unverified("A retained closing graph no longer exactly matches the verified cloud snapshot.",table.cloudTable);
     }
     if (!matchedExpired && shiftIds.length) this.pendingGraphChecks.set(transaction, { branch, shifts: new Set([
       ...(checked?.branch === branch ? checked.shifts : []), ...shiftIds,

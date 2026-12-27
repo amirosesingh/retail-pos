@@ -151,11 +151,13 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
             hold(table,"ESYNC_LOG_SCOPE","Log recovery received an invalid record for this branch. The page was not saved.");
           ids.add(id);
         }
-        if(name==="activity_events")return require("./activity-recovery.cjs").recoverActivityPage(transaction,registered,rows,branchId,activityFields);
+        if(name==="activity_events")return require("./activity-recovery.cjs").recoverActivityPage(transaction,registered,rows,branchId,activityFields,floor);
       }
       if(!log && (assertSource || assertScope))pageScope.assertIncoming(registered,rows,branchId);
       const missing=await missingRows(transaction,registered,rows);
       inserted=new Set(missing);
+      if(!log && assertSource && assertScope)
+        await require("./recovery-transitions.cjs").reconcilePage(transaction,registered,rows,inserted,branchId,activityFields,floor);
       return missing;
     },
     async afterApply(transaction,registered,rows){
@@ -254,6 +256,7 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
           }else if(error.code==="ESYNC_GAP_REVIEW"){
             if(!pageScope.isRetainedHold(error)){
               const fields=activityFields.size?" Check "+[...activityFields].slice(0,5).join(", ")+".":"";
+              if(fields)require("./recovery-reason.cjs").note(error,fields.trim());
               error.message=name.replaceAll("_"," ")+" · Local and central records differ after recovery."+fields+" Both versions are retained for review.";
             }
             tagBootstrapDiagnostic(error,{table:table.cloudTable,origin:"gap_recovery",phase:"local_apply"});

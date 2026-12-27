@@ -257,7 +257,7 @@ class LegacyShiftRecoveryService {
       return current;
     });
     this.assertCurrent(capture);
-    const response = await this.cloud.shiftGraph({ branchId: capture.context.branchId, shiftId });
+    const response = await this.cloud.shiftGraph({ branchId: capture.context.branchId, shiftId, compareRetained: true });
     this.assertCurrent(capture);
     const exact = exactGraph(response, capture.context.branchId, shiftId);
     if (!exact || !Array.isArray(exact.tables)) fail("ELEGACY_RECOVERY_EXACT_GRAPH_REQUIRED");
@@ -321,7 +321,7 @@ class LegacyShiftRecoveryService {
       for (index = 0; index < rows.length; index++) {
         const { shiftId } = rows[index];
         this.assertCurrent(capture);
-        const graph = await this.cloud.shiftGraph({ branchId: saved.scope.branchId, shiftId });
+        const graph = await this.cloud.shiftGraph({ branchId: saved.scope.branchId, shiftId, compareRetained: true });
         this.assertCurrent(capture);
         const exact = exactGraph(graph, saved.scope.branchId, shiftId);
         if (!exact || stringifyExactJson(exact.tables) !== saved.witnesses[index]) fail("ELEGACY_RECOVERY_REVIEW_CHANGED");
@@ -384,7 +384,7 @@ class LegacyShiftRecoveryService {
       return { scope, evidence, shiftId: id(evidence.shiftId) };
     });
     this.assertCurrent(capture);
-    const response = await this.cloud.shiftGraph({ branchId: saved.scope.branchId, shiftId: saved.shiftId }); this.assertCurrent(capture);
+    const response = await this.cloud.shiftGraph({ branchId: saved.scope.branchId, shiftId: saved.shiftId, compareRetained: true }); this.assertCurrent(capture);
     const exact = exactGraph(response, saved.scope.branchId, saved.shiftId);
     if (!exact || stringifyExactJson(exact.tables) !== saved.evidence.cloudGraphText) fail("ELEGACY_RECOVERY_REVIEW_CHANGED");
     const reviewer = await this.authority.prepare(capture.approval); this.assertCurrent(capture);
@@ -405,7 +405,7 @@ class LegacyShiftRecoveryService {
     this.reviewedDecisions.set(shiftId, { decisionId, reviewer, capture });
   }
   async normalizeAccepted(capture, event, witness, {priorDecisionId=null,graph=null}={}) {
-    const response = graph??await this.cloud.shiftGraph({ branchId: capture.context.branchId, shiftId: event.shiftId }); this.assertCurrent(capture);
+    const response = graph??await this.cloud.shiftGraph({ branchId: capture.context.branchId, shiftId: event.shiftId, compareRetained: true }); this.assertCurrent(capture);
     const exact = exactGraph(response, capture.context.branchId, event.shiftId);
     if (!exact) fail("ELEGACY_RECOVERY_EXACT_GRAPH_REQUIRED");
     return this.atomic(capture, async (tx, scope) => {

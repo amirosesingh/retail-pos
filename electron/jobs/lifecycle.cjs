@@ -319,9 +319,10 @@ class LocalDataLifecycle {
         }catch(hold){
           // A local write committed after the uploader went idle. Re-enter
           // the ordinary authorized lane once, after the page rolled back.
-          if(retrySource || hold?.code!=="ELOCAL_UPLOAD_PENDING" || (hold.table!==tableName&&!tables.some(t=>t.sqlServerTable===hold.table)) ||
-            typeof hold.recheckMirror!=="function")throw hold;
-          retrySource=hold.recheckMirror;
+          const retry=expiry.takeRetry(hold);
+          if(retrySource || retry?.code!=="ELOCAL_UPLOAD_PENDING" || (retry.table!==tableName&&!tables.some(t=>t.sqlServerTable===retry.table)) ||
+            typeof retry.recheckMirror!=="function")throw hold;
+          retrySource=retry.recheckMirror;
           continue;
         }
         recovered.add(tableName);
