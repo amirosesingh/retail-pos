@@ -128,7 +128,7 @@ async function localSignature({ connectionManager, registry, table, branchId, hi
   return finish(state);
 }
 
-async function cloudSignature({ cloud, table, branchId, historyDays, assertSource = () => {}, maxRows = Infinity, maxPages = Infinity,
+async function cloudSignature({ cloud, table, branchId, historyDays, assertSource = () => {}, maxRows = Infinity, maxPages = Infinity, onPage,
   projectRow = (_table, row) => row }) {
   const state = accumulator();
   let cursor = null;
@@ -154,13 +154,14 @@ async function cloudSignature({ cloud, table, branchId, historyDays, assertSourc
     assertSource();
     if (Number(state.count) + rows.length > maxRows) throw new Error("The inventory source verification reached its row limit.");
     for (const row of rows) add(state, table, projectRow(table, row, branchId));
+    onPage?.(Number(state.count),pages);
     cursor = batch.cursor ?? null;
   } while (cursor);
   return finish(state);
 }
 
 async function verifyTables({ connectionManager, registry, cloud, branchId, historyDays = 90, tableNames = null, onTable = null,
-  assertSource, maxRows, maxPages, projectRow }) {
+  assertSource, maxRows, maxPages, projectRow, onPage }) {
   const wanted = tableNames?.length ? new Set(tableNames.map(String)) : null;
   const tables = [];
   for (const table of registry.tables) {
@@ -168,7 +169,7 @@ async function verifyTables({ connectionManager, registry, cloud, branchId, hist
     const [localSignatureValue, cloudSignatureValue] = await Promise.all([
       localSignature({ connectionManager, registry, table, branchId, historyDays, assertSource, maxRows, maxPages, projectRow, terminalId: cloud.terminalId?.() ?? "",
         historyScope:table.cloudTable==='change_history'?require('./history-read-scope.cjs').captureHistoryScope(cloud,connectionManager,branchId):null }),
-      cloudSignature({ cloud, table, branchId, historyDays, assertSource, maxRows, maxPages, projectRow }),
+      cloudSignature({ cloud, table, branchId, historyDays, assertSource, maxRows, maxPages, projectRow, onPage }),
     ]);
     const result = {
       table: table.cloudTable,
