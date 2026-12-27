@@ -1,3 +1,15 @@
+### Selling shortcut permission
+
+- 27 December 2026. Owner authorized fixing the Selling card and
+  verifying and merging into Beta. Match Shift Management with the
+  destination permission and page visibility. Test open-only, close,
+  revoked and hidden access. Do not change role grants or shift actions.
+  Reproduced the open-only failure on c282fed44. After the correction
+  86 tests passed along with scoped ESLint, TypeScript and the isolated
+  Vite build. The admin card opened Shifts at 390, 820 and 1440 px.
+  Neither the shortcut nor the card appeared for the restricted cashier.
+  No live shift change. Revert this PR to restore the earlier shortcut.
+
 ### Compact shift status in the shared navbar
 
 - 27 December 2026. Owner selected the icon-only local preview. Replace
