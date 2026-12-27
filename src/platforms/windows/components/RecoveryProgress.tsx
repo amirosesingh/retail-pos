@@ -12,7 +12,7 @@ export type RecoveryRun = {
   rows?:number;
   pages?:number;
   restored?:number;
-  holds:{table:string;code:string;reason:string}[];
+  holds:{table:string;code:string;reason:string;waiting?:string[]}[];
 };
 
 const phases = {
@@ -53,6 +53,14 @@ export function RecoveryProgress({run,paused}:{run:RecoveryRun;paused:boolean}) 
       {!!run.holds.length && <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
         {run.holds.map(item=><li key={item.table} className="flex flex-wrap justify-between gap-x-2 text-amber-800 dark:text-amber-300">
           <strong>{subject(item.table)}</strong><span>{item.reason}</span>
+          {!!item.waiting?.length && <details className="min-w-0 basis-full text-foreground">
+            <summary className="cursor-pointer rounded-md py-2 font-medium focus-visible:ring-2 focus-visible:ring-ring">
+              {item.waiting.length} linked {item.waiting.length===1?"table":"tables"} waiting
+            </summary>
+            <ul className="list-inside list-disc space-y-1 pb-2 text-muted-foreground">
+              {item.waiting.map(table=><li key={table}>{subject(table)}</li>)}
+            </ul>
+          </details>}
         </li>)}
       </ul>}
       <p className="text-xs leading-relaxed text-muted-foreground">{paused

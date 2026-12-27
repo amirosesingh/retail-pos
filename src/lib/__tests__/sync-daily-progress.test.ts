@@ -135,6 +135,7 @@ describe("daily journal activity", () => {
     expect(sql.args.get("entity")).toBe(hold.table);
     const query=sql.query.mock.calls.at(-1)![0];
     expect(query).toContain("TOP (100)");
+    expect(query).toContain("ORDER BY CASE WHEN aggregate_id IS NULL");
     expect(query).not.toMatch(/entity_id|SELECT \*|payload/);
     expect((await databaseIssues({...context,branchId:"b"})).waiting).toBeUndefined();
     expect((await databaseIssues({...context,mirror:()=>({...hold})})).waiting).toBeUndefined();
@@ -146,6 +147,8 @@ describe("daily journal activity", () => {
     expect(nativeSyncSummary({mirrorRecovery,lastError:message,pending:2},db)).toMatchObject({state:"checking",pending:2});
     expect(nativeSyncSummary({mirrorRecovery,lastError:"Access denied"},db).state).toBe("degraded");
     expect(nativeSyncSummary({mirrorRecovery,failed:1},db).state).toBe("degraded");
+    expect(nativeSyncSummary({mirrorRecovery:{...mirrorRecovery,uploads:{failed:true}}},db).label).toBe("Upload failed");
+    expect(nativeSyncSummary({mirrorRecovery:{...mirrorRecovery,uploads:{failed:true,review:true}}},db).label).toBe("Upload needs verification");
     expect(nativeSyncSummary({mirrorRecovery:{...mirrorRecovery,state:"review"}},db).label).toBe("Sync needs review");
   });
   it("distinguishes empty wake-ups, real work and unconfirmed queue counts", () => {

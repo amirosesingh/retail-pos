@@ -839,7 +839,7 @@ async function runAutomaticSync() {
        (databaseState.detail.code==="ESYNC_PAUSED" && databaseState.detail.branchId===localBranchId()))){
     let ok=false;
     try{
-      const result=await prepareLocalData({force:databaseState.detail.retryForce===true});
+      const result=await expiryPlan.inBackground(()=>prepareLocalData({force:databaseState.detail.retryForce===true}));
       ok=result?.ok===true;
     }catch{ /* prepareLocalData retains the current cause and readiness gate. */ }
     historyCadence.finishCore(coreRevision,{ok,nextMs:ok?250:AUTO_SYNC_RETRY_MS});
@@ -855,7 +855,7 @@ async function runAutomaticSync() {
     // it is running; activity reports its real download/apply progress.
     diagnostics.logConnection("synchronization.automatic.recovering", { category:"synchronization", stage:"automatic", state:"recovering", ...diagnostics.bootstrapDiagnostic(result,syncRegistry.tables.map(table=>table.cloudTable)) });
     try {
-      result = await prepareLocalData({force:!expiryPlan.eligible(syncRegistry.tables.find(t=>t.sqlServerTable===result.table))});
+      result = await expiryPlan.inBackground(()=>prepareLocalData({force:!expiryPlan.eligible(syncRegistry.tables.find(t=>t.sqlServerTable===result.table))}));
       failure = result;
     } catch (error) {
       failure = error;
@@ -3081,7 +3081,7 @@ function registerIpc() {
     // Reuse startup's lease and scoped upload/recovery checks. A competing
     // pass may already have repaired the table, so don't force a full bootstrap.
     let outcome;
-    try { outcome=await prepareLocalData(); }
+    try { outcome=await expiryPlan.inBackground(()=>prepareLocalData()); }
     catch(error){
       outcome={ok:false,code:error?.code??"EBOOTSTRAP",table:error?.table??result.table,
         error:String(error?.message??"Table recovery is pending."),...diagnostics.sqlErrorDiagnostic?.(error)};

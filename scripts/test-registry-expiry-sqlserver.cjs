@@ -147,7 +147,8 @@ async function run(){
       WITH CHANGE_TRACKING_CONTEXT(0x434C4F5544) UPDATE dbo.stores SET private_catalogue=1;
       WITH CHANGE_TRACKING_CONTEXT(0x434C4F5544) UPDATE dbo.products SET owner_store_id=NULL,
         stock_by_store=N'{}',catalogue_store_ids=N'[]',stock_quantity=0;`);
-    await expire(["products","authorization_log"]);
+    const linked=["sales","sale_items","payment_transactions","held_orders","stock_adjustments","stock_delta_applied"];
+    await expire(["products","authorization_log",...linked]);
     snapshot.products=[...named.products,...Array.from({length:99},(_,i)=>({
       ...named.products[0],id:randomUUID(),barcode:"NEW"+i
     }))];
@@ -159,6 +160,9 @@ async function run(){
     assert.equal(held.phase,"held");
     assert.deepEqual(held.holds.map(item=>item.table),["products"]);
     assert.equal(held.verified,1);
+    assert.equal(held.total,8);
+    assert.deepEqual(held.holds[0].waiting,[...linked].sort());
+    for(const name of linked)assert.equal(await original(name),1);
     // Model a later verified change to local eligibility in the disposable
     // fixture. A subsequent retry must inspect the scope again.
     await pool.request().input("store",branchId).input("stock",JSON.stringify({[branchId]:1}))
@@ -175,7 +179,8 @@ async function run(){
     const changed=Object.keys(left).filter(k=>JSON.stringify(left[k])!==JSON.stringify(right[k]));
     assert(changed.every(k=>["updated_at","row_version"].includes(k)));
     snapshot.products=[{...named.products[0],updated_at:left.updated_at,row_version:restored.row_version}];
-    assert.deepEqual((await push()).recovered,["products"]);
+    assert.deepEqual((await push()).recovered.sort(),["products",...linked].sort());
+    assert.deepEqual(syncCoordinator.snapshot().recoveryRun.holds,[]);
     assert.equal(syncCoordinator.snapshot().recoveryRun.phase,"complete");
     console.log("PASS a retained catalogue hold rolls back its entire page and allows approval history to recover");
     await expire(["sale_items"]);
