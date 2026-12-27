@@ -1,3 +1,18 @@
+### Register shift shortcut
+
+- 28 December 2026. Follow-up to the owner's Shift Management
+  permission request. On 696640265 the F9 handler opens the close
+  dialog directly. Require the same permission and approval path
+  as the button. Verify denial and allowed entry using synthetic
+  shifts without posting a close. Preserve the existing PIN option.
+  Reproduced the unexpected dialog for an open-only cashier at 390,
+  820 and 1360 px. With the shared handler, the local demo blocked
+  both paths at the permission check and an admin reached the dialog.
+  Register, shift, closing, workspace, permission and authorization
+  tests passed (1,172 cases, six opt-in integration cases skipped).
+  No hosted or native close tested. Revert this shortcut patch alone
+  to restore the prior wiring.
+
 ### Selling shortcut permission
 
 - 27 December 2026. Owner authorized fixing the Selling card and

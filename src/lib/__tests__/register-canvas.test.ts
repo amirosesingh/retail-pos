@@ -11,6 +11,17 @@ import {
   palettePreviewOffset,
 } from "@/lib/canvas-coordinates";
 
+it("routes F9 through the same shift permission and approval checks as the button", () => {
+  const register = readFileSync(resolve("src/routes/index.tsx"), "utf8");
+  expect(REGISTER_ACTIONS.find(action => action.hotkey === "F9")?.id).toBe("shift.close");
+  expect(register).toMatch(/"shift\.close":\s*closeShiftFromRegister,/);
+  expect(register).toContain("onClick={() => void closeShiftFromRegister()}");
+  const close = register.slice(register.indexOf("const closeShiftFromRegister"), register.indexOf("setCloseShiftDialogId(activeShift.id)"));
+  expect(close).toContain('requirePermission("can_close_shift")');
+  expect(close).toContain('action: "shift_close"');
+  expect(close).toContain("if (!grant.ok) return");
+});
+
 describe("register canvas pointer alignment", () => {
   const rect = { left: 100, top: 50, width: 960, height: 540 };
 
