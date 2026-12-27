@@ -1,3 +1,28 @@
+### PRICE-710 — Save a price for just one shop
+
+- **Scope.** The owner resumed the deferred branch price save on 27 December 2026.
+  Start locally from Beta 86da2380d. Reproduce 42703, verify the existing
+  composite key, keep shared and online prices intact and preserve branch,
+  permission, retry and local SQL behavior. Test locally before the Beta PR.
+  Use labelled test products only in hosted Beta. No Production or schema changes.
+
+- [x] The previous writer and a queued operation both reproduced the missing
+  `id` column against a disposable composite-key table. Beta metadata confirmed
+  `scope,scope_id,key`. New operations carry that key and older queued writes
+  recover it on send. Stop on failed reads and changed sessions or shops.
+  Preserve the PIN relay and local SQL route. No schema or data repair.
+- [x] Windows local source tests. All 553 tests in 63 Vitest suites passed,
+  including nine shop-price tests using in-memory PostgreSQL, scoped reads,
+  retries, denials and local SQL refusal. Startup passed 13 tests. Scoped
+  ESLint, TypeScript and web build passed. Existing bundler notices and eight unchanged
+  informational input findings remain. Two disposable SQL Server tills passed
+  `node scripts/test-daily-sync-two-tills.cjs --run` with a simulated central
+  service, including expiry, retry, lost acknowledgement, restart and no echo.
+- [ ] Check all current PR jobs and hosted Beta. Confirm shop-only price
+  persistence, second-session refresh, shared and online values and checkout
+  with labelled Beta products. Keep real branch PC recovery separate. Roll
+  back the scoped code through Beta if necessary. Keep queued data intact.
+
 ### PRICE-PAGES — Full workspace price coverage
 
 - [x] Reproduced the idle deadline ignoring completed price pages after a larger catalogue finished. Track validated rows separately and extend the deadline only for forward progress. Duplicate, overlapping and invalid rows do not earn time.

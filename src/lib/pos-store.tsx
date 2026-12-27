@@ -3108,12 +3108,17 @@ export function PosProvider({ children }: { children: ReactNode }) {
       if (!branchId) throw new Error("Choose a branch before saving a branch price.");
       const current = stateRef.current.products.find((product) => product.id === productId);
       if (!current) throw new Error("That product is no longer available.");
+      const scope = scopeReadKeyRef.current;
+      const epoch = sessionEpoch();
+      const currentShop = () => epoch === sessionEpoch() && scope === scopeReadKeyRef.current &&
+        sameBranchId(stateRef.current.currentStoreId, branchId);
       const target = await db.commitProductPriceOverride(
         productId,
         branchId,
         price,
         ecomPrice,
         user?.staffId ?? null,
+        currentShop,
       );
       logger.log("inventory_edit", "Branch price override saved", "inventory", {
         productId,
@@ -3121,7 +3126,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
         previous: { price: current.price, ecomPrice: current.ecomPrice },
         updated: { price, ecomPrice },
       });
-      setState((snapshot) => ({
+      // A delayed save for one shop must never replace another shop's price.
+      setState((snapshot) => !currentShop() || !sameBranchId(snapshot.currentStoreId, branchId) ? snapshot : ({
         ...snapshot,
         products: snapshot.products.map((product) =>
           product.id === productId ? { ...product, price, ...(ecomPrice !== undefined ? { ecomPrice } : {}) } : product,
