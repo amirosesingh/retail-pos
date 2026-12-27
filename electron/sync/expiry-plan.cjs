@@ -109,6 +109,12 @@ async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
     guard(table,"download");
     update({table,position,phase:"downloading",rows:0,pages:0,restored:0});
   };
+  const dependencies=waiting=>update({
+    holds:progress.holds.map(item=>{
+      const linked=[...waiting].filter(([,cause])=>cause===item.table).map(([name])=>name).sort();
+      return linked.length ? {...item,waiting:linked} : item;
+    })
+  });
   const verified=(count=1)=>update({verified:progress.verified+count});
   const hold=(table,error)=>{
     const code=error.code;
@@ -119,7 +125,7 @@ async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
   };
   try{
     check();
-    await sweep(lifecycle,branchId,days,tables,activity,check,{start,verified,hold,guard});
+    await sweep(lifecycle,branchId,days,tables,activity,check,{start,verified,hold,guard,dependencies});
     check();
     update({phase:"complete",running:false});
   }catch(error){
@@ -144,15 +150,20 @@ async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
 
 async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
   const coordinator=lifecycle.syncCoordinator;
-  const blocked=new Set();
+  // Track the first blocking table separately from the actual work list.
+  // An expired group can include just a subset of its registered members.
+  const blocked=new Map(),waiting=new Map(),staged=new Set();
+  const block=(name,cause)=>{if(!blocked.has(name))blocked.set(name,cause);};
   const pending=new Map();
   let firstHold=null,firstStatus=null;
   for(const [index,table] of tables.entries()){
     check();
     if(!eligible(table))throw Object.assign(Error("Unregistered table recovery."),{code:"ESCHEMA_REGISTRY"});
     const name=table.sqlServerTable;
-    if(blocked.has(name)||parents(table).some(parent=>blocked.has(parent))){
-      blocked.add(name);
+    const cause=blocked.get(name)??blocked.get(parents(table).find(parent=>blocked.has(parent)));
+    if(cause){
+      block(name,cause);
+      if(name!==cause)waiting.set(name,cause);
       continue;
     }
     report.start(name,index+1);
@@ -161,6 +172,7 @@ async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
       const stage=group ? receipt=>{
         if(!pending.has(group))pending.set(group,[]);
         pending.get(group).push(receipt);
+        staged.add(name);
       } : undefined;
       const source=route(table)==="shift"?()=>report.guard(name):check;
       await lifecycle.recoverChangeTrackingGap(branchId,days,name,onActivity,source,stage);
@@ -175,9 +187,10 @@ async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
           !(["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW"].includes(error.code) ||
             shift && error.code==="ELOCAL_PENDING_UNVERIFIED"))throw error;
       report.hold(error.table,error);
-      if(shift)for(const member of shifts)blocked.add(member);
-      for(const member of groupFor(name)??[])blocked.add(member);
-      blocked.add(name);
+      if(shift)for(const member of shifts)block(member,error.table);
+      for(const member of groupFor(name)??[])block(member,error.table);
+      block(name,error.table);
+      if(name!==error.table)waiting.set(name,error.table);
       if(!firstHold){
         firstHold=error;
         firstStatus=coordinator.status?.mirrorRecovery;
@@ -188,7 +201,13 @@ async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
   // Related checkpoints advance together. A retained conflict, missing
   // parent or new local write leaves the entire group's positions intact.
   for(const [group,receipts] of pending){
-    if(group.some(name=>blocked.has(name)))continue;
+    const held=group.find(name=>blocked.has(name));
+    if(held){
+      // Include work staged before the hold. Its shared commit cannot run.
+      const cause=blocked.get(held);
+      for(const name of group)if(staged.has(name)&&name!==cause)waiting.set(name,cause);
+      continue;
+    }
     check();
     const guard=()=>report.guard(group[0]);
     guard();
@@ -201,6 +220,7 @@ async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
     report.verified(receipts.length);
   }
   if(firstHold){
+    if(waiting.size)report.dependencies(waiting);
     if(firstStatus?.table===firstHold.table && firstStatus.branchId===branchId &&
         coordinator.status.mirrorRecovery!==firstStatus){
       coordinator.status.mirrorRecovery=firstStatus;
