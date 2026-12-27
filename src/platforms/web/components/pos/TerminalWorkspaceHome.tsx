@@ -27,7 +27,7 @@ import {
   ShoppingCart,
   Store,
 } from "lucide-react";
-import type { PermissionFlag } from "@/lib/permissions";
+import { routePermissionForPath } from "./nav-config";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,7 +40,6 @@ type WorkspaceAction = {
   description: string;
   to: string;
   icon: typeof Store;
-  permission?: PermissionFlag;
   sell?: boolean;
 };
 
@@ -59,14 +58,12 @@ const ACTIONS: WorkspaceAction[] = [
       description: "Open, count or close the active shift.",
       to: "/shifts",
       icon: Activity,
-      permission: "can_open_shift",
     },
     {
       label: "Bill history",
       description: "Find and review completed sales.",
       to: "/receipts",
       icon: PackageSearch,
-      permission: "can_view_sales_reports",
     },
   ];
 
@@ -75,12 +72,10 @@ export function TerminalWorkspaceHome() {
   const { shift: viewedShift, checked: shiftChecked, error: shiftError } = useViewedBranchShift();
   const { can, user, ready: authReady } = useAuth();
   const { visible, visibleRoute } = useVisibility();
-  const visibleActions = ACTIONS.filter(
-    (action) =>
-      (!action.permission || can(action.permission)) &&
-      (!action.sell || can("can_process_sale")) &&
-      visibleRoute(action.to),
-  );
+  const visibleActions = ACTIONS.filter((action) => {
+    const permission = action.sell ? "can_process_sale" : routePermissionForPath(action.to);
+    return permission && can(permission) && visibleRoute(action.to);
+  });
   const businessTimeZone = state.settings.integrations.timeZone;
   const [todayKey, setTodayKey] = useState(() => posDayKey(new Date(), businessTimeZone));
   useEffect(() => {

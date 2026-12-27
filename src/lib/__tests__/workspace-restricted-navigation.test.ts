@@ -80,6 +80,21 @@ describe("restricted Home and Selling navigation", () => {
 });
 
 describe("restricted Retail workspace", () => {
+  it("matches the Shift Management destination when grants change and respects page visibility", () => {
+    const workspace = () => renderToStaticMarkup(h(TerminalWorkspaceHome));
+    expect(routePermissionForPath("/shifts")).toBe("can_close_shift");
+    fixture.permissions.can_open_shift = true;
+    expect(workspace()).not.toContain('href="/shifts"');
+    fixture.permissions.can_open_shift = false;
+    fixture.permissions.can_close_shift = true;
+    expect(workspace()).toContain('href="/shifts"');
+    fixture.hidden = ["/shifts"];
+    expect(workspace()).not.toContain('href="/shifts"');
+    fixture.hidden = [];
+    fixture.permissions.can_close_shift = false;
+    expect(workspace()).not.toContain('href="/shifts"');
+  });
+
   it("keeps revenue information inside the same permission and visibility boundary as its total", () => {
     expect(renderToStaticMarkup(h(TerminalWorkspaceHome))).not.toContain("Subtotal before discounts");
     fixture.permissions.can_view_sales_reports = true;
