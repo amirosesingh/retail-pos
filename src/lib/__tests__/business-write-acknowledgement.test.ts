@@ -132,7 +132,11 @@ describe("business UI persistence acknowledgements", () => {
   it("retains only explicitly soft or post-commit asynchronous work", () => {
     const db = source("src/core/api/pos-db.ts");
     expect(db).toContain("const queueSoft");
-    expect(db).toContain("void commitOps(context, [op]).catch(note)");
+    // Return the settlement so a rapid sign-out waits for its own sign-in.
+    // A failed soft write still has to reach the diagnostics handler.
+    expect(db).toContain("return commitOps(context, [op]).then(() => undefined, note)");
+    expect(db).toContain('recordDiagnostic({ kind: "soft_write_failed", entity: op.table, code: reasonCode(e) })');
+    expect(source("src/lib/shift-sessions.ts")).toContain("if (opening) await opening;");
     expect(db).not.toContain("void commitOps(context, [op]).catch((e) => dbError");
   });
 
