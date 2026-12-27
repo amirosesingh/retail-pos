@@ -113,6 +113,8 @@ async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
   const hold=(table,error)=>{
     const code=error.code;
     const reason=isRetainedHold(error)?"Local branch or parent needs verification":
+      code==="ELOCAL_UPLOAD_PENDING" && error.uploadProblem==="unassigned"?"Missing operation ID. Verify the upload.":
+      code==="ELOCAL_UPLOAD_PENDING" && error.uploadProblem==="failed"?"A saved upload failed":
       code==="ELOCAL_UPLOAD_PENDING"?"Waiting for saved uploads":
       code==="ESYNC_GAP_REVIEW"?"Local and central records differ":"Saved shift needs verification";
     update({holds:[...progress.holds,{table,code,reason}]});

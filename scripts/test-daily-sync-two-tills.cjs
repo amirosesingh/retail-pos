@@ -394,6 +394,40 @@ async function main(){
     assert.equal(Number((await b.checkpoints.get(branchId,audit,"push")).change_tracking_version),1);
     assert.equal((await sql(b,"SELECT * FROM dbo.sync_change_journal WHERE entity_type='authorization_log' AND acknowledged_at IS NULL")).length,1);
     console.log("Unattributed approval retained for review without snapshot download, journal acknowledgement or cursor advance.");
+    // The oldest 101 are ordinary uploads on both PCs. The final one is
+    // unassigned on A and failed on B. A foreign owner must stay private.
+    const {recoverGroup}=require("../electron/sync/expiry-plan.cjs");
+    const {databaseIssues}=require("../electron/sync/database-issues.cjs");
+    for(const till of tills){
+      const kind=till===a?"unassigned":"failed", entity=till===a?audit:"audit_logs";
+      bind(till,entity);
+      resetTraffic(till);
+      await till.checkpoints.save(branchId,entity,"push",{change_tracking_version:1});
+      const manager=till.manager;
+      await manager.pool.request().input("branch",branchId).input("name",entity).input("kind",kind).query(`
+        DECLARE @i int=1;
+        WHILE @i<=103 BEGIN
+          INSERT dbo.sync_change_journal(entity_type,entity_id,operation,branch_id,entity_version,aggregate_id,last_error)
+          VALUES(@name,N'private',N'insert',CASE WHEN @i=103 THEN N'other' ELSE @branch END,1,
+            CASE WHEN (@i=102 AND @kind=N'unassigned') OR @i=103 THEN NULL ELSE NEWID() END,
+            CASE WHEN @i=102 AND @kind=N'failed' THEN N'sensitive' END);
+          SET @i+=1;
+        END;`);
+      await assert.rejects(recoverGroup(till.lifecycle,branchId,90,[till.table],()=>{},()=>{}),{code:"ELOCAL_UPLOAD_PENDING"});
+      const state=till.syncCoordinator.snapshot(),hold=state.mirrorRecovery;
+      assert.deepEqual(hold.uploads,{review:till===a,failed:till===b,count:100,more:true});
+      assert.match(state.recoveryRun.holds[0].reason,till===a?/operation ID/:/failed/);
+      assert.doesNotMatch(hold.message,/retry automatically|sensitive/);
+      const issues=await databaseIssues({branchId,manager:{pool:manager.pool,isConnected:()=>true},
+        diagnostics:{databaseErrors:()=>[]},jobs:{failures:()=>[]},reader:{failedAggregates:()=>[]},
+        current:()=>true,mirror:()=>hold});
+      assert.equal(issues.waiting.entries.length,100);
+      assert.equal(issues.waiting.entries[0].kind,kind);
+      assert.doesNotMatch(JSON.stringify(issues.waiting),/private|sensitive/);
+      assert.equal(Number((await till.checkpoints.get(branchId,entity,"push")).change_tracking_version),1);
+      assert.equal(till.traffic.snapshots,0);
+    }
+    console.log("Both tills detected the 102nd pending entry, prioritized the problem and withheld foreign entries and raw errors.");
   }finally{
     await Promise.all(tills.map(till=>till.close()));
     await db.close();
