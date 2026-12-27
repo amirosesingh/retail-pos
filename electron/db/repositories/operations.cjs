@@ -54,7 +54,8 @@ function columnValueForSql(table, name, value) {
 }
 
 class OperationsRepository {
-  constructor(connectionManager, registry = loadRegistry(), {stockHistory=null}={}) {
+  constructor(connectionManager, registry = loadRegistry(), {stockHistory=null,sessionGuard=null}={}) {
+    this.sessionGuard=sessionGuard;
     this.connectionManager = connectionManager;
     this.registry = registry;
     this.stockHistory = stockHistory;
@@ -175,12 +176,15 @@ class OperationsRepository {
       throw new Error("The transaction callback must be an internal function.");
     const ops = this.validate(operations);
     this.assertWriteScope(ops, scope);
+    const sessionFence=await require("../shift-session-guard.cjs").preflight(this,ops,scope);
+    sessionFence?.();
     const sql = this.connectionManager.sql();
     const transaction = new sql.Transaction(this.pool());
     await transaction.begin(sql.ISOLATION_LEVEL?.SERIALIZABLE);
     let affected = 0;
     let clearanceFence;
     const finalize = () => {
+      sessionFence?.();
       clearanceFence?.();
       // No await may separate this Main-only epoch check from commit().
       if (beforeFinalize?.()?.then) throw new Error("The final transaction guard must be synchronous.");
@@ -496,6 +500,10 @@ class OperationsRepository {
     await this.assertProductPermissions(transaction, op, scope);
     await this.assertSettingsPermissions(transaction, op, scope);
     await this.assertShiftOpening(transaction, op, scope);
+    if(op.table==="shift_sessions" && this.sessionGuard){
+      if(!["insert","upsert"].includes(op.kind))throw Object.assign(new Error("Use the shift session writer."),{code:"ESHIFT_SESSION_CLOSED"});
+      for(const row of writeRows(op))await require("../shift-session-guard.cjs").assertLocal(this,transaction,row,scope.branchId);
+    }
     await this.assertCheckoutShift(transaction, op, scope);
     const { branchId, terminalId } = scope;
     await this.assertMemberPermissions(transaction, op, scope);

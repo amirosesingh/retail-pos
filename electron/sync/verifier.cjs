@@ -20,7 +20,36 @@ function decimal(value) {
   return Number.isFinite(number) ? number.toString() : text;
 }
 
-function normalize(column, value) {
+// Compare only the mirror's stored precision. Never change signed values,
+// the authorization amount itself, or the lossless financial graph codec.
+function isAmount(table, column) {
+  return column.sqlServerType === "decimal(38,12)" &&
+    ((table.cloudTable === "authorization_requests" && ["requested_amount","approved_amount"].includes(column.cloudColumn)) ||
+     (table.cloudTable === "activity_events" && column.cloudColumn === "amount"));
+}
+
+function storedAmount(value) {
+  const raw = String(value).trim();
+  const token = require("./shift-recovery-exact.cjs").decimal(raw);
+  if (token === "0") return "0";
+  if (!token) return "invalid:" + raw;
+  const [digits, exponent] = token.split("e");
+  const places = Number(exponent) + 12;
+  if (digits.replace("-", "").length + places > 38) return "overflow:" + token;
+  const magnitude = BigInt(digits.replace("-", ""));
+  const factor = 10n ** BigInt(Math.abs(places));
+  const units = places < 0 ? (magnitude + factor / 2n) / factor : magnitude * factor;
+  return String(digits.startsWith("-") ? -units : units);
+}
+
+function amountProjection(table, alias) {
+  return table.columns.some(c => isAmount(table,c)) ? table.columns.map(c => {
+    const name = "[" + c.sqlServerColumn + "]";
+    return isAmount(table,c) ? "CONVERT(varchar(50)," + alias + "." + name + ") AS " + name : alias + "." + name;
+  }).join(",") : alias + ".*";
+}
+
+function normalize(column, value, table) {
   if (value === null || value === undefined) return null;
   const type = String(column.cloudType ?? "").toLowerCase();
   // SQL Server's ODBC driver commonly returns uniqueidentifier values in
@@ -32,6 +61,7 @@ function normalize(column, value) {
     const date = value instanceof Date ? value : new Date(String(value));
     return Number.isNaN(date.valueOf()) ? String(value) : date.toISOString();
   }
+  if (isAmount(table, column)) return storedAmount(value);
   if (/int|numeric|decimal|real|double/.test(type)) return decimal(value);
   if (type === "boolean") return value === true || value === 1 || String(value).toLowerCase() === "true";
   if (type === "jsonb" || type.endsWith("[]")) {
@@ -46,7 +76,7 @@ function normalize(column, value) {
 function canonicalRow(table, row) {
   return JSON.stringify(Object.fromEntries(table.columns.map((column) => [
     column.cloudColumn,
-    normalize(column, row[column.cloudColumn] ?? row[column.sqlServerColumn]),
+    normalize(column, row[column.cloudColumn] ?? row[column.sqlServerColumn], table),
   ])));
 }
 
@@ -87,7 +117,7 @@ async function localSignature({ connectionManager, registry, table, branchId, hi
     const scope = comparisonWhere(registry, table, { historyDays, alias: "source",historyScope });
     const after = cursor ? ` AND (${keyset(primary)})` : "";
     const order = primary.map((column) => `source.[${column.sqlServerColumn}]`).join(",");
-    const result = await request.query(`SELECT TOP (@limit) source.* FROM dbo.[${table.sqlServerTable}] source WHERE ${scope}${after} ORDER BY ${order};`);
+    const result = await request.query(`SELECT TOP (@limit) ${amountProjection(table,'source')} FROM dbo.[${table.sqlServerTable}] source WHERE ${scope}${after} ORDER BY ${order};`);
     const rows = result.recordset ?? [];
     assertSource();
     if (Number(state.count) + rows.length > maxRows) throw new Error("The inventory source verification reached its row limit.");
@@ -154,4 +184,4 @@ async function verifyTables({ connectionManager, registry, cloud, branchId, hist
   return { verified: tables.every((table) => table.verified), verifiedAt: new Date().toISOString(), tables };
 }
 
-module.exports = { canonicalRow, signatureRows, localSignature, cloudSignature, verifyTables };
+module.exports = { amountProjection, canonicalRow, signatureRows, localSignature, cloudSignature, verifyTables };

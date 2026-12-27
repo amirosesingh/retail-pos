@@ -213,6 +213,12 @@ class AggregateRepository {
     if (!/^[0-9a-f-]{36}$/i.test(operationId)) throw new Error("A stable aggregate UUID is required.");
     const payloadHash = createHash("sha256").update(JSON.stringify(canonical({ kind, operations,...(stockArrival?{stockArrival}:{}),...(aggregate.clearanceChoices?.length?{clearanceChoices:aggregate.clearanceChoices}:{}) }))).digest("hex");
     const financialStore=this.financialOperations?.enabled===true?this.financialOperations:null;
+    // A durable receipt must still be replayable after the shift closes.
+    let sessionFence,sessionError;
+    if(operations.some(operation=>operation.table==="shift_sessions")){
+      try{sessionFence=await require("../shift-session-guard.cjs").preflight(this.operationsRepository,operations,aggregate);}
+      catch(error){sessionError=error;}
+    }
     const financialContext=financialStore?await financialStore.prepareContext({branchId:aggregate.branchId,terminalId:aggregate.terminalId,operationId,kind}):null;
     const saleOutbox = kind === "sale" ? this.saleOutbox : null;
     const cashCheckoutContext = saleOutbox?.installedHandoff
@@ -235,6 +241,8 @@ class AggregateRepository {
         return { ok: true, operationId, replayed: true, affected: 0 };
       }
 
+      if (sessionError) throw sessionError;
+      sessionFence?.();
       if (cashAuthorError) throw cashAuthorError;
       if (aggregate.bookingHandover && saleOutbox)
         throw Object.assign(new Error("This terminal cannot publish a booking handover through its grouped cash feed yet."), { code: "EBOOKING_HANDOVER_SYNC_UNAVAILABLE" });
@@ -443,6 +451,7 @@ class AggregateRepository {
       if(financialStore)for(const token of [...financialTokens,...openingTokens.values()])financialStore.assertCurrent(transaction,token);
       cashAuthor?.assertCurrent();
       clearanceFence?.();
+      sessionFence?.();
       await transaction.commit();
       return { ok: true, operationId, replayed: false, affected };
     } catch (error) {

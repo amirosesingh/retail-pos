@@ -42,7 +42,7 @@ async function recoverActivityPage(transaction,table,rows,branchId,fields,floor)
     .input("refs",JSON.stringify(rows.map(row=>row.client_event_id).filter(Boolean)))
     .input("floor",String(floor))
     .query(`DECLARE @since bigint=CONVERT(bigint,@floor);
-      SELECT saved.*,CT.SYS_CHANGE_VERSION AS local_write FROM dbo.activity_events AS saved WITH(UPDLOCK,HOLDLOCK)
+      SELECT ${require('./verifier.cjs').amountProjection(table,'saved')},CT.SYS_CHANGE_VERSION AS local_write FROM dbo.activity_events AS saved WITH(UPDLOCK,HOLDLOCK)
       LEFT JOIN CHANGETABLE(CHANGES dbo.activity_events,@since) CT ON CT.id=saved.id
         AND (CT.SYS_CHANGE_CONTEXT IS NULL OR CT.SYS_CHANGE_CONTEXT<>0x434C4F5544)
       WHERE saved.id IN (SELECT CONVERT(uniqueidentifier,[value]) FROM OPENJSON(@ids))

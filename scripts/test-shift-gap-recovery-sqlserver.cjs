@@ -71,6 +71,60 @@ async function main(){
       let tx;await recovery.atomic(async t=>{tx=t;assert.equal(await applyShiftGraphs({transaction:t,connectionManager:cm,registry,reader,branchId:branch,prepared,recovery}),0);});recovery.committed(tx);
     };
     const reset=async()=>{await request().batch(`DELETE dbo.sync_change_journal; DELETE dbo.pos_sync_shift_intents; DELETE dbo.sync_checkpoints; DELETE dbo.shifts;`);};
+    await test("review cursor compares and orders the original GUID across three pages",async()=>{
+      const service=Object.create(require("../electron/sync/legacy-shift-recovery-service.cjs").LegacyShiftRecoveryService.prototype);
+      const terminal=cloudIdentity.terminalId();
+      Object.assign(service,{connectionManager:cm,capture:()=>({}),reviewMode:async()=>"full",
+        atomic:(_,work)=>run().atomic(tx=>work(tx,{branchId:branch,terminalId:terminal}))});
+      const expected=[];
+      for(let n=1;n<=21;n++){
+        const id=(10000000+22-n)+"-aaaa-4aaa-aaaa-"+String(n).padStart(12,"0");
+        await request().input("id",id).input("terminal",terminal).input("branch",branch)
+          .query("INSERT dbo.shifts(id,store_id,terminal_id,status,state) VALUES(@id,@branch,@terminal,'OPEN','ACTIVE')");
+        expected.push(id);
+      }
+      const seen=[];
+      let afterId=null;
+      for(let page=0;page<3;page++){
+        const result=await service.list({afterId,limit:10});
+        seen.push(...result.items.map(row=>row.shiftId));afterId=result.nextAfterId;
+      }
+      assert.equal(afterId,null);assert.deepEqual(seen,expected);
+    });
+    await reset();
+    await test("a retained conflict does not starve a missing shift or a verified forward closing",async()=>{
+      await request().batch(`CREATE TABLE dbo.pos_sync_shift_baselines(branch_id nvarchar(128),shift_id uniqueidentifier,
+        graph_token varchar(64),closed_at_raw nvarchar(128),graph_json nvarchar(max),observation_generation uniqueidentifier,
+        PRIMARY KEY(branch_id,shift_id));`);
+      const conflict=await seedClosed(),complete=await seedClosed(),missing=await seedClosed();
+      for(const id of [complete,conflict,missing])await request().input("id",id).input("terminal",cloudIdentity.terminalId())
+        .query("UPDATE dbo.shifts SET terminal_id=@terminal WHERE id=@id");
+      const source=new Map();
+      for(const id of [complete,conflict,missing])source.set(id,await graph(id));
+      await request().input("id",conflict).query("UPDATE dbo.shifts SET opened_by_name=N'Other' WHERE id=@id");
+      await request().input("id",missing).query("DELETE dbo.shifts WHERE id=@id");
+      await request().input("id",complete).query("DELETE dbo.shifts WHERE id=@id");
+      await request().input("id",complete).input("branch",branch).input("terminal",cloudIdentity.terminalId())
+        .query("INSERT dbo.shifts(id,store_id,terminal_id,status,state,opened_at,row_version,opening_float) VALUES(@id,@branch,@terminal,'OPEN','ACTIVE','2026-01-01T00:00:00.1234567+00:00',1,648)");
+      await request().batch("ALTER TABLE dbo.shifts DISABLE CHANGE_TRACKING; ALTER TABLE dbo.shifts ENABLE CHANGE_TRACKING;");
+      await checkpoints.save(branch,'shifts','push',{change_tracking_version:1});
+      const cloud={shiftGraph:async({shiftId})=>source.get(shiftId)};
+      for(let pass=0;pass<2;pass++){
+        const recovery=await run(undefined,true).begin();recovery.deferIndependent=true;
+        const prepared=await prepareShiftGraphs({cloud,connectionManager:cm,branchId:branch,recovery,
+          changes:[...source.keys()].map(id=>({table_name:"shifts",entity_id:JSON.stringify({id}),tombstone:false}))});
+        let tx;
+        await recovery.atomic(async t=>{tx=t;await applyShiftGraphs({transaction:t,connectionManager:cm,registry,reader,branchId:branch,prepared,recovery});});
+        recovery.committed(tx);
+        await assert.rejects(recovery.proveMissing(cloud),{code:"ELOCAL_PENDING_UNVERIFIED"});
+        assert.equal(Number((await checkpoints.get(branch,"shifts","push")).change_tracking_version),1);
+        assert.deepEqual([...prepared.deferred],[conflict]);
+        assert.equal((await request().query("SELECT * FROM dbo.shifts WHERE status='CLOSED'")).recordset.length,3);
+        assert.equal((await request().query("SELECT * FROM dbo.shift_cash_counts")).recordset.length,3);
+        assert.equal((await request().input("id",conflict).query("SELECT opened_by_name FROM dbo.shifts WHERE id=@id")).recordset[0].opened_by_name,"Other");
+      }
+    });
+    await reset();
     const noCheckpoint=async()=>assert.equal(await checkpoints.get(branch,'shifts','push'),null);
 
     await test('real six-table CT exact OPEN no-op preserves business rows and advances only captured V0',async()=>{

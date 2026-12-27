@@ -244,9 +244,10 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
             : uploads?.failed ? "A saved upload failed. Check Database errors. Saved changes are protected."
             : "Waiting for upload confirmation. Recovery will retry automatically. Saved changes are protected.");
           tagBootstrapDiagnostic(error,{table:table.cloudTable,origin:"gap_recovery",phase:"local_apply"});
-          // Only a newly arrived write is eligible for one immediate retry.
-          // A deferred or failed upload must wait for the normal backoff.
-          if(!preflight && uploads && !uploads.failed && !uploads.review)
+          // Audits can arrive between the journal drain and this preflight,
+          // especially while checking other expired tables. Re-enter the same
+          // uploader once. Its own backoff and receipt guards still apply.
+          if((!preflight || name==="audit_logs") && uploads && !uploads.failed && !uploads.review)
             Object.defineProperty(error,"recheckMirror",{value:check});
           publish("waiting",missing,{code:error.code,message:error.message,uploads});
         }else{

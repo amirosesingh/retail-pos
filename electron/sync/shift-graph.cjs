@@ -76,6 +76,7 @@ async function prepareShiftGraphs({
   return {
     graphs,
     exactNoops,
+    deferred:new Set(),
     reviewedCoverage,
     covers(change) {
       if (!GRAPH_TABLES.includes(change.table_name)) return false;
@@ -88,7 +89,7 @@ async function prepareShiftGraphs({
       const shift = change.table_name === "shifts" ? id(key.id) : id(change.row_data?.shift_id);
       // An absent tombstone is never silently swallowed. Whole-graph validation
       // below also preserves all saved audit rows rather than deleting history.
-      return !change.tombstone && graphs.has(shift) && (graphs.get(shift).graphToken!==null || exactNoops.has(shift));
+      return !change.tombstone && graphs.has(shift) && (graphs.get(shift).graphToken!==null || exactNoops.has(shift) || this.deferred.has(shift));
     },
   };
 }
@@ -124,17 +125,27 @@ async function applyShiftGraphs({
       row_data: tables.get("shifts")[0],
       tombstone: false,
     };
-    if (
-      (
-        await reader.unacknowledged(parentTable, [parentChange.entity_id], transaction, {
+    const retained=Boolean(recovery?.requiresExact(shiftId));
+    const extension=retained && recovery.requireExpiredCheckpoint && exact ? {allowed:false} : null;
+    let pending;
+    try{
+      pending=await reader.unacknowledged(parentTable, [parentChange.entity_id], transaction, {
           branchId,
           changes: [parentChange],
           incomingGraph: graph,
-          requireExact: Boolean(recovery?.requiresExact(shiftId)),
+          requireExact: retained, extension,
           reviewedCoverage: recovery?.requiresExact(shiftId) ? prepared.reviewedCoverage?.get(shiftId) ?? null : null,
-        })
-      ).size
-    )
+        });
+    }catch(error){
+      // A read-only comparison may hold this identity without stranding
+      // unrelated missing shifts on this page. Never swallow a write error.
+      if(retained && exact && recovery.deferComparison?.(shiftId,error)){
+        prepared.deferred.add(shiftId);
+        continue;
+      }
+      throw error;
+    }
+    if(pending.size)
       refuse(
         "The complete closing graph is waiting for a pending local upload.",
         "ELOCAL_UPLOAD_PENDING",
@@ -150,7 +161,7 @@ async function applyShiftGraphs({
       // adoption. It is a read-only match, not an acknowledgement of old edits.
       recovery?.note(transaction,shiftId,graph);prepared.exactNoops?.add(shiftId);continue;
     }
-    if(recovery?.requiresExact(shiftId))refuse("Retained closing history did not receive an exact no-op proof.","ELOCAL_PENDING_UNVERIFIED");
+    if(retained && !extension?.allowed)refuse("Retained closing history did not receive an exact no-op proof.","ELOCAL_PENDING_UNVERIFIED");
     if (graph.graphToken === null && !groupedOpening) continue;
     const ordered = registry.tables
       .filter((table) => GRAPH_TABLES.includes(table.cloudTable))
@@ -260,6 +271,13 @@ async function applyShiftGraphs({
         );
     }
     if (exact && exactGraph(graph, branchId, shiftId) !== exact) refuse("The exact closing response changed during application.");
+    if(extension?.allowed){
+      // The existing serializable guard and the graph writer verified the
+      // complete six-table result. Require fresh read-back before coverage.
+      const fingerprint=await reader.proveExactShiftGraph(query,id(branchId),shiftId,graph);
+      if(!fingerprint)refuse("The completed shift was not verified.","ELOCAL_PENDING_UNVERIFIED");
+      recovery.noteVerified(transaction,shiftId,fingerprint);
+    }
     if (!groupedOpening) await store.adopt(transaction, graph);
   }
   return applied;
