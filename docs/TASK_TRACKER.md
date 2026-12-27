@@ -1,3 +1,21 @@
+### Compact shift status in the shared navbar
+
+- 27 December 2026. Owner selected the icon-only local preview. Replace
+  the shift strip and repeated elapsed time across POS pages. Tap or
+  use the keyboard to see selected-shop details and permitted navigation.
+  Verify branch switching, disconnected reads, closing locks and
+  responsive layouts before merging to Beta. No change to shift writes,
+  permissions, Production, installers or schema.
+- Tested locally on Beta base 3679d3103. TypeScript and focused lint
+  passed. 130 Vitest cases across 13 suites and the mobile interface
+  contract passed. Isolated Chrome with synthetic data rendered one
+  indicator on 95 routes using the shared header. Two booking modals
+  correctly held focus until dismissed. Touch and keyboard checks
+  covered 12 widths from 320 to 1440 px, open and overnight shifts,
+  a shop without an open shift, restricted navigation, closing details
+  and the Shift Management link. Join, three record-specific routes,
+  physical devices and hosted user sessions were outside this run.
+
 ### PRICE-710 — Save a price for just one shop
 
 - **Scope.** The owner resumed the deferred branch price save on 27 December 2026.

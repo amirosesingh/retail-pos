@@ -1,3 +1,10 @@
+### 27 December 2026 — Shared shift status
+
+The owner chose a single stopwatch with a status dot in the navbar.
+Keep the opening time and duration in its details panel so the control
+fits one row on phones. The selected shop's status is read-only.
+The terminal's own shift continues to govern selling and closing.
+
 ### Live catalogue pricing
 
 A stock-only refresh must preserve the same selling and online prices as a full read for the active shop, cluster and registered terminal. Keep the previous verified row if the price read fails. The owner authorized separate Beta PRs and verified integration, beginning with PRICE-113 and loading. Use isolated data for transactions. Keep existing authorization, financial evidence and offline work intact. Use existing free Beta services only. Do not incur new charges or send operational data to third parties. Hosted schema application, installers and Production need separate approval.

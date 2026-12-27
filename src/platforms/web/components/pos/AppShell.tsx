@@ -41,6 +41,8 @@ import { PermissionDenied } from "@/platforms/web/components/pos/PermissionGate"
 import { useVisibility } from "@/lib/ui-visibility";
 
 import { LiveClock } from "@/platforms/web/components/pos/LiveClock";
+import { BranchShiftIndicator } from "@/platforms/web/components/pos/BranchShiftIndicator";
+import { shiftIsClosing } from "@/lib/branch-shift-state";
 import { ThemeToggle } from "@/platforms/web/components/pos/ThemeToggle";
 import { hydrateBillSequence } from "@/lib/bill-number";
 import { DbConnectionModal } from "@/platforms/windows/components/DbConnectionModal";
@@ -126,7 +128,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
   const isMobile = useIsMobile();
   useEffect(() => startSyncEngine(), []);
   useEffect(() => localDb()?.onBeforeClose?.(() => flushTicketDrafts().then(() => undefined)), []);
-  const { stores, currentStore, setCurrentStore, state, ready: dataReady, loadPhase, locationLoadError, retryLoad, settingsScopeLoading, settingsScopeError, retrySettingsScope } = usePos();
+  const { stores, currentStore, setCurrentStore, state, activeShift, shiftChecked, ready: dataReady, loadPhase, locationLoadError, retryLoad, settingsScopeLoading, settingsScopeError, retrySettingsScope } = usePos();
   useEffect(() => {
     setSharedPrinterPrefs(state.settings.integrations.receiptPrinter);
     return () => setSharedPrinterPrefs(undefined);
@@ -473,6 +475,13 @@ function AppShellFrame({ children }: { children: ReactNode }) {
     ? canOpenSettings && visibleRoute("/settings")
     : canSeeNavigationItem(item, can, isAdmin, visibleRoute);
 
+  // Only the visible navbar owns the status reader. Unmount its portal
+  // when the terminal locks, the operator changes or another shop loads.
+  const shiftIndicator = !branchContentPending && !shiftIsClosing(activeShift)
+    && (activeShift || !shiftChecked || can("can_bypass_shift_lock"))
+    ? <BranchShiftIndicator key={`${currentStore.id}:${loginIdentity}`} />
+    : null;
+
   const Brand = ({ mini }: { mini?: boolean }) => (
     <div
       className={cn(
@@ -611,7 +620,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
 
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               {/* Mobile top bar + slide-out drawer */}
-              <header className="pt-safe sticky top-0 z-30 flex shrink-0 items-center gap-2 border-b border-border/70 bg-background px-3 pb-2 md:hidden">
+              <header className="pt-safe sticky top-0 z-30 flex shrink-0 items-center gap-1 border-b border-border/70 bg-background px-2 pb-2 min-[370px]:gap-1.5 min-[370px]:px-3 md:hidden">
                 <Sheet open={isMobile && drawerOpen} onOpenChange={setDrawerOpen}>
                   <SheetTrigger asChild>
                     <Button
@@ -656,6 +665,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                 <span className="hidden sm:inline-flex">
                   <LiveClock compact />
                 </span>
+                {isMobile && shiftIndicator}
                 {isMobile && <MobileStatusSheet />}
                 <ApprovalTokenButton compact />
                 {isMobile && <ActivityBell />}
@@ -672,6 +682,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                 <span className="hidden xl:inline-flex">
                   <LiveClock />
                 </span>
+                {!isMobile && shiftIndicator}
                 {!isMobile && <ConnectionStatusButton />}
                 {!isMobile && <SystemAlertsButton />}
                 <ApprovalTokenButton />
