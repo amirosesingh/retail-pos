@@ -235,7 +235,7 @@ async function main(){
     for(const till of tills)assert.equal(Number((await till.checkpoints.get(branchId,name,"push")).change_tracking_version),1);
     assert.equal((await sql(a,"SELECT name FROM dbo.uom_units WHERE code=N'T1'"))[0].name,"Retained");
     assert.equal((await sql(b,"SELECT name FROM dbo.uom_units WHERE code=N'T1'"))[0].name,"Different");
-    const {inBackground}=require("../electron/sync/expiry-plan.cjs");
+    const {inBackground}=native("../electron/sync/expiry-plan.cjs");
     resetTraffic(b);
     await assert.rejects(inBackground(()=>b.recover()),{code:"ESYNC_GAP_REVIEW"});
     assert.equal(b.traffic.snapshots,0);
@@ -409,8 +409,8 @@ async function main(){
     console.log("Unattributed approval retained for review without snapshot download, journal acknowledgement or cursor advance.");
     // The oldest 101 are ordinary uploads on both PCs. The final one is
     // unassigned on A and failed on B. A foreign owner must stay private.
-    const {recoverGroup}=require("../electron/sync/expiry-plan.cjs");
-    const {databaseIssues}=require("../electron/sync/database-issues.cjs");
+    const {recoverGroup}=native("../electron/sync/expiry-plan.cjs");
+    const {databaseIssues}=native("../electron/sync/database-issues.cjs");
     for(const till of tills){
       const kind=till===a?"unassigned":"failed", entity=till===a?audit:"audit_logs";
       bind(till,entity);
