@@ -17,7 +17,7 @@ const local = { status: "OPEN", openedAt, closedAt: null, updatedAt: openedAt, r
 const cloud = { ...local, status: "CLOSED", closedAt, updatedAt: closedAt, rowVersion: "4", countedCash: "123.45" };
 const comparison = { shiftId, classification: "unverified-difference-needs-review", local, cloud };
 const savedShifts = { available: true, items: [{ shiftId, status: local.status, openedAt, closedAt: null }], nextAfterId: null };
-const openShiftLabel = "Compare";
+const openShiftLabel = `Compare ${local.status} · ${shiftId.slice(0,8)}`;
 type Element = { type: string | ((props: Record<string, unknown>) => Element); props: Record<string, unknown> };
 type Owner = { index: number; effects: number; slots: unknown[]; deps: Array<unknown[] | undefined>; cleanups: Array<unknown> };
 
@@ -98,7 +98,7 @@ function fixture({ initialState }: { initialState?: Promise<object> } = {}) {
     if (!node || typeof node === "boolean") return ""; if (Array.isArray(node)) return node.map(renderNode).join(""); if (typeof node !== "object") return String(node);
     const item = node as Element; if (typeof item.type === "function") { const previous = owner; owner = owners.get(item.type) ?? { index: 0, effects: 0, slots: [], deps: [], cleanups: [] }; owner.index = 0; owner.effects = 0; owners.set(item.type, owner); const result = renderNode(item.type(item.props)); owner = previous; return result; }
     const contents = renderNode(item.props.children);
-    if (item.type === "button" && !item.props.disabled && typeof item.props.onClick === "function") buttons.set(contents.replace(/<[^>]*>/g, ""), item.props.onClick as () => Promise<void>);
+    if (item.type === "button" && !item.props.disabled && typeof item.props.onClick === "function") buttons.set(String(item.props["aria-label"] ?? contents.replace(/<[^>]*>/g, "")), item.props.onClick as () => Promise<void>);
     return `<${item.type}>${contents}</${item.type}>`;
   };
   const render = async () => { let result = ""; for (let attempt = 0; attempt < 10; attempt++) { buttons.clear(); result = renderNode(jsx(Boot, { children: jsx(Route.component, {}) })); for (const effect of effects.splice(0)) effect(); await Promise.resolve(); await Promise.resolve(); } return result; };
