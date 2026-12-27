@@ -107,6 +107,33 @@ class SyncCoordinator {
     await prior.catch(() => undefined);
     try { return await syncLease.run(this, work); } finally { release(); }
   }
+  get installingUpdate() { return Boolean(this.installLease); }
+  // Queue behind already-admitted work. Signal readiness to the installer
+  // without releasing the lease between the SQL check and Windows exit.
+  // Never pause a running transaction or resume an operator-paused till.
+  holdForInstall(verify) {
+    if (this.installLease || this.ownsExclusive()) throw new Error("Update already in progress.");
+    const ready = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const lease = {ready, release};
+    this.installLease = lease;
+    this.withExclusive(async () => {
+      if (this.installLease !== lease) return;
+      await verify();
+      if (this.installLease !== lease) return;
+      ready.resolve();
+      await release.promise;
+    }).catch(ready.reject);
+    return ready.promise;
+  }
+  cancelInstall() {
+    const lease = this.installLease;
+    if (!lease) return false;
+    this.installLease = null;
+    lease.ready.reject(new Error("Update cancelled. Saved work is retained."));
+    lease.release.resolve();
+    return true;
+  }
   recordWork(branchId,direction,batches){
     const revision=this.status.workRevision;
     require("./record-days.cjs").recordWork(this,branchId,direction,batches);
