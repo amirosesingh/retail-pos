@@ -30,13 +30,21 @@ import { cn } from "@/lib/utils";
 const COLLAPSE_KEY = "pos.nav.collapsed";
 
 export function useSidebarCollapsed() {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   useEffect(() => {
-    setCollapsed(localStorage.getItem(COLLAPSE_KEY) === "1");
+    try {
+      setCollapsed(localStorage.getItem(COLLAPSE_KEY) !== "0");
+    } catch {
+      // Storage can be unavailable in a restricted browser session.
+    }
   }, []);
   const update = (v: boolean) => {
     setCollapsed(v);
-    localStorage.setItem(COLLAPSE_KEY, v ? "1" : "0");
+    try {
+      localStorage.setItem(COLLAPSE_KEY, v ? "1" : "0");
+    } catch {
+      // The current sidebar can still be expanded without persistence.
+    }
   };
   return [collapsed, update] as const;
 }

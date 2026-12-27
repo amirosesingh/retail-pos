@@ -9,7 +9,8 @@ import { useReportSales } from "@/lib/use-report-sales";
 import { dailyPaymentSummary } from "@/lib/daily-payment-summary";
 import { methodLabel } from "@/core/types/pos-types";
 import { createCatalogueVisibility } from "@/lib/branch-policy";
-import { posDayKey } from "@/lib/time-zone";
+import { formatDate, formatTime, posDayKey } from "@/lib/time-zone";
+import "./selling.css";
 import { SellingShortcuts } from "./SellingShortcuts";
 import { FinancialInfoTip, SalesTotalInfo } from "./FinancialInfo";
 import { salesReconciliation } from "@/lib/sales-reconciliation";
@@ -122,6 +123,9 @@ export function TerminalWorkspaceHome() {
     shift: visible("workspace.shiftStatus") && (
               <Metric
                 key="shift"
+                detail={viewedShift && !shiftError && viewedShift.openedAt
+                  ? <span>Opened <strong>{formatTime(viewedShift.openedAt, { hour: "2-digit", minute: "2-digit" })}</strong></span>
+                  : null}
                 label="Shift"
                 icon={Activity}
                 tone={viewedShift ? "text-success bg-success/10" : "text-muted-foreground bg-muted"}
@@ -132,6 +136,7 @@ export function TerminalWorkspaceHome() {
     bills: inventoryReady && can("can_view_sales_reports") && visible("workspace.todayBills") && salesSummaryReady && todaySales.length > 0 && (
               <Metric
                 key="bills"
+                detail={formatDate(todayKey)}
                 label="Today's bills"
                 icon={PackageSearch}
                 tone="text-category-1 bg-category-1/10"
@@ -202,14 +207,14 @@ export function TerminalWorkspaceHome() {
   };
 
   const actions = (
-          <section>
+          <section className="selling-tools">
             <div className="mb-3 flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-semibold">Selling tools</h2>
                 <p className="text-sm text-muted-foreground">Your everyday tools, one step away.</p>
               </div>
             </div>
-            <div className="workspace-actions grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3">
+            <div className="workspace-actions">
               {visibleActions.map((action, index) => (
                 <Link
                   key={`${action.to}-${action.label}`}
@@ -244,48 +249,50 @@ export function TerminalWorkspaceHome() {
 
   return (
     <AppShell>
-      <SellingShortcuts />
-      <div className="pos-page-container no-scrollbar h-full overflow-y-auto bg-background">
-        <div className="w-full min-w-0 space-y-5">
-          <header className="rounded-2xl border border-border/70 bg-card p-5 sm:p-7">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="flex items-start gap-4">
-                <span className="rounded-2xl bg-primary/10 p-3 text-primary">
-                  <PurposeIcon className="size-6" />
-                </span>
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                      {detail.label}
-                    </h1>
-                    <Badge variant="outline">{currentStore.name}</Badge>
+      <div className="flex h-full min-h-0 flex-col">
+        <SellingShortcuts />
+        <div className="selling-home pos-page-container no-scrollbar min-h-0 flex-1 overflow-y-auto bg-background">
+          <div className="w-full min-w-0 space-y-4">
+            <header className="selling-intro">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex items-start gap-4">
+                  <span className="rounded-2xl bg-primary/10 p-3 text-primary">
+                    <PurposeIcon className="size-6" />
+                  </span>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                        {detail.label}
+                      </h1>
+                      <Badge variant="outline">{currentStore.name}</Badge>
+                    </div>
+                    <p className="mt-1 text-sm text-muted-foreground">{detail.description}</p>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Welcome back, {user?.name ?? "staff"}.
+                    </p>
                   </div>
-                  <p className="mt-1 text-sm text-muted-foreground">{detail.description}</p>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Welcome back, {user?.name ?? "staff"}.
-                  </p>
                 </div>
+                {primaryAction && (
+                  <Link
+                    to={primaryAction.to}
+                    search={primaryAction.sell ? { sell: true } : {}}
+                    className="selling-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    <primaryAction.icon className="size-4" /> {primaryAction.sell ? "Sell now" : primaryAction.label}
+                  </Link>
+                )}
               </div>
-              {primaryAction && (
-                <Link
-                  to={primaryAction.to}
-                  search={primaryAction.sell ? { sell: true } : {}}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  <primaryAction.icon className="size-4" /> {primaryAction.sell ? "Sell now" : primaryAction.label}
-                </Link>
-              )}
-            </div>
-          </header>
+            </header>
 
-          {can("can_view_sales_reports") && (loading || error || (includeSponsorship && (sponsorship.loading || sponsorship.error))) &&
-            <p role={error || sponsorship.error ? "alert" : "status"} className="text-sm text-muted-foreground">{error || sponsorship.error ? "Could not refresh totals" : "Updating…"}</p>}
-          {can("can_view_inventory") && !inventoryReady && <p role={loadPhase === "failed" ? "alert" : "status"} className="text-sm text-muted-foreground">{loadPhase === "failed" ? "Catalogue could not be loaded" : "Loading branch inventory…"}</p>}
-          {Object.values(currentMetrics).some(Boolean) && <SummaryCardRail label="Workspace overview" className="selling-overview" desktopClassName="lg:flex lg:flex-wrap" desktopItemClassName="lg:flex-[1_1_13rem]">
-            {(["shift", "bills", "revenue", "stock"] as const).filter(key => currentMetrics[key]).map(key => currentMetrics[key])}
-          </SummaryCardRail>}
+            {can("can_view_sales_reports") && (loading || error || (includeSponsorship && (sponsorship.loading || sponsorship.error))) &&
+              <p role={error || sponsorship.error ? "alert" : "status"} className="text-sm text-muted-foreground">{error || sponsorship.error ? "Could not refresh totals" : "Updating…"}</p>}
+            {can("can_view_inventory") && !inventoryReady && <p role={loadPhase === "failed" ? "alert" : "status"} className="text-sm text-muted-foreground">{loadPhase === "failed" ? "Catalogue could not be loaded" : "Loading branch inventory…"}</p>}
+            {Object.values(currentMetrics).some(Boolean) && <SummaryCardRail label="Workspace overview" className="selling-overview" desktopClassName="lg:flex lg:flex-wrap" desktopItemClassName="lg:flex-[1_1_13rem]">
+              {(["shift", "bills", "revenue", "stock"] as const).filter(key => currentMetrics[key]).map(key => currentMetrics[key])}
+            </SummaryCardRail>}
 
-          {actions}
+            {actions}
+          </div>
         </div>
       </div>
     </AppShell>
@@ -300,6 +307,7 @@ function Metric({
   tone,
   payments,
   info,
+  detail,
 }: {
   label: ReactNode;
   value: ReactNode;
@@ -308,6 +316,7 @@ function Metric({
   tone: string;
   payments?: { method: string; amount: number }[];
   info?: ReactNode;
+  detail?: ReactNode;
 }) {
   return (
     <Card className="workspace-metric">
@@ -325,6 +334,7 @@ function Metric({
           {value}
         </p>
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{hint}</p>
+        {detail && <div className="selling-detail">{detail}</div>}
         {payments && payments.length > 0 && (
           <dl className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-xs">
             {payments.map((payment) => (

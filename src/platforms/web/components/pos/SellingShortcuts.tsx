@@ -17,7 +17,7 @@ export function SellingShortcuts() {
   return (
     <nav
       aria-label="Selling tools"
-      className="min-w-0 shrink-0 border-b border-border bg-background px-3 py-2"
+      className="selling-shortcuts min-w-0 shrink-0 border-b border-border bg-background px-3 py-2"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-1">
       {items.map((item) => (

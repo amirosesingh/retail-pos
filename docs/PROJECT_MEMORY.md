@@ -1,3 +1,12 @@
+### 28 December 2026 — Selling and checkout
+
+Use a sliding summary on smaller screens and collapse the sidebar until
+the operator saves a preference. Sell now opens /selling/register. Keep
+barcode, search, current bill, shift, item and bill discounts, balance
+and Charge easy to find. Keep the existing controlled price correction
+under More actions instead of repeating an override on every item.
+Shift Management links must respect the destination's permission.
+
 ### 27 December 2026 — Shared shift status
 
 The owner chose a single stopwatch with a status dot in the navbar.

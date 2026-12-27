@@ -1,3 +1,48 @@
+### Selling design for Beta
+
+- 27 December 2026. Owner approved the revised Selling overview and
+  register for Beta after phone, tablet, desktop and regression checks.
+  Restore sliding cards on small screens. Default to a collapsed sidebar
+  until an operator chooses otherwise. Support a direct register address
+  and keep existing links compatible. Prioritize scan, product/member
+  search, shift, booking, exchange, bill, quantities, discounts, totals
+  and payment. Remove repeated price overrides from normal cart lines,
+  preserving the authorized flow in More actions. Track the shortcut
+  permission correction separately. No live sale or Production release.
+  The isolated demo first reproduced blocked clicks after cancelling
+  price override. A non-modal chooser now hands control to the dialog.
+  Chromium passed at nine widths from 320 through 1440 px. At 390, 820
+  and 1360 px verified the direct URL, reload, back, barcode, bill ID,
+  member and product search, booking, exchange, price dialog cancellation,
+  discounts, Clear and payment preview. BND 34 less 10% and then 5%
+  showed 29.07. The simulated cashier received an approval prompt
+  and the authorized admin reached payment. Verified scrolling an
+  eight-line bill, stock warning, receipt and coupon at four widths.
+  Confirmed permission-denied direct entry and keyboard F2 and F4.
+  With Beta 6b4627bc9, 379 focused Vitest cases passed along with
+  TypeScript and scoped ESLint. The isolated preview uses demo services.
+  No hosted or physical device checkout. Revert this PR to roll back
+  the layout and route without changing stock, bills or permissions.
+
+### Selling overview and register preview
+
+- 27 December 2026. Owner asked to restyle both Selling screens and keep
+  current information and actions visible. Preserve permission, shift,
+  pricing, checkout and stock behavior. Review with synthetic data on
+  phone, tablet and desktop before any separate Beta promotion.
+  Based on c282fed44. The isolated Vite preview, TypeScript, targeted
+  ESLint and 81 Vitest cases passed. Chromium tested nine widths
+  (320 to 1440 px), including a cashier at 100% register zoom. Checked
+  search, bill reservation, quantity changes, print toggle and totals.
+  Tested coupon and receipt dialogs, an eight-line cart and a stock
+  warning at 390, 740 landscape, 820 and 1360 px. The demo needed a
+  session storage adapter and the real app's toast position. No live
+  checkout, physical device or hosted Selling test. Review locally
+  before any Selling PR. Revert only the Selling changes to roll back.
+
+- [x] The separate Shift Management shortcut correction merged to Beta
+  in #728 at 696640265. The F9 correction merged in #729 at 6b4627bc9.
+
 ### Register shift shortcut
 
 - 28 December 2026. Follow-up to the owner's Shift Management
