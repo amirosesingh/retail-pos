@@ -26,9 +26,17 @@ it("does not strand a newly queued upload behind a different closing hold",async
   await expect(lifecycle.pushWithGapRecovery("A",7300)).rejects.toBe(shift);
   expect(runPush).toHaveBeenCalledTimes(2);
   expect(guard).toHaveBeenCalled();
+  expect(guard.mock.invocationCallOrder[0]).toBeLessThan(runPush.mock.invocationCallOrder[1]);
   expect(shift).toHaveProperty("bootstrapDiagnostic.origin","gap_recovery");
   expect(lifecycle.syncCoordinator.status.recoveryRun).toMatchObject({phase:"held",verified:1});
   expect(JSON.stringify(lifecycle.syncCoordinator.status)).not.toContain("private");
+});
+
+it("prioritizes audit only when the journal was just drained",()=>{
+  const {order}=require("../../../electron/sync/expiry-plan.cjs");
+  const logs=["authorization_log","audit_logs"].map(cloudTable=>({cloudTable,columns:[]}));
+  expect(order(logs)).toEqual(logs);
+  expect(order(logs,{afterPush:true})).toEqual([logs[1],logs[0]]);
 });
 
 it("keeps a closing review available alongside the authorization hold",()=>{

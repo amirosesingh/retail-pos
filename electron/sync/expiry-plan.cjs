@@ -41,7 +41,7 @@ function parents(table){
   return [...new Set([...table.columns.filter(c=>c.foreignKey).map(c=>c.foreignKeyTarget?.table),
     ...(extraParents[table.cloudTable]??[])].filter(name=>name && name!==table.cloudTable))];
 }
-function order(tables){
+function order(tables,{afterPush=false}={}){
   const byName=new Map(tables.map(table=>[table.cloudTable,table]));
   const result=[],seen=new Set(),visiting=new Set();
   function visit(name){
@@ -54,9 +54,9 @@ function order(tables){
     seen.add(name);
     visiting.delete(name);
   }
-  // The journal was just drained. Check the audit mirror before long
-  // catalogue/shift reads allow another local action to refill the queue.
-  if(byName.has("audit_logs"))visit("audit_logs");
+  // Only prioritize audits immediately after an ordinary upload. The
+  // restricted startup path must keep its pre-upload authorization order.
+  if(afterPush && byName.has("audit_logs"))visit("audit_logs");
   for(const table of tables)visit(table.cloudTable);
   return result;
 }
@@ -75,7 +75,7 @@ async function expiredTables(lifecycle,branchId,check){
          AND change_tracking_version<CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID(N'dbo.'+QUOTENAME(entity_type)));`);
   check();
   const names=new Set(recordset.map(row=>row.entity_type));
-  return order(tables.filter(t=>names.has(t.sqlServerTable)));
+  return order(tables.filter(t=>names.has(t.sqlServerTable)),{afterPush:true});
 }
 
 const {isRetainedHold}=require("./recovery-page.cjs");
