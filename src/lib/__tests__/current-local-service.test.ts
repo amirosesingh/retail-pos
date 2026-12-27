@@ -209,8 +209,12 @@ describe("active replacement local SQL service admission", () => {
   it.each([true, false])("keeps automatic sync held and bounds a reconnect attempt when eligible=%s", async eligible => {
     const main = readFileSync("electron/main.cjs", "utf8"), start = main.indexOf("async function runAutomaticSync() {"), end = main.indexOf("function stopAutomaticSync()", start);
     const restore = vi.fn(async () => ({})), schedule = vi.fn();
-    const run = new Function("databaseService", "recoverLocalDatabase", "scheduleAutomaticSync", "AUTO_SYNC_RETRY_MS", "recordFault",
-      main.slice(start, end) + ";return runAutomaticSync;")({ snapshot: () => ({ localRecoveryPending: true }), canRestoreAdmitted: () => eligible }, restore, schedule, 60000, vi.fn());
+    const coordinator = { installingUpdate: true };
+    const run = new Function("databaseService", "recoverLocalDatabase", "scheduleAutomaticSync", "AUTO_SYNC_RETRY_MS", "recordFault", "syncCoordinator",
+      main.slice(start, end) + ";return runAutomaticSync;")({ snapshot: () => ({ localRecoveryPending: true }), canRestoreAdmitted: () => eligible }, restore, schedule, 60000, vi.fn(), coordinator);
+    await run();
+    expect(restore).not.toHaveBeenCalled(); expect(schedule).not.toHaveBeenCalled();
+    coordinator.installingUpdate = false;
     await run();
     expect(restore).toHaveBeenCalledTimes(eligible ? 1 : 0); expect(schedule).toHaveBeenCalledWith(60000);
   });
