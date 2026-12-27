@@ -1,3 +1,23 @@
+### Register toolbar follow-up
+
+- 28 December 2026. Based on Beta ee4207bd2. The owner requested
+  a compact member search with frequent bill actions alongside it.
+  Replace the expanding grid with a three-dot menu and put Receipt
+  in it. Preserve permissions, lock states and sale handling.
+  Check keyboard, touch, responsive layouts, dialog dismissal and
+  access to authorized actions using isolated records. Scanning
+  versus combined search is a recommendation only.
+- Local verification on the compact register branch. The focused
+  Vitest run passed 384 tests in 31 files, along with TypeScript and
+  ESLint. Checked the real register with synthetic data in Chromium
+  across 320–1440px, dark mode, zoom, landscape and reduced motion.
+  Exercised search, barcode, discounts, member results, coupon,
+  receipt, restricted controls, item selection, clear and payment
+  preview. Fixed the closing menu intercepting the first Escape on
+  Receipt and verified the next lookup with an eight-line cart.
+  No live sale, hardware or hosted account test. Revert this toolbar
+  PR to restore the prior layout. No database change.
+
 ### Selling design for Beta
 
 - 27 December 2026. Owner approved the revised Selling overview and
