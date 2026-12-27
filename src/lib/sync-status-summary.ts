@@ -108,7 +108,8 @@ export function nativeSyncSummary(
       !failed && !conflicts && mirror?.message && (!error || error === mirror.message)) {
     if (mirror.state==="review") return {state:"degraded",label:"Sync needs review",detail:mirror.message,pending};
     if (mirror.uploads?.review) return {state:"degraded",label:"Upload needs verification",detail:mirror.message,pending};
-    if (mirror.state==="waiting" && mirror.code==="ELOCAL_UPLOAD_PENDING" && !mirror.uploads?.failed)
+    if (mirror.uploads?.failed) return {state:"degraded",label:"Upload failed",detail:mirror.message,pending};
+    if (mirror.state==="waiting" && mirror.code==="ELOCAL_UPLOAD_PENDING")
       return {state:"checking",label:"Waiting for upload confirmation",detail:mirror.message,pending};
   }
   if (error || failed || conflicts) return {

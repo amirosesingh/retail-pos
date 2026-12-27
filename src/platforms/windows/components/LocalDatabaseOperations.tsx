@@ -465,7 +465,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
     failures.conflictRows,cases,review,scope,failureDetailsOpen]);
   useEffect(()=>{
     if(mirror?.code && state.connected && branchId && reviewOperator)void refreshFailures();
-  },[mirror?.code,mirror?.table,mirror?.uploads?.count,state.connected,branchId,reviewOperator,refreshFailures]);
+  },[mirror?.code,mirror?.table,mirror?.uploads?.count,mirror?.uploads?.review,mirror?.uploads?.failed,state.connected,branchId,reviewOperator,refreshFailures]);
   if (state.localRecoveryPending) return <Card><CardHeader><CardTitle className="text-base">Previous local work needs recovery</CardTitle></CardHeader><CardContent><p role="status" className="text-sm text-muted-foreground">This terminal is using the saved online database. Previous local records and setup are preserved for recovery. Local SQL is held apart from the current registration; those records have not been marked synchronized.</p></CardContent></Card>;
   if (state.state === "disabled" || state.enabled === false) return connectionErrors?.length ?
     <Dialog open={failureDetailsOpen} onOpenChange={setFailureDetailsOpen}>
@@ -603,12 +603,12 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
           <div className="space-y-3 [overflow-wrap:anywhere]">
             {mirror?.code==="ELOCAL_UPLOAD_PENDING" && <section className="space-y-2 rounded-xl border p-3 text-sm">
               <h4 className="font-semibold">{subject(mirror.table)} · Saved changes</h4>
-              {retrying && <p role="status">{mirror.message}</p>}
+              {mirror.message && !currentErrors.includes(mirror.message) && !databaseErrors.some(row=>row.message===mirror.message) && <p role="status">{mirror.message}</p>}
               {mirror.table==="authorization_log" && <p className="text-xs text-muted-foreground">Approval logs are evidence. A pending upload does not mean two versions conflict. Neither copy can be replaced here.</p>}
               {!!waiting.length && <div className="max-h-48 overflow-y-auto">{waiting.map(row=><div key={row.reference} className="flex flex-wrap justify-between gap-1 border-t py-2 text-xs">
                 <span>Change #{row.reference} · {when(row.created_at)}</span>
                 <span>{row.kind==="unassigned"?"Missing operation ID":row.kind==="failed"?"Upload failed":"Waiting for confirmation"}</span>
-              </div>)}{mirror.uploads?.more && <p>Showing the first 100 saved changes.</p>}</div>}
+              </div>)}{mirror.uploads?.more && <p>Showing up to 100 saved changes, with problems first.</p>}</div>}
             </section>}
             {showClosings && reviewOperator && <div className="space-y-2 rounded-xl border p-3 text-sm">
               <p>An administrator can compare each closing and choose This PC or Cloud where allowed. Unselected records stay pending. Correct competing final amounts in Shifts.</p>

@@ -25,7 +25,8 @@ function sqlHarness() {
   class Transaction { begin = begin; commit = commit; rollback = rollback; }
   const connectionManager = { sql: vi.fn(() => ({ Transaction, ISOLATION_LEVEL: { SERIALIZABLE: 4 } })), pool: { request: () => ({
     input() { return this; },
-    query: vi.fn(async (sql: string) => ({ recordset: sql.includes("sync_change_journal") ? [] : [{ current_version: 42 }] })),
+    query: vi.fn(async (sql: string) => ({ recordset: sql.includes("AS needs_review")
+      ? [{ total: 0, needs_review: null, has_failure: null }] : sql.includes("sync_change_journal") ? [] : [{ current_version: 42 }] })),
   }) } };
   const cloud = { bootstrapPage: vi.fn(async (_input: { table: string; limit: number }) => ({ rows: [{ id: "one" }], cursor: null })), applyLocalBatch: vi.fn(async () => { events.push("apply"); }) };
   const checkpoints = { get: vi.fn(async () => null), save: vi.fn(async () => { events.push("baseline"); }) };

@@ -717,7 +717,9 @@ describe("SQL Server checkpoints 7 through 12", () => {
         sql: () => ({ Transaction, ISOLATION_LEVEL: { SERIALIZABLE: 4 } }),
         pool: { request: () => ({
           input() { return this; },
-          query: async (text: string) => ({ recordset: text.includes("sync_change_journal") ? [] : text.includes("current_version")
+          query: async (text: string) => ({ recordset: text.includes("AS needs_review")
+            ? [{ total: "0", needs_review: null, has_failure: null }]
+            : text.includes("sync_change_journal") ? [] : text.includes("current_version")
             ? [{ current_version: 1223 }] : [{ id: text.includes("[coupon_campaigns]") ? "C1" : "D1" }] }),
         }) },
       },

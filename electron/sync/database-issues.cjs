@@ -39,7 +39,8 @@ async function databaseIssues({ diagnostics, jobs, reader, manager, branchId, cu
           CASE WHEN aggregate_id IS NULL THEN 'unassigned'
                WHEN last_error IS NOT NULL THEN 'failed' ELSE 'queued' END AS kind
         FROM dbo.sync_change_journal WHERE branch_id IN (@branch,N'global')
-          AND entity_type=@entity AND acknowledged_at IS NULL ORDER BY change_id;`);
+          AND entity_type=@entity AND acknowledged_at IS NULL
+          ORDER BY CASE WHEN aggregate_id IS NULL THEN 0 WHEN last_error IS NOT NULL THEN 1 ELSE 2 END,change_id;`);
       return result.recordset;
     });
     if(changed())return stale;

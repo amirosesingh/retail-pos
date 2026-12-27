@@ -58,17 +58,20 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
   // an apply or a checkpoint. The locked guards below remain mandatory.
   const inspectUploads=async()=>{
     const {recordset}=await connectionManager.pool.request().input("owners",owners).input("branch",branchId)
-      .query(`SELECT TOP (101) CASE WHEN aggregate_id IS NULL THEN 'unassigned'
-          WHEN last_error IS NOT NULL THEN 'failed' ELSE 'queued' END AS kind
+      .query(`SELECT COUNT_BIG(*) AS total,
+          MAX(CASE WHEN aggregate_id IS NULL THEN 1 ELSE 0 END) AS needs_review,
+          MAX(CASE WHEN last_error IS NOT NULL THEN 1 ELSE 0 END) AS has_failure
         FROM dbo.sync_change_journal
         WHERE (branch_id IN (@branch,N'global') OR NULLIF(LTRIM(RTRIM(branch_id)),N'') IS NULL)
-          AND entity_type IN (SELECT [value] FROM OPENJSON(@owners)) AND acknowledged_at IS NULL
-        ORDER BY change_id;`);
+          AND entity_type IN (SELECT [value] FROM OPENJSON(@owners)) AND acknowledged_at IS NULL;`);
     check();
-    if(!recordset.length)return null;
-    const review=recordset.some(row=>row.kind==="unassigned");
-    const failed=recordset.some(row=>row.kind==="failed");
-    return {count:Math.min(100,recordset.length),more:recordset.length>100,review,failed};
+    // Only the displayed count is bounded. The highest-priority problem
+    // anywhere in the scoped queue must survive a page of ordinary uploads.
+    const summary=recordset[0], count=Number(summary?.total);
+    if(count===0)return null;
+    if(!Number.isSafeInteger(count)||count<0)hold(table,"ESYNC_CURSOR","The pending upload count could not be verified.");
+    return {count:Math.min(100,count),more:count>100,
+      review:Number(summary.needs_review)===1,failed:Number(summary.has_failure)===1};
   };
   const version=await connectionManager.pool.request().query("SELECT CHANGE_TRACKING_CURRENT_VERSION() current_version;");
   const baseline=Number(version.recordset?.[0]?.current_version);
@@ -232,8 +235,11 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
           const uploads=preflight ?? await inspectUploads();
           check();
           const title=name==="authorization_log"?"Approval history":name.replaceAll("_"," ");
+          const problem=uploads?.review?"unassigned":uploads?.failed?"failed":null;
+          if(problem)Object.defineProperty(error,"uploadProblem",{value:problem});
           error.message=title+" · "+(uploads?.review
             ? "Missing operation ID. The original upload must be verified. No records were replaced."
+            : uploads?.failed ? "A saved upload failed. Check Database errors. Saved changes are protected."
             : "Waiting for upload confirmation. Recovery will retry automatically. Saved changes are protected.");
           tagBootstrapDiagnostic(error,{table:table.cloudTable,origin:"gap_recovery",phase:"local_apply"});
           // Only a newly arrived write is eligible for one immediate retry.
