@@ -186,6 +186,11 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
   try {
   preflight=await inspectUploads();
   if(preflight)hold(table,"ELOCAL_UPLOAD_PENDING","Recovery is waiting for pending local changes to be confirmed.");
+  const retry = require("./mirror-retry.cjs").reviewDelay(lifecycle,name,key,previous,baseline);
+  if (retry.defer) {
+    for (const field of retry.fields) activityFields.add(field);
+    hold(table,"ESYNC_GAP_REVIEW","The unresolved comparison is waiting for recheck.");
+  }
   publish("recovering",0);
   const refreshed=await refreshTable({registry,reader,cloud,connectionManager,branchId,historyDays:snapshotDays,
     tableName:table.cloudTable,diagnosticOrigin:"gap_recovery",onActivity,progress,coordinator:lifecycle.syncCoordinator});
@@ -193,11 +198,16 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
   counters("checking");
   const report=await verifyTables({connectionManager,registry,cloud,branchId,historyDays:snapshotDays,
     tableNames:[table.cloudTable],assertSource:check,maxPages:10000,maxRows:5000000});
+  const requireMatch=()=>{
+    if (!report.verified || report.tables.length!==1) {
+      retry.remember(activityFields);
+      hold(table,"ESYNC_GAP_REVIEW","Local and central records differ after recovery. Both versions are retained for review.");
+    }
+  };
   const commit=async transaction=>{
     await guard(transaction);
     // A write racing the comparison is pending work, not a user conflict.
-    if (!report.verified || report.tables.length!==1)
-      hold(table,"ESYNC_GAP_REVIEW","Local and central records differ after recovery. Both versions are retained for review.");
+    requireMatch();
     if(table.cloudTable==="pos_store_settings")await assertLegacyApply(transaction,branchId);
     await checkpoints.advanceRecovery(branchId,name,floor,transaction);
     check();
@@ -207,8 +217,7 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
     // journal and saved positions again inside the common commit transaction.
     await reader.serializableTransaction(async transaction=>{
       await guard(transaction);
-      if(!report.verified || report.tables.length!==1)
-        hold(table,"ESYNC_GAP_REVIEW","Local and central records differ after recovery. Both versions are retained for review.");
+      requireMatch();
     });
     check();
     stage({commit,publish:()=>publish("restored",missing)});
