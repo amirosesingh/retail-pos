@@ -63,7 +63,7 @@ async function reconcilePage(transaction,table,rows,missing,branch,fields,floor)
   if(primary.length!==1 || primary[0].sqlServerColumn!==key)return;
   const savedRows=await transaction.request().input("ids",JSON.stringify(rows.map(r=>r[key]))).input("floor",String(floor))
     .query(`DECLARE @since bigint=CONVERT(bigint,@floor);
-      SELECT saved.*,CT.SYS_CHANGE_VERSION AS local_write FROM dbo.[${name}] saved WITH(UPDLOCK,HOLDLOCK)
+      SELECT ${require('./verifier.cjs').amountProjection(table,'saved')},CT.SYS_CHANGE_VERSION AS local_write FROM dbo.[${name}] saved WITH(UPDLOCK,HOLDLOCK)
       LEFT JOIN CHANGETABLE(CHANGES dbo.[${name}],@since) CT ON CT.[${key}]=saved.[${key}]
         AND (CT.SYS_CHANGE_CONTEXT IS NULL OR CT.SYS_CHANGE_CONTEXT<>0x434C4F5544)
       WHERE saved.[${key}] IN (SELECT CONVERT(${key==="id"?"uniqueidentifier":"nvarchar(450)"},[value]) FROM OPENJSON(@ids));`);

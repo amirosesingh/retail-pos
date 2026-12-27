@@ -64,14 +64,28 @@ class ShiftGapRecovery {
   requiresExact(shift){return this.retained.has(recordId(shift));}
   async prepareGraph(graph){this.assertScope();const proof=await this.reader.prepareReviewedShiftCoverage?.(graph,this.branchId);this.assertScope();return proof??null;}
   beforePage(prepared,rows,table){this.assertScope();for(const row of rows){const shift=recordId(table.cloudTable==='shifts'?row.id:row.shift_id);if(this.retained.has(shift)&&!prepared.graphs.has(shift))fail('A retained closing page has no fresh complete graph proof.');}}
+  deferComparison(shiftId,error){
+    if(!this.requireExpiredCheckpoint || !this.deferIndependent || !this.requiresExact(shiftId) ||
+       error?.code!=="ELOCAL_PENDING_UNVERIFIED" || !TABLES.includes(error.table) ||
+       !require("./recovery-reason.cjs").read(error))return false;
+    this.firstConflict??=error;
+    return true;
+  }
   note(transaction,shiftId,graph){
     this.assertScope();
     const id=recordId(shiftId);if(!this.retained.has(id))return;
     const fingerprint=this.reader.exactShiftFingerprint(transaction,this.branchId,graph);if(!fingerprint)fail('Retained closing graph has no complete exact match.');
+    this.noteVerified(transaction,id,fingerprint);
+  }
+  noteVerified(transaction,id,fingerprint){
+    this.assertScope();
+    if(!this.retained.has(id)||!fingerprint)fail("Missing retained closing proof.");
     let page=this.pages.get(transaction);if(!page){page=new Map();this.pages.set(transaction,page);}page.set(id,fingerprint);
   }
   committed(transaction){for(const[id,hash]of this.pages.get(transaction)??[])this.covered.set(id,hash);this.pages.delete(transaction);}
-  async proveMissing(cloud){for(const id of [...this.retained].sort())if(!this.covered.has(id)){
+  async proveMissing(cloud){
+    if(this.firstConflict)throw this.firstConflict;
+    for(const id of [...this.retained].sort())if(!this.covered.has(id)){
     this.assertScope();
     const prepared=await prepareShiftGraphs({cloud,connectionManager:this.connectionManager,branchId:this.branchId,
       changes:[{table_name:'shifts',entity_id:JSON.stringify({id}),tombstone:false}],recovery:this});

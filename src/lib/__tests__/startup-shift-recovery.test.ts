@@ -17,7 +17,7 @@ const local = { status: "OPEN", openedAt, closedAt: null, updatedAt: openedAt, r
 const cloud = { ...local, status: "CLOSED", closedAt, updatedAt: closedAt, rowVersion: "4", countedCash: "123.45" };
 const comparison = { shiftId, classification: "unverified-difference-needs-review", local, cloud };
 const savedShifts = { available: true, items: [{ shiftId, status: local.status, openedAt, closedAt: null }], nextAfterId: null };
-const openShiftLabel = "Compare";
+const openShiftLabel = `Compare ${local.status} · ${shiftId.slice(0,8)}`;
 type Element = { type: string | ((props: Record<string, unknown>) => Element); props: Record<string, unknown> };
 type Owner = { index: number; effects: number; slots: unknown[]; deps: Array<unknown[] | undefined>; cleanups: Array<unknown> };
 
@@ -86,6 +86,7 @@ function fixture({ initialState }: { initialState?: Promise<object> } = {}) {
   const load = (path: string) => { const compiled = ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, module = { exports: {} }; runInNewContext(compiled, { module, exports: module.exports, require: (name: string) => { if (!(name in modules)) throw Error("Unexpected UI dependency " + name); return modules[name]; }, crypto: globalThis.crypto, navigator: { onLine: true }, window: { sqlAdmin: { adminStatus: async () => session.status() }, sessionStorage: { getItem: () => null, removeItem() {} }, pos: { database: { getState: async () => initialState ?? databaseService.snapshot(), retryStartup, subscribe: (listener: (value: object) => void) => { databaseListeners.add(listener); return () => databaseListeners.delete(listener); }, onStartupActivity: (listener: (value: object | null) => void) => { activityListeners.add(listener); return () => activityListeners.delete(listener); } }, sync: { legacyRecovery, subscribe: (listener: (value: { paused: boolean }) => void) => { syncListeners.add(listener); return () => syncListeners.delete(listener); } } }, addEventListener() {}, removeEventListener() {} } }); return module.exports as Record<string, (props: Record<string, unknown>) => Element>; };
   modules["@/lib/desktop-startup-progress"] = load("src/lib/desktop-startup-progress.ts");
   modules["@/lib/desktop-storage-route"] = load("src/lib/desktop-storage-route.ts");
+  modules["./RecoveryAmounts"] = load("src/platforms/windows/components/RecoveryAmounts.tsx");
   modules["./LegacyShiftRecoveryReview"] = load("src/platforms/windows/components/LegacyShiftRecoveryReview.tsx");
   modules["./HeldBillRecoveryReview"] = load("src/platforms/windows/components/HeldBillRecoveryReview.tsx");
   const Startup = load("src/platforms/windows/components/StartupShiftRecoveryReview.tsx").StartupShiftRecoveryReview;
@@ -97,7 +98,7 @@ function fixture({ initialState }: { initialState?: Promise<object> } = {}) {
     if (!node || typeof node === "boolean") return ""; if (Array.isArray(node)) return node.map(renderNode).join(""); if (typeof node !== "object") return String(node);
     const item = node as Element; if (typeof item.type === "function") { const previous = owner; owner = owners.get(item.type) ?? { index: 0, effects: 0, slots: [], deps: [], cleanups: [] }; owner.index = 0; owner.effects = 0; owners.set(item.type, owner); const result = renderNode(item.type(item.props)); owner = previous; return result; }
     const contents = renderNode(item.props.children);
-    if (item.type === "button" && !item.props.disabled && typeof item.props.onClick === "function") buttons.set(contents.replace(/<[^>]*>/g, ""), item.props.onClick as () => Promise<void>);
+    if (item.type === "button" && !item.props.disabled && typeof item.props.onClick === "function") buttons.set(String(item.props["aria-label"] ?? contents.replace(/<[^>]*>/g, "")), item.props.onClick as () => Promise<void>);
     return `<${item.type}>${contents}</${item.type}>`;
   };
   const render = async () => { let result = ""; for (let attempt = 0; attempt < 10; attempt++) { buttons.clear(); result = renderNode(jsx(Boot, { children: jsx(Route.component, {}) })); for (const effect of effects.splice(0)) effect(); await Promise.resolve(); await Promise.resolve(); } return result; };

@@ -219,8 +219,8 @@ class LegacyShiftRecoveryService {
       if (!mode) return Object.freeze({ available: false, reason: "UPGRADE_REQUIRED", items: [] });
       const result = await this.query(tx, `SELECT TOP(@limit) CONVERT(varchar(36),id) id,status,state,
         CONVERT(nvarchar(40),opened_at,127) opened_at,CONVERT(nvarchar(40),closed_at,127) closed_at
-        FROM dbo.shifts WITH(UPDLOCK,HOLDLOCK) WHERE store_id=@branch AND terminal_id=@terminal AND (@after IS NULL OR id>@after)
-        AND (@selected IS NULL OR id IN (SELECT CONVERT(uniqueidentifier,[value]) FROM OPENJSON(@selected))) ORDER BY id;`,
+        FROM dbo.shifts AS saved WITH(UPDLOCK,HOLDLOCK) WHERE store_id=@branch AND terminal_id=@terminal AND (@after IS NULL OR saved.id>CONVERT(uniqueidentifier,@after))
+        AND (@selected IS NULL OR id IN (SELECT CONVERT(uniqueidentifier,[value]) FROM OPENJSON(@selected))) ORDER BY saved.id;`,
       { limit, branch: scope.branchId, terminal: scope.terminalId, after: afterId, selected });
       const rows = Array.from(result.recordset ?? []); if (rows.length > limit) fail();
       const items = rows.map(row => Object.freeze({ shiftId: id(row.id), status: row.status, state: row.state, openedAt: row.opened_at, closedAt: row.closed_at }));
@@ -230,7 +230,10 @@ class LegacyShiftRecoveryService {
   }
   summary(parent) {
     const text = key => { const value = parent[key]; if (value === null) return null; if (typeof value === "string") return value; if (isExactNumber(value)) return stringifyExactJson(value); fail(); };
-    return Object.freeze({ status: text("status"), openedAt: text("opened_at"), closedAt: text("closed_at"),
+    return Object.freeze({ status: text("status"),
+      ...Object.fromEntries(["opened_by_name","closed_by_name","opening_float","closing_float","variance_total","final_counted_cash"]
+        .filter(key=>Object.hasOwn(parent,key)).map(key=>[key,text(key)])),
+      openedAt: text("opened_at"), closedAt: text("closed_at"),
       countedCash: text("counted_cash"), countedCard: text("counted_card"), countedDigital: text("counted_digital"),
       expectedCash: text("expected_cash"), expectedCard: text("expected_card"), expectedDigital: text("expected_digital"),
       ...(Object.hasOwn(parent, "updated_at") ? { updatedAt: text("updated_at") } : {}),

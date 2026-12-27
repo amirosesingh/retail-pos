@@ -248,7 +248,18 @@ const managementReplica = new (require("./sync/management-replica.cjs").Manageme
     syncCoordinator.withExclusive(() => work(() => syncCoordinator.ownsExclusive() && !syncCoordinator.paused))),
 });
 const mainTelemetry = createTelemetry({ databaseService,syncCoordinator,jobRepository,configStore,terminalStore,app });
-const operationsRepository = new OperationsRepository(databaseManager, syncRegistry, { stockHistory:stockHistory.capture });
+const operationsRepository = new OperationsRepository(databaseManager, syncRegistry, {
+  stockHistory:stockHistory.capture,
+  sessionGuard:async(branch,shift,opening)=>{
+    const epoch=adminSession.epoch(),pool=databaseManager.pool;
+    const check=await require("./db/shift-session-guard.cjs").verifyOnline(syncCloud,branch,shift,require("electron").net.isOnline(),opening);
+    return ()=>{
+      check();
+      if(epoch!==adminSession.epoch() || pool!==databaseManager.pool || branch!==localBranchId())
+        throw Object.assign(new Error("Shift sign-in context changed."),{code:"ESYNC_REQUEST_CONTEXT_CHANGED"});
+    };
+  }
+});
 const heldStatusRecovery = new HeldStatusRecovery({manager:databaseManager,registry:syncRegistry,cloud:syncCloud,publish:publishBusinessChange});
 const shiftSyncJournal = new ShiftSyncJournal(operationsRepository,{authorRequired:true});
 // Main-private FIN62 seam. No renderer/IPC configuration and no activation.

@@ -254,7 +254,8 @@ class LocalDataLifecycle {
     if(SHIFT_GRAPH_TABLES.includes(table.sqlServerTable)){
       const recovery=await new ShiftGapRecovery({connectionManager:this.connectionManager,registry:this.registry,reader:this.reader,checkpoints:this.checkpoints,branchId,tableName:table.sqlServerTable,cloud:this.cloud,historyDays,
         assertSource,requireExpiredCheckpoint:typeof assertSource==='function'}).begin();
-      const refreshed=await refreshTable({coordinator:this.syncCoordinator,registry:this.registry,reader:this.reader,cloud:this.cloud,connectionManager:this.connectionManager,branchId,historyDays,tableName:table.cloudTable,diagnosticOrigin:'gap_recovery',recovery,onActivity});
+      recovery.deferIndependent=true;
+      const refreshed=await refreshTable({coordinator:this.syncCoordinator,registry:this.registry,reader:this.reader,cloud:this.cloud,connectionManager:this.connectionManager,branchId,historyDays:7300,tableName:table.cloudTable,diagnosticOrigin:'gap_recovery',recovery,onActivity});
       await recovery.proveMissing(this.cloud);
       const proof=await recovery.finish();return {table:table.sqlServerTable,completed:refreshed.completed,...proof};
     }

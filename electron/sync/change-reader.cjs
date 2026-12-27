@@ -811,13 +811,13 @@ class ChangeReader {
   exactShiftFingerprint(transaction,branchId,graph){
     return this.exactShiftGraphNoop(transaction,branchId,graph)?this.exactGraphChecks.get(transaction).get(recordId(String(branchId))+":"+recordId(graph.shiftId)).fingerprint:null;
   }
-  async proveExactShiftGraph(query,branch,shift,incomingGraph,issue={}){
+  async proveExactShiftGraph(query,branch,shift,incomingGraph,issue={},extension=null){
     const remote=exactGraph(incomingGraph,branch,shift);
     if(!remote||!Array.isArray(remote.tables)||remote.tables.length!==SHIFT_GRAPH_TABLES.length){
       issue.reason="Complete cloud closing evidence unavailable";
       return false;
     }
-    const seen=new Set(),collected=[];let total=0;
+    const seen=new Set(),collected=[];let total=0, differs=false;
     for(const name of SHIFT_GRAPH_TABLES){
       const parts=remote.tables.filter(part=>part.table===name);
       if(parts.length!==1||!Array.isArray(parts[0].rows))return false;
@@ -835,11 +835,24 @@ class ChangeReader {
           const field=table.columns.find(column=>!exactRows({columns:[column]},local,rows));
           if(field)issue.reason=label+" differs in "+field.cloudColumn.replaceAll("_"," ");
         }
-        return false;
+        if(!extension)return false;
+        differs=true;
       }
       seen.add(name);collected.push({table:name,rows:local});
     }
     const unaccepted=await query('SELECT TOP(1) intent_id FROM dbo.pos_sync_shift_intents WITH(UPDLOCK,HOLDLOCK) WHERE branch_id=@branch AND shift_id=@shift AND acknowledged_at IS NULL;',{branch,shift});
+    if(differs){
+      if(seen.size===SHIFT_GRAPH_TABLES.length && !unaccepted.recordset?.length && incomingGraph.graphToken &&
+        require("./shift-extension.cjs").canExtend(this.tables,SHIFT_GRAPH_TABLES,
+          new Map(collected.map(part=>[part.table,part.rows])),new Map(remote.tables.map(part=>[part.table,part.rows])))){
+        const financial=await query(`SELECT TOP(1) entity_id FROM dbo.sync_change_journal WITH(UPDLOCK,HOLDLOCK)
+          WHERE acknowledged_at IS NULL AND (branch_id IN(@branch,'global') OR NULLIF(LTRIM(RTRIM(branch_id)),N'') IS NULL)
+          AND entity_type IN ('sales','sale_items','payment_transactions','drawer_events','held_orders')`,{branch});
+        if(financial.recordset?.length)throw Object.assign(Error("Waiting for saved shift transactions to upload."),{table:"shifts",code:"ELOCAL_UPLOAD_PENDING"});
+        extension.allowed=true;
+      }
+      return false;
+    }
     return seen.size===SHIFT_GRAPH_TABLES.length&&!unaccepted.recordset?.length?createHash('sha256').update(JSON.stringify(collected)).digest('hex'):false;
   }
   async prepareReviewedShiftCoverage(graph, branchId) {
@@ -865,7 +878,7 @@ class ChangeReader {
     }
     return null;
   }
-  async pendingShiftGraph(table, entityIds, transaction, { branchId, changes = [], incomingGraph, requireExact = false, reviewedCoverage = null } = {}) {
+  async pendingShiftGraph(table, entityIds, transaction, { branchId, changes = [], incomingGraph, requireExact = false, extension = null, reviewedCoverage = null } = {}) {
     if (!SHIFT_GRAPH_TABLES.includes(table.cloudTable)) return false;
     const branch = recordId(String(branchId ?? "").trim());
     if (!transaction || !branch || branch.length > 128)
@@ -902,7 +915,7 @@ class ChangeReader {
     const compareOnce=async()=>{
       if(attempted || shiftIds.length!==1 || !incomingGraph)return;
       attempted=true;
-      matchedExpired=await this.proveExactShiftGraph(query,branch,shiftIds[0],incomingGraph,issue);
+      matchedExpired=await this.proveExactShiftGraph(query,branch,shiftIds[0],incomingGraph,issue,requireExact?extension:null);
     };
     const unverified=(message,name)=>require("./recovery-reason.cjs").note(
       Object.assign(new Error(message),{code:"ELOCAL_PENDING_UNVERIFIED",table:name}),issue.reason);
@@ -947,7 +960,7 @@ class ChangeReader {
       if (!valid) {
         if (graph.get(name).size) {
           await compareOnce();
-          if(!matchedExpired)throw unverified("Local closing Change Tracking history is missing or expired. Retained local work must be reviewed before this download can advance.",name);
+          if(!matchedExpired && !extension?.allowed)throw unverified("Local closing Change Tracking history is missing or expired. Retained local work must be reviewed before this download can advance.",name);
         }
         continue;
       }
@@ -968,7 +981,7 @@ class ChangeReader {
     }
     if(requireExact&&!matchedExpired){
       await compareOnce();
-      if(!matchedExpired)throw unverified("A retained closing graph no longer exactly matches the verified cloud snapshot.",table.cloudTable);
+      if(!matchedExpired && !extension?.allowed)throw unverified("A retained closing graph no longer exactly matches the verified cloud snapshot.",table.cloudTable);
     }
     if (!matchedExpired && shiftIds.length) this.pendingGraphChecks.set(transaction, { branch, shifts: new Set([
       ...(checked?.branch === branch ? checked.shifts : []), ...shiftIds,

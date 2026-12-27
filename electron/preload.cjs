@@ -133,6 +133,7 @@ contextBridge.exposeInMainWorld("pos", {
     reconcile: (options) => invoke("sync:reconcile", options),
     legacyRecovery: {
       list: (options) => invoke("sync:legacy-recovery-list", options),
+      amounts: (options) => invoke("sync:legacy-recovery-list", options),
       preview: (shiftId) => invoke("sync:legacy-recovery-preview", shiftId),
       approve: (value) => invoke("sync:legacy-recovery-approve", value),
       acceptCloud: (value) => invoke("sync:legacy-recovery-accept-cloud", value),
