@@ -217,7 +217,11 @@ async function execute(op: SyncOp): Promise<QueryResult> {
         : from(op.table).insert(op.rows);
     }
     case "upsert":
-      return from(op.table).upsert(op.rows, { onConflict: op.onConflict ?? "id" });
+      // Older queued shop prices omitted the conflict target. Recover it
+      // when sending the batch without rewriting its stored operations.
+      return from(op.table).upsert(op.rows, {
+        onConflict: op.onConflict ?? (op.table === "settings_scoped" ? "scope,scope_id,key" : "id"),
+      });
     case "update": {
       let q = from(op.table).update(op.values);
       for (const [k, v] of Object.entries(op.match)) q = q.eq(k, v);
