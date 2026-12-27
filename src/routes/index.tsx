@@ -2861,7 +2861,7 @@ function Register() {
       if (can("can_manage_bookings")) setBookingHubOpen(true);
     },
     "shift.open": () => { if (!shiftClosing) setOpenShiftOpen(true); },
-    "shift.close": () => { if (activeShift && !shiftClosing) setCloseShiftDialogId(activeShift.id); },
+    "shift.close": closeShiftFromRegister,
     "drawer.open": () => {
       void requirePermission("can_open_drawer").then((approved) => {
         if (!approved) return;
