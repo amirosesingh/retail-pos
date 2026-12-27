@@ -241,6 +241,10 @@ class AggregateRepository {
         return { ok: true, operationId, replayed: true, affected: 0 };
       }
 
+      if (sessionError || sessionFence) {
+        stage = "shift session verification";
+        tableName = "shift_sessions";
+      }
       if (sessionError) throw sessionError;
       sessionFence?.();
       if (cashAuthorError) throw cashAuthorError;
@@ -456,6 +460,12 @@ class AggregateRepository {
       return { ok: true, operationId, replayed: false, affected };
     } catch (error) {
       const rolledBack = await Promise.resolve(transaction.rollback()).then(() => true, () => false);
+      if (rolledBack && error?.code === "ESHIFT_SESSION_CLOSED")
+        throw Object.assign(new Error("The shift session could not be verified. Refresh Shifts and check the active shift before signing in again."),
+          { code: error.code, stage, table: "shift_sessions" });
+      if (rolledBack && (sessionError || sessionFence) && ["ESYNC_REQUEST_CONTEXT_CHANGED", "EACTIVATION_BINDING"].includes(error?.code))
+        throw Object.assign(new Error("The registered session changed. Check this till and sign in again."),
+          { code: error.code, stage, table: "shift_sessions" });
       if (rolledBack && ["ECLEARANCE_APPROVAL", "EAPPROVAL_POLICY", "EAPPROVAL_CONTEXT", "EBOOKING_CHANGED", "EBOOKING_HANDOVER_SYNC_UNAVAILABLE", "EBOOKING_PRIOR_PENDING",
         "EBOOKING_UPLOAD_STORAGE", "EBOOKING_UPLOAD_UNVERIFIED"].includes(error?.code)) throw error;
       if (rolledBack && saleOutbox?.installedHandoff && (error?.code === "ESALE_CASH_LEGACY_ONLY" ||
@@ -467,7 +477,8 @@ class AggregateRepository {
         throw error;
       const target = tableName ? ` while writing ${tableName}` : "";
       const native = error?.originalError?.info ?? error?.originalError ?? error;
-      const number = error?.number ?? native?.number;
+      const number = (kind === "shift" && require("../sql-error-diagnostic.cjs").sqlErrorDiagnostic(error).sqlNumber)
+        || (error?.number ?? native?.number);
       const sqlNumber = number != null && Number.isFinite(Number(number)) && Number(number) > 0 ? Number(number) : null;
       const suffix = sqlNumber == null ? "" : ` (SQL Server ${sqlNumber})`;
       const sqlDetail = String(native?.message ?? error?.message ?? "")

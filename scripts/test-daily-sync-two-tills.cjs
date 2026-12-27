@@ -93,7 +93,7 @@ async function main(){
         days:()=>readDays(connectionManager.pool.request(),branchId)});
     }
     for(const slot of [1,2]){
-      const till=await createLocal(branchId,{extraTables:[name,"authorization_log","audit_logs","system_audit_logs","authorization_requests","shift_sessions"],packagedSql});
+      const till=await createLocal(branchId,{extraTables:[name,"authorization_log","audit_logs","system_audit_logs","authorization_requests","shift_sessions","drawer_events"],packagedSql});
       tills.push(till);
       Object.assign(till,{registration:randomUUID(),pages:[]});
       await till.manager.pool.request().batch("ALTER TABLE dbo.sync_change_journal ADD created_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET();");
@@ -358,6 +358,55 @@ async function main(){
       assert.equal(till.traffic.uploaded,0);assert.equal(till.traffic.snapshots,0);
     }
     console.log("Two full audit histories verified after expiry, foreign row refusal, interrupted download, restart and idle retry.");
+    // Lose the verification response AFTER the last durable application page.
+    // An intact snapshot only needs a new proof, even after a process restart.
+    for(const till of tills){
+      bind(till,"audit_logs");
+      await till.checkpoints.save(branchId,"audit_logs","push",{change_tracking_version:1});
+      await till.manager.pool.request().batch("ALTER TABLE dbo.audit_logs DISABLE CHANGE_TRACKING; ALTER TABLE dbo.audit_logs ENABLE CHANGE_TRACKING;");
+      const original=till.cloud.bootstrapPage;
+      till.cloud.bootstrapPage=async input=>{
+        if(input.limit===500)throw Object.assign(Error("Proof interrupted"),{code:"ECONNRESET"});
+        return original(input);
+      };
+      await assert.rejects(till.recover(),/Proof interrupted/);
+      assert.equal(Number((await till.checkpoints.get(branchId,"audit_logs","push")).change_tracking_version),1);
+      await till.restart();bind(till,"audit_logs");
+      const read=till.cloud.bootstrapPage,requests=[];
+      till.cloud.bootstrapPage=input=>{requests.push(input.limit);return read(input);};
+      assert.equal((await till.recover()).verified,true);
+      assert.deepEqual(requests,[500],"A completed audit download should resume at verification");
+      assert.equal(signatureRows(till.table,await sql(till,"SELECT * FROM dbo.audit_logs")),signatureRows(till.table,expected));
+    }
+    console.log("Both tills verified the durable audit snapshot after restart without downloading the application pages twice.");
+    // Real race: after download, an ordinary audit lands during the proof.
+    // Nothing may advance until the normal uploader confirms it. A fresh
+    // verification is still required even when the counts already match.
+    const duringProof=entry(124);
+    bind(a,"audit_logs");resetTraffic(a);
+    await a.checkpoints.save(branchId,"audit_logs","push",{change_tracking_version:1});
+    await a.manager.pool.request().batch("ALTER TABLE dbo.audit_logs DISABLE CHANGE_TRACKING; ALTER TABLE dbo.audit_logs ENABLE CHANGE_TRACKING;");
+    const proofRead=a.cloud.bootstrapPage;
+    let queued=false;
+    a.cloud.bootstrapPage=async input=>{
+      if(input.limit===500 && !queued){
+        queued=true;
+        await a.insert("audit_logs",duringProof);
+        await a.manager.pool.request().input("key",JSON.stringify({id:duringProof.id})).input("branch",branchId)
+          .query("INSERT dbo.sync_change_journal(entity_type,entity_id,operation,branch_id,entity_version,aggregate_id) VALUES('audit_logs',@key,'insert',@branch,1,NEWID())");
+      }
+      return proofRead(input);
+    };
+    await assert.rejects(a.recover(),{code:"ELOCAL_UPLOAD_PENDING"});
+    assert.equal(Number((await a.checkpoints.get(branchId,"audit_logs","push")).change_tracking_version),1);
+    assert.equal((await sql(a,"SELECT * FROM dbo.sync_change_journal WHERE entity_type='audit_logs' AND acknowledged_at IS NULL")).length,1);
+    resetTraffic(a);
+    await a.lifecycle.pushWithGapRecovery(branchId,90);
+    assert.equal(a.traffic.uploaded,1);assert.equal(a.traffic.snapshots,1);
+    expected.push(duringProof);
+    assert.equal(signatureRows(a.table,(await db.query("SELECT body FROM entries")).rows.map(row=>row.body)),signatureRows(a.table,expected));
+    assert.equal(signatureRows(a.table,await sql(a,"SELECT * FROM dbo.audit_logs")),signatureRows(a.table,expected));
+    console.log("Late audit verified once through the uploader without restarting the download.");
     await db.exec("ALTER TABLE entries RENAME TO audits; ALTER TABLE approvals RENAME TO entries");
     const activity="activity_events",system="system_audit_logs";
     const event={id:randomUUID(),client_event_id:randomUUID(),store_id:branchId,title:"Order",event_type:"transfer_sent",
@@ -444,9 +493,23 @@ async function main(){
       assert.deepEqual(observed,[false,true,false]);
       const check=()=>till.reader.serializableTransaction(tx=>session.assertLocal(repository,tx,row,branchId));
       await check();
+      const {AggregateRepository}=native("../electron/db/repositories/aggregates.cjs");
+      const {OperationsRepository}=native("../electron/db/repositories/operations.cjs");
+      const writer=new AggregateRepository(till.manager,new OperationsRepository(till.manager,till.registry,{sessionGuard:repository.sessionGuard}));
+      const attempt={branchId,terminalId:till.registration,operationId:randomUUID(),
+        operations:[{table:"shift_sessions",kind:"upsert",rows:[row]}]};
+      const confirmed={...attempt,operationId:randomUUID(),operations:[{table:"shift_sessions",kind:"upsert",
+        rows:[{...row,id:randomUUID(),staff_name:"QA",signed_in_at:"2026-11-04T10:00:00Z"}]}]};
+      assert.equal((await writer.commit("shift",confirmed)).replayed,false);
       await till.manager.pool.request().input("shift",shift).query("UPDATE dbo.shifts SET status='CLOSED',state='CLOSED',closed_at=SYSDATETIMEOFFSET() WHERE id=@shift");
       await assert.rejects(check(),{code:"ESHIFT_SESSION_CLOSED"});
       await assert.rejects(signIn(),{code:"ESHIFT_SESSION_CLOSED"});
+      assert.equal((await writer.commit("shift",confirmed)).replayed,true);
+      await assert.rejects(writer.commit("shift",attempt),{code:"ESHIFT_SESSION_CLOSED",table:"shift_sessions"});
+      assert.equal((await sql(till,"SELECT id FROM dbo.shift_sessions")).length,1);
+      assert.equal((await sql(till,"SELECT change_id FROM dbo.sync_change_journal WHERE entity_type='shift_sessions' AND acknowledged_at IS NULL")).length,1);
+      assert.equal((await till.manager.pool.request().input("op",attempt.operationId)
+        .query("SELECT operation_id FROM dbo.local_operation_receipts WHERE operation_id=@op")).recordset.length,0);
       const local={id,store_id:branchId,created_at:"2026-10-11T07:00:00Z",requested_amount:0.3,approved_amount:10,value_unit:"percent"};
       await till.insert("authorization_requests",local);
       const central={...local,requested_amount:0.1+0.2,approved_amount:15};
@@ -478,6 +541,44 @@ async function main(){
     // unassigned on A and failed on B. A foreign owner must stay private.
     const {recoverGroup}=native("../electron/sync/expiry-plan.cjs");
     const {databaseIssues}=native("../electron/sync/database-issues.cjs");
+    for(const till of tills){
+      bind(till,"drawer_events",["shifts"]);
+      const drawer="drawer_events";
+      const position=async()=>Number((await till.checkpoints.get(branchId,drawer,"push")).change_tracking_version);
+      await till.checkpoints.save(branchId,drawer,"push",{change_tracking_version:1});
+      await till.manager.pool.request().batch("ALTER TABLE dbo.drawer_events DISABLE CHANGE_TRACKING; ALTER TABLE dbo.drawer_events ENABLE CHANGE_TRACKING;");
+      const expired=["shifts",drawer].map(name=>till.lifecycle.registry.tables.find(t=>t.cloudTable===name));
+      const original=till.lifecycle.recoverChangeTrackingGap.bind(till.lifecycle);
+      till.lifecycle.recoverChangeTrackingGap=async(...args)=>{
+        if(args[2]==="shifts")throw Object.assign(Error("Protected shift"),{table:"shifts",code:"ESYNC_GAP_REVIEW"});
+        return original(...args);
+      };
+      const sweep=()=>assert.rejects(recoverGroup(till.lifecycle,branchId,90,expired,()=>{},()=>{}),{table:"shifts",code:"ESYNC_GAP_REVIEW"});
+      const row={id:randomUUID(),store_id:branchId,created_at:"2026-11-04T10:00:00Z"};
+      till.cloud.bootstrapPage=async()=>({rows:[row],cursor:null});
+      await sweep();
+      assert.equal(await position(),1);
+      assert.equal((await sql(till,"SELECT id FROM dbo.drawer_events")).length,0);
+      till.cloud.bootstrapPage=async()=>({rows:[],cursor:null,continuation:true});
+      await sweep();
+      assert.equal(await position(),1);
+      till.cloud.bootstrapPage=async()=>{ throw Object.assign(Error("Offline"),{code:"ECONNRESET"}); };
+      await assert.rejects(recoverGroup(till.lifecycle,branchId,90,expired,()=>{},()=>{}),{code:"ECONNRESET"});
+      assert.equal(await position(),1);
+      till.cloud.bootstrapPage=async()=>({rows:[],cursor:null});
+      await sweep();
+      assert.ok(await position()>1,"An independently proven empty drawer must not wait for a shift");
+      assert.equal(till.syncCoordinator.snapshot().recoveryRun.verified,1);
+      await till.checkpoints.save(branchId,drawer,"push",{change_tracking_version:1});
+      await till.insert(drawer,row);
+      await sweep();
+      assert.equal(await position(),1);
+      assert.equal((await sql(till,"SELECT id FROM dbo.drawer_events")).length,1);
+      till.cloud.bootstrapPage=async()=>({rows:[{...row}],cursor:null});
+      assert.equal((await original(branchId,90,drawer,()=>{},()=>{})).verified,true);
+      assert.equal((await sql(till,"SELECT id FROM dbo.drawer_events")).length,1);
+    }
+    console.log("Empty drawer recovery, protected nonempty drawer and closed shift rollback verified on both tills.");
     for(const till of tills){
       const kind=till===a?"unassigned":"failed", entity=till===a?audit:"audit_logs";
       bind(till,entity);

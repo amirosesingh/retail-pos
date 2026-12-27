@@ -36,7 +36,7 @@ async function missingRows(transaction,table,rows) {
   return rows.filter((_,index)=>!retained.has(index));
 }
 
-async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,assertSource,stage) {
+async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,assertSource,stage,{emptyDrawer=false}={}) {
   const {connectionManager,cloud,reader,checkpoints,registry}=lifecycle;
   const name=table.sqlServerTable;
   const owners=JSON.stringify(require("./expiry-plan.cjs").groupFor(name)??[name]);
@@ -95,7 +95,12 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
   const start=Number(saved?.change_tracking_version);
   if (previous && (!/^\d+$/.test(previous) || !Number.isSafeInteger(Number(previous)) || Number(previous)>baseline))
     hold(table,"ESYNC_CURSOR","The saved upload position is outside the current database history.");
-  const resume=saved?.committed_cursor && Number.isSafeInteger(start) && start>Number(previous) && start<=baseline;
+  // An empty cursor is saved in the same transaction as the last applied
+  // page. It permits a fresh comparison first, never an acknowledgement.
+  const finalAuditPage=log && name==="audit_logs" && saved?.organization_id==="default" &&
+    saved.committed_cursor==="";
+  const validStart=Number.isSafeInteger(start) && start>Number(previous) && start<=baseline;
+  const resume=saved?.committed_cursor && validStart;
   let floor=baseline;
   let cursor=null;
   if(resume){
@@ -187,6 +192,30 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
   let preflight;
   try {
   preflight=await inspectUploads();
+  if(emptyDrawer){
+    if(name!=="drawer_events" || !assertSource || !assertScope || preflight)return null;
+    // Read only the first scoped page outside SQL locks. Anything other
+    // than an explicit empty response remains behind the shift dependency.
+    const {batch}=await require("./page-policy.cjs").readPage(limit=>
+      cloud.bootstrapPage({table:name,branchId,historyDays:snapshotDays,cursor:null,limit}),10,{table:name});
+    check();
+    if(!Array.isArray(batch?.rows) || batch.rows.length || batch.cursor!==null ||
+        batch.continuation || batch.error || batch.ok===false)return null;
+    const committed=await reader.serializableTransaction(async transaction=>{
+      await guard(transaction);
+      const result=await transaction.request().input("branch",branchId).query(
+        "SELECT TOP (1) id FROM dbo.drawer_events WITH(UPDLOCK,HOLDLOCK) WHERE store_id=@branch OR store_id IS NULL;");
+      if(result.recordset?.length!==0)return false;
+      check();
+      await checkpoints.advanceRecovery(branchId,name,floor,transaction);
+      check();
+      return true;
+    });
+    check();
+    if(!committed)return null;
+    publish("restored",0);
+    return {table:name,completed:0,currentVersion:floor,verified:true};
+  }
   if(preflight)hold(table,"ELOCAL_UPLOAD_PENDING","Recovery is waiting for pending local changes to be confirmed.");
   const retry = require("./mirror-retry.cjs").reviewDelay(lifecycle,name,key,previous,baseline);
   if (retry.defer) {
@@ -194,12 +223,34 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
     hold(table,"ESYNC_GAP_REVIEW","The unresolved comparison is waiting for recheck.");
   }
   publish("recovering",0);
-  const refreshed=await refreshTable({registry,reader,cloud,connectionManager,branchId,historyDays:snapshotDays,
-    tableName:table.cloudTable,diagnosticOrigin:"gap_recovery",onActivity,progress,coordinator:lifecycle.syncCoordinator});
-  check();
-  counters("checking");
-  const report=await verifyTables({connectionManager,registry,cloud,branchId,historyDays:snapshotDays,
-    tableNames:[table.cloudTable],assertSource:check,maxPages:10000,maxRows:5000000});
+  const compare=async()=>{
+    counters("checking");
+    let active=true;
+    try {
+      const result=await verifyTables({connectionManager,registry,cloud,branchId,historyDays:snapshotDays,
+        tableNames:[table.cloudTable],assertSource:check,maxPages:10000,maxRows:5000000,
+        onPage:name==="audit_logs" ? (rows,pages)=>{
+          if(!active)return;
+          check();
+          reportActivity(onActivity,{phase:"checking",table:name,processedRows:missing,rows,pages,restored:missing});
+        } : undefined});
+      check();
+      return result;
+    } finally { active=false; }
+  };
+  let refreshed={completed:0}, report;
+  // Unlike a partial download this proof starts at the beginning of both
+  // histories. Use the version sampled before this new read, so a journal
+  // upload verified in between passes is not sent again by change tracking.
+  if(finalAuditPage && validStart)report=await compare();
+  if(!report?.verified || report.tables.length!==1){
+    // The cloud may have received another till's work since the last page.
+    // Install missing keys only and verify the entire scope again.
+    refreshed=await refreshTable({registry,reader,cloud,connectionManager,branchId,historyDays:snapshotDays,
+      tableName:table.cloudTable,diagnosticOrigin:"gap_recovery",onActivity,progress,coordinator:lifecycle.syncCoordinator});
+    check();
+    report=await compare();
+  }
   const requireMatch=()=>{
     if (!report.verified || report.tables.length!==1) {
       retry.remember(activityFields);

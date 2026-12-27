@@ -173,13 +173,21 @@ async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
     if(!eligible(table))throw Object.assign(Error("Unregistered table recovery."),{code:"ESCHEMA_REGISTRY"});
     const name=table.sqlServerTable;
     const cause=blocked.get(name)??blocked.get(parents(table).find(parent=>blocked.has(parent)));
-    if(cause){
-      block(name,cause);
-      if(name!==cause)waiting.set(name,cause);
-      continue;
-    }
-    report.start(name,index+1);
     try{
+      if(cause){
+        // An empty drawer has no shift parent to reconcile. Never dispatch
+        // the ordinary row writer while any part of the shift graph is held.
+        if(name==="drawer_events" && shifts.includes(cause) && lifecycle.recoverEmptyDrawer){
+          report.start(name,index+1);
+          const empty=await lifecycle.recoverEmptyDrawer(branchId,days,onActivity,check);
+          check();
+          if(empty?.verified){report.verified();continue;}
+        }
+        block(name,cause);
+        if(name!==cause)waiting.set(name,cause);
+        continue;
+      }
+      report.start(name,index+1);
       const group=groupFor(name);
       const stage=group ? receipt=>{
         if(!pending.has(group))pending.set(group,[]);
