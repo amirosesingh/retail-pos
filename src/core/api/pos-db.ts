@@ -51,7 +51,8 @@ import {
   relayStores,
 } from "@/core/api/sync-relay";
 import { hydrateTerminalConfig, readTerminalConfig } from "@/core/activation/terminal-tokens";
-import { isOperationalTable } from "@/lib/pos-auth-route";
+import { isOperationalTable, preferRelay } from "@/lib/pos-auth-route";
+import { sessionEpoch } from "@/lib/session-epoch";
 import { keyset, nextCursor, PAGE_SIZE, type Cursor, type Page } from "@/lib/keyset";
 import { canGroupReportStores } from "@/lib/report-sales-groups";
 import { MAX_ROWS, readAllPages, type PagedRead } from "@/lib/paged-read";
@@ -3430,17 +3431,27 @@ export const db = {
     price: number,
     ecomPrice?: number,
     updatedBy?: string | null,
+    isCurrent: () => boolean = () => true,
   ) => {
-    const key = `product_price:${productId}`;
-    const current = (await routedQuery("settings_scoped", {
+    const epoch = sessionEpoch();
+    const mode = effectiveDatabaseMode();
+    const key = "product_price:" + recordId(productId);
+    // PIN-only web sessions cannot read the Auth table directly. The relay
+    // authorizes the price and the server preserves omitted commerce fields.
+    // A failed staff or local read must never be treated as a new override.
+    const relayOnly = mode === "online" && preferRelay() && canRelay();
+    const current = relayOnly ? [] : await routedQuery("settings_scoped", {
       match: { scope: "BRANCH", scope_id: branchId, key },
       limit: 1,
-    }).catch(() => [] as Row[])) as Row[];
+    });
+    if (epoch !== sessionEpoch() || mode !== effectiveDatabaseMode() || !isCurrent())
+      throw new Error("The session or shop changed. Reopen the product to save its price.");
     const rowVersion = Math.max(1, safeInt(current[0]?.row_version, 0) + 1);
     return commitOps("Saving branch price", [
       {
         kind: "upsert",
         table: "settings_scoped",
+        onConflict: "scope,scope_id,key",
         rows: [
           {
             scope: "BRANCH",
