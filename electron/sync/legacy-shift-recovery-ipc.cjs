@@ -2,13 +2,16 @@
 const guard = require("../ipc-guard.cjs");
 const CHANNELS = Object.freeze({ list: "sync:legacy-recovery-list", preview: "sync:legacy-recovery-preview", approve: "sync:legacy-recovery-approve", acceptCloud: "sync:legacy-recovery-accept-cloud", saveReviews: "sync:legacy-recovery-save-reviews" });
 
-function installLegacyShiftRecoveryIpc({ ipcMain, service, session, isPosSender, onAdoptCommitted = () => {} }) {
+function installLegacyShiftRecoveryIpc({ ipcMain, service, session, isPosSender, onAdoptCommitted = () => {}, canCompareRecords = () => false }) {
+  const compare = require("./record-comparison.cjs").createComparisonReader(service);
   const register = (channel, work) => ipcMain.handle(channel, async (event, value) => {
     if (!isPosSender(event) || session.identity()?.source !== "pos" || session.identity()?.level !== "admin")
       return { ok: false, code: "PERMISSION_DENIED", error: "Sign in as Administrator in the POS window to review saved closings." };
     session.touch();
     try { return await guard.guarded(async () => ({ ok: true, ...await work(value) })); }
     catch (error) {
+      if(channel===CHANNELS.list && value && Object.hasOwn(value,"recordTable"))
+        return {ok:false,code:"ESYNC_COMPARE_UNAVAILABLE",error:"Cannot verify this comparison. Check the connection and branch."};
       const holds = {
         ELEGACY_RECOVERY_AMOUNT: "The amount comparison is incomplete. Retry after the connection is verified.",
         ELEGACY_RECOVERY_EXACT_GRAPH_REQUIRED: "Waiting for the complete cloud record. There is no choice to make yet.",
@@ -37,6 +40,11 @@ function installLegacyShiftRecoveryIpc({ ipcMain, service, session, isPosSender,
     return input;
   };
   register(CHANNELS.list, value => {
+    if (value && Object.hasOwn(value,"recordTable")) {
+      const input=object(value,["recordTable","cursor"]);
+      if(!canCompareRecords())throw new guard.BadArg("Unavailable scope.");
+      return compare(input.recordTable,input.cursor);
+    }
     if (value && Object.hasOwn(value,"amountTable")) {
       const input=object(value,["amountTable","cursor"]);
       return require("./amount-review.cjs").compareAmounts(service,input.amountTable,input.cursor);

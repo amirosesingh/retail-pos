@@ -3054,6 +3054,7 @@ function registerIpc() {
   ipcMain.handle("sync:get-status", async () => ({...legacyRecoveryRuntime.status(await syncCoordinator.refresh(localBranchId())),management:isManagementDevice()}));
   require("./sync/legacy-shift-recovery-ipc.cjs").installLegacyShiftRecoveryIpc({
     ipcMain,service:legacyShiftRecovery,session:adminSession,
+    canCompareRecords:()=>!isManagementDevice() && Boolean(localBranchId()),
     // Reuse the existing coordinator/lifecycle retry. It creates fresh gap
     // proofs after adoption; a saved decision never resets a checkpoint.
     onAdoptCommitted:()=>{automaticSyncQueued=true;scheduleAutomaticSync(250);},
