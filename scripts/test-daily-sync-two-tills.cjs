@@ -235,6 +235,19 @@ async function main(){
     for(const till of tills)assert.equal(Number((await till.checkpoints.get(branchId,name,"push")).change_tracking_version),1);
     assert.equal((await sql(a,"SELECT name FROM dbo.uom_units WHERE code=N'T1'"))[0].name,"Retained");
     assert.equal((await sql(b,"SELECT name FROM dbo.uom_units WHERE code=N'T1'"))[0].name,"Different");
+    const {inBackground}=require("../electron/sync/expiry-plan.cjs");
+    resetTraffic(b);
+    await assert.rejects(inBackground(()=>b.recover()),{code:"ESYNC_GAP_REVIEW"});
+    assert.equal(b.traffic.snapshots,0);
+    assert.equal(Number((await b.checkpoints.get(branchId,name,"push")).change_tracking_version),1);
+    await assert.rejects(b.recover(),{code:"ESYNC_GAP_REVIEW"});
+    assert(b.traffic.snapshots>0);
+    resetTraffic(b);
+    await b.manager.pool.request().query("UPDATE dbo.uom_units SET name=N'Different again' WHERE code=N'T1'");
+    await assert.rejects(inBackground(()=>b.recover()),{code:"ESYNC_GAP_REVIEW"});
+    assert(b.traffic.snapshots>0);
+    assert.equal(Number((await b.checkpoints.get(branchId,name,"push")).change_tracking_version),1);
+    console.log("Unchanged conflict made zero snapshot reads. Manual recheck and local change both ran fresh verification.");
     console.log("Pending and same-count/different-content cases retained. Neither checkpoint advanced.");
     // Keep the earlier fixture's pending row on a different branch while
     // testing that an unrelated branch's journal is never uploaded here.

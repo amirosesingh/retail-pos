@@ -209,4 +209,4 @@ async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
     throw firstHold;
   }
 }
-module.exports={route,eligible,parents,order,expiredTables,recoverGroup,groupFor};
+module.exports={inBackground:require("./mirror-retry.cjs").inBackground,route,eligible,parents,order,expiredTables,recoverGroup,groupFor};
