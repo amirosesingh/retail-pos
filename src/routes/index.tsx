@@ -79,6 +79,7 @@ import { commitLabel } from "@/core/api/pos-db";
 import { searchMembershipForPos } from "@/lib/membership-service.functions";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { ActionButton } from "@/platforms/web/components/pos/ActionButton";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CatalogPanel } from "@/platforms/web/components/pos/CatalogPanel";
 import { ColumnResizer, usePanelWidth } from "@/platforms/web/components/pos/ColumnResizer";
 import { ProductSearchDialog } from "@/platforms/web/components/pos/ProductSearchDialog";
@@ -188,13 +189,13 @@ export const Route = createFileRoute("/")({
 });
 
 function RegisterEntry() {
-  const { isAdmin, isSupervisor, isCashier } = useAuth();
+  const { isAdmin, isSupervisor, isCashier, can } = useAuth();
   const search = Route.useSearch();
   return shouldOpenRegister({
     isAdmin,
     isSupervisor,
     isCashier,
-    forcedSelling: search.sell,
+    forcedSelling: search.sell && can("can_process_sale"),
     resumeSale: !!search.resume,
     bookingFlow: !!search.booking,
   }) ? (
@@ -1974,17 +1975,17 @@ function Register() {
   );
 
   const slot_billHeader = (
-    <div className="flex flex-col gap-3 border-b border-border bg-card px-5 py-4">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+    <div className="selling-bill-header flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3">
+      <div className="grid min-w-0 grow grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><ReceiptText className="size-5" aria-hidden /></span>
           <div className="min-w-0">
-          <p className="truncate text-lg font-semibold tracking-tight">Current bill</p>
+          <p className="text-lg font-semibold tracking-tight">Current bill</p>
           <p className="numeric mt-1 break-all text-sm font-semibold leading-snug text-primary" aria-label="Current bill number">
             {billNo ? `#${billNo}` : "New bill — scan an item to start"}
           </p>
           {appliedApproval && (
-            <p className="truncate text-[10px] font-medium text-success">
+            <p className="break-words text-xs font-medium text-success">
               Approval certificate · {appliedApprovalText}
             </p>
           )}
@@ -2072,7 +2073,7 @@ function Register() {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-base font-semibold tracking-tight">Product lookup</p>
-            <p className="truncate text-xs text-muted-foreground">{currentStore.name}</p>
+            <p className="break-words text-xs text-muted-foreground">{currentStore.name}</p>
           </div>
           {activeShift ? (
             visible("register.closeShift") && (
@@ -2093,7 +2094,7 @@ function Register() {
             value={query}
             disabled={!activeShift}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search name, SKU, barcode or category…"
+            placeholder="Name, SKU, barcode or category"
             aria-label="Search products"
             className="h-12 rounded-xl pl-10 text-base"
           />
@@ -2117,8 +2118,8 @@ function Register() {
               className="grid h-auto min-h-14 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl bg-card px-3 py-3 text-left font-normal shadow-none transition-colors hover:border-primary/60 hover:bg-primary/5"
             >
               <span className="min-w-0">
-                <span className="line-clamp-2 text-sm font-medium leading-snug">{product.name}</span>
-                <span className="numeric block truncate text-[11px] text-muted-foreground">
+                <span className="block break-words text-sm font-medium leading-snug">{product.name}</span>
+                <span className="numeric block break-words text-xs text-muted-foreground">
                   {product.sku} · {stockAt(product, currentStore.id)} in stock
                 </span>
               </span>
@@ -2399,6 +2400,36 @@ function Register() {
                     <Plus className="size-3" />
                   </Button>
                 </div>}
+                {!l.credit && !l.foc && !discountAllowed && (
+                  <div className="register-line-actions">
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      onClick={() => void unlockDiscounts()}
+                      className="h-auto p-0 text-[11px] text-muted-foreground"
+                    >
+                      Discount locked · supervisor override
+                    </Button>
+                  </div>
+                )}
+                {!l.credit && !l.foc && discountAllowed && (
+                  <div className="register-line-actions">
+                    <ActionButton
+                      layout="inline"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setPadTarget(i)}
+                      className="numeric h-10 min-h-10 max-w-full shrink-0 justify-center gap-2 px-3 text-[11px]"
+                      label={
+                        l.discount
+                          ? `${l.discount}${(l.discountType ?? "amount") === "percent" ? "%" : ""}`
+                          : "Add discount"
+                      }
+                      icon={(l.discountType ?? "amount") === "percent" ? <Percent className="size-4" /> : <DollarSign className="size-4" />}
+                    />
+                  </div>
+                )}
                 <span
                   className={`numeric register-line-total text-right text-sm font-semibold ${l.credit ? "text-accent" : ""}`}
                 >
@@ -2418,65 +2449,6 @@ function Register() {
                   </dl>
                 </div>
               )}
-              {!l.credit && !l.foc && !discountAllowed && (
-                <div className="mt-2 flex justify-end">
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    onClick={() => void unlockDiscounts()}
-                    className="h-auto p-0 text-[11px] text-muted-foreground"
-                  >
-                    Discount locked · supervisor override
-                  </Button>
-                </div>
-              )}
-              {!l.credit && !l.foc && discountAllowed && (
-                <div className="register-line-actions mt-2 flex flex-wrap items-center justify-end gap-2">
-                  <span className="mr-auto text-xs text-muted-foreground">Discount</span>
-                  <ActionButton
-                    layout="inline"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPadTarget(i)}
-                    className="numeric h-10 min-h-10 max-w-full shrink-0 justify-center gap-2 px-3 text-[11px]"
-                    label={
-                      l.discount
-                        ? `${l.discount}${(l.discountType ?? "amount") === "percent" ? "%" : ""}`
-                        : "Add discount"
-                    }
-                    icon={(l.discountType ?? "amount") === "percent" ? <Percent className="size-4" /> : <DollarSign className="size-4" />}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-9 shrink-0 px-2 text-[11px] text-muted-foreground"
-                    onClick={() => {
-                      setPriceTarget(i);
-                      setPriceDraft(String(l.price));
-                      setPriceReason("");
-                    }}
-                  >
-                    <Pencil className="size-3" /> Override price
-                  </Button>
-                </div>
-              )}
-              {!l.credit && !l.foc && !discountAllowed && (
-                <div className="mt-2 flex justify-end">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-[11px] text-muted-foreground"
-                    onClick={() => {
-                      setPriceTarget(i);
-                      setPriceDraft(String(l.price));
-                      setPriceReason("");
-                    }}
-                  >
-                    <Pencil className="size-3" /> Override price
-                  </Button>
-                </div>
-              )}
             </div>
           ))}
           {!lines.length && (
@@ -2492,10 +2464,10 @@ function Register() {
   );
 
   const atom_totalsBlock = (
-    <div className="w-full min-w-0 space-y-2 px-4 py-2 text-sm">
+    <div className="selling-totals w-full min-w-0 space-y-2 px-4 py-2 text-sm">
       {exchangeRef && (
         <div className="flex items-center justify-between rounded-md border border-accent/40 bg-accent/10 px-2 py-1.5 text-[11px]">
-          <span className="min-w-0 truncate">Exchange against bill #{exchangeRef}</span>
+          <span className="min-w-0 break-words">Exchange against bill #{exchangeRef}</span>
           <Button
             type="button"
             size="icon"
@@ -2513,6 +2485,7 @@ function Register() {
         </div>
       )}
       <Row label="Subtotal" value={money(totals.subtotal)} />
+      {totals.lineDiscount > 0 && <Row label="Item discounts" value={`−${money(totals.lineDiscount)}`} />}
       {totals.credit > 0 && (
         <Row label={`Store credit #${exchangeRef ?? ""}`} value={`-${money(totals.credit)}`} />
       )}
@@ -2534,7 +2507,7 @@ function Register() {
       <div
         className={`flex w-full min-w-0 items-center justify-between gap-3 ${discountAllowed ? "" : "hidden"}`}
       >
-        <span className="min-w-0 flex-1 truncate text-base font-semibold text-foreground">Bill discount</span>
+        <span className="min-w-0 flex-1 text-base font-semibold text-foreground">Bill discount</span>
         <ActionButton
           fitContent
           layout="inline"
@@ -2550,15 +2523,24 @@ function Register() {
           icon={cartDiscountType === "percent" ? <Percent className="size-4" /> : <DollarSign className="size-4" />}
         />
       </div>
+      {totals.billDiscount > 0 && (
+        <Row
+          label={promo.promoDiscount > 0 || billCouponDiscount > 0 ? "Bill savings incl. offers" : "Bill savings"}
+          value={`−${money(totals.billDiscount)}`}
+        />
+      )}
       {promo.promoDiscount > 0 && (
-        <Row label="Promotion discount" value={`-${money(promo.promoDiscount)}`} />
+        <Row
+          label={promo.promoDiscount > totals.billDiscount ? "Promotion before bill limit" : "Includes promotion discount"}
+          value={money(promo.promoDiscount)}
+        />
       )}
       {totals.discount > 0 ? (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-emerald-800 dark:text-emerald-300" aria-label="Total discount applied">
           <span className="text-sm font-semibold">Discount applied</span>
           <strong className="numeric text-xl font-bold">−{money(totals.discount)}</strong>
         </div>
-      ) : <Row label="Discount applied" value={`-${money(totals.discount)}`} />}
+      ) : <Row label="Discount applied" value={money(-totals.discount || 0)} />}
       {taxSettings.enabled && !!totals.tax && (
         <Row
           label={
@@ -2596,7 +2578,7 @@ function Register() {
       )}
       {coupon && (
         <div className="flex items-center justify-between rounded-md border border-primary/40 bg-primary/10 px-2 py-1.5 text-[11px]">
-          <span className="min-w-0 truncate">
+          <span className="min-w-0 break-words">
             Coupon <span className="font-semibold">{coupon.code}</span> ·{" "}
             {coupon.scope === "item" ? coupon.productName : "whole bill"} ·{" "}
             <span className="numeric">-{money(coupon.discount)}</span>
@@ -2745,15 +2727,14 @@ function Register() {
   ) : null;
 
   const slot_billFooter = (
-    <div className="w-full min-w-0 shrink-0 space-y-2 border-t border-border bg-card pb-4 pt-3 text-sm">
+    <div className="selling-payment">
       {atom_totalsBlock}
-      <div className="px-4">
-        <Separator />
+      <div className="selling-charge">
+        <div className="min-h-12">{atom_balanceDue}</div>
+        {visible("register.paymentExecution") && can("can_process_sale") && (
+          <div className="min-h-12 px-4">{atom_actCharge}</div>
+        )}
       </div>
-      <div className="h-12">{atom_balanceDue}</div>
-      {visible("register.paymentExecution") && can("can_process_sale") && (
-        <div className="h-14 px-4 pt-1">{atom_actCharge}</div>
-      )}
       {lastSale && <div className="border-t border-border">{atom_reprintDeck}</div>}
     </div>
   );
@@ -2920,7 +2901,7 @@ function Register() {
 
                       <div className="border-b border-border px-4 py-3">{slot_memberSearch}</div>
 
-                      <div className="border-b border-border bg-background/70 px-3 py-2">
+                      <div className="selling-bill-tools border-b border-border bg-background/70 px-3 py-2">
                         <div className="flex flex-wrap items-center gap-2">
                           {atom_actHold && (
                             <div className="h-10 min-w-32 flex-1">{atom_actHold}</div>
@@ -2960,10 +2941,35 @@ function Register() {
                           </Button>
                         </div>
                         {deckOpen && (
-                          <div className="mt-2 grid gap-2 rounded-lg border border-border bg-card p-2 sm:grid-cols-3">
-                            {atom_actSplit && <div className="h-10">{atom_actSplit}</div>}
-                            <div className="h-10">{atom_actDrawer}</div>
-                            <div className="h-10">{atom_actVoid}</div>
+                          <div className="selling-more mt-2 grid gap-2 rounded-lg border border-border bg-card p-2">
+                            {atom_actSplit && <div>{atom_actSplit}</div>}
+                            <div>{atom_actDrawer}</div>
+                            <div>{atom_actVoid}</div>
+                            {/* Only the price dialog should lock background interaction. */}
+                            {lines.some(line => !line.credit && !line.foc) && (
+                              <DropdownMenu modal={false}>
+                                <DropdownMenuTrigger asChild>
+                                  <Button variant="outline" disabled={tillLocked || saving}>
+                                    <Pencil className="size-4" /> Price override
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-80 max-w-[90vw]"
+                                  onCloseAutoFocus={event => { if (priceTarget !== null) event.preventDefault(); }}>
+                                  <DropdownMenuLabel>Choose a bill item</DropdownMenuLabel>
+                                  {lines.map((line, index) => !line.credit && !line.foc && (
+                                    <DropdownMenuItem key={index} className="justify-between gap-2 py-3"
+                                      onSelect={() => {
+                                        setPriceTarget(index);
+                                        setPriceDraft(String(line.price));
+                                        setPriceReason("");
+                                      }}>
+                                      <span className="min-w-0 break-words">{index + 1}. {line.name} × {line.qty}</span>
+                                      <span className="shrink-0 tabular-nums">{money(line.price)}</span>
+                                    </DropdownMenuItem>
+                                  ))}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            )}
                           </div>
                         )}
                       </div>
@@ -4435,6 +4441,11 @@ function Register() {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>Price override</DialogTitle>
+            {priceTarget !== null && lines[priceTarget] && (
+              <p className="break-words text-sm text-muted-foreground">
+                {priceTarget + 1}. {lines[priceTarget].name} · {money(lines[priceTarget].price)} per unit
+              </p>
+            )}
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1">
@@ -4593,9 +4604,9 @@ function Register() {
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex w-full min-w-0 items-center justify-between gap-3">
-      <span className="min-w-0 truncate text-muted-foreground">{label}</span>
-      <span className="numeric shrink-0 text-right">{value}</span>
+    <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <span className="min-w-0 break-words text-muted-foreground">{label}</span>
+      <span className="numeric ml-auto min-w-0 text-right">{value}</span>
     </div>
   );
 }
