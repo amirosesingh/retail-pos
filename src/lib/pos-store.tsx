@@ -1833,7 +1833,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
   // signed-in account or the open shift changes, and is safe to repeat.
   useEffect(() => {
     const name = user?.name ?? terminalUser?.name;
-    if (!activeShift || !name) return;
+    // Never join a restored header while its current branch read is still in flight.
+    if (!signedIn || !shiftChecked || !activeShift || !name) return;
     const terminal = readTerminalConfig();
     beginShiftSession({
       shiftId: activeShift.id,
@@ -1846,6 +1847,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
     });
   }, [
     activeShift,
+    signedIn,
+    shiftChecked,
     user?.staffId,
     user?.name,
     user?.role,

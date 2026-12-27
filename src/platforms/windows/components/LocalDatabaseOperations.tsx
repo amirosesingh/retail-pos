@@ -403,6 +403,9 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
   const retrying = mirror?.state==="waiting" && mirror.code==="ELOCAL_UPLOAD_PENDING" &&
     syncSummary.state==="checking" && !!mirror.message;
   const databaseErrors = (failures.databaseErrors ?? []).filter(row=>!retrying || row.message!==mirror?.message);
+  const amountTables = (["authorization_requests","activity_events"] as const).filter(table=>!sync.management &&
+    (recovery?.holds?.some(hold=>hold.table===table && hold.code==="ESYNC_GAP_REVIEW") ||
+      mirror?.table===table && mirror.state==="review" || tableDifferences.some(row=>row.table===table)));
   const showClosings = !sync.management && Boolean(closingHold(recovery?.holds) || sync.legacyRecovery?.held || cases.some(item => item.kind === "shift") ||
     review && financialReview[review].kind === "shift" || tableDifferences.some(row=>row.table==="shifts") ||
     failures.conflictRows?.some(row=>row.entity_type==="shifts") || /shift|closing/i.test(sync.lastError ?? ""));
@@ -612,9 +615,9 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
                 <span>{row.kind==="unassigned"?"Missing operation ID":row.kind==="failed"?"Upload failed":"Waiting for confirmation"}</span>
               </div>)}{mirror.uploads?.more && <p>Showing up to 100 saved changes, with problems first.</p>}</div>}
             </section>}
-            {showClosings && reviewOperator && <div className="space-y-2 rounded-xl border p-3 text-sm">
-              <p>An administrator can compare each closing and choose This PC or Cloud where allowed. Unselected records stay pending. Correct competing final amounts in Shifts.</p>
-              <LegacyShiftRecoveryReview key={scope} openRequested={openComparison && failureDetailsOpen}
+            {(showClosings || amountTables.length>0) && reviewOperator && <div className="space-y-2 rounded-xl border p-3 text-sm">
+              {showClosings && <p>An administrator can compare each closing and choose This PC or Cloud where allowed. Unselected records stay pending. Correct competing final amounts in Shifts.</p>}
+              <LegacyShiftRecoveryReview key={scope} amountTables={amountTables} includeShifts={showClosings} openRequested={openComparison && failureDetailsOpen}
                 conflicts={(failures.conflictRows ?? []).filter(row => row.entity_type === "shifts")} />
             </div>}
             {tableDifferences.length ? <section className="space-y-2 rounded-xl border p-3 text-sm">

@@ -93,7 +93,7 @@ async function main(){
         days:()=>readDays(connectionManager.pool.request(),branchId)});
     }
     for(const slot of [1,2]){
-      const till=await createLocal(branchId,{extraTables:[name,"authorization_log","audit_logs","system_audit_logs"],packagedSql});
+      const till=await createLocal(branchId,{extraTables:[name,"authorization_log","audit_logs","system_audit_logs","authorization_requests","shift_sessions"],packagedSql});
       tills.push(till);
       Object.assign(till,{registration:randomUUID(),pages:[]});
       await till.manager.pool.request().batch("ALTER TABLE dbo.sync_change_journal ADD created_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET();");
@@ -323,11 +323,35 @@ async function main(){
     await a.restart();bindAudit(a);a.interrupt=false;a.pages=[];
     await a.lifecycle.pushWithGapRecovery(branchId,90);
     assert.equal(a.pages[0],"100");
+    // A normal audit committed immediately AFTER journal drain used to
+    // hold the whole recovery until the next cycle, even on a clean queue.
+    // The fixture swaps tables between domains. The simulated feed still
+    // has to issue new positions beyond the till's existing units cursor.
+    const feed=await a.checkpoints.get(branchId,"__feed__","pull");
+    await db.query("SELECT setval(pg_get_serial_sequence('entries','seq'), $1)",[Math.max(121,Number(feed.committed_cursor))]);
+    const pendingAudit=entry(122),drain=b.syncCoordinator.runPush.bind(b.syncCoordinator);
+    let arrived=false;
+    b.syncCoordinator.runPush=async options=>{
+      try{return await drain(options);}catch(error){
+        if(!arrived && error.code==="ECHANGEGAP"){
+          arrived=true;
+          await b.insert("audit_logs",pendingAudit);
+          await b.manager.pool.request().input("key",JSON.stringify({id:pendingAudit.id})).input("branch",branchId)
+            .query("INSERT dbo.sync_change_journal(entity_type,entity_id,operation,branch_id,entity_version,aggregate_id) VALUES('audit_logs',@key,'insert',@branch,1,NEWID())");
+        }
+        throw error;
+      }
+    };
     await b.lifecycle.pushWithGapRecovery(branchId,90);
+    assert.equal(arrived,true);
+    assert.equal(b.traffic.uploaded,1);
+    assert.equal((await sql(b,"SELECT id FROM dbo.audit_logs")).length,122);
+    b.syncCoordinator.runPush=drain;
+    assert.equal((await a.sync({})).ok,true);
     const expected=(await db.query("SELECT body FROM entries")).rows.map(row=>row.body);
     for(const till of tills){
       const logs=await sql(till,"SELECT * FROM dbo.audit_logs");
-      assert.equal(logs.length,121);
+      assert.equal(logs.length,122);
       assert.equal(signatureRows(till.table,logs),signatureRows(till.table,expected));
       resetTraffic(till);
       assert.equal((await till.sync({pushOnly:true})).ok,true);
@@ -396,6 +420,49 @@ async function main(){
       }
     }
     console.log("Concurrent gaps recovered independently. Verified notification acknowledgements adopted, local-only evidence kept, no repeated work after restart.");
+    const {compareAmounts}=native("../electron/sync/amount-review.cjs");
+    const session=native("../electron/db/shift-session-guard.cjs");
+    for(const till of tills){
+      const id=randomUUID(),shift=randomUUID(),row={id:randomUUID(),shift_id:shift,store_id:branchId,signed_out_at:null};
+      const observed=[];
+      const repository={connectionManager:till.manager,sessionGuard:async(branch,key,opening)=>{
+        assert.equal(branch,branchId);assert.equal(key,shift);observed.push(opening);return ()=>{};
+      },pool:()=>till.manager.pool};
+      await till.insert("shifts",{id:shift,store_id:branchId,terminal_id:till.registration,status:"OPEN",state:"ACTIVE"});
+      const signIn=()=>session.preflight(repository,[{table:"shift_sessions",kind:"upsert",rows:[row]}],{branchId});
+      await signIn();
+      const operation=randomUUID();
+      await till.manager.pool.request().input("op",operation).input("branch",branchId).input("shift",shift)
+        .input("entity",JSON.stringify({id:shift})).query(`
+        INSERT dbo.pos_sync_shift_openings(aggregate_id,branch_id,shift_id,row_json,row_hash)
+          VALUES(@op,@branch,@shift,'{}',REPLICATE('f',64));
+        INSERT dbo.sync_change_journal(entity_type,entity_id,operation,branch_id,entity_version,aggregate_id)
+          VALUES('shifts',@entity,'update',@branch,1,@op);`);
+      await signIn();
+      await till.manager.pool.request().input("op",operation).query("UPDATE dbo.sync_change_journal SET acknowledged_at=SYSDATETIMEOFFSET() WHERE aggregate_id=@op");
+      await signIn();
+      assert.deepEqual(observed,[false,true,false]);
+      const check=()=>till.reader.serializableTransaction(tx=>session.assertLocal(repository,tx,row,branchId));
+      await check();
+      await till.manager.pool.request().input("shift",shift).query("UPDATE dbo.shifts SET status='CLOSED',state='CLOSED',closed_at=SYSDATETIMEOFFSET() WHERE id=@shift");
+      await assert.rejects(check(),{code:"ESHIFT_SESSION_CLOSED"});
+      await assert.rejects(signIn(),{code:"ESHIFT_SESSION_CLOSED"});
+      const local={id,store_id:branchId,created_at:"2026-10-11T07:00:00Z",requested_amount:0.3,approved_amount:10,value_unit:"percent"};
+      await till.insert("authorization_requests",local);
+      const central={...local,requested_amount:0.1+0.2,approved_amount:15};
+      const service={registry:till.registry,capture:()=>({context:{branchId},approval:{branchId}}),assertCurrent:()=>{},
+        cloud:{captureSyncScope:()=>()=>{},bootstrapPage:async()=>({rows:[central,{...central,id:randomUUID()}],cursor:null})},
+        query:(tx,query,values)=>tx.request().input("branch",values.branch).input("ids",values.ids).query(query),
+        atomic:(_,work)=>till.reader.serializableTransaction(tx=>work(tx,{branchId}))};
+      const compared=await compareAmounts(service,"authorization_requests");
+      assert.equal(compared.items.length,1);
+      assert.deepEqual(compared.items[0].differences.map(pair=>[pair.field,Number(pair.pc),Number(pair.cloud)]),[["approved_amount",10,15]]);
+      central.approved_amount=10;
+      assert.deepEqual((await compareAmounts(service,"authorization_requests")).items,[]);
+      central.store_id="other";
+      await assert.rejects(compareAmounts(service,"authorization_requests"),{code:"ELEGACY_RECOVERY_AMOUNT"});
+    }
+    console.log("Two tills verified closed-shift sign-in guards, actual amount conflicts, one-sided rows and branch refusal.");
     bind(b,audit);
     await queueApproval(b,true);
     resetTraffic(b);

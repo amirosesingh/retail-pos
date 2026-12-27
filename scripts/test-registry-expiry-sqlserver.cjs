@@ -221,13 +221,13 @@ async function run(){
     const monitored=["branch_telemetry","activity_events","authorization_requests"];
     snapshot.authorization_requests=[populated("authorization_requests",{id:requestId,store_id:branchId,
       terminal_id:registration,requested_by:"fixture",requested_by_name:"QA",action_key:"pos.discount",
-      reason:"Fixture",status:"pending",payload:{},expires_at:"2021-07-15T06:00:00.000Z",value_unit:"percent",
+      reason:"Fixture",status:"pending",requested_amount:0.1+0.2,approved_amount:7.1+0.2,payload:{},expires_at:"2021-07-15T06:00:00.000Z",value_unit:"percent",
       created_at:when,updated_at:when,approval_route:[],approved_payload:{},bill_snapshot:{},snapshot_hash:"a".repeat(64)})];
     snapshot.branch_telemetry=[populated("branch_telemetry",{store_id:branchId,terminal_id:registration,
       db_mode:"local",connection_status:"online",storage_engine:"sql",pending_count:0,conflict_count:0,
       failed_count:0,last_seen_at:when,updated_at:when,created_at:when})];
     snapshot.activity_events=[populated("activity_events",{id:activityId,store_id:branchId,event_type:"fixture",
-      severity:"info",title:"QA",message:"fixture",client_event_id:randomUUID(),meta:{},whatsapp_status:"queued",
+      severity:"info",title:"QA",amount:0.1+0.2,message:"fixture",client_event_id:randomUUID(),meta:{},whatsapp_status:"queued",
       cleared_by:[],created_at:when})];
     await expire(monitored);
     await push();

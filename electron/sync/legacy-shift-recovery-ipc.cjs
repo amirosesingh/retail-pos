@@ -10,6 +10,11 @@ function installLegacyShiftRecoveryIpc({ ipcMain, service, session, isPosSender,
     try { return await guard.guarded(async () => ({ ok: true, ...await work(value) })); }
     catch (error) {
       const holds = {
+        ELEGACY_RECOVERY_AMOUNT: "The amount comparison is incomplete. Retry after the connection is verified.",
+        ELEGACY_RECOVERY_EXACT_GRAPH_REQUIRED: "Waiting for the complete cloud record. There is no choice to make yet.",
+        SYNC_BRANCH_FORBIDDEN: "This shift or one of its records could not be verified for this till.",
+        ELEGACY_RECOVERY_SCHEMA: "Check local recovery storage in connection setup.",
+        ELEGACY_RECOVERY_UPGRADE_REQUIRED: "Upgrade the local recovery schema before comparing these records.",
         ELEGACY_RECOVERY_LOCAL_CHANGED: "A saved shift changed on this PC. Compare it again before saving.",
         ELEGACY_RECOVERY_REVIEW_REQUIRED: "A closing no longer supports this choice. Compare the records again.",
         ELEGACY_RECOVERY_ALREADY_QUEUED: "A closing is already queued. Check its synchronization before another review.",
@@ -32,6 +37,10 @@ function installLegacyShiftRecoveryIpc({ ipcMain, service, session, isPosSender,
     return input;
   };
   register(CHANNELS.list, value => {
+    if (value && Object.hasOwn(value,"amountTable")) {
+      const input=object(value,["amountTable","cursor"]);
+      return require("./amount-review.cjs").compareAmounts(service,input.amountTable,input.cursor);
+    }
     const input = object(value, ["afterId", "limit", "shiftIds"]);
     if (input.shiftIds !== undefined && (!Array.isArray(input.shiftIds) || !input.shiftIds.length || input.shiftIds.length > 100))
       throw new guard.BadArg("Invalid saved shift selection.");
