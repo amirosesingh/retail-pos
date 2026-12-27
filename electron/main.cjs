@@ -639,7 +639,7 @@ async function observedDatabaseOperation(category, stage, work) {
     diagnostics.logConnection(`${category}.${stage}.failed`, {
       category, stage, code: error?.code ?? "EDATABASE", message: error?.message ?? String(error),
       ...diagnostics.sqlErrorDiagnostic?.(error),
-      ...(["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN","ESYNC_PAUSED"].includes(error?.code)
+      ...(["ELOCAL_UPLOAD_PENDING","ELOCAL_PENDING_UNVERIFIED","ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN","ESYNC_PAUSED"].includes(error?.code)
         ? diagnostics.bootstrapDiagnostic(error,syncRegistry.tables.map(table=>table.cloudTable)) : {}),
     });
     throw error;
@@ -682,9 +682,10 @@ function prepareLocalData({force=false}={}){
           ? "Retail could not reach the central service to finish verifying store data. Verification will retry when the connection returns."
           : String(error?.message??error),
         differences:error?.differences,...(retryableConnection?{retryableConnection:true,retryForce:force}:{}),...(table?{table}:{})};
-      if(["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN","ESYNC_PAUSED"].includes(error?.code) && failureDiagnostic.bootstrapOrigin==="gap_recovery" && table){
+      if(["ELOCAL_UPLOAD_PENDING","ELOCAL_PENDING_UNVERIFIED","ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN","ESYNC_PAUSED"].includes(error?.code) && failureDiagnostic.bootstrapOrigin==="gap_recovery" && table){
         detail.bootstrapOrigin="gap_recovery";
-        detail.retryPendingMirror=error.code==="ELOCAL_UPLOAD_PENDING" || error.code==="ESYNC_PAUSED";
+        detail.retryPendingMirror=error.code==="ELOCAL_UPLOAD_PENDING" || error.code==="ESYNC_PAUSED" ||
+          error.code==="ELOCAL_PENDING_UNVERIFIED" || error.code==="ESYNC_GAP_REVIEW";
         detail.branchId=localBranchId();
         detail.retryForce=force;
       }
@@ -751,7 +752,7 @@ function scheduleLocalChanges(operations) {
   scheduleAutomaticSync(activityOnly(operations) ? ACTIVITY_INTERVAL_MS : 250);
 }
 function scheduleAutomaticSync(delay = AUTO_SYNC_OK_MS,{historyContinuation=false}={}) {
-  if (quitting) return;
+  if (quitting || syncCoordinator.installingUpdate) return;
   // Every ordinary/unknown notification requests a real core pass. Only this
   // Main-owned continuation marker may reuse the existing history quantum.
   if(!historyContinuation)historyCadence.requestCore();
@@ -759,6 +760,7 @@ function scheduleAutomaticSync(delay = AUTO_SYNC_OK_MS,{historyContinuation=fals
   automaticSyncScheduler.schedule(delay);
 }
 async function runAutomaticSync() {
+  if(syncCoordinator.installingUpdate)return;
   if(databaseService.snapshot().localRecoveryPending){
     if(databaseService.canRestoreAdmitted())await recoverLocalDatabase({prepare:false}).catch(error=>recordFault("database.current-local-reconnect",error));
     scheduleAutomaticSync(AUTO_SYNC_RETRY_MS);return;
@@ -836,7 +838,8 @@ async function runAutomaticSync() {
   // lifecycle so the original preparation checks also finish.
   if(databaseState.detail?.retryPendingMirror===true &&
       (databaseState.detail.code==="ELOCAL_UPLOAD_PENDING" ||
-       (databaseState.detail.code==="ESYNC_PAUSED" && databaseState.detail.branchId===localBranchId()))){
+       (["ESYNC_PAUSED","ELOCAL_PENDING_UNVERIFIED","ESYNC_GAP_REVIEW"].includes(databaseState.detail.code) &&
+         databaseState.detail.bootstrapOrigin==="gap_recovery" && databaseState.detail.branchId===localBranchId()))){
     let ok=false;
     try{
       const result=await expiryPlan.inBackground(()=>prepareLocalData({force:databaseState.detail.retryForce===true}));
@@ -848,6 +851,7 @@ async function runAutomaticSync() {
   }
   const includeActivity = Date.now() - lastActivityFlush >= ACTIVITY_INTERVAL_MS;
   let result = await syncCoordinator.runNow({ branchId: localBranchId(), batchSize: 500, includeActivity });
+  if (syncCoordinator.installingUpdate) return;
   if (result.ok && includeActivity) lastActivityFlush = Date.now();
   let failure = result;
   if (result.code === "ECHANGEGAP") {
@@ -1223,8 +1227,33 @@ function prepareApplicationClose(forUpdate = false, syncLater = false, keepUpdat
       }
       if (forUpdate || syncLater) {
         closeStage = "local-storage";
-        report("Checking saved local data…");
-        const checked = await settleWithin(() => verifyLocalStorageForExit(syncLater), SHUTDOWN_SYNC_TIMEOUT_MS);
+        const installing = forUpdate && keepUpdateProgress;
+        const verify = () => verifyLocalStorageForExit(syncLater);
+        let checked;
+        if (installing) {
+          const pool = databaseManager.pool;
+          const profile = JSON.stringify(databaseConfig.profile());
+          const ensureStable = () => {
+            const state = databaseService.snapshot();
+            // A disabled, held SQL profile stays untouched in online recovery.
+            if (jobManager.running || localDataPreparePromise || (state.enabled && state.localRecoveryPending) ||
+                ["enabled_connecting","enabled_validating","enabled_bootstrapping"].includes(state.state))
+              throw new Error("Finish local database preparation before updating.");
+            if (pool !== databaseManager.pool || profile !== JSON.stringify(databaseConfig.profile()))
+              throw new Error("The local database changed. Check the connection and retry.");
+          };
+          report("Finishing current sync before updating…");
+          stopAutomaticSync();
+          checked = await settleWithin(() => syncCoordinator.holdForInstall(async () => {
+            ensureStable();
+            report("Sync paused. Checking saved local data…");
+            await verify();
+            ensureStable();
+          }), SHUTDOWN_SYNC_TIMEOUT_MS);
+        } else {
+          report("Checking saved local data…");
+          checked = await settleWithin(verify, SHUTDOWN_SYNC_TIMEOUT_MS);
+        }
         if (checked.timedOut) throw new Error("Local database work is still finishing. Try again when it finishes.");
         if (!checked.ok) throw new Error(checked.error?.message ?? "The saved local database could not be read. Retry installation after checking the local connection.");
         // Local verification leaves cloud acknowledgements and pending shift
@@ -1617,6 +1646,7 @@ function createWindows(initialRoute = "/") {
   mainWindow.on("close", (event) => {
     if (allowMainWindowClose || shutdownFlushComplete) return;
     event.preventDefault();
+    if (syncCoordinator.installingUpdate) return;
     const closingWindow = mainWindow;
     void prepareApplicationClose().then(async (result) => {
       if (!result.ok) {
@@ -3036,6 +3066,7 @@ function registerIpc() {
   });
 
   ipcMain.handle("sync:run-now", (_e, options) => guard.guarded(async()=>{
+    if(syncCoordinator.installingUpdate)return {ok:false,skipped:true,code:"EUPDATE_INSTALLING",error:"Sync will resume after the update."};
     const input=guard.options(options,{name:"sync options"});
     if(isManagementDevice()){
       return observedDatabaseOperation("synchronization","manual",async()=>{
@@ -3051,6 +3082,7 @@ function registerIpc() {
           syncCoordinator.status.recoveryRun.branchId===branchId)
         return {ok:false,recoveryPending:true,code:"ESYNC_BUSY",error:"Recovery is already running."};
       const result=await syncCoordinator.runNow({...input,branchId,retryReviewHolds:true});
+      if(syncCoordinator.installingUpdate)return {...syncCoordinator.snapshot(),ok:false,skipped:true,code:"EUPDATE_INSTALLING"};
       if(result.code!=="ECHANGEGAP"){
         if(result.ok&&localDataLifecycle.historyPending(branchId))return {...result,historyPending:true,syncReady:false};
         return result;
@@ -3062,7 +3094,7 @@ function registerIpc() {
       // surface as "Error invoking remote method" and duplicate the log.
       const detail=diagnostics.bootstrapDiagnostic(error,syncRegistry.tables.map(t=>t.cloudTable));
       if(detail.bootstrapOrigin!=="gap_recovery" || !detail.table ||
-          !["ESYNC_GAP_REVIEW","ELOCAL_UPLOAD_PENDING","ESYNC_PAUSED","SYNC_BRANCH_FORBIDDEN"].includes(error?.code))throw error;
+          !["ESYNC_GAP_REVIEW","ELOCAL_PENDING_UNVERIFIED","ELOCAL_UPLOAD_PENDING","ESYNC_PAUSED","SYNC_BRANCH_FORBIDDEN"].includes(error?.code))throw error;
       return {ok:false,code:error.code,table:detail.table,recoveryPending:true,
         paused:error.code==="ESYNC_PAUSED",error:String(error.message)};
     });
@@ -3071,10 +3103,12 @@ function registerIpc() {
     synchronizeClosingShifts(guard.uuid(shiftId, { name: "shift id" })),
   ));
   ipcMain.handle("sync:auto", async () => {
+    if(syncCoordinator.installingUpdate)return {...syncCoordinator.snapshot(),ok:false,skipped:true,code:"EUPDATE_INSTALLING"};
     const branchId=localBranchId();
     if(!databaseManager.isConnected()||!branchId)return{ok:false,skipped:true};
     const pool=databaseManager.pool;
     const result=await syncCoordinator.runNow({branchId,batchSize:500,includeActivity:false});
+    if(syncCoordinator.installingUpdate)return {...syncCoordinator.snapshot(),ok:false,skipped:true,code:"EUPDATE_INSTALLING"};
     if(result.code!=="ECHANGEGAP" || !expiryPlan.eligible(syncRegistry.tables.find(t=>t.sqlServerTable===result.table)) || isManagementDevice() ||
         syncCoordinator.paused || jobManager.running || !databaseManager.isConnected() ||
         !terminalStore.read()?.tokenId || localBranchId()!==branchId || databaseManager.pool!==pool)return result;
@@ -3098,6 +3132,7 @@ function registerIpc() {
   });
   ipcMain.handle("sync:pause", () => syncCoordinator.pause());
   ipcMain.handle("sync:resume", () => {
+    if(syncCoordinator.installingUpdate)return syncCoordinator.snapshot();
     const status=syncCoordinator.resume();
     scheduleAutomaticSync(250);
     return status;
@@ -3455,6 +3490,8 @@ function registerIpc() {
     allowMainWindowClose = false;
     closePreparation = null;
     closeWriteBarrier.reopen();
+    if (syncCoordinator.cancelInstall() && !syncCoordinator.paused && !terminalIdentityPausedSync)
+      scheduleAutomaticSync(250);
     reportCloseProgress({ active: false });
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setEnabled(true);
   };
@@ -3730,7 +3767,7 @@ app.whenReady().then(async () => {
       // retained review isn't a second application crash.
       const diagnostic=diagnostics.bootstrapDiagnostic(error,syncRegistry.tables.map(t=>t.cloudTable));
       if(diagnostic.bootstrapOrigin==="gap_recovery" && diagnostic.table &&
-          ["ESYNC_PAUSED","ESYNC_GAP_REVIEW","ELOCAL_UPLOAD_PENDING","SYNC_BRANCH_FORBIDDEN"].includes(error?.code))return;
+          ["ESYNC_PAUSED","ESYNC_GAP_REVIEW","ELOCAL_PENDING_UNVERIFIED","ELOCAL_UPLOAD_PENDING","SYNC_BRANCH_FORBIDDEN"].includes(error?.code))return;
       recordFault("local-data.prepare",error);
     });
   scheduleAutomaticSync(5_000);
@@ -3741,6 +3778,7 @@ let shutdownFlushComplete = false;
 app.on("before-quit", (event) => {
   if (shutdownFlushComplete) return;
   event.preventDefault();
+  if (syncCoordinator.installingUpdate) return;
   if (shutdownFlushStarted) return;
   shutdownFlushStarted = true;
   quitting = true;

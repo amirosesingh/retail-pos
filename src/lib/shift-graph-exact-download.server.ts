@@ -9,6 +9,9 @@ const MAX_GRAPH_BYTES = 6 * 1024 * 1024;
 const MAX_ENVELOPE_BYTES = 16 * 1024;
 const MAX_BYTES = MAX_GRAPH_BYTES + MAX_ENVELOPE_BYTES;
 const MAX_EXACT_BYTES = 32 * 1024;
+// Only an authenticated, scoped closing comparison opts in. Ordinary reads
+// keep their smaller CPU budget. All existing bounds and redactions apply.
+const MAX_COMPARISON_BYTES = 256 * 1024;
 const MAX_ROWS = 2000;
 const MAX_DEPTH = 128;
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -106,6 +109,7 @@ function ordinaryShiftGraphJson(text: string, keepCommerce: boolean): string {
 export async function exactShiftGraphDownload(
   response: Response,
   keepCommerce: boolean,
+  compareRetained = false,
 ): Promise<Response> {
   const reader = response.body?.getReader();
   if (!reader) return invalid();
@@ -128,7 +132,7 @@ export async function exactShiftGraphDownload(
     const text = new TextDecoder("utf-8", { fatal: true }).decode(joined);
     // Exact comparison is optional. A large ordinary download must not incur
     // new precision-proof CPU cost or accidentally advertise rounded evidence.
-    if (bytes > MAX_EXACT_BYTES) {
+    if (bytes > (compareRetained ? MAX_COMPARISON_BYTES : MAX_EXACT_BYTES)) {
       return new Response(ordinaryShiftGraphJson(text, keepCommerce), {
         headers: { "content-type": "application/json" },
       });

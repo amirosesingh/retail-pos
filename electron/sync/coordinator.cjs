@@ -38,7 +38,7 @@ class SyncCoordinator {
       if(failure.code!=="ECHANGEGAP" || failure.credentialsInvalid || failure.direction!=="push" ||
         failure.branchId!==String(branchId) || failure.table!==table)continue;
       if(state==="restored")this.unresolved().delete(key);
-      else if(message)failure.error=message;
+      else if(message){failure.error=message;failure.mirrorMessage=true;}
     }
     this.publishFailureStatus(branchId);
   }
@@ -54,7 +54,18 @@ class SyncCoordinator {
     const active=run && branchId && run.branchId===branchId && (run.running || run.phase==="paused");
     const visible=failures.filter(f=>!(active && !f.credentialsInvalid && f.direction==="push" &&
       f.code==="ECHANGEGAP" && f.table && (f.table===run.table || run.holds.some(h=>h.table===f.table))));
-    this.status.lastError=[...new Set([...visible.map(failure=>failure.error),...[history,cash].filter(Boolean).map(hold=>hold.message)])].join(' ')||null;
+    const display=failure=>{
+      if(!failure.mirrorMessage && run?.phase==="held" && run.branchId===branchId && failure.direction==="push" &&
+          !failure.credentialsInvalid && failure.code==="ECHANGEGAP"){
+        const held=run.holds.find(h=>h.table===failure.table || h.waiting?.includes(failure.table));
+        if(held){
+          const name=held.table.replaceAll("_"," ");
+          return name[0].toUpperCase()+name.slice(1)+" · "+held.reason;
+        }
+      }
+      return failure.error;
+    };
+    this.status.lastError=[...new Set([...visible.map(display),...[history,cash].filter(Boolean).map(hold=>hold.message)])].join(' ')||null;
     this.status.credentialsInvalid=failures.some(failure=>failure.credentialsInvalid);
   }
   rememberFailure(error,options,direction) {
@@ -95,6 +106,33 @@ class SyncCoordinator {
     this.exclusiveTail = new Promise(resolve => { release = resolve; });
     await prior.catch(() => undefined);
     try { return await syncLease.run(this, work); } finally { release(); }
+  }
+  get installingUpdate() { return Boolean(this.installLease); }
+  // Queue behind already-admitted work. Signal readiness to the installer
+  // without releasing the lease between the SQL check and Windows exit.
+  // Never pause a running transaction or resume an operator-paused till.
+  holdForInstall(verify) {
+    if (this.installLease || this.ownsExclusive()) throw new Error("Update already in progress.");
+    const ready = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const lease = {ready, release};
+    this.installLease = lease;
+    this.withExclusive(async () => {
+      if (this.installLease !== lease) return;
+      await verify();
+      if (this.installLease !== lease) return;
+      ready.resolve();
+      await release.promise;
+    }).catch(ready.reject);
+    return ready.promise;
+  }
+  cancelInstall() {
+    const lease = this.installLease;
+    if (!lease) return false;
+    this.installLease = null;
+    lease.ready.reject(new Error("Update cancelled. Saved work is retained."));
+    lease.release.resolve();
+    return true;
   }
   recordWork(branchId,direction,batches){
     const revision=this.status.workRevision;

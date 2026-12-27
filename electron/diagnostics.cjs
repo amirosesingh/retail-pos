@@ -206,7 +206,7 @@ function databaseErrors(limit = 100) {
     // and the enclosing sync action. Keep raw events on disk, but let only
     // a completed bootstrap retire the one actionable hold in this view.
     if(detail?.code==="ESYNC_PAUSED" && (category==="synchronization" || detail.bootstrapOrigin==="gap_recovery"))continue;
-    const mirrorHold = ["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN"].includes(detail?.code) &&
+    const mirrorHold = ["ELOCAL_UPLOAD_PENDING","ELOCAL_PENDING_UNVERIFIED","ESYNC_GAP_REVIEW","SYNC_BRANCH_FORBIDDEN"].includes(detail?.code) &&
       ["database.state","synchronization.bootstrap.failed","synchronization.automatic.failed","synchronization.manual.failed"].includes(event) &&
       detail?.bootstrapOrigin==="gap_recovery" && detail.table;
     const signature = mirrorHold ? JSON.stringify(["mirror",detail.table,detail.code,detail.message]) :

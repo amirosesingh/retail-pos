@@ -41,7 +41,7 @@ function parents(table){
   return [...new Set([...table.columns.filter(c=>c.foreignKey).map(c=>c.foreignKeyTarget?.table),
     ...(extraParents[table.cloudTable]??[])].filter(name=>name && name!==table.cloudTable))];
 }
-function order(tables){
+function order(tables,{afterPush=false}={}){
   const byName=new Map(tables.map(table=>[table.cloudTable,table]));
   const result=[],seen=new Set(),visiting=new Set();
   function visit(name){
@@ -54,6 +54,9 @@ function order(tables){
     seen.add(name);
     visiting.delete(name);
   }
+  // Only prioritize audits immediately after an ordinary upload. The
+  // restricted startup path must keep its pre-upload authorization order.
+  if(afterPush && byName.has("audit_logs"))visit("audit_logs");
   for(const table of tables)visit(table.cloudTable);
   return result;
 }
@@ -72,12 +75,18 @@ async function expiredTables(lifecycle,branchId,check){
          AND change_tracking_version<CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID(N'dbo.'+QUOTENAME(entity_type)));`);
   check();
   const names=new Set(recordset.map(row=>row.entity_type));
-  return order(tables.filter(t=>names.has(t.sqlServerTable)));
+  return order(tables.filter(t=>names.has(t.sqlServerTable)),{afterPush:true});
 }
 
 const {isRetainedHold}=require("./recovery-page.cjs");
 const {reportActivity}=require("../db/startup-activity.cjs");
 const {tagBootstrapDiagnostic}=require("../diagnostics.cjs");
+const retryUploads=new WeakMap();
+function takeRetry(hold){
+  const retry=retryUploads.get(hold);
+  retryUploads.delete(hold);
+  return retry??hold;
+}
 async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
   if(!tables.length)return;
   const coordinator=lifecycle.syncCoordinator;
@@ -123,7 +132,8 @@ async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
       code==="ELOCAL_UPLOAD_PENDING" && error.uploadProblem==="failed"?"A saved upload failed":
       code==="ELOCAL_UPLOAD_PENDING"?"Waiting for saved uploads":
       code==="ESYNC_GAP_REVIEW"?"Local and central records differ":"Saved shift needs verification";
-    update({holds:[...progress.holds,{table,code,reason}]});
+    const hint=require("./recovery-reason.cjs").read(error);
+    update({holds:[...progress.holds,{table,code,reason:hint ? reason+". "+hint : reason}]});
   };
   try{
     check();
@@ -157,7 +167,7 @@ async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
   const blocked=new Map(),waiting=new Map(),staged=new Set();
   const block=(name,cause)=>{if(!blocked.has(name))blocked.set(name,cause);};
   const pending=new Map();
-  let firstHold=null,firstStatus=null;
+  let firstHold=null,firstStatus=null,uploadRace=null;
   for(const [index,table] of tables.entries()){
     check();
     if(!eligible(table))throw Object.assign(Error("Unregistered table recovery."),{code:"ESCHEMA_REGISTRY"});
@@ -188,7 +198,14 @@ async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
       if((error.table!==name && !shift) ||
           !(["ELOCAL_UPLOAD_PENDING","ESYNC_GAP_REVIEW"].includes(error.code) ||
             shift && error.code==="ELOCAL_PENDING_UNVERIFIED"))throw error;
+      // begin(), proveMissing() and finish() can also hold outside the
+      // snapshot reader. Retain its more specific phase when present.
+      if(shift && !error.bootstrapDiagnostic &&
+         ["ELOCAL_PENDING_UNVERIFIED","ELOCAL_UPLOAD_PENDING"].includes(error.code))
+        tagBootstrapDiagnostic(error,{table:error.table,origin:"gap_recovery",phase:"local_apply"});
       report.hold(error.table,error);
+      if(error.code==="ELOCAL_UPLOAD_PENDING" && typeof error.recheckMirror==="function")
+        uploadRace??=error;
       if(shift)for(const member of shifts)block(member,error.table);
       for(const member of groupFor(name)??[])block(member,error.table);
       block(name,error.table);
@@ -228,7 +245,11 @@ async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
       coordinator.status.mirrorRecovery=firstStatus;
       coordinator.publish?.(coordinator.snapshot());
     }
+    // A simultaneous shift hold must not consume the one bounded retry
+    // available to a new journal owner. Keep the primary error for display.
+    if(uploadRace && firstHold!==uploadRace)
+      retryUploads.set(firstHold,uploadRace);
     throw firstHold;
   }
 }
-module.exports={inBackground:require("./mirror-retry.cjs").inBackground,route,eligible,parents,order,expiredTables,recoverGroup,groupFor};
+module.exports={inBackground:require("./mirror-retry.cjs").inBackground,route,eligible,parents,order,expiredTables,recoverGroup,groupFor,takeRetry};

@@ -1,4 +1,5 @@
 import { ArrowDownToLine, ArrowUpFromLine, RefreshCw, ShieldCheck, AlertCircle, History, ChevronUp } from "lucide-react";
+import {closingHold, recoveryProblems} from "./recovery-problems";
 import { RecoveryProgress, type RecoveryRun } from "./RecoveryProgress";
 import { DailySyncProgress, type DailyReport } from "./DailySyncProgress";
 import { subject } from "@/lib/sync-subject";
@@ -402,7 +403,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
   const retrying = mirror?.state==="waiting" && mirror.code==="ELOCAL_UPLOAD_PENDING" &&
     syncSummary.state==="checking" && !!mirror.message;
   const databaseErrors = (failures.databaseErrors ?? []).filter(row=>!retrying || row.message!==mirror?.message);
-  const showClosings = !sync.management && Boolean(sync.legacyRecovery?.held || cases.some(item => item.kind === "shift") ||
+  const showClosings = !sync.management && Boolean(closingHold(recovery?.holds) || sync.legacyRecovery?.held || cases.some(item => item.kind === "shift") ||
     review && financialReview[review].kind === "shift" || tableDifferences.some(row=>row.table==="shifts") ||
     failures.conflictRows?.some(row=>row.entity_type==="shifts") || /shift|closing/i.test(sync.lastError ?? ""));
   const holdIssue = !sync.management && heldTicketIssue(sync.heldStatusRecovery);
@@ -411,6 +412,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
     failures.conflictRows?.some(row=>row.entity_type==="held_orders") || /held.bill|held_order|hold recovery/i.test(sync.lastError ?? ""));
   const currentErrors = Array.from(new Set([
     holdIssue,
+    ...(recoveryProblems(recovery?.holds.filter(hold=>hold.table!==mirror?.table || !mirror?.message))),
     error,
     sync.legacyRecovery?.held && !sync.lastError ? "A shift closing needs review. Compare the saved values before continuing." : null,
     ...(connectionErrors ?? []),

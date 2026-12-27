@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import * as recoveryProblems from "../../platforms/windows/components/recovery-problems";
 import { browserSyncSummary, heldTicketIssue, isNativeDatabaseSnapshot, nativeSyncSummary, type NativeSyncSnapshot } from "../sync-status-summary";
 import { readBrowserOutboxStatus } from "../browser-sync-outbox";
 const boundary = vi.hoisted(() => ({ cloud: vi.fn(), write: vi.fn() }));
@@ -343,6 +344,7 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
       if (name === "react") return react;
       if (name === "react/jsx-runtime") return { jsx: (type: unknown, props: Element["props"]) => ({ type, props }), jsxs: (type: unknown, props: Element["props"]) => ({ type, props }) };
       if (name === "@/lib/sync-subject") return { subject: String };
+      if (name === "./recovery-problems") return recoveryProblems;
       if (name === "@/lib/sync-status-summary") return { nativeSyncSummary, heldTicketIssue, isNativeDatabaseSnapshot };
       if (name === "@/lib/branch-id") return { sameBranchId: (left: unknown, right: unknown) => left === right };
       if (name === "@/lib/time-zone") return { formatDateTime: String };
@@ -437,6 +439,22 @@ describe("actual local panel database freshness", () => {
     expect(panel.status(tree)).toContain("using the saved online database");
     expect(panel.findText(tree, "Sync now")).toBeUndefined();
     expect(panel.findText(tree, "Journal queue clear")).toBeUndefined();
+  });
+
+  it("keeps a retained closing review accessible only in the matching recovery branch", async () => {
+    const sync = { ...native(), lastError: "Authorization requests differ", recoveryRun: {
+      branchId: "branch-a", phase: "held", running: false, total: 2, verified: 0,
+      holds: [{table: "shifts", code: "ELOCAL_PENDING_UNVERIFIED", reason: "Saved shift needs verification"},
+        {table: "authorization_requests", code: "ESYNC_GAP_REVIEW", reason: "Local and central records differ"}],
+    }};
+    const label = "An administrator can compare each closing and choose This PC or Cloud where allowed. Unselected records stay pending. Correct competing final amounts in Shifts.";
+    for (const [branchId, reviewOperator, visible] of [
+      ["branch-a", "admin", true], ["branch-b", "admin", false], ["branch-a", undefined, false],
+    ] as const) {
+      const panel = panelHarness(ready, undefined, { branchId, reviewOperator, sync });
+      await panel.settle();
+      expect(Boolean(panel.findText(panel.render(), label))).toBe(visible);
+    }
   });
 
   it("shows a grouped settings pilot only for the current branch", async () => {

@@ -213,6 +213,77 @@ async function run(){
     checkpoints.advanceRecovery=advance;
     assert.deepEqual(new Set((await push()).recovered),new Set(receipt));
     console.log("PASS payment mismatch and interruption preserve all related positions until verified retry");
+    // Reproduce stale same-key rows after an offline interval. The fresh
+    // download alone cannot distinguish an older request from a competing one.
+    const populated=(name,row)=>Object.fromEntries(registry.tables.find(t=>t.cloudTable===name)
+      .columns.map(c=>[c.cloudColumn,row[c.cloudColumn]??null]));
+    const requestId=randomUUID(),activityId=randomUUID();
+    const monitored=["branch_telemetry","activity_events","authorization_requests"];
+    snapshot.authorization_requests=[populated("authorization_requests",{id:requestId,store_id:branchId,
+      terminal_id:registration,requested_by:"fixture",requested_by_name:"QA",action_key:"pos.discount",
+      reason:"Fixture",status:"pending",payload:{},expires_at:"2021-07-15T06:00:00.000Z",value_unit:"percent",
+      created_at:when,updated_at:when,approval_route:[],approved_payload:{},bill_snapshot:{},snapshot_hash:"a".repeat(64)})];
+    snapshot.branch_telemetry=[populated("branch_telemetry",{store_id:branchId,terminal_id:registration,
+      db_mode:"local",connection_status:"online",storage_engine:"sql",pending_count:0,conflict_count:0,
+      failed_count:0,last_seen_at:when,updated_at:when,created_at:when})];
+    snapshot.activity_events=[populated("activity_events",{id:activityId,store_id:branchId,event_type:"fixture",
+      severity:"info",title:"QA",message:"fixture",client_event_id:randomUUID(),meta:{},whatsapp_status:"queued",
+      cleared_by:[],created_at:when})];
+    await expire(monitored);
+    await push();
+    const later="2021-07-14T06:05:00.000Z";
+    Object.assign(snapshot.authorization_requests[0],{status:"cancelled",decision_note:"Withdrawn",updated_at:later});
+    Object.assign(snapshot.branch_telemetry[0],{last_seen_at:later,updated_at:later,pending_count:3});
+    Object.assign(snapshot.activity_events[0],{whatsapp_status:"sent",cleared_by:["fixture"]});
+    await expire(monitored);
+    assert.deepEqual(new Set((await push()).recovered),new Set(monitored));
+    assert.deepEqual((await push()).recovered,[]);
+    assert.equal((await pool.request().query("SELECT status FROM dbo.authorization_requests")).recordset[0].status,"cancelled");
+    assert.equal((await pool.request().query("SELECT pending_count FROM dbo.branch_telemetry")).recordset[0].pending_count,3);
+    assert.equal((await pool.request().query("SELECT whatsapp_status FROM dbo.activity_events")).recordset[0].whatsapp_status,"sent");
+    console.log("PASS expired request cancellation, heartbeat and notification delivery resume once without an echo");
+    await expire(["authorization_requests"]);
+    snapshot.authorization_requests[0].status="approved";
+    await assert.rejects(push(),{code:"ESYNC_GAP_REVIEW",table:"authorization_requests"});
+    assert.equal(await original("authorization_requests"),1);
+    assert.equal((await pool.request().query("SELECT status FROM dbo.authorization_requests")).recordset[0].status,"cancelled");
+    snapshot.authorization_requests[0].status="cancelled";
+    await push();
+    console.log("PASS conflicting approval retains the PC decision and expired position until a verified retry");
+    // A post-baseline local write need not have reached the journal yet.
+    // A newer-looking cloud timestamp cannot authorize losing that edit.
+    await expire(["branch_telemetry"]);
+    const readPage=cloud.bootstrapPage;
+    let raced=false;
+    cloud.bootstrapPage=async request=>{
+      if(request.table==="branch_telemetry"&&!raced){
+        raced=true;
+        await pool.request().query("UPDATE dbo.branch_telemetry SET pending_count=4");
+      }
+      return readPage(request);
+    };
+    const heartbeat=snapshot.branch_telemetry[0];
+    snapshot.branch_telemetry=[{...heartbeat,updated_at:"2021-07-14T06:08:00.000Z",last_seen_at:"2021-07-14T06:08:00.000Z",pending_count:7}];
+    await assert.rejects(push(),{code:"ESYNC_GAP_REVIEW",table:"branch_telemetry"});
+    assert(raced);
+    assert.equal(await original("branch_telemetry"),1);
+    assert.equal((await pool.request().query("SELECT pending_count FROM dbo.branch_telemetry")).recordset[0].pending_count,4);
+    snapshot.branch_telemetry=[{...heartbeat,pending_count:4}];
+    cloud.bootstrapPage=readPage;
+    await push();
+    console.log("PASS a local edit during recovery wins protection over later telemetry");
+    // This product is visible solely by the verified receiving projection.
+    await pool.request().query(`WITH CHANGE_TRACKING_CONTEXT(0x434C4F5544) UPDATE dbo.products
+      SET stock_by_store=N'{}',stock_quantity=0,owner_store_id=NULL;
+      WITH CHANGE_TRACKING_CONTEXT(0x434C4F5544) UPDATE dbo.products SET catalogue_store_ids=N'[]';`);
+    const unassigned=toCloudRow(productTable,(await pool.request().query("SELECT * FROM dbo.products")).recordset[0]);
+    snapshot.products=[{...unassigned,catalogue_store_ids:[branchId]}];
+    await expire(["products"]);
+    await push();
+    const after=toCloudRow(productTable,(await pool.request().query("SELECT * FROM dbo.products")).recordset[0]);
+    assert.deepEqual(after,snapshot.products[0]);
+    assert.deepEqual((await push()).recovered,[]);
+    console.log("PASS missing branch catalogue proof restored without changing product facts, price or stock");
     await expire(["sales"]);
     await pool.request().input("branch",branchId).input("key",JSON.stringify({id:named.payment_transactions[0].id}))
       .query("INSERT dbo.sync_change_journal(entity_type,entity_id,operation,branch_id,entity_version) VALUES('payment_transactions',@key,'insert',@branch,1)");

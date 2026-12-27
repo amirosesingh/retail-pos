@@ -117,7 +117,8 @@ function mainClose({
     databaseService: { snapshot: () => { calls.push('sql-state'); return { enabled: localEnabled && !localRecoveryPending, configured: true, tradingReady: localEnabled && !localRecoveryPending, localRecoveryPending }; } },
     databaseManager: { pool, profile: { ...profile, database: connectedDatabase }, isConnected: () => true },
     databaseConfig: { profile: () => profile },
-    syncCoordinator: { withExclusive: lease },
+    jobManager: {running:false}, localDataPreparePromise:null, stopAutomaticSync() {},
+    syncCoordinator: { withExclusive: lease, holdForInstall: work=>lease(work) },
     flushSyncBeforeShutdown: async () => { calls.push('sync'); return sync(); },
     SHUTDOWN_SYNC_TIMEOUT_MS: 1_000,
     settleWithin: async work => { try { return { ok: true, value: await work() }; } catch { return { ok: false }; } },
@@ -248,6 +249,12 @@ test('online recovery update preserves the old hold without requiring its unavai
   assert.equal(result.syncDeferred, true);
   assert.deepEqual([...f.pendingShiftCloseSync], ['saved-shift']);
   assert.equal(f.queries.length, 0);
+  const normalInstaller = mainClose({localRecoveryPending:true});
+  const prepared = await normalInstaller.prepareApplicationClose(true, false, true);
+  assert.equal(prepared.ok, true);
+  assert.equal(prepared.syncDeferred, true);
+  assert.deepEqual([...normalInstaller.pendingShiftCloseSync], ['saved-shift']);
+  assert.equal(normalInstaller.queries.length, 0);
 });
 
 test('install accepts durable offline data without an upload or a false ACK', async () => {

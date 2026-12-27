@@ -59,7 +59,8 @@ async function prepareShiftGraphs({
   const graphs = new Map(),exactNoops=new Set(),reviewedCoverage=new Map();
   let graphBytes = 0;
   for (const shiftId of [...shifts].sort()) {
-    const graph = await cloud.shiftGraph({ branchId: branch, shiftId });
+    const graph = await cloud.shiftGraph({ branchId: branch, shiftId,
+      ...(recovery?.requiresExact(shiftId) ? {compareRetained:true} : {}) });
     validateGraph(graph, branch, shiftId, { allowUnclosed: true });
     if (graph.graphToken !== null || exactGraph(graph,branch,shiftId)) {
       graphBytes += Buffer.byteLength(JSON.stringify(graph), "utf8")+witnessBytes(graph);
