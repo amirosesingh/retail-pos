@@ -259,7 +259,7 @@ class CloudClient {
       throw requestContextChanged();
     }
   }
-  request(payload, operation = "") {
+  request(payload, operation = "", recoveryGraph = false) {
     try {
       if(payload?.sqlServerHistoryReconcile&&payload.sqlServerHistoryReconcile.accessPolicy!==require('./history-read-scope.cjs').POLICY)
         throw Object.assign(new Error('The scoped history read protocol is required. Existing progress remains pending.'),{code:'EHISTORY_INDEX_PROTOCOL',table:'change_history'});
@@ -271,7 +271,7 @@ class CloudClient {
       const governance = governanceRequest(captured), source = this.requestContext(governance);
       const work = () => {
         this.assertRequestContext(source, governance, captured);
-        return this.performRequest(captured, operation, source, governance);
+        return this.performRequest(captured, operation, source, governance, recoveryGraph);
       };
       // Branch admission is control-plane metadata. Health/login/enrollment use
       // their existing separate paths and cannot wait behind data downloads.
@@ -283,7 +283,7 @@ class CloudClient {
       return this.requestLane.run(upload ? "upload" : "download", Buffer.byteLength(capturedJson, "utf8"), work);
     } catch (error) { return Promise.reject(error); }
   }
-  async performRequest(payload, operation, source, governance) {
+  async performRequest(payload, operation, source, governance, recoveryGraph = false) {
     const terminal = source.terminal;
     // An empty config-store value must not mask the HTTPS recovery copy sealed
     // with the terminal activation (nullish coalescing treats "" as present).
@@ -360,6 +360,7 @@ class CloudClient {
       headers: {
         "content-type": "application/json",
         ...(payload?.sqlServerLegacyRecovery ? { "x-pos-legacy-recovery": "1" } : {}),
+        ...(recoveryGraph && payload?.sqlServerShiftGraph ? { "x-pos-closing-comparison": "1" } : {}),
         ...(payload?.sqlServerStockHistoryDownload?.action === "manifest" ? { "x-pos-stock-history-automation": "1" } : {}),
       },
       body: requestBody,
@@ -772,8 +773,8 @@ class CloudClient {
     };
     return batch.shiftIntent ? this.shiftProtocolRequest(payload) : this.request(payload);
   }
-  shiftGraph({organizationId="default",branchId,shiftId}) {
-    return this.shiftProtocolRequest({sqlServerShiftGraph:{organizationId,branchId,shiftId}});
+  shiftGraph({organizationId="default",branchId,shiftId,compareRetained=false}) {
+    return this.shiftProtocolRequest({sqlServerShiftGraph:{organizationId,branchId,shiftId}},compareRetained);
   }
   async pushLegacyRecovery(event) {
     const source = this.financialBasisIdentity(event.branchId, event.shiftId);
@@ -796,8 +797,8 @@ class CloudClient {
     return rememberLegacyRecoveryReceipt({ event, raw: legacyRecoveryResponses.get(result),
       registry: require("../db/schema-registry.cjs").loadRegistry(), assertCurrent });
   }
-  async shiftProtocolRequest(payload) {
-    try{return await this.request(payload);}
+  async shiftProtocolRequest(payload, compareRetained=false) {
+    try{return await (compareRetained ? this.request(payload,"",true) : this.request(payload));}
     catch(error){
       if(["PGRST202","42883"].includes(error?.code) || Number(error?.status)===404)
         throw Object.assign(new Error("The configured backend has not installed the closing-convergence protocol. Saved local work remains pending; ask an administrator to review the matching backend upgrade."),{code:"ESHIFT_PROTOCOL_UNAVAILABLE",table:"shifts",cause:error});

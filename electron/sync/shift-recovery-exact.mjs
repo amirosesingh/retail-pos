@@ -61,7 +61,10 @@ function cell(column,value,{local=false}={}){
   if(type==='uuid'){if(typeof value!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))throw new Error('Unprovable UUID');return ['uuid',recordId(value)];}
   if(type==='boolean'){if(local&&[0,1].includes(value))value=Boolean(value);if(typeof value!=='boolean')throw new Error('Unprovable boolean');return ['boolean',value];}
   if(type==='jsonb'||type.endsWith('[]'))return tree(local&&typeof value==='string'?parseExactJson(value):value);
-  if(typeof value!=='string')throw new Error('Unprovable text');return ['text',value];
+  if(typeof value!=='string')throw new Error('Unprovable text');
+  // Match the registered identity comparison used in shift classification.
+  // Plain branch codes, notes and every other text field stay case sensitive.
+  return ['text',['store_id','terminal_id'].includes(column.cloudColumn)?recordId(value):value];
 }
 function projection(table,alias='source'){
   if(!/^[a-z_][a-z0-9_]*$/i.test(alias))throw new Error('Untrusted SQL alias');

@@ -83,9 +83,19 @@ async function main(){
       const id=await seedClosed(),before=await snapshot(),r=await run().begin();await accept(r,id);await r.finish();assert.equal(await snapshot(),before);
     });
     await reset();
+    await test('UUID representation alone does not strand a complete six-table closing',async()=>{
+      const id=await seedClosed(),incoming=await graph(id);
+      await request().input('id',id).query('UPDATE dbo.shifts SET store_id=UPPER(store_id) WHERE id=@id;');
+      const r=await run().begin(),before=await snapshot();
+      await accept(r,id,incoming);await r.finish();assert.equal(await snapshot(),before);
+    });
+    await reset();
     await test('retained closed parent with missing summaries stays blocked',async()=>{
       const id=await seedClosed(),incoming=await graph(id);await request().input('id',id).query('UPDATE dbo.shifts SET expected_cash=NULL,variance_total=NULL WHERE id=@id;');
-      const r=await run().begin(),before=await snapshot();await assert.rejects(accept(r,id,incoming),e=>e.code==='ELOCAL_PENDING_UNVERIFIED');assert.equal(await snapshot(),before);await noCheckpoint();
+      const r=await run().begin(),before=await snapshot();
+      await assert.rejects(accept(r,id,incoming),e=>e.code==='ELOCAL_PENDING_UNVERIFIED' &&
+        /^shifts differs in (expected cash|variance total)$/.test(require('../electron/sync/recovery-reason.cjs').read(e)));
+      assert.equal(await snapshot(),before);await noCheckpoint();
     });
     await reset();
     await test('whole-branch coverage refuses a retained graph never proved',async()=>{await seed();const r=await run().begin();await assert.rejects(r.finish(),e=>e.code==='ELOCAL_PENDING_UNVERIFIED');await noCheckpoint();});

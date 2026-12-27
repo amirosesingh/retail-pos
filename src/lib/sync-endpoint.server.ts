@@ -1694,7 +1694,7 @@ export async function handleSyncRequest(request: Request): Promise<Response> {
       const keepCommerce = protectedKeepCommerce ?? (management || !(await commerceSyncIsolationReady()));
       if (body.sqlServerShiftGraph) {
         const { exactShiftGraphDownload } = await import("./shift-graph-exact-download.server");
-        return exactShiftGraphDownload(response, keepCommerce);
+        return exactShiftGraphDownload(response, keepCommerce, request.headers.get("x-pos-closing-comparison")==="1");
       }
       const download = await response.json();
       return Response.json(redactOwnedParsedSyncDownload(download, body.sqlServerBootstrap?.table ?? "", keepCommerce));
