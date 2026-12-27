@@ -2396,9 +2396,10 @@ const queue = (context: string, op: SyncOp) => {
  * on a till whose database has not had the latest script applied.
  */
 const queueSoft = (context: string, op: SyncOp) => {
-  const note = (e: unknown) =>
+  const note = (e: unknown) => {
     recordDiagnostic({ kind: "soft_write_failed", entity: op.table, code: reasonCode(e) });
-  void commitOps(context, [op]).catch(note);
+  };
+  return commitOps(context, [op]).then(() => undefined, note);
 };
 
 /** Does this failure mean "a bill with that number is already stored"? */

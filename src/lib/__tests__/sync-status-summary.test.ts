@@ -374,7 +374,14 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
     const node = tree as Element;
     return node.props?.children === value ? node : findText(node.props?.children, value);
   };
-  return { first, render, settle, status, findText, diagnostics, runNow: api.sync.runNow,
+  const findElement = (tree: unknown, type: string, text?: string): Element | undefined => {
+    if (Array.isArray(tree)) return tree.map(node => findElement(node, type, text)).find(Boolean);
+    if (!tree || typeof tree !== "object") return undefined;
+    const node = tree as Element, children = node.props?.children;
+    if (node.type === type && (!text || [children].flat().includes(text))) return node;
+    return findElement(children, type, text);
+  };
+  return { first, render, settle, status, findText, findElement, diagnostics, runNow: api.sync.runNow,
     emitDatabase: (next: unknown) => databaseCallback!(next), emitSync: (next: unknown) => syncCallback!(next) };
 }
 
@@ -447,13 +454,18 @@ describe("actual local panel database freshness", () => {
       holds: [{table: "shifts", code: "ELOCAL_PENDING_UNVERIFIED", reason: "Saved shift needs verification"},
         {table: "authorization_requests", code: "ESYNC_GAP_REVIEW", reason: "Local and central records differ"}],
     }};
-    const label = "An administrator can compare each closing and choose This PC or Cloud where allowed. Unselected records stay pending. Correct competing final amounts in Shifts.";
     for (const [branchId, reviewOperator, visible] of [
       ["branch-a", "admin", true], ["branch-b", "admin", false], ["branch-a", undefined, false],
     ] as const) {
       const panel = panelHarness(ready, undefined, { branchId, reviewOperator, sync });
       await panel.settle();
-      expect(Boolean(panel.findText(panel.render(), label))).toBe(visible);
+      const button = panel.findElement(panel.render(), "Button", "Database errors");
+      expect(button?.props.onClick).toBeTypeOf("function");
+      await button!.props.onClick!();
+      await panel.settle();
+      const review = panel.findElement(panel.render(), "LegacyShiftRecoveryReview");
+      if (visible) expect(review?.props).toMatchObject({ inline: true, includeShifts: true });
+      else expect(review).toBeUndefined();
     }
   });
 

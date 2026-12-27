@@ -246,6 +246,12 @@ class LocalDataLifecycle {
     return this.jobManager.run("retention", runRetention, existing, { branchId });
   }
   async resume(branchId,historyDays,onActivity=()=>{}){const active=await this.jobRepository.active();if(!active||String(active.branch_id??"")!==String(branchId))return null;if(String(active.job_type).startsWith("bootstrap_"))return this.bootstrap(branchId,Number(String(active.job_type).slice(10))||historyDays,active,onActivity);if(active.job_type==="retention")return this.retain(branchId,historyDays,active);return null;}
+  async recoverEmptyDrawer(branchId,historyDays,onActivity,assertSource){
+    const table=this.registry.tables.find(item=>item.sqlServerTable==="drawer_events");
+    if(!table || table.direction!=="bidirectional" || table.cloudTable!=="drawer_events" ||
+      !assertSource || !this.cloud.captureSyncScope)return null;
+    return require("../sync/mirror-recovery.cjs").recoverMirror(this,branchId,historyDays,table,onActivity,assertSource,null,{emptyDrawer:true});
+  }
   async recoverChangeTrackingGap(branchId,historyDays,tableName,onActivity=()=>{},assertSource,stage){
     const table=this.registry.tables.find(candidate=>candidate.sqlServerTable===tableName);
     if(!table)throw Object.assign(new Error(`The expired Change Tracking table ${tableName} is not registered.`),{code:"ESCHEMA_REGISTRY"});

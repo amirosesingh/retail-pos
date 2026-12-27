@@ -36,7 +36,13 @@ createRoot(document.getElementById('root')).render(<LegacyShiftRecoveryReview/>)
       await page.route("**/*", route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
       await page.goto(url); await page.getByRole("button", { name: "Review saved closings" }).waitFor(); return page;
     };
-    const inspect = async page => { await page.getByRole("button", { name: "Review saved closings" }).click(); await page.getByRole("button", { name: "This PC", exact:true }).click(); await page.getByLabel("Administrator review reason").waitFor(); };
+    const inspect = async page => {
+      await page.getByRole("button", { name: "Review saved closings" }).click();
+      const pc=page.getByRole("radio",{name:"This PC · 11111111 · Shift CLOSED",exact:true});
+      await pc.check();
+      assert(await pc.isChecked());
+      await page.getByLabel("Administrator review reason").waitFor();
+    };
     {
       const page=await newPage(390);
       await page.evaluate(()=>window.fixture.set("preview",{...window.fixture.initial.preview,classification:"exact",local:window.fixture.initial.preview.cloud,canApprove:false,canAcceptCloud:false}));

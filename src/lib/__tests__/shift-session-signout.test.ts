@@ -4,8 +4,21 @@ const writes = vi.hoisted(() => ({soft: vi.fn(), commit: vi.fn()}));
 vi.mock("@/core/api/pos-db", () => ({db: {upsertShiftSession: writes.soft,commitShiftSession: writes.commit}}));
 vi.mock("../business-storage", () => ({readBusinessValue: (key: string) => saved.get(key),writeBusinessValue: (key: string,value: string) => saved.set(key,value)}));
 import {beginShiftSession,endShiftSessions,localShiftSessions} from "../shift-sessions";
-beforeEach(() => {saved.clear();vi.clearAllMocks();writes.commit.mockResolvedValue("cloud");vi.stubGlobal("window",{});});
+beforeEach(() => {saved.clear();vi.clearAllMocks();writes.soft.mockResolvedValue(undefined);writes.commit.mockResolvedValue("cloud");vi.stubGlobal("window",{});});
 describe("sign-out session persistence", () => {
+  it("keeps sign-out behind its own pending sign-in without delaying another staff member", async () => {
+    let savedOpening!: () => void;
+    writes.soft.mockImplementationOnce(() => new Promise<void>(resolve => {savedOpening = resolve;}));
+    const opening = beginShiftSession({shiftId:"shift",storeId:"branch",staffId:"cashier",staffName:"Cashier"});
+    beginShiftSession({shiftId:"shift",storeId:"branch",staffId:"admin",staffName:"Admin"});
+    const closing = endShiftSessions({staffId:"cashier",awaitWrites:true});
+    await endShiftSessions({staffId:"admin",awaitWrites:true});
+    expect(writes.commit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({staffId:"admin"}));
+    savedOpening();
+    await closing;
+    expect(writes.commit).toHaveBeenLastCalledWith(expect.objectContaining({id:opening?.id,signedOutAt:expect.any(String)}));
+    expect(writes.commit).toHaveBeenCalledTimes(2);
+  });
   it("waits for the closing write and closes only the current staff member", async () => {
     beginShiftSession({shiftId: "shift",storeId: "branch",staffId: "cashier",staffName: "Cashier"});
     beginShiftSession({shiftId: "shift",storeId: "branch",staffId: "admin",staffName: "Admin"});

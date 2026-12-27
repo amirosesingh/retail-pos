@@ -67,6 +67,11 @@ const important = fields.filter(([,key])=>key!=="updatedAt" && key!=="rowVersion
 const pendingMessage = "Cloud acceptance is not yet confirmed.";
 const recordDay = (value:string|null) => value?.match(/^\d{4}-\d\d-\d\d/)?.[0] ?? value?.split(",")[0] ?? "Date unavailable";
 const clock = (value:string|null) => value?.match(/(?:T|,? )(\d\d:\d\d)/)?.[1] ?? value ?? "—";
+type ShiftStamp=(value:string)=>{day:string;time:string};
+function shiftStamp(value:string|null,format?:ShiftStamp){
+  if(format && value && /T.*(?:Z|[+-]\d\d:\d\d)$/i.test(value) && Number.isFinite(Date.parse(value)))return format(value);
+  return {day:recordDay(value),time:clock(value)};
+}
 const failMessage = (cause:unknown) => cause instanceof Error ? cause.message : "The closing could not be checked.";
 function canUse(preview:Preview, choice:Choice, bridge:Api) {
   if (preview.readOnly) return false;
@@ -109,22 +114,32 @@ function StartComparison({onStart}:{onStart:()=>void}) {
   return null;
 }
 
-export function LegacyShiftRecoveryReview({conflicts=[],openRequested=false,amountTables=[],includeShifts=true}:{includeShifts?:boolean;amountTables?:AmountTable[];conflicts?:Conflict[];openRequested?:boolean} = {}) {
+export function LegacyShiftRecoveryReview({conflicts=[],openRequested=false,amountTables=[],includeShifts=true,inline=false,onSavingChange,formatStamp}:{
+  includeShifts?:boolean;amountTables?:AmountTable[];conflicts?:Conflict[];openRequested?:boolean;
+  inline?:boolean;onSavingChange?:(saving:boolean)=>void;formatStamp?:ShiftStamp;
+} = {}) {
   const { isAdmin, user, authUserId } = useAuth();
   const [open,setOpen] = useState(false);
   const [busy,setBusy] = useState<string|null>(null);
   const [list,setList] = useState<List|null>(null);
   const [records,setRecords] = useState<Record<string,RecordReview>>({});
   const [detail,setDetail] = useState<string|null>(null);
+  const [showAllFields,setShowAllFields]=useState(false);
   const [reason,setReason] = useState("");
   const [message,setMessage] = useState<string|null>(null);
   const [error,setError] = useState<string|null>(null);
   const [retry,setRetry] = useState<Submission|null>(null);
   const [filtered,setFiltered] = useState(false);
+  useEffect(()=>{
+    if(!onSavingChange || busy!=="Saving choices")return;
+    onSavingChange(true);
+    return ()=>onSavingChange(false);
+  },[busy,onSavingChange]);
   const sequence = useRef(0), lock = useRef(false);
   const invalidate = useCallback(() => { sequence.current++; lock.current=false; }, []);
   const reset = useCallback(() => {
     invalidate();
+    setShowAllFields(false);
     setOpen(false); setBusy(null); setList(null); setRecords({}); setDetail(null);
     setReason(""); setError(null); setMessage(null); setRetry(null); setFiltered(false);
   }, [invalidate]);
@@ -232,27 +247,19 @@ export function LegacyShiftRecoveryReview({conflicts=[],openRequested=false,amou
     }
   });
   const start=()=>{if (!lock.current) {setOpen(true);if(includeShifts)void load(null,true);}};
-  return <>
+  const opener=<>
     {openRequested && conflicts.length<=100 && conflicts.some(row=>row.entity_id && UUID.test(row.entity_id)) &&
       <StartComparison onStart={start}/>}
-    <Button type="button" variant="outline" onClick={start}>{amountTables.length?"Review differences":"Review saved closings"}</Button>
-    <Dialog open={open} onOpenChange={value=>{if(!value && busy!=="Saving choices") reset();}}>
-      <DialogContent className="flex max-h-[92dvh] flex-col gap-3 overflow-hidden p-4 sm:max-w-3xl sm:p-5">
-        <DialogHeader className="shrink-0">
-          <DialogTitle>{amountTables.length?"Review differences":"Review shift closings"}</DialogTitle>
-          <DialogDescription>{includeShifts?"Choose a source for each closing. Bills and payments are checked separately. Leave undecided rows blank.":"Only records found on both sides with different amounts are listed."}</DialogDescription>
-        </DialogHeader>
-        <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain pr-1" aria-label="Saved shifts">
+    {(!inline || !open) && <Button type="button" variant="outline" onClick={start}>{amountTables.length?"Review differences":inline?"Compare shifts":"Review saved closings"}</Button>}
+  </>;
+  const description=includeShifts?"Choose a source for each closing. Bills and payments are checked separately. Leave undecided rows blank.":"Only records found on both sides with different amounts are listed.";
+  const content=<>
+        <div className={inline?"min-w-0 space-y-2":"min-h-0 space-y-3 overflow-y-auto overscroll-contain pr-1"} aria-label="Saved shifts">
           {open && amountTables.map(table=>bridge.amounts?<RecoveryAmounts key={table} table={table} read={bridge.amounts}/>:<p key={table}>Update Windows POS to compare amounts.</p>)}
           {list?.available===false && <p className="text-sm">This database needs the reviewed recovery metadata upgrade before saved closings can be reviewed. Existing shifts have not been changed.</p>}
           {readOnly && <p role="status" className="text-sm">Read-only comparison. Saving a recovery decision requires the approved recovery metadata upgrade on this PC.</p>}
           {list?.available && !busy && !items.length && !incomplete.length &&
             <p role="status" className="rounded-lg bg-muted p-3 text-sm">No conflicting closings found in this group.</p>}
-          {incomplete.map(item=><div key={item.shiftId} className="rounded-lg border p-3 text-sm">
-            <p role="alert">Comparison unavailable · {item.shiftId.slice(0,8)} · {records[item.shiftId].error}</p>
-            <Button type="button" variant="outline" size="sm" disabled={locked}
-              onClick={()=>void run("Reading comparison",current=>inspect(item.shiftId,current,readOnly,false))}>Compare again</Button>
-          </div>)}
           {!!items.length && <table className="w-full table-fixed border-separate border-spacing-0 text-xs tabular-nums [overflow-wrap:anywhere]" aria-label="Conflicting shift closings">
             <thead><tr className="bg-muted text-left">
               <th scope="col" className="rounded-l-lg px-1 py-2 sm:px-2">Shift</th>
@@ -264,17 +271,19 @@ export function LegacyShiftRecoveryReview({conflicts=[],openRequested=false,amou
               const id=item.shiftId, record=records[id], preview=record.preview;
               const active=detail===id, choice=record.decision?.choice;
               const timestamp=preview?.local.openedAt ?? item.openedAt;
+              const stamp=shiftStamp(timestamp,formatStamp);
               const short=items.some(other=>other.shiftId!==id && other.shiftId.slice(0,8)===id.slice(0,8)) ? id:id.slice(0,8);
               if(record.saved)return <tbody key={id}><tr><th className="p-2 text-left">{short}</th><td colSpan={3} className="p-2">{record.saved==="PENDING"?"PC closing queued":"Cloud closing saved locally"}</td></tr></tbody>;
               if(!preview)return null;
               const diffs=important.filter(([,key])=>preview.local[key]!==preview.cloud[key]);
               const visible=fields.filter(([,key])=>preview.local[key]!==undefined || preview.cloud[key]!==undefined);
+              const changedFields=visible.filter(([,key])=>preview.local[key]!==preview.cloud[key]);
               const actionable=!readOnly && (canUse(preview,"pc",bridge)||canUse(preview,"cloud",bridge));
               return <tbody key={id} aria-label="Closing comparison">
                 <tr className={choice?"bg-primary/10":"bg-muted/40"}>
                   <th scope="row" className="border-t px-1 py-2 text-left sm:px-2">
-                    <div>{recordDay(timestamp)}</div>
-                    <div className="font-normal text-muted-foreground">{clock(timestamp)} · {short}</div>
+                    <div>{stamp.day}</div>
+                    <div className="font-normal text-muted-foreground">{stamp.time} · {short}</div>
                   </th>
                   {(["pc","cloud"] as const).map(side=>{
                     const allowed=canUse(preview,side,bridge);
@@ -294,7 +303,7 @@ export function LegacyShiftRecoveryReview({conflicts=[],openRequested=false,amou
                     <div className="flex items-center justify-end pb-4 sm:pb-0">
                       <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 sm:size-11"
                         aria-expanded={active} title={active?"Collapse differences":"Compare differences"}
-                        aria-label={"Compare "+item.status+" · "+short} onClick={()=>setDetail(active?null:id)}>
+                        aria-label={"Compare "+item.status+" · "+short} onClick={()=>{setShowAllFields(false);setDetail(active?null:id);}}>
                         <ChevronDown aria-hidden="true" className={active?"rotate-180":""}/>
                       </Button>
                       <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 sm:size-11"
@@ -314,8 +323,8 @@ export function LegacyShiftRecoveryReview({conflicts=[],openRequested=false,amou
                 </td></tr>
                 {active && <tr><td colSpan={4}><div className="space-y-2 rounded-lg border p-2">
                   <table className="w-full table-fixed text-left text-xs tabular-nums [overflow-wrap:anywhere]">
-                    <thead className="bg-muted"><tr><th className="p-2">Shift</th><th className="p-2">Local SQL Server</th><th className="p-2">Cloud</th></tr></thead>
-                    <tbody>{visible.map(([title,key])=>{
+                    <thead className="bg-muted"><tr><th className="p-2">Shift</th><th className="p-2">{inline?"This PC":"Local SQL Server"}</th><th className="p-2">Cloud</th></tr></thead>
+                    <tbody>{(inline && !showAllFields && changedFields.length?changedFields:visible).map(([title,key])=>{
                       const changed=preview.local[key]!==preview.cloud[key];
                       return <tr key={key} className={changed?"border-t bg-amber-500/10":"border-t"}>
                         <th className="p-2 text-left font-medium">{title}</th>
@@ -324,6 +333,10 @@ export function LegacyShiftRecoveryReview({conflicts=[],openRequested=false,amou
                       </tr>;
                     })}</tbody>
                   </table>
+                  {inline && changedFields.length>0 && changedFields.length<visible.length &&
+                    <Button type="button" size="sm" variant="ghost" onClick={()=>setShowAllFields(!showAllFields)}>
+                      {showAllFields?"Only differences":"Show all fields"}
+                    </Button>}
                   <p className="break-all px-2 text-xs text-muted-foreground">Shift {id}</p>
                   {preview.history && <details className="rounded-lg border p-3 text-sm">
                     <summary className="cursor-pointer font-medium">Previous counts and corrections</summary>
@@ -341,9 +354,21 @@ export function LegacyShiftRecoveryReview({conflicts=[],openRequested=false,amou
               </tbody>;
             })}
           </table>}
+          {incomplete.length>0 && <div className="rounded-lg border border-amber-500/40 p-2 text-xs">
+            <p className="font-medium">Waiting for verification · {incomplete.length}</p>
+            <p className="mb-1 text-muted-foreground">A source can only be selected after both copies have been checked.</p>
+            {incomplete.map(item=><div key={item.shiftId} className="flex flex-wrap items-center justify-between gap-1 border-t py-2">
+              <div className="min-w-0 flex-1 basis-44">
+                <p className="font-medium">{shiftStamp(item.openedAt,formatStamp).day} · {shiftStamp(item.openedAt,formatStamp).time} · {item.shiftId.slice(0,8)}</p>
+                <p role="alert" className="text-muted-foreground">Comparison unavailable · {records[item.shiftId].error}</p>
+              </div>
+              <Button type="button" variant="outline" size="sm" disabled={locked}
+                onClick={()=>void run("Reading comparison",current=>inspect(item.shiftId,current,readOnly,false))}>Compare again</Button>
+            </div>)}
+          </div>}
           {list?.nextAfterId && <Button type="button" variant="ghost" disabled={locked} onClick={()=>void load(list.nextAfterId,filtered)}>Check next 10 shifts</Button>}
         </div>
-        <div className="max-h-[46dvh] shrink-0 space-y-2 overflow-y-auto border-t pt-3 text-xs">
+        <div className={inline?"space-y-2 border-t pt-2 text-xs":"max-h-[46dvh] shrink-0 space-y-2 overflow-y-auto border-t pt-3 text-xs"}>
           {busy && <p role="status" className="text-muted-foreground">{busy}…</p>}
           {error && <p role="alert" className="text-destructive">{error}</p>}
           {message && <p role="status">{message}</p>}
@@ -352,7 +377,7 @@ export function LegacyShiftRecoveryReview({conflicts=[],openRequested=false,amou
               <Label htmlFor="legacy-closing-reason">Administrator review reason</Label>
               <span>{pcCount} PC · {cloudCount} cloud</span>
             </div>
-            <Input id="legacy-closing-reason" placeholder="What did you verify for these shifts?" maxLength={400} disabled={locked} value={reason} onChange={event=>setReason(event.target.value)}/>
+            <Input id="legacy-closing-reason" placeholder="What did you verify?" maxLength={400} disabled={locked} value={reason} onChange={event=>setReason(event.target.value)}/>
             <p className="text-muted-foreground">{pcCount>0?"PC choices are queued for acceptance. ":""}{cloudCount>0?"Cloud choices update this PC and retain its previous record. ":""}{selected.length>=limit?"Save this group before selecting more.":"Use Clear to leave a record pending."}</p>
           </>}
           <div className="flex flex-wrap justify-end gap-2">
@@ -363,6 +388,24 @@ export function LegacyShiftRecoveryReview({conflicts=[],openRequested=false,amou
               </Button>}
           </div>
         </div>
+  </>;
+  if(inline)return <section className="min-w-0 space-y-2" aria-label="Review saved records">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h4 className="font-semibold">{includeShifts?"Shift closings":"Amount differences"}</h4>
+      {opener}
+    </div>
+    <p className="text-xs text-muted-foreground">{description}</p>
+    {open && content}
+  </section>;
+  return <>
+    {opener}
+    <Dialog open={open} onOpenChange={value=>{if(!value && busy!=="Saving choices") reset();}}>
+      <DialogContent className="flex max-h-[92dvh] flex-col gap-3 overflow-hidden p-4 sm:max-w-3xl sm:p-5">
+        <DialogHeader className="shrink-0">
+          <DialogTitle>{amountTables.length?"Review differences":"Review shift closings"}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {content}
       </DialogContent>
     </Dialog>
   </>;

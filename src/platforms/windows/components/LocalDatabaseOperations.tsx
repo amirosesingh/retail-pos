@@ -1,10 +1,11 @@
 import { ArrowDownToLine, ArrowUpFromLine, RefreshCw, ShieldCheck, AlertCircle, History, ChevronUp } from "lucide-react";
-import {closingHold, recoveryProblems} from "./recovery-problems";
+import {closingHold, comparisonList, recoveryProblems} from "./recovery-problems";
 import { RecoveryProgress, type RecoveryRun } from "./RecoveryProgress";
+import { RecordComparison, type CompareReader } from "./RecordComparison";
 import { DailySyncProgress, type DailyReport } from "./DailySyncProgress";
 import { subject } from "@/lib/sync-subject";
 import { Table } from "@/components/ui/table";
-import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
+import { formatDate, formatTime, formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -64,6 +65,7 @@ type DatabaseApi = {
 };
 type JobsApi = { getActive(): Promise<DatabaseJob | null>; subscribe(cb: (job: DatabaseJob | null) => void): () => void };
 type SyncApi = {
+  legacyRecovery?:{records?:CompareReader};
   getDailyProgress?(before:string|null,zone?:string): Promise<DailyReport>;
   getStatus(): Promise<SyncState>; getFailures(): Promise<Failures>; runNow(options: Result): Promise<Result>;
   getRecoveryEvidence?(input: { batchId: string; kind: RecoveryEvidenceKind }): Promise<SavedRecoveryEvidence | { ok: false; error: string }>;
@@ -152,15 +154,34 @@ function validEvidence(result: SavedRecoveryEvidence | { ok: false }, entry: Ver
   return result.receipt === null || (result.receipt === expected && (expected !== "stock" || result.queuedRows === 0));
 }
 
+function errorGuide(message:string,code?:string|null,holds:RecoveryRun["holds"]=[]){
+  const expired=/Change Tracking history for ([a-z0-9_]+) has expired/i.exec(message);
+  if(expired){
+    const parent=holds.find(hold=>hold.waiting?.includes(expired[1]));
+    return {title:subject(expired[1])+" · History check required",
+      hint:parent?"Waiting for "+subject(parent.table)+". Check that table first.":
+        "The saved sync position expired. Recovery must compare the records for this branch."};
+  }
+  if(/Local SQL Server shift commit failed/i.test(message))
+    return {title:"Shift save failed on this PC",hint:"Check the shift and its saved totals in Shifts before trying again."};
+  if(code==="ELOCAL_UPLOAD_PENDING")return {title:"Waiting for the cloud to confirm saved changes",hint:"No approval is needed for an upload."};
+  if(code==="ESYNC_GAP_REVIEW")return {title:"Copies differed during recovery",hint:"Compare the affected records after pending uploads finish."};
+  if(code==="ESYNC_PAUSED")return {title:"Synchronization paused",hint:"Saved changes are retained. Check the current sync status before resuming."};
+}
 function DatabaseErrorDetail({ failure }: { failure: DatabaseErrorRow }) {
-  return <div className="rounded-md border p-3 text-sm">
-    <div className="font-medium">{label(failure.category ?? "Database")} · {label(failure.stage ?? failure.event)}</div>
-    <div className="mt-1 text-destructive">{failure.message || "No error message was recorded."}</div>
-    <div className="mt-1 text-xs text-muted-foreground">{[
-      failure.code, Number(failure.occurrences ?? 1) > 1 ? `Repeated ${failure.occurrences} times` : null,
-      failure.state ? label(failure.state) : null, failure.occurred_at ? when(failure.occurred_at) : null,
-    ].filter(Boolean).join(" · ")}</div>
-  </div>;
+  const guide=errorGuide(failure.message??"",failure.code);
+  return <details className="rounded-lg border px-3 py-2 text-xs">
+    <summary className="cursor-pointer">
+      <span className="font-medium">{guide?.title ?? failure.message ?? "Database event"}</span>
+      <span className="mt-1 block text-muted-foreground">{[
+        label(failure.category ?? "Database"),label(failure.stage ?? failure.event),
+        Number(failure.occurrences ?? 1)>1?"×"+failure.occurrences:null,failure.occurred_at?when(failure.occurred_at):null,
+      ].filter(Boolean).join(" · ")}</span>
+    </summary>
+    {guide && <p className="mt-2">{guide.hint}</p>}
+    {guide && failure.message && <p className="mt-1">{failure.message}</p>}
+    <p className="mt-1 text-muted-foreground">{[failure.code,failure.state?label(failure.state):null].filter(Boolean).join(" · ") || "No further details recorded."}</p>
+  </details>;
 }
 
 export function LocalDatabaseOperations({ branchId, reviewOperator, connectionErrors }: { branchId?: string; reviewOperator?: string; connectionErrors?: string[] } = {}) {
@@ -222,6 +243,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
   const [busy, setBusy] = useState(false);
   const [toggling,setToggling]=useState(false);
   const [failureDetailsOpen, setFailureDetailsOpen] = useState(false);
+  const [savingShift,setSavingShift]=useState(false);
   const [openComparison,setOpenComparison]=useState(false);
   useEffect(() => { if (connectionErrors?.length) setFailureDetailsOpen(true); }, [connectionErrors]);
   const [checkOpen, setCheckOpen] = useState(false);
@@ -400,6 +422,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
   const history = branchId && sameBranchId(sync.historyRecovery?.branchId,branchId) ? sync.historyRecovery : null;
   const waiting = mirror?.code==="ELOCAL_UPLOAD_PENDING" && failures.waiting?.table===mirror.table &&
     sameBranchId(mirror.branchId,failures.waiting.branchId) ? failures.waiting.entries : [];
+  const uploadIssue=mirror?.uploads?.failed || mirror?.uploads?.review || waiting.some(row=>row.kind!=="queued");
   const retrying = mirror?.state==="waiting" && mirror.code==="ELOCAL_UPLOAD_PENDING" &&
     syncSummary.state==="checking" && !!mirror.message;
   const databaseErrors = (failures.databaseErrors ?? []).filter(row=>!retrying || row.message!==mirror?.message);
@@ -444,6 +467,13 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
     failures.conflictRows?.length || tableDifferences.length);
   const direction = work?.direction === "pull" ? "Download" : "Upload";
   const dailyAvailable = Boolean(!sync.management && branchId && reviewOperator && state.connected && dailyRead);
+  const readRecords = !sync.management && branchId && reviewOperator && state.connected
+    ? shell().sync?.legacyRecovery?.records : undefined;
+  const comparisonEntries = comparisonList(tableDifferences,readRecords?recovery?.holds:undefined,
+    readRecords?[
+      ...(mirror?.state==="review"?[mirror.table]:[]),
+      ...(failures.conflictRows??[]).flatMap(row=>row.entity_type?[row.entity_type]:[]),
+    ]:[]);
   const pendingTotal = sync.pendingUnavailable || syncSummary.pending===null ? null : syncSummary.pending+Number(sync.failed??0);
   // The authenticated Database view is the review surface. Ordinary
   // retries and table counts never open a financial decision window.
@@ -595,42 +625,59 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
               </div>
             </DialogContent>
           </Dialog>
-      <Dialog open={failureDetailsOpen} onOpenChange={open=>{setFailureDetailsOpen(open);if(!open){setOpenComparison(false);clearEvidence();}}}>
-        <DialogContent className="max-h-[75vh] max-w-2xl overflow-y-auto">
+      <Dialog open={failureDetailsOpen} onOpenChange={open=>{if(!open && savingShift)return;setFailureDetailsOpen(open);if(!open){setOpenComparison(false);clearEvidence();}}}>
+        <DialogContent className="flex max-h-[92dvh] w-[calc(100%-1rem)] max-w-3xl flex-col gap-3 overflow-hidden p-3 sm:p-5">
           <DialogHeader>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 pr-2">
               <DialogTitle>Database errors</DialogTitle>
               <Button type="button" variant="ghost" size="icon" aria-label="Refresh errors" title="Refresh errors" disabled={checking}
                 onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/></Button>
             </div>
             <DialogDescription className="sr-only">Check what happened and what you can do next on this till.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 [overflow-wrap:anywhere]">
-            {mirror?.code==="ELOCAL_UPLOAD_PENDING" && <section className="space-y-2 rounded-xl border p-3 text-sm">
-              <h4 className="font-semibold">{subject(mirror.table)} · Saved changes</h4>
-              {mirror.message && !currentErrors.includes(mirror.message) && !databaseErrors.some(row=>row.message===mirror.message) && <p role="status">{mirror.message}</p>}
+          <div className="min-h-0 min-w-0 space-y-3 overflow-y-auto overscroll-contain pr-1 [overflow-wrap:anywhere]">
+            {mirror?.code==="ELOCAL_UPLOAD_PENDING" && <section className={"space-y-1.5 rounded-xl border p-3 text-sm "+(uploadIssue?"border-amber-500/40 bg-amber-500/5":"border-primary/20 bg-primary/5")}>
+              <h4 className="font-semibold">{subject(mirror.table)} · {uploadIssue?"Check saved uploads":"Cloud upload pending"}</h4>
+              <p role="status" className="text-xs">{uploadIssue?"Check the flagged entries below. Keep the saved changes on this PC.":
+                sync.paused?"Sync is paused. Resume sync to send saved changes. No approval is required.":
+                "The cloud confirms uploads automatically. You don’t need to approve these changes."}</p>
               {mirror.table==="authorization_log" && <p className="text-xs text-muted-foreground">Approval logs are evidence. A pending upload does not mean two versions conflict. Neither copy can be replaced here.</p>}
-              {!!waiting.length && <div className="max-h-48 overflow-y-auto">{waiting.map(row=><div key={row.reference} className="flex flex-wrap justify-between gap-1 border-t py-2 text-xs">
+              <details className="text-xs">
+              <summary className="cursor-pointer font-medium">Saved uploads{mirror.uploads?.count!=null?" · "+mirror.uploads.count:""}</summary>
+              {mirror.message && <p className="my-1 text-muted-foreground">{mirror.message}</p>}
+              {!!waiting.length && <div>{waiting.map(row=><div key={row.reference} className="flex flex-wrap justify-between gap-1 border-t py-2 text-xs">
                 <span>Change #{row.reference} · {when(row.created_at)}</span>
-                <span>{row.kind==="unassigned"?"Missing operation ID":row.kind==="failed"?"Upload failed":"Waiting for confirmation"}</span>
+                <span>{row.kind==="unassigned"?"Missing operation ID":row.kind==="failed"?"Upload failed":"Cloud upload pending"}</span>
               </div>)}{mirror.uploads?.more && <p>Showing up to 100 saved changes, with problems first.</p>}</div>}
+              </details>
             </section>}
-            {(showClosings || amountTables.length>0) && reviewOperator && <div className="space-y-2 rounded-xl border p-3 text-sm">
-              {showClosings && <p>An administrator can compare each closing and choose This PC or Cloud where allowed. Unselected records stay pending. Correct competing final amounts in Shifts.</p>}
-              <LegacyShiftRecoveryReview key={scope} amountTables={amountTables} includeShifts={showClosings} openRequested={openComparison && failureDetailsOpen}
+            {(showClosings || amountTables.length>0) && reviewOperator && failureDetailsOpen && <div className="min-w-0 rounded-xl border p-2 text-sm sm:p-3">
+              <LegacyShiftRecoveryReview key={scope} inline onSavingChange={setSavingShift} amountTables={amountTables} includeShifts={showClosings} openRequested={openComparison && failureDetailsOpen}
+                formatStamp={value=>({day:formatDate(value),time:formatTime(value,{hour:"2-digit",minute:"2-digit"})})}
                 conflicts={(failures.conflictRows ?? []).filter(row => row.entity_type === "shifts")} />
             </div>}
-            {tableDifferences.length ? <section className="space-y-2 rounded-xl border p-3 text-sm">
-              <h4 className="font-semibold">Local and cloud data differ</h4>
-              {tableDifferences.map(row => <p key={row.table}>{subject(row.table)} · Local {row.local} · Cloud {row.cloud}</p>)}
-              <p className="text-xs text-muted-foreground">Retry synchronization before any repair. Review protected sales, shifts and held bills separately.</p>
-              <Button size="sm" variant="outline" disabled={busy || !state.connected || !!sync.running || !!sync.paused}
-                onClick={() => run("Targeted repair completed.", async () => { await mirrorTerminalConfigToDesktop(); return shell().sync!.reconcile({ repair: true, tables: tableDifferences.map(row => row.table) }); })}>Recover missing records</Button>
-            </section> : null}
+            {comparisonEntries.length ? <details className="space-y-2 rounded-xl border p-3 text-sm">
+              <summary className="cursor-pointer font-semibold">Compare saved records · {comparisonEntries.length} {comparisonEntries.length===1?"table":"tables"}</summary>
+              <p className="text-xs text-muted-foreground">{sync.lastComparedAt?"Last comparison · "+when(sync.lastComparedAt):"Previous counts · Check time unavailable"}. Counts may change during recovery. A dash means no comparison count was reported.</p>
+              {failureDetailsOpen && <RecordComparison key={scope} entries={comparisonEntries} read={readRecords}
+                recovering={recovery?.running?recovery.table:undefined}/>}
+              {tableDifferences.length>0 && <>
+                <p className="text-xs text-muted-foreground">Retry synchronization before any repair. Review protected sales, shifts and held bills separately.</p>
+                <Button size="sm" variant="outline" disabled={savingShift || busy || !state.connected || !!sync.running || !!sync.paused}
+                  onClick={() => run("Targeted repair completed.", async () => { await mirrorTerminalConfigToDesktop(); return shell().sync!.reconcile({ repair: true, tables: tableDifferences.map(row => row.table) }); })}>Recover missing records</Button>
+              </>}
+            </details> : null}
             {settingsIssue && groupedSettings ? <p className="text-sm"><span>Store settings download</span> · {groupedSettingsLabels[groupedSettings.status]}</p> : null}
             {settingsIssue && settingsUpload ? <p className="text-sm"><span>Store settings upload</span> · {uploadLabels[settingsUpload.status]}</p> : null}
             {currentErrors.map(item=>{
               const diagnostic=databaseErrors.find(row=>row.message===item);
+              const guide=errorGuide(item,diagnostic?.code,recovery?.holds);
+              if(guide)return <details key={item} className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-xs">
+                <summary className="cursor-pointer font-semibold">{guide.title}
+                  <span className="mt-1 block font-normal">{guide.hint}</span></summary>
+                <p className="mt-2">{item}</p>
+                <p>{[diagnostic?.stage,diagnostic?.code,diagnostic?.occurred_at && when(diagnostic.occurred_at)].filter(Boolean).join(" · ")}</p>
+              </details>;
               return <div key={item} role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm">
                 <p className="font-medium text-destructive">{item}</p>
                 {diagnostic ? <p className="mt-1 text-xs text-muted-foreground">{[diagnostic.stage,diagnostic.code,diagnostic.occurred_at && when(diagnostic.occurred_at)].filter(Boolean).join(" · ")}</p> : null}
@@ -696,9 +743,9 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
             <div className="flex flex-wrap gap-2">
               {showHolds && state.connected && state.tradingReady ? <HeldBillRecoveryReview /> : null}
             </div>
-            {hasDatabaseConnectivityError ? <Button type="button" variant="outline" onClick={() => { clearEvidence(); setFailureDetailsOpen(false); window.dispatchEvent(new CustomEvent(OPEN_LOCAL_DATABASE_SETTINGS_EVENT)); }}>Open Database Settings</Button> : null}
+            {hasDatabaseConnectivityError ? <Button type="button" variant="outline" disabled={savingShift} onClick={() => { clearEvidence(); setFailureDetailsOpen(false); window.dispatchEvent(new CustomEvent(OPEN_LOCAL_DATABASE_SETTINGS_EVENT)); }}>Open Database Settings</Button> : null}
             {databaseErrors.some(row=>!currentErrors.includes(row.message??"")) || failures.failures?.length ?
-              <h4 className="border-t pt-3 text-xs font-semibold text-muted-foreground">Recorded errors</h4> : null}
+              <h4 className="border-t pt-3 text-sm font-semibold">Recorded errors<span className="mt-1 block text-xs font-normal text-muted-foreground">Past events may already be resolved. Expand a row for its original message and code.</span></h4> : null}
             {(Object.keys(financialReview) as (keyof typeof financialReview)[]).map(reason => {
               const stages = databaseErrors.filter(failure => financialReviewReason(failure.message) === reason);
               if (!stages.length) return null;
@@ -713,7 +760,10 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
               <DatabaseErrorDetail key={failure.id ?? index} failure={failure} />)}
             {(failures.failures ?? []).map((failure, index) => <div key={failure.job_id ?? index} className="rounded-md border p-3 text-sm"><div className="font-medium">{label(failure.job_type ?? "Database job")} · {label(failure.status)}</div><div className="mt-1 text-destructive">{failure.error_message || "No error message was recorded."}</div><div className="mt-1 text-xs text-muted-foreground">{[failure.error_code, failure.current_table, failure.updated_at ? when(failure.updated_at) : null].filter(Boolean).join(" · ")}</div></div>)}
             {(failures.businessBatches ?? []).map((failure, index) => cases.some(entry => entry.batchId===failure.aggregate_id?.toLowerCase()) ? null : <div key={failure.aggregate_id ?? index} className="rounded-md border p-3 text-sm"><div className="font-medium">Synchronization batch · {failure.entity_type ?? "transaction"}</div><div className="mt-1 text-destructive">{failure.error || "The local transaction has not synchronized."}</div><div className="mt-1 text-xs text-muted-foreground">{[`Attempts ${Number(failure.attempts ?? 0)}`, failure.rows ? `${failure.rows} row(s)` : null, failure.last_attempt_at ? when(failure.last_attempt_at) : null].filter(Boolean).join(" · ")}</div></div>)}
-            {(failures.conflictRows ?? []).map((conflict,index)=>showClosings && reviewOperator && conflict.entity_type==="shifts" && conflict.entity_id && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(conflict.entity_id) ?
+            {!!failures.conflictRows?.length && <details className="space-y-2 rounded-xl border p-3 text-sm">
+              <summary className="cursor-pointer font-medium">Recorded conflict details · {failures.conflictRows.length}</summary>
+              <p className="text-xs text-muted-foreground">These are the recorded versions. Use the comparisons above to check the current copies.</p>
+            {failures.conflictRows.map((conflict,index)=>showClosings && reviewOperator && conflict.entity_type==="shifts" && conflict.entity_id && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(conflict.entity_id) ?
               <details key={conflict.conflict_id ?? index} className="rounded-lg border px-3 py-2 text-xs">
                 <summary className="cursor-pointer">Shift {conflict.entity_id.slice(0,8)} · {when(conflict.created_at)}</summary>
                 <p className="mt-2">{conflict.reason || "The two copies do not agree."}</p>
@@ -728,6 +778,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
               </dl>
               <p className="text-xs text-muted-foreground">Both copies are retained. Check the original record before making a correction. A later version alone does not settle a conflict.</p>
             </section>)}
+            </details>}
             {!failureCount && !hasIssues ? <p className="text-sm text-muted-foreground">No database errors recorded.</p> : null}
           </div>
         </DialogContent>

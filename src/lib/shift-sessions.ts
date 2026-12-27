@@ -15,6 +15,9 @@ import { recordDiagnostic, reasonCode } from "./diagnostics";
 import { readBusinessValue, writeBusinessValue } from "./business-storage";
 
 const KEY = "pos-shift-sessions-v1";
+// The local writer checks the opening under lock. A quick sign-out must
+// wait for that particular write, even when shift sign-in is best effort.
+const openingWrites = new Map<string, Promise<void>>();
 
 function read(): ShiftSession[] {
   if (typeof window === "undefined") return [];
@@ -71,7 +74,9 @@ export function beginShiftSession(ctx: SessionContext): ShiftSession | null {
     signedOutAt: null,
   };
   write([...list, session]);
-  db.upsertShiftSession(session);
+  const pending = db.upsertShiftSession(session);
+  openingWrites.set(session.id, pending);
+  void pending.finally(() => openingWrites.delete(session.id));
   return session;
 }
 
@@ -93,10 +98,16 @@ export async function endShiftSessions(opts: { shiftId?: string; staffId?: strin
     changed = true;
     const closed = { ...s, signedOutAt: now };
     if (opts.persist !== false) {
-      if (opts.awaitWrites) writes.push(db.commitShiftSession(closed).catch(error => {
+      const save = async () => {
+        const opening = openingWrites.get(s.id);
+        if (opening) await opening;
+        if (opts.awaitWrites) await db.commitShiftSession(closed);
+        else await db.upsertShiftSession(closed);
+      };
+      const pending = save().catch(error => {
         recordDiagnostic({kind: "soft_write_failed", entity: "shift_sessions", code: reasonCode(error)});
-      }));
-      else db.upsertShiftSession(closed);
+      });
+      if (opts.awaitWrites) writes.push(pending);
     }
     return closed;
   });
