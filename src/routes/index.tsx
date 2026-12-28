@@ -127,7 +127,8 @@ import { discountLabel, loadMemberVouchers, scopeLabel } from "@/lib/coupons";
 import type { IntakeCharge, Member, Sale } from "@/core/types/pos-types";
 import { applyCombo, intakeTotals, newJobTag } from "@/lib/booking-charges";
 import { TenderSplit } from "@/platforms/web/components/pos/TenderSplit";
-import { lineUnitDiscount, r2, validateTenders } from "@/core/types/pos-types";
+import { r2, validateTenders } from "@/core/types/pos-types";
+import { registerLineAmounts } from "@/lib/register/line-amounts";
 import { tenderIcon } from "@/core/types/payment-types";
 import { NO_SALE_REASON_MAX, NO_SALE_REASON_MIN, recordNoSale } from "@/lib/drawer-events";
 
@@ -590,6 +591,8 @@ function Register() {
     () => projectReusableCoupon(pricedLines, rawCartCoupon, state.promotions, new Date(), currentStore.groupId),
     [pricedLines, rawCartCoupon, state.promotions, currentStore.groupId],
   );
+  const lineAmounts = useMemo(() => lines.map(registerLineAmounts), [lines]);
+  const offerSaving = r2(lineAmounts.reduce((sum, line) => sum + line.offerSaving, 0));
   revokeApprovalDiscountRef.current = (approval) => {
     // Functional updates cannot overwrite a cart mutation that landed after
     // the invalidation callback was created.
@@ -1082,6 +1085,7 @@ function Register() {
   // the checkout charges and stores.
   const rounding = applyRounding(totals.total, state.settings.integrations.rounding, roundingPaymentMethod(method, tenders));
   const roundedTotal = rounding.total;
+  const totalSaving = r2(totals.discount + offerSaving);
   const balanceDue = roundedTotal >= 0 ? roundedTotal : 0;
   const refundDue = roundedTotal < 0 ? r2(-roundedTotal) : 0;
 
@@ -1387,7 +1391,7 @@ function Register() {
     mode: lines.length ? "cart" : "idle",
     memberName: member?.name ?? null,
     memberPoints: member?.points ?? null,
-    lines: lines.map((l) => toDisplayLine(l, r2((l.price - lineUnitDiscount(l)) * l.qty))),
+    lines: lines.map((l, i) => toDisplayLine(l, lineAmounts[i].total)),
     subtotal: totals.subtotal,
     discount: totals.discount,
     couponCode: coupon?.code,
@@ -2316,12 +2320,6 @@ function Register() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     <span className="min-w-0 break-words">{l.name}</span>
-                    {l.itemSaleBasePrice !== undefined && (() => {
-                      const offer = itemOffers.get(recordId(l.productId));
-                      if (!offer) return null;
-                      return <ClearanceCartOffer key={offer.id + (offer.saleCampaign?.revision ?? "")}
-                        line={l} offer={offer} onChoose={clearanceChoice => patchLine(i, {clearanceChoice})} />;
-                    })()}
                     {l.credit && (
                       <Badge variant="outline" className="ml-2 text-[10px]">
                         credit
@@ -2373,10 +2371,15 @@ function Register() {
                       </Button>
                     </div>
                   )}
-                  <p className="numeric text-[11px] text-muted-foreground">
-                    {money(l.price)}
-                    {taxSettings.enabled ? ` · tax ${taxSettings.rate}%` : ""}
-                  </p>
+                  <div className="numeric flex flex-wrap gap-x-2 text-muted-foreground">
+                    {(l.qty !== 1 || !lineAmounts[i].saving) && (
+                      <span>{money(l.price)}{l.qty > 1 ? " each" : ""}</span>
+                    )}
+                    {lineAmounts[i].saving > 0 && (
+                      <span className="font-medium text-success">Saved {money(lineAmounts[i].saving)}</span>
+                    )}
+                    {taxSettings.enabled && <span>Tax {taxSettings.rate}%</span>}
+                  </div>
                 </div>
                 {l.foc && !l.credit ? <span className="numeric text-sm">Qty {l.qty}</span> :
                 <div className="flex shrink-0 items-center gap-1">
@@ -2400,55 +2403,55 @@ function Register() {
                     <Plus className="size-3" />
                   </Button>
                 </div>}
-                {!l.credit && !l.foc && !discountAllowed && (
-                  <div className="register-line-actions">
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      onClick={() => void unlockDiscounts()}
-                      className="h-auto p-0 text-[11px] text-muted-foreground"
-                    >
-                      Discount locked · supervisor override
-                    </Button>
-                  </div>
-                )}
-                {!l.credit && !l.foc && discountAllowed && (
-                  <div className="register-line-actions">
-                    <ActionButton
-                      layout="inline"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPadTarget(i)}
-                      className="numeric h-10 min-h-10 max-w-full shrink-0 justify-center gap-2 px-3 text-[11px]"
-                      label={
-                        l.discount
-                          ? `${l.discount}${(l.discountType ?? "amount") === "percent" ? "%" : ""}`
-                          : "Add discount"
-                      }
-                      icon={(l.discountType ?? "amount") === "percent" ? <Percent className="size-4" /> : <DollarSign className="size-4" />}
-                    />
+                {!l.credit && !l.foc && (
+                  <div className="register-line-actions flex min-w-0 flex-col gap-1">
+                    {l.itemSaleBasePrice !== undefined && (() => {
+                      const offer = itemOffers.get(recordId(l.productId));
+                      if (!offer) return null;
+                      return <ClearanceCartOffer key={offer.id + (offer.saleCampaign?.revision ?? "")}
+                        line={l} offer={offer} onChoose={clearanceChoice => patchLine(i, {clearanceChoice})} />;
+                    })()}
+                    {!discountAllowed ? (
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        onClick={() => void unlockDiscounts()}
+                        className="h-auto p-0 text-[11px] text-muted-foreground"
+                      >
+                        Discount locked · supervisor override
+                      </Button>
+                    ) : (
+                      <ActionButton
+                        layout="inline"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setPadTarget(i)}
+                        className="numeric h-10 min-h-10 max-w-full shrink-0 justify-center gap-2 px-3 text-[11px]"
+                        label={
+                          l.discount
+                            ? l.discountType === "percent" ? `${l.discount}% discount` : `${money(l.discount)} off`
+                            : l.clearanceChoice?.percent ? "Extra discount" : "Add discount"
+                        }
+                        icon={l.discount ? <Pencil className="size-4" /> : <Percent className="size-4" />}
+                      />
+                    )}
                   </div>
                 )}
                 <span
                   className={`numeric register-line-total text-right text-sm font-semibold ${l.credit ? "text-accent" : ""}`}
                 >
-                  {money((l.price - lineUnitDiscount(l)) * l.qty)}
+                  {!!l.clearanceChoice?.percent && (
+                    <span className="basis-full text-sm font-semibold text-success">{l.clearanceChoice.percent}% discount</span>
+                  )}
+                  {lineAmounts[i].saving > 0 && (
+                    <del className="text-sm font-normal text-muted-foreground">
+                      <span className="sr-only">Original price </span>{money(lineAmounts[i].original)}
+                    </del>
+                  )}
+                  <span>{money(lineAmounts[i].total)}</span>
                 </span>
               </div>
-              {!l.credit && !l.foc && l.discount > 0 && (
-                <div className="mt-2 rounded-xl border border-success/25 bg-success/5 p-3" aria-label={`Discount breakdown for ${l.name}`}>
-                  <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-success">
-                    <Percent className="size-4 shrink-0" aria-hidden="true" />
-                    {(l.discountType ?? "amount") === "percent" ? `${l.discount}% discount` : "Item discount"}
-                  </div>
-                  <dl className="register-line-breakdown grid gap-2 text-xs">
-                    <div><dt className="text-muted-foreground">Before</dt><dd className="numeric mt-1 break-words text-sm text-muted-foreground line-through">{money(l.price * l.qty)}</dd></div>
-                    <div><dt className="text-muted-foreground">Discount</dt><dd className="numeric mt-1 break-words text-sm font-medium text-success">−{money(lineDiscountTotal(l))}</dd></div>
-                    <div><dt className="text-muted-foreground">After</dt><dd className="numeric mt-1 break-words text-sm font-semibold">{money((l.price - lineUnitDiscount(l)) * l.qty)}</dd></div>
-                  </dl>
-                </div>
-              )}
             </div>
           ))}
           {!lines.length && (
@@ -2484,7 +2487,7 @@ function Register() {
           </Button>
         </div>
       )}
-      <Row label="Subtotal" value={money(totals.subtotal)} />
+      <Row label={offerSaving > 0 ? "Before offers" : "Subtotal"} value={money(r2(totals.subtotal + offerSaving))} />
       {totals.lineDiscount > 0 && <Row label="Item discounts" value={`−${money(totals.lineDiscount)}`} />}
       {totals.credit > 0 && (
         <Row label={`Store credit #${exchangeRef ?? ""}`} value={`-${money(totals.credit)}`} />
@@ -2535,10 +2538,10 @@ function Register() {
           value={money(promo.promoDiscount)}
         />
       )}
-      {totals.discount > 0 ? (
+      {totalSaving > 0 ? (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-emerald-800 dark:text-emerald-300" aria-label="Total discount applied">
-          <span className="text-sm font-semibold">Discount applied</span>
-          <strong className="numeric text-xl font-bold">−{money(totals.discount)}</strong>
+          <span className="text-sm font-semibold">{offerSaving > 0 ? "Total saved incl. offers" : "Discount applied"}</span>
+          <strong className="numeric text-xl font-bold">−{money(totalSaving)}</strong>
         </div>
       ) : <Row label="Discount applied" value={money(-totals.discount || 0)} />}
       {taxSettings.enabled && !!totals.tax && (
@@ -2551,10 +2554,10 @@ function Register() {
           value={money(totals.tax)}
         />
       )}
-      {showsRoundingLine(rounding.adjustment, state.settings.integrations.rounding) && (
+      {rounding.adjustment !== 0 && (
         <Row
-          label={roundingOf(state.settings.integrations.rounding).receiptLabel}
-          value={`-${money(Math.abs(rounding.adjustment))}`}
+          label={rounding.adjustment < 0 ? "Round down" : "Round up"}
+          value={`${rounding.adjustment < 0 ? "−" : "+"}${money(Math.abs(rounding.adjustment))}`}
         />
       )}
       {promo.applied.length > 0 && (

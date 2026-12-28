@@ -39,6 +39,19 @@
   Reproduced the cart and customer screen showing 90.00 for three
   units at 33.33 less 10% when checkout calculates 89.99. The local
   preview used disabled rounding and an invalid sample promotion.
+  The owner requested live preview updates, the short available rate
+  above Add discount and prices on the right. Presets apply immediately
+  in the register. Keep the custom keypad collapsed until requested,
+  with the existing validation and full bill review.
+  Local verification on the register pricing branch based on Beta
+  1eb1f7cf1. Vitest passed 479 checks across 44 files, with TypeScript
+  and ESLint clean. Isolated Chromium verified fixed and discretionary
+  offers, one-tap presets, custom percentages and cash amounts, invalid
+  input, removal, cashier approval, keyboard and menu controls.
+  At 320–1360px the B$89 case showed B$75.65 before bill rounding.
+  Tested round-down, round-up, nearest, cash and disabled settings.
+  No live payment or hardware check. Revert this PR for the previous UI.
+  No change to settings, saved financial facts or payment calculation.
 
 - 27 December 2026. Owner approved the revised Selling overview and
   register for Beta after phone, tablet, desktop and regression checks.

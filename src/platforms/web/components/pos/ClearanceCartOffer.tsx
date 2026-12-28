@@ -23,13 +23,12 @@ export function ClearanceCartOffer({
       <Button
         type="button"
         size="sm"
-        variant="outline"
-        className="h-auto max-w-full flex-wrap gap-x-1 gap-y-0 whitespace-normal py-1"
+        variant="ghost"
+        className="selling-offer-limit h-auto max-w-full whitespace-normal text-primary"
         aria-label={`Choose clearance discount for ${line.name}, up to ${offer.value}% without approval, ${chosen}% chosen`}
         onClick={() => setOpen(true)}
       >
-        <span>Up to {offer.value}% off without approval</span>
-        <span className="font-normal text-muted-foreground">· {chosen}% chosen</span>
+        <span>Up to {offer.value}%</span>
       </Button>
       {open && (
         <DiscountPad
@@ -38,7 +37,7 @@ export function ClearanceCartOffer({
           type="percent"
           percentOnly
           value={chosen}
-          title={`Choose discount · up to ${offer.value}% without approval`}
+          title={`Up to ${offer.value}%`}
           onApply={(percent) =>
             onChoose({ campaignId: offer.id, revision: campaign.revision, percent })
           }

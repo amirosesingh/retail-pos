@@ -96,6 +96,7 @@ it("shows each scanned item's approval limit and chosen percentage on its cart c
   })));
   expect(labels[0]).toContain("Choose clearance discount for Tea, up to 30% without approval, 0% chosen");
   expect(labels[1]).toContain("Choose clearance discount for Mug, up to 50% without approval, 25% chosen");
+  expect(labels.map(label => label.replace(/<[^>]+>/g, ""))).toEqual(["Up to 30%", "Up to 50%"]);
 });
 it.each([
   [0, 0, 0, null],

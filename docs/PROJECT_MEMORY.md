@@ -14,6 +14,8 @@ applied. Strike through the original amount beside the discounted line
 total. Follow the saved rounding method for the final bill only. The
 cashier must be able to see an adjustment in either direction, while
 customer receipts follow their existing visibility settings.
+Put the short available limit above the item discount action. Preset
+percentages take one tap. A custom value requires explicit application.
 
 Use a sliding summary on smaller screens and collapse the sidebar until
 the operator saves a preference. Sell now opens /selling/register. Keep

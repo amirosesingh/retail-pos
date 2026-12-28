@@ -1605,15 +1605,9 @@ html, main, .pos-popup-surface, .overflow-auto, .overflow-y-auto, .overflow-x-au
   grid-template-columns: minmax(0, 1fr) auto minmax(6rem, auto);
   overflow-wrap: anywhere;
 }
-.register-line-breakdown {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
-  overflow-wrap: anywhere;
-}
 @container (max-width: 31rem) {
   .register-line { grid-template-columns: minmax(0, 1fr) auto; }
   .register-line-total { grid-column: 1 / -1; }
-  .register-line-actions > span:first-child { display: none; }
-  .register-line-actions > button { flex: 1 1 8rem; min-width: 0; height: auto; }
 }
 @container (max-width: 21rem) {
   .register-line > :first-child { grid-column: 1 / -1; }
