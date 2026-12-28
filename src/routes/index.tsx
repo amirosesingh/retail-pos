@@ -529,6 +529,7 @@ function Register() {
   }
   const canRefund = can("can_process_refund");
   const [query, setQuery] = useState("");
+  const [productSearchOpen, setProductSearchOpen] = useState(false);
   /** Narrow-window product browser. */
   const [catalogOpen, setCatalogOpen] = useState(false);
   /** Code that failed to resolve, shown in the search dialog. */
@@ -919,7 +920,8 @@ function Register() {
     () => state.products.filter((p) => catalogueVisible(p, state.currentStoreId)),
     [state.products, catalogueVisible, state.currentStoreId],
   );
-  const deferredProductQuery = useDeferredValue(query);
+  // The advanced dialog also accepts unknown scans. Never leave an invisible filter behind.
+  const deferredProductQuery = useDeferredValue(productSearchOpen ? query : "");
   const lookup = useMemo(() => createSellingLookup(visibleProducts, includeAutoZeroStock),
     [visibleProducts, includeAutoZeroStock]);
   const recommendedProducts = useMemo(
@@ -2052,17 +2054,30 @@ function Register() {
     </div>
   );
 
+  const focusBarcode = () => document.querySelector<HTMLInputElement>("[data-scan-focus] input")?.focus();
+  function closeProductSearch() {
+    setProductSearchOpen(false);
+    setQuery("");
+    focusBarcode();
+  }
+
   const slot_scanBar = (
-    <>
-      <div className="min-w-0" data-scan-focus>
-        <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">
+    <div className="min-w-0" data-scan-focus>
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
           Scan barcode
-        </Label>
-        <div className="mt-2">
-          <ScanBar onScan={scanCode} />
-        </div>
+        </span>
+        <Button type="button" variant="ghost" size="sm"
+          className="min-h-11 gap-1.5 rounded-lg px-2 text-primary hover:bg-primary/10 hover:text-primary"
+          aria-expanded={productSearchOpen} aria-controls={productSearchOpen ? "register-product-search" : undefined}
+          disabled={!activeShift && !productSearchOpen}
+          onClick={() => productSearchOpen ? closeProductSearch() : setProductSearchOpen(true)}>
+          {productSearchOpen ? <X aria-hidden /> : <Search aria-hidden />}
+          {productSearchOpen ? "Close search" : "Search"}
+        </Button>
       </div>
-    </>
+      <ScanBar onScan={scanCode} />
+    </div>
   );
 
   const workspaceBackButton = (
@@ -2107,17 +2122,28 @@ function Register() {
           )}
         </div>
         {slot_scanBar}
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            disabled={!activeShift}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Name, SKU, barcode or category"
-            aria-label="Search products"
-            className="h-12 rounded-xl pl-10 text-base"
-          />
-        </div>
+        {productSearchOpen && (
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id="register-product-search"
+              autoFocus
+              value={query}
+              disabled={!activeShift}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  closeProductSearch();
+                }
+              }}
+              placeholder="Name, SKU, barcode or category"
+              aria-label="Search products"
+              className="h-12 rounded-xl pl-10 text-base"
+            />
+          </div>
+        )}
       </div>
 
       <ScrollArea className={`register-lookup-results min-h-24 flex-1 ${deferredProductQuery.trim() ? "" : "register-lookup-suggestions"}`}>
@@ -2762,8 +2788,7 @@ function Register() {
     "cart.coupon": () => setCouponOpen(true),
     "cart.split": () => setSplitOpen(true),
     "cart.receipt": () => setReceiptPreview((v) => !v),
-    "cart.barcode": () =>
-      document.querySelector<HTMLInputElement>("[data-scan-focus] input")?.focus(),
+    "cart.barcode": focusBarcode,
     "hold.new": () => {
       if (can("can_hold_cart")) void holdOrder();
     },
@@ -2929,7 +2954,10 @@ function Register() {
               open={catalogOpen}
               onOpenChange={(v) => {
                 setCatalogOpen(v);
-                if (!v) setUnknownCode(null);
+                if (!v) {
+                  setUnknownCode(null);
+                  if (!productSearchOpen) setQuery("");
+                }
               }}
               query={query}
               onQueryChange={setQuery}
