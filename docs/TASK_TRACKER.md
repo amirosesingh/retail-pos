@@ -27,7 +27,14 @@
     passed all 10 history and 38 startup review groups cleanly. All 13
     branch switching groups passed. The packaged smoke now checks main
     window visibility and splash removal before reporting readiness.
-    Pending GitHub checks, Beta merge and actual branch PC timing.
+  - [Beta #743](https://github.com/amirosesingh/retail-pos/pull/743)
+    passed packaged Windows launch on `ea7b74b13` but GitHub caught
+    two failing `desktop-boot-attempt` cases. The test observes all
+    Boolean setters together. The recovery mount flag was set even on
+    the ordinary route. Reproduced both failures locally and limited that
+    update to the recovery route. All 145 focused tests passed with
+    unchanged assertions. Recheck the revised build and all required jobs
+    before Beta integration. Branch PC timing remains unmeasured.
 
 - [ ] **28 December 2026 · Windows startup and immediate database health.**
   Move routine SQL preparation into the small launch window, restore
