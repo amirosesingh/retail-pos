@@ -312,7 +312,7 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
   const ts = createRequire(import.meta.url)("typescript") as typeof import("typescript");
   const source = readFileSync("src/platforms/windows/components/LocalDatabaseOperations.tsx", "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-  type Element = { type: unknown; props: { children?: unknown; role?: string; onClick?: () => Promise<void>; className?: string } };
+  type Element = { type: unknown; props: { children?: unknown; role?: string; "aria-label"?: string; onClick?: () => Promise<void>; className?: string } };
   let cursor = 0;
   const values: unknown[] = [], effects: (() => void)[] = [];
   const react = {
@@ -372,7 +372,7 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
     if (Array.isArray(tree)) return tree.map(node => findText(node, value)).find(Boolean);
     if (!tree || typeof tree !== "object") return undefined;
     const node = tree as Element;
-    return node.props?.children === value ? node : findText(node.props?.children, value);
+    return node.props?.children === value || node.props?.["aria-label"] === value ? node : findText(node.props?.children, value);
   };
   const findElement = (tree: unknown, type: string, text?: string): Element | undefined => {
     if (Array.isArray(tree)) return tree.map(node => findElement(node, type, text)).find(Boolean);
@@ -387,6 +387,30 @@ function panelHarness(databaseRead: unknown, syncResult: unknown = { ok: true },
 
 describe("actual local panel database freshness", () => {
   const ready = { enabled: true, connected: true, tradingReady: true, state: "enabled_ready" };
+
+  it("shows a completed health probe while the schema inspection is still running", async () => {
+    const panel = panelHarness(ready, undefined, { readSchema: () => new Promise(() => {}) });
+    await panel.settle();
+    expect(panel.diagnostics()).toEqual([{ ok: true }, {}]);
+    expect(panel.status(panel.render())).toBe("Journal queue clear");
+  });
+
+  it("uses recent native startup evidence immediately, then refreshes the latency", async () => {
+    const readSchema = vi.fn().mockResolvedValue({ ok: true, ready: true });
+    const panel = panelHarness({ ...ready, startupLatencyMs: 0 }, undefined, { readSchema });
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+    expect(panel.diagnostics()).toEqual([{ ok: true, latencyMs: 0 }, { ok: true, ready: true }]);
+    await panel.settle();
+    expect(panel.diagnostics()[0]).toEqual({ ok: true });
+    expect(readSchema).not.toHaveBeenCalled();
+    const refresh = panel.findText(panel.render(), "Refresh errors");
+    expect(refresh?.props.onClick).toBeDefined();
+    await refresh!.props.onClick!();
+    await panel.settle();
+    expect(readSchema).toHaveBeenCalledOnce();
+    panel.emitDatabase({ ...ready, connected: false, startupLatencyMs: 7 });
+    expect(panel.diagnostics()).toEqual([{}, {}]);
+  });
 
   it("keeps both database diagnostics while sync starts and finishes during inspection", async () => {
     const panel = panelHarness(ready, undefined, { schema: { ok: true, ready: false } });

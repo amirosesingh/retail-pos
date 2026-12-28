@@ -41,6 +41,7 @@ export function TillLoader({
   onRetry,
   compact = false,
   startup,
+  startupDatabase,
   waitForResult = false,
 }: {
   message?: string;
@@ -48,22 +49,28 @@ export function TillLoader({
   onRetry?: () => void;
   compact?: boolean;
   startup?: StartupPresentation;
+  /** NativeBoot supplies its own snapshot. Null means the first read is pending. */
+  startupDatabase?: LocalStartupState | null;
   /** The workspace owns a progress-aware deadline and renders its own failure. */
   waitForResult?: boolean;
 }) {
   const controlledStartup = Boolean(startup) || waitForResult;
-  const terminal = isTerminalApp();
+  // Desktop SSR cannot see the preload bridge. Keep the initial boot markup
+  // identical on both sides until NativeBoot receives its first snapshot.
+  const terminal = startupDatabase !== null && isTerminalApp();
   const localCapable = terminal && !isOnlineOnly();
-  const [database, setDatabase] = useState<LocalStartupState | null>(null);
+  const [observed, setDatabase] = useState<LocalStartupState | null>(null);
+  const database = startupDatabase === undefined ? observed : startupDatabase;
+  const observeDatabase = localCapable && startupDatabase === undefined;
   const [health, setHealth] = useState<HealthReport | null>(() => terminal ? lastHealth() : null);
   const [state, setState] = useState<Connectivity>(() => terminal ? connectivity() : "connecting");
   const [stalled, setStalled] = useState(false);
 
   useEffect(() => {
-    if (!localCapable || !window.pos?.database?.getState) return;
+    if (!observeDatabase || !window.pos?.database?.getState) return;
     // Existing Electron snapshot and events only. Never open a SQL connection here.
     return observeLocalStartup(window.pos.database, setDatabase);
-  }, [localCapable]);
+  }, [observeDatabase]);
 
   useEffect(() => {
     if (!terminal) return;

@@ -11,13 +11,17 @@ import { toast } from "sonner";
 /** Resolve storage before any page/provider starts querying the desktop bridge. */
 export function NativeBoot({ children }: { children: ReactNode }) {
   const path = useLocation({ select: location => location.pathname });
-  const recovery = path === "/database-startup" || isRecoveryPath(path);
+  const [mounted, setMounted] = useState(false);
+  // Recovery still opens without waiting for IPC. On its first render keep
+  // the server and preload client on the same side of the profile gate.
+  const recovery = (path === "/database-startup" && mounted) || isRecoveryPath(path);
   const [ready, setReady] = useState(false);
   const [syncPaused, setSyncPaused] = useState(false);
   const [activity, setActivity] = useState<StartupActivity | null>(null);
   const [error, setError] = useState("");
   const [database, setDatabase] = useState<LocalStartupState | null>(null);
   useEffect(() => {
+    setMounted(true);
     const api = window.pos?.database;
     if (!api) { setError("The desktop database bridge is unavailable. Restart the app."); return; }
     return observeDesktopStartup(api, state => {
@@ -35,5 +39,5 @@ export function NativeBoot({ children }: { children: ReactNode }) {
   if (ready || recovery) return children;
   const message = database?.state === "enabled_bootstrapping" ? "Preparing local store data…"
     : database?.state === "enabled_connecting" ? "Connecting to local SQL Server…" : "Checking the local SQL Server connection…";
-  return <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-4"><TillLoader compact message={error || message} startup={startupPresentation(activity, error || message, syncPaused)} /><a className="text-sm underline" href="/database-startup">Open database recovery</a></main>;
+  return <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-4"><TillLoader compact message={error || message} startupDatabase={database} startup={startupPresentation(activity, error || message, syncPaused)} /><a className="text-sm underline" href="/database-startup">Open database recovery</a></main>;
 }

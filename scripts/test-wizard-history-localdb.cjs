@@ -103,6 +103,69 @@ async function main() {
     await run("INSERT dbo.sales(bill_number,total_amount,created_at) VALUES(N'OLD-001',47.25,'2000-01-01T08:12:00+08:00'); INSERT dbo.audit_logs(action_category,action_name,created_at) VALUES(N'fixture',N'old record','2000-01-01T08:12:00+08:00');");
     const before=await inspect();
     assert.equal(before[0].length,1);assert.equal(before[1].length,1);
+    // Use the same native startup, schema and health readers with only the
+    // transport redirected to the disposable instance's private pipe.
+    const { ConnectionManager } = require("../electron/db/connection-manager.cjs");
+    const { DatabaseService } = require("../electron/db/service.cjs");
+    let connections=0;
+    const manager=new ConnectionManager({ driver: { ConnectionPool: class extends sql.ConnectionPool {
+      constructor(options) {
+        assert(owned && server && options.connectionString.includes("Database={"+database+"}"));
+        super({...options,connectionString:`Driver={ODBC Driver 18 for SQL Server};Server=${server};Database=${database};Trusted_Connection=Yes;Encrypt=No;TrustServerCertificate=Yes;`});
+        connections++;
+      }
+    } } });
+    const target={...profile,authMode:"windows",host:"fixture",port:1,connectionTimeoutMs:10000};
+    const service=new DatabaseService({ manager, secureConfig:{enabled:()=>true,profile:()=>target,credentials:()=>({...target})} });
+    try {
+      const start=performance.now();
+      await service.preconnect();
+      const opened=performance.now();
+      assert.equal(manager.pool,null);
+      assert.equal(connections,1);
+      const validated=await service.restore();
+      assert.equal(validated.state,"enabled_bootstrapping");
+      assert.equal(validated.startupLatencyMs,undefined);
+      const { LocalDataLifecycle } = require("../electron/jobs/lifecycle.cjs");
+      const { JobRepository } = require("../electron/jobs/repository.cjs");
+      const branchId="boot-fixture";
+      const lifecycle=new LocalDataLifecycle({
+        connectionManager:manager, databaseService:service, registry:{tables:[]},
+        jobRepository:new JobRepository(manager), syncCoordinator:{},
+        cloud:{terminalId:()=>"fixture",backendUrl:()=>"https://fixture.invalid"},
+      });
+      assert.equal(await lifecycle.cachedSnapshotReady(branchId,90),false);
+      await manager.pool.request().input("branch",branchId).batch(`
+        INSERT dbo.stores(id,code,name) VALUES (@branch,N'BOOT',N'Isolated startup');
+        INSERT dbo.pos_jobs(job_id,job_type,status,branch_id) VALUES (NEWID(),N'bootstrap_90',N'completed',@branch);`);
+      assert.equal(await lifecycle.cachedSnapshotReady("other",90),false);
+      lifecycle.resume=async()=>{ throw new Error("Fixture central service offline"); };
+      await assert.rejects(lifecycle.ensure({branchId,historyDays:90}),/Fixture central service offline/);
+      assert(lifecycle.preserveCachedReady());
+      const status=service.snapshot();
+      assert.equal(status.state,"enabled_ready");
+      assert(Number.isFinite(status.startupLatencyMs) && status.startupLatencyMs>=0);
+      const ping=await service.health();
+      assert.equal(ping.ok,true);
+      assert.equal(ping.database_name,database);
+      assert.equal(connections,1);
+      console.log("PASS isolated Windows SQL startup, one pool. Connect", Math.round(opened-start),"ms, validation, offline checks and ping",Math.round(performance.now()-opened),"ms, sampled query",status.startupLatencyMs,"ms");
+      // Disconnect only the fixture's original pool, then exercise the
+      // automatic reconnect path without changing the saved profile.
+      const original=manager.pool;
+      await original.close();
+      assert.equal(service.snapshot().tradingReady,false);
+      assert.equal(service.snapshot().startupLatencyMs,undefined);
+      const restored=await service.restore({reuseValidation:true});
+      assert.equal(restored.connected,true);
+      assert.notEqual(manager.pool,original);
+      assert.equal(restored.startupLatencyMs,undefined);
+      assert.equal(await lifecycle.cachedSnapshotReady(branchId,90),true);
+      assert.equal((await service.health()).database_name,database);
+      assert.equal(connections,2);
+      console.log("PASS disconnected SQL pool replaced, same database and branch, fresh ping, no stale latency");
+    } finally { await manager.close(); }
+    assert.deepEqual(await inspect(),before);
     assert.equal((await ensureDatabase(cm,profile)).created,false);
     const again=await applyMigrations(cm,profile);
     assert.equal(again.ok,true,JSON.stringify(again));assert.deepEqual(again.applied,[]);

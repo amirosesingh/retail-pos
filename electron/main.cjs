@@ -79,8 +79,12 @@ const databaseService = new DatabaseService({
   log: diagnostics.logConnection,
   startupPaused:()=>syncCoordinator.paused,
   startupIdentity:()=>{const terminal=terminalStore.read();return [authorizationServerUrl(),cloudCredentials.read()?.url??"",terminal?[terminal.tokenId,terminal.deviceUse,terminal.locationId,terminal.storeId,terminal.branchId]:null];},
-  publishStartupActivity:(activity)=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send("database:startup-activity",activity);},
+  publishStartupActivity:(activity)=>{
+    startupWindow?.update({ startupActivity: activity });
+    if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send("database:startup-activity",activity);
+  },
   publish: (state) => {
+    startupWindow?.update(state);
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send("database:state", state);
   },
 });
@@ -1149,6 +1153,7 @@ if (!singleInstance) {
 const serverEntry = path.join(__dirname, "..", "dist-desktop", "server", "index.mjs");
 
 let mainWindow = null;
+let startupWindow = null;
 let displayWindow = null;
 let serverProcess = null;
 let baseUrl = DEV_URL || null;
@@ -1302,6 +1307,10 @@ function prepareApplicationClose(forUpdate = false, syncLater = false, keepUpdat
 }
 
 app.on("second-instance", () => {
+  if (startupWindow) {
+    startupWindow.reveal();
+    return;
+  }
   const win = mainWindow ?? BrowserWindow.getAllWindows()[0];
   if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
@@ -1328,6 +1337,7 @@ function enterSafeMode(reason) {
   // replacement on screen fires `window-all-closed`, which used to quit the
   // whole app — the operator saw the till vanish instead of a repair screen.
   recovery.open();
+  startupWindow?.dispose();
   for (const win of BrowserWindow.getAllWindows()) {
     if (!recovery.isOwn(win)) win.destroy();
   }
@@ -1372,22 +1382,38 @@ async function choosePort() {
   return randomPort();
 }
 
-function waitForPort(port, timeoutMs = 30000) {
+function waitForPort(port, timeoutMs = 30000, output = null) {
   const deadline = Date.now() + timeoutMs;
+  let retryMs = 25;
   return new Promise((resolve, reject) => {
+    let retry;
+    // Nitro usually announces its listener between probes. The notification
+    // only wakes the next check. A TCP connection is still required.
+    const announced = (data) => {
+      if (!retry || !String(data).includes(`127.0.0.1:${port}/`)) return;
+      clearTimeout(retry);
+      attempt();
+    };
     const attempt = () => {
+      retry = undefined;
       const socket = net.connect(port, "127.0.0.1");
       socket.once("connect", () => {
         socket.destroy();
+        output?.removeListener("data", announced);
         resolve();
       });
       socket.once("error", () => {
         socket.destroy();
-        if (Date.now() > deadline)
+        if (Date.now() > deadline) {
+          output?.removeListener("data", announced);
           reject(new Error(`Local app server did not start on port ${port}`));
-        else setTimeout(attempt, 250);
+        } else {
+          retry = setTimeout(attempt, retryMs);
+          retryMs = Math.min(250, retryMs * 2);
+        }
       });
     };
+    output?.once("data", announced);
     attempt();
   });
 }
@@ -1449,7 +1475,7 @@ async function startAppServer(preferredPort = null) {
   });
 
 
-  await waitForPort(port);
+  await waitForPort(port, 30_000, child.stdout);
   return `http://127.0.0.1:${port}`;
 }
 
@@ -1640,7 +1666,8 @@ function createWindows(initialRoute = "/") {
   instrument(mainWindow, initialRoute);
   void load(mainWindow, initialRoute);
   mainWindow.once("ready-to-show", () => {
-    mainWindow.show();
+    if (startupWindow) startupWindow.painted();
+    else mainWindow.show();
     // No tenant keys sealed on this device yet: nudge once, never block.
     if (!cloudCredentials.read()) {
       mainWindow.webContents.send("cloud:setup-required", { platform: "electron" });
@@ -3733,9 +3760,30 @@ app.whenReady().then(async () => {
   if (health.shouldEnterSafeMode(boot)) { safeMode = true; health.beginRecovery(boot.reason ?? "Repeated failed launches"); updater.pause(); recovery.open(); return; }
   updater.start();
   const splash = new BrowserWindow({ width: 360, height: 240, frame: false, resizable: false, show: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
-  void splash.loadFile(path.join(__dirname, "splash.html"));
+  const initialDatabase = databaseService.snapshot();
+  const initialRoute = initialDatabase.enabled && initialDatabase.configured
+    ? "/database-startup"
+    : "/";
+  // Once the small window is visible, overlap the saved SQL connection with
+  // server startup. No migration, bootstrap or business read runs early.
+  let startingServer = !baseUrl;
+  splash.webContents.once("did-finish-load", () => {
+    if (startingServer && !quitting && !safeMode && initialRoute === "/database-startup")
+      startupDatabaseRestore = databaseService.preconnect() ?? null;
+  });
+  void splash.loadFile(path.join(__dirname, "splash.html"), {
+    hash: initialRoute === "/database-startup" ? "database" : "",
+  });
   try { if (!baseUrl) baseUrl = await startAppServer(); }
-  catch (err) { splash.destroy(); enterSafeMode(err instanceof Error ? err.message : String(err)); return; }
+  catch (err) {
+    enterSafeMode(err instanceof Error ? err.message : String(err));
+    await databaseManager.discardPreconnect();
+    return;
+  } finally { startingServer = false; }
+  if (quitting || safeMode) {
+    await databaseManager.discardPreconnect();
+    return;
+  }
 
   // Always put a window on screen before touching SQL Server. Validation and
   // an additive schema repair can legitimately take minutes after an update;
@@ -3743,14 +3791,12 @@ app.whenReady().then(async () => {
   // gave the operator no window to close. A configured till starts on the
   // recovery-safe route and moves to the register when the state subscription
   // reports tradingReady.
-  const initialDatabase = databaseService.snapshot();
-  const initialRoute = initialDatabase.enabled && initialDatabase.configured
-    ? "/database-startup"
-    : "/";
   readyWatchdog = setTimeout(() => enterSafeMode("Startup timed out"), 60_000);
   createWindows(initialRoute);
-  mainWindow.webContents.once("did-finish-load", () => { if (!splash.isDestroyed()) splash.destroy(); });
-  mainWindow.once("closed", () => { if (!splash.isDestroyed()) splash.destroy(); });
+  startupWindow = require("./startup-window.cjs").coordinateStartup({
+    splash, win: mainWindow, held: initialRoute === "/database-startup",
+    onFinish: () => { startupWindow = null; },
+  });
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length !== 0) return;
     const database = databaseService.snapshot();
@@ -3770,7 +3816,10 @@ app.whenReady().then(async () => {
     recordFault("database.startup-restore", error);
     if (!quitting) enterSafeMode("The local database startup check failed unexpectedly");
     return;
-  } finally { startupDatabaseRestore = null; }
+  } finally {
+    await databaseManager.discardPreconnect();
+    startupDatabaseRestore = null;
+  }
   if (closePreparation && (await closePreparation).ok) return;
   if (quitting || safeMode) return;
   if (restoredDatabase.state === "enabled_bootstrapping")

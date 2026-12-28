@@ -29,6 +29,7 @@ class DatabaseService {
     this.validatedProfileKey = null;
     this.validatedRecoveryDatabase = null; this.validationRevision = 0;
     this.connectedSchemaKey = null;
+    this.startupSample = null;
     this.state = this.enabled() ? (this.profile() ? "enabled_connecting" : "enabled_unconfigured") : "disabled";
     this.detail = null; this.lastCheckedAt = null; this.validated = false;
     this.startupActivity = new StartupActivity({
@@ -97,8 +98,17 @@ class DatabaseService {
     const held = this.recoveryHeld();
     const restoringAdmitted = held && this.presentingAdmittedRecovery();
     const locallyConnected = this.manager.isConnected?.() ?? Boolean(this.manager.pool);
-    return { state: held && !restoringAdmitted ? "disabled" : this.state, enabled: (!held || restoringAdmitted) && this.enabled(), configured: Boolean(this.profile()),
-      connected: !held && locallyConnected, tradingReady: !held && locallyConnected && this.validated, profile: this.profile(), detail: this.detail,
+    const profile = this.profile();
+    const enabled = (!held || restoringAdmitted) && this.enabled();
+    const sample = this.startupSample;
+    // Display evidence only. This must never grant readiness or bypass startup checks.
+    const fresh = sample && enabled && !held && locallyConnected && this.validated &&
+      this.state === "enabled_ready" && profile && performance.now() < sample.expires &&
+      sample.pool === this.manager.pool && sample.key === publicProfileKey(profile) &&
+      sample.key === publicProfileKey(this.manager.profile);
+    return { state: held && !restoringAdmitted ? "disabled" : this.state, enabled, configured: Boolean(profile),
+      connected: !held && locallyConnected, tradingReady: !held && locallyConnected && this.validated, profile, detail: this.detail,
+      ...(fresh ? { startupLatencyMs: sample.latencyMs } : {}),
       ...(held ? { localRecoveryPending: true } : {}),
       ...(this.recoveryPending() ? { retainedLocalRecoveryPending: true } : {}),
       lastCheckedAt: this.lastCheckedAt, startupActivity:this.startupActivity.snapshot(), startupPaused:this.startupPaused(), recoveryMetadata:this.recoveryMetadata };
@@ -130,6 +140,7 @@ class DatabaseService {
   beginStartupActivity(){return this.startupActivity.begin();}
   transition(state, detail = null) {
     if (!STATES.has(state)) throw new Error(`Unknown database state: ${state}`);
+    if (state !== "enabled_ready" && state !== "enabled_bootstrapping") this.startupSample = null;
     this.state = state; this.detail = detail;
     const snapshot = this.snapshot();
     this.log("database.state", { state, connected: snapshot.connected, code: detail?.code, stage: detail?.stage, message: detail?.error,
@@ -152,10 +163,30 @@ class DatabaseService {
   async health() {
     if (this.recoveryPending() && !this.verifiedRecoveryPool()) return { ...this.heldFailure(), connected: false, state: this.snapshot() };
     if (!(this.manager.isConnected?.() ?? this.manager.pool)) return { ok: false, connected: false, state: this.snapshot() };
-    try { const started=Date.now(); const result=await this.manager.pool.request().query("SELECT DB_NAME() database_name, CHANGE_TRACKING_CURRENT_VERSION() change_tracking_version;"); return { ok:true,connected:true,latencyMs:Date.now()-started,...result.recordset?.[0],state:this.snapshot() }; }
-    catch(error){const safe=safeError(error);this.manager.markFaulted?.();this.validated=false;this.transition("enabled_degraded",safe);return {...safe,connected:false,state:this.snapshot()};}
+    const pool = this.manager.pool;
+    const changed = () => ({ ok:false, code:"ECURRENT_LOCAL_CONTEXT", state:this.snapshot() });
+    try {
+      const started = performance.now();
+      const result = await pool.request().query("SELECT DB_NAME() database_name, CHANGE_TRACKING_CURRENT_VERSION() change_tracking_version;");
+      if (pool !== this.manager.pool) return changed();
+      const latencyMs = Math.round(performance.now() - started);
+      if (this.startupSample?.pool === pool) this.startupSample.latencyMs = latencyMs;
+      return { ok:true, connected:true, latencyMs, ...result.recordset?.[0], state:this.snapshot() };
+    } catch (error) {
+      if (pool !== this.manager.pool) return changed();
+      const safe = safeError(error);
+      this.manager.markFaulted?.();
+      this.validated = false;
+      this.transition("enabled_degraded", safe);
+      return { ...safe, connected:false, state:this.snapshot() };
+    }
   }
-  async schemaStatus() { if(this.recoveryHeld())return this.heldFailure();const profile=this.secureConfig.credentials(); return profile ? validateDatabase(this.manager,profile) : {ok:false,code:"EDATABASE",error:"No database is configured."}; }
+  async schemaStatus() {
+    if (this.recoveryHeld()) return this.heldFailure();
+    this.startupSample = null;
+    const profile = this.secureConfig.credentials();
+    return profile ? validateDatabase(this.manager,profile) : {ok:false,code:"EDATABASE",error:"No database is configured."};
+  }
   async validate(profile) {
     if (this.recoveryHeld() && !this.canConfigureRecovery()) return this.heldFailure();
     const recovering = this.recoveryPending(), revision = ++this.validationRevision, key = profileValidationKey(profile);
@@ -277,6 +308,15 @@ class DatabaseService {
   }
   async disconnect() { this.verifiedRecoveryTarget = null; this.connectedSchemaKey = null; this.validatedProfileKey = null; this.validatedRecoveryDatabase = null; this.validationRevision++; await this.manager.close(); this.validated = false; return this.transition(this.enabled() ? "enabled_degraded" : "disabled"); }
   async remove() { if (this.recoveryPending()) return { ok: false, code: "ECURRENT_LOCAL_RETAINED", error: "Keep the current local connection and its saved work. Disable local SQL instead of removing it." };this.connectedSchemaKey = null; await this.manager.close(); this.validated = false; this.secureConfig.remove(); return this.transition("disabled"); }
+  preconnect() {
+    if (!this.enabled() || this.recoveryPending() || this.manager.pool || this.validator !== validateDatabase) return;
+    // Unreadable credentials and other failures still go through restore's
+    // existing error handling. Never choose a substitute profile here.
+    try {
+      const profile = this.secureConfig.credentials();
+      if (profile) return this.manager.preconnect?.(profile);
+    } catch { /* restore reads the authoritative settings again */ }
+  }
   async restore({ reuseValidation = false } = {}) {
     if (this.recoveryPending() && (!this.canConfigureRecovery() || !this.recoveryLocal?.hasAdmission())) return this.holdLocalRecovery();
     try {
@@ -315,6 +355,7 @@ class DatabaseService {
       let validation = warm ? await this.manager.validateStartup(profile,this.validator,current) : await this.validator(this.manager, profile);
       if (warm && (validation.status==="changed" || !current())) return this.snapshot();
       const verifiedPool = warm && validation.ok && validation.ready ? this.manager.pool : null;
+      const sampleExpires = performance.now() + 60_000;
       if (validation.ok && !validation.ready && validation.status === "migration_required" &&
           validation.migrationHistoryPresent && this.migrate) {
         this.transition("enabled_validating", { status: "applying_migration" });
@@ -347,6 +388,9 @@ class DatabaseService {
       this.validated = true;
       this.connectedSchemaKey = profileValidationKey(profile);
       this.lastCheckedAt = new Date().toISOString();
+      if (verifiedPool && verifiedPool === this.manager.pool && Number.isFinite(validation.latencyMs) && validation.latencyMs >= 0) {
+        this.startupSample = { pool: verifiedPool, key: publicProfileKey(profile), latencyMs: validation.latencyMs, expires: sampleExpires };
+      }
       return this.transition("enabled_bootstrapping");
     } catch (error) {
       await this.manager.close().catch(() => undefined);
