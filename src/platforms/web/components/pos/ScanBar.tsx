@@ -23,12 +23,14 @@ export function ScanBar({
   onScan,
   disabled,
   className,
+  inlineAdd = false,
   captureGlobal = true,
   autoFocus = true,
 }: {
   onScan: (code: string) => void;
   disabled?: boolean;
   className?: string;
+  inlineAdd?: boolean;
   captureGlobal?: boolean;
   autoFocus?: boolean;
 }) {
@@ -91,10 +93,18 @@ export function ScanBar({
     }
   };
 
+  const addButton = (
+    <Button type="submit" variant={inlineAdd ? "ghost" : "outline"}
+      className={inlineAdd ? "selling-barcode-add" : "h-11 shrink-0 rounded-lg px-3"}
+      disabled={disabled || !code.trim()} aria-label="Add entered barcode">
+      Add
+    </Button>
+  );
+
   return (
     <form onSubmit={submit} className={className}>
       <div className="flex items-center gap-2">
-        <div className="relative min-w-0 flex-1">
+        <div className={inlineAdd ? "selling-barcode-field relative min-w-0 flex-1" : "relative min-w-0 flex-1"}>
           <ScanBarcode className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             ref={inputRef}
@@ -110,8 +120,10 @@ export function ScanBar({
             aria-label="Scan barcode"
             className="numeric h-11 pl-9"
           />
+          {inlineAdd && addButton}
+          {inlineAdd && <span className="selling-scan-hint" aria-hidden="true">Barcode</span>}
         </div>
-        <Button type="submit" variant="outline" className="h-11 shrink-0 rounded-lg px-3" disabled={disabled || !code.trim()} aria-label="Add entered barcode">Add</Button>
+        {!inlineAdd && addButton}
         {hasCamera && (
             <Button type="button" variant="outline" size="icon" className="size-11 shrink-0 rounded-lg border-primary/25 bg-primary/5 text-primary hover:bg-primary/10" aria-label="Scan barcode with camera" title="Scan barcode with camera" disabled={disabled} onClick={() => void cameraScan()}>
               <ScanBarcode className="size-4" />

@@ -371,6 +371,69 @@ body:has(.register-standard-viewport) [data-sonner-toaster][data-x-position="rig
   background: color-mix(in srgb, var(--primary) 3%, var(--card));
   border-color: var(--register-divider);
 }
+.selling-scan-row {
+  --scan-height: max(50px, 3.5rem);
+  --scan-add: max(44px, 3.65rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+.selling-scan-row form { min-width: 0; }
+.selling-barcode-field { container: barcode-field / inline-size; }
+.selling-scan-hint { display: none; }
+/* The lookup pane can be narrow on a wide till or share its row with a camera. */
+@container barcode-field (width < 23rem) {
+  .selling-barcode-field input::placeholder { color: transparent; }
+  .selling-barcode-field input:placeholder-shown ~ .selling-scan-hint {
+    display: block;
+    position: absolute;
+    inset-inline-start: 2.5rem;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: var(--muted-foreground);
+    font-size: 1rem;
+  }
+}
+.selling-scan-row .selling-barcode-field input {
+  height: var(--scan-height);
+  padding-inline-end: calc(var(--scan-add) + 0.85rem);
+  text-overflow: ellipsis;
+}
+.register-standard .selling-scan-row .selling-barcode-add {
+  position: absolute;
+  inset-block: 3px;
+  inset-inline-end: 3px;
+  width: var(--scan-add);
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0.56rem;
+  font-weight: 600;
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.register-standard .selling-scan-row .selling-barcode-add:disabled,
+.register-standard .selling-scan-search {
+  color: var(--primary);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
+}
+.register-standard .selling-scan-row .selling-barcode-add:disabled {
+  opacity: 1;
+  color: var(--muted-foreground);
+}
+.register-standard .selling-scan-search {
+  width: var(--scan-height);
+  height: var(--scan-height);
+}
+.selling-scan-row .selling-scan-search svg { width: 1.25rem; height: 1.25rem; }
+.selling-scan-row .selling-scan-search:is(:enabled:hover, [aria-expanded="true"]) {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, var(--card));
+  border-color: color-mix(in srgb, var(--primary) 26%, transparent);
+}
 .register-standard .register-lookup-results,
 .register-standard .register-lookup > section {
   background: var(--card);

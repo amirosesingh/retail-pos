@@ -150,7 +150,9 @@ describe("Standard POS presentation", () => {
     const register = readFileSync("src/routes/index.tsx", "utf8");
     const lookup = register.slice(register.indexOf("  const slot_scanBar ="), register.indexOf("  const slot_memberSearch"));
     expect(register).toContain("const [productSearchOpen, setProductSearchOpen] = useState(false)");
-    expect(lookup).toMatch(/Scan barcode[\s\S]*aria-expanded=\{productSearchOpen\}[\s\S]*<ScanBar onScan=\{scanCode\}/);
+    expect(lookup).toMatch(/selling-scan-row[\s\S]*<ScanBar onScan=\{scanCode\} inlineAdd[\s\S]*aria-expanded=\{productSearchOpen\}/);
+    expect(lookup).toContain('aria-label={productSearchOpen ? "Close search" : "Search"}');
+    expect(lookup).toMatch(/size="icon"[\s\S]+<Search aria-hidden/);
     expect(lookup).toMatch(/\{slot_scanBar\}[\s\S]*productSearchOpen &&[\s\S]*autoFocus[\s\S]*aria-label="Search products"/);
     expect(lookup).toContain('event.key === "Escape"');
     expect(lookup).toContain("Browse all / Advanced search");
