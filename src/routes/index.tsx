@@ -883,8 +883,10 @@ function Register() {
     resetJobCard,
   } = useBookingIntake();
 
-  const [choosingPriceItem, setChoosingPriceItem] = useState(false);
-  const focusPricePicker = useCallback((node: HTMLDivElement | null) => node?.focus(), []);
+  const [actionsPage, setActionsPage] = useState<"main" | "price-items" | "back-from-price">("main");
+  const choosingPriceItem = actionsPage === "price-items";
+  // Each view replaces the focused menu item. Give its counterpart focus on mount.
+  const focusMenuItem = useCallback((node: HTMLDivElement | null) => node?.focus(), []);
   const [receiptPreview, setReceiptPreview] = useState(false);
   /* No-sale drawer open */
   const [noSaleOpen, setNoSaleOpen] = useState(false);
@@ -2865,7 +2867,7 @@ function Register() {
                         </div>
                         {/* Only the selected dialog should lock background interaction.
                             Keep the item chooser inside this menu even on narrow phones. */}
-                        <DropdownMenu modal={false} onOpenChange={open => { if (!open) setChoosingPriceItem(false); }}>
+                        <DropdownMenu modal={false} onOpenChange={open => { if (!open) setActionsPage("main"); }}>
                           <DropdownMenuTrigger asChild>
                             <Button type="button" variant="outline" size="icon" className="selling-more-trigger"
                               aria-label="More actions" title="More actions">
@@ -2885,8 +2887,8 @@ function Register() {
                               <>
                                 <DropdownMenuItem
                                   key="back"
-                                  ref={focusPricePicker}
-                                  onSelect={event => { event.preventDefault(); setChoosingPriceItem(false); }}
+                                  ref={focusMenuItem}
+                                  onSelect={event => { event.preventDefault(); setActionsPage("back-from-price"); }}
                                 >
                                   <ArrowLeft /> Back to actions
                                 </DropdownMenuItem>
@@ -2915,7 +2917,8 @@ function Register() {
                                 )}
                                 {lines.some(line => !line.credit && !line.foc) && (
                                   <DropdownMenuItem disabled={tillLocked || saving}
-                                    onSelect={event => { event.preventDefault(); setChoosingPriceItem(true); }}>
+                                    ref={actionsPage === "back-from-price" ? focusMenuItem : undefined}
+                                    onSelect={event => { event.preventDefault(); setActionsPage("price-items"); }}>
                                     <Pencil /> Price override <ChevronRight className="ml-auto" />
                                   </DropdownMenuItem>
                                 )}

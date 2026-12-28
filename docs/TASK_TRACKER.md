@@ -17,6 +17,17 @@
   Receipt and verified the next lookup with an eight-line cart.
   No live sale, hardware or hosted account test. Revert this toolbar
   PR to restore the prior layout. No database change.
+- #731 review. On c046c195f, Back to actions removed the focused
+  item. Keyboard focus fell to the document body for both admin
+  and restricted profiles at 390, 820 and 1360px. Restore focus to
+  Price override, keep arrow navigation and check that fresh menus
+  still start on Receipt before merging.
+  Verified the fix twice in succession for each profile and width,
+  including arrow navigation and Receipt on reopen. The same
+  384 tests, type check, lint, checkout, menu and eight-line bill
+  checks passed. An isolated preview adapter was missing its member
+  cache. After correcting the disposable adapter, attach, detach
+  and no-match search passed without changing the B$34 test cart.
 
 ### Selling design for Beta
 
