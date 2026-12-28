@@ -31,6 +31,15 @@
 
 ### Selling design for Beta
 
+- 28 December 2026 follow-up. Show available clearance, applied discount
+  and original and reduced line amounts together. Show the signed bill
+  adjustment on the register using the active rounding settings.
+  Verify B$89 less 15%, multi-unit lines, credits, coupons and tender
+  restrictions. Preserve approval limits, payments and receipt settings.
+  Reproduced the cart and customer screen showing 90.00 for three
+  units at 33.33 less 10% when checkout calculates 89.99. The local
+  preview used disabled rounding and an invalid sample promotion.
+
 - 27 December 2026. Owner approved the revised Selling overview and
   register for Beta after phone, tablet, desktop and regression checks.
   Restore sliding cards on small screens. Default to a collapsed sidebar

@@ -9,6 +9,12 @@ lookup and scanning. Leave those inputs unchanged for this UI update.
 
 ### 28 December 2026 — Selling and checkout
 
+Show a product's available offer separately from the discount actually
+applied. Strike through the original amount beside the discounted line
+total. Follow the saved rounding method for the final bill only. The
+cashier must be able to see an adjustment in either direction, while
+customer receipts follow their existing visibility settings.
+
 Use a sliding summary on smaller screens and collapse the sidebar until
 the operator saves a preference. Sell now opens /selling/register. Keep
 barcode, search, current bill, shift, item and bill discounts, balance
