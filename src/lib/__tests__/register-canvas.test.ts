@@ -26,6 +26,17 @@ it("routes F9 through the same shift permission and approval checks as the butto
   expect(register).toContain('aria-busy={checkingClose}');
 });
 
+it("keeps the notification stack out of the register's Clear control without disabling toast actions", () => {
+  const css = readFileSync(resolve("src/platforms/web/components/pos/selling.css"), "utf8");
+  const scope = 'body:has(.register-standard-viewport) [data-sonner-toaster][data-x-position="right"][data-y-position="top"]';
+  const rules = css.split(scope);
+  expect(rules).toHaveLength(3);
+  expect(rules[1].split("}")[0]).toContain("var(--safe-right");
+  expect(rules[1].split("}")[0]).toContain("width: auto");
+  expect(rules[2].split("}")[0]).toMatch(/\[data-sonner-toast\]\s*\{\s*width: 100%/);
+  for (const rule of rules.slice(1)) expect(rule.split("}")[0]).not.toMatch(/pointer-events|transform|display:\s*none/);
+});
+
 describe("register canvas pointer alignment", () => {
   const rect = { left: 100, top: 50, width: 960, height: 540 };
 

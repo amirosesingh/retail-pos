@@ -1,5 +1,8 @@
 ### 28 December 2026 — Compact checkout toolbar
 
+Keep notifications visible without covering Clear on the register.
+Preserve their actions, duration and stacking on other screens.
+
 Keep barcode entry visible in checkout. Use a Search button to reveal
 the product search box beneath it when needed.
 

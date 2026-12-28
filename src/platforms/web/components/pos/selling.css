@@ -277,6 +277,18 @@
     width: var(--lookup-action-size);
   }
 }
+/* Keep the right edge of checkout clear even when several notices expand.
+   Sonner owns the vertical offsets, swipe transforms and notification actions. */
+body:has(.register-standard-viewport) [data-sonner-toaster][data-x-position="right"][data-y-position="top"] {
+  left: max(calc(var(--safe-left, 0px) + 12px), calc(50% - var(--width) / 2));
+  right: calc(var(--safe-right, 0px) + max(92px, 6rem));
+  width: auto;
+  max-width: var(--width);
+}
+body:has(.register-standard-viewport) [data-sonner-toaster][data-x-position="right"][data-y-position="top"] [data-sonner-toast] {
+  width: 100%;
+}
+
 /* The till keeps the operator's saved zoom and the draggable lookup width. */
 .register-standard-viewport .register-standard {
   --register-divider: color-mix(in srgb, var(--border) 56%, transparent);

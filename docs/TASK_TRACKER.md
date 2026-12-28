@@ -1,5 +1,20 @@
 ### Register toolbar follow-up
 
+- 28 December 2026 · Keep the checkout Clear button visible and tappable while a
+  notification is displayed. Verify direct cancellation and search
+  against live Beta Demo Shop data using an unpaid QA hold only.
+  This supersedes the earlier isolated-only limit for this verification.
+  Preserve other bills, stock, and payments. Prepare a Production PR
+  only after verification. No Production merge or release.
+  - Based on Beta eb0638e5f. Two stacked notifications blocked the
+    immediate Clear retry at 768, 820 and 1360 px. After the register-only
+    CSS change the Chrome retry passed at 320, 390, 600, 768, 820 and 1360 px.
+    The local demo search, hold, reopen, cancellation, closed shift and
+    layout checks passed. Focused Vitest run (register, held orders,
+    permissions and checkout dependencies) passed 1,919 with 6 skipped.
+    Scoped ESLint and tsc --noEmit passed. CI and hosted acceptance pending.
+    Roll back by reverting this layout change. No data migration.
+
 - 28 December 2026 · Keep Scan barcode visible in checkout, reveal the
   product name and SKU field below it only on Search, and return focus
   to scanning on close. Check keyboard shortcuts, scanner entry, search
