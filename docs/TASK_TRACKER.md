@@ -1,5 +1,26 @@
 ### Register toolbar follow-up
 
+- 28 December 2026 · Put Add inside the barcode field and an icon-only Search button on
+  the same row. Keep the product search field below the scanner on
+  demand. Preserve scanner focus, Enter, camera access, booking inputs,
+  shift checks and accessible labels. Check phone, tablet and desktop
+  layouts and the live Beta register before preparing the Production PR.
+  #740 merged 6e3323106 into Beta as 315363e08 with all applicable
+  checks passing, including a second label run. Merged tree matched.
+  All 9 post-merge checks passed. The first local layout clipped the
+  long placeholder in a narrow desktop pane. Check the short hint,
+  Add by tap, Enter and search toggling with a partly entered code.
+  Live Beta on 315363e08 showed the correct zero held count from
+  first render. The QA bill remained cancelled. The new scanner
+  layout passed all ten local Chrome checks after a short hint was
+  added. Tapping Add and pressing Enter each added one item and
+  restoring scanner focus retained the typed code across Search.
+  Tested through 320–1440 px, including simulated camera layout at
+  320 and 390 px. No physical scanner or camera tested. Vitest
+  passed 1,964 with 6 opt-in skips, scoped ESLint and tsc --noEmit
+  passed. CI and hosted scanner check pending. Roll back this
+  layout independently by reverting its PR.
+
 - 28 December 2026 · Held-bill cancellation follow-up. Beta #739 merged
   7d4e06c3b as 2baa4671b after 12 applicable checks. All 9 merged
   checks passed and the deployed styles matched. The live Beta Demo

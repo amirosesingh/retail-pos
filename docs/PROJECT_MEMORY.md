@@ -1,5 +1,8 @@
 ### 28 December 2026 — Compact checkout toolbar
 
+Put Add inside the checkout barcode field and use a Search icon beside
+it on that row. This replaces the separate Search button above the field.
+
 Keep notifications visible without covering Clear on the register.
 Preserve their actions, duration and stacking on other screens.
 

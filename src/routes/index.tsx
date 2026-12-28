@@ -2062,21 +2062,16 @@ function Register() {
   }
 
   const slot_scanBar = (
-    <div className="min-w-0" data-scan-focus>
-      <div className="flex flex-wrap items-center justify-between gap-x-2">
-        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
-          Scan barcode
-        </span>
-        <Button type="button" variant="ghost" size="sm"
-          className="min-h-11 gap-1.5 rounded-lg px-2 text-primary hover:bg-primary/10 hover:text-primary"
-          aria-expanded={productSearchOpen} aria-controls={productSearchOpen ? "register-product-search" : undefined}
-          disabled={!activeShift && !productSearchOpen}
-          onClick={() => productSearchOpen ? closeProductSearch() : setProductSearchOpen(true)}>
-          {productSearchOpen ? <X aria-hidden /> : <Search aria-hidden />}
-          {productSearchOpen ? "Close search" : "Search"}
-        </Button>
-      </div>
-      <ScanBar onScan={scanCode} />
+    <div className="selling-scan-row" data-scan-focus>
+      <ScanBar onScan={scanCode} inlineAdd />
+      <Button type="button" variant="outline" size="icon" className="selling-scan-search"
+        aria-label={productSearchOpen ? "Close search" : "Search"}
+        title={productSearchOpen ? "Close search" : "Search products"}
+        aria-expanded={productSearchOpen} aria-controls={productSearchOpen ? "register-product-search" : undefined}
+        disabled={!activeShift && !productSearchOpen}
+        onClick={() => productSearchOpen ? closeProductSearch() : setProductSearchOpen(true)}>
+        {productSearchOpen ? <X aria-hidden /> : <Search aria-hidden />}
+      </Button>
     </div>
   );
 
