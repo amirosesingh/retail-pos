@@ -125,10 +125,25 @@ function isOnlineBrowser() {
   return typeof window !== "undefined" && !isElectronRenderer() && window.navigator?.onLine === true;
 }
 
+function heldReadLostConnection(error: unknown) {
+  const failure = error as { status?: number; code?: string };
+  // A permission response can mention the network. Its code takes priority.
+  if ([failure?.status, failure?.code].some(value => ["401", "403", "42501"].includes(String(value)))) return false;
+  return isConnectionError(error);
+}
+
 /** Deep links may arrive before the Holds hook's first database read finishes. */
 export async function loadHeldOrder(id: string, storeId?: string): Promise<HeldOrder | undefined> {
   if (storeId && isOnlineBrowser()) {
-    const row = await db.getHeldOrder(id, storeId);
+    let row;
+    try {
+      row = await db.getHeldOrder(id, storeId);
+    } catch (error) {
+      if (!heldReadLostConnection(error)) throw error;
+      const cached = readHeldOrders().find(order => sameRecordId(order.id, id) && order.storeId === storeId);
+      if (!cached || cached.status === "completed" || cached.status === "cancelled") throw error;
+      return cached;
+    }
     if (!row) return undefined;
     const order = rowToHeldOrder(row);
     return sameRecordId(order.id, id) && order.storeId === storeId &&
@@ -326,7 +341,7 @@ export function useHeldOrders(storeId?: string): HeldOrder[] {
           if (requestSequence === electronReadSequence) electronOrders = loaded;
         } catch (error) {
           // An online refusal must not cause a fallback to stale browser tickets.
-          if (storeId && isOnlineBrowser() && !isConnectionError(error)) return;
+          if (storeId && isOnlineBrowser() && !heldReadLostConnection(error)) return;
           // Preserve the local fallback during connection recovery.
         }
       }

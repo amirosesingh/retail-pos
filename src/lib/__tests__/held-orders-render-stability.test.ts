@@ -60,3 +60,20 @@ it("does not use an old browser entry if the shop lookup rejects access", async 
   lookup.mockRejectedValueOnce(new Error("Access denied"));
   await expect(loadHeldOrder("active-a", "a")).rejects.toThrow("Access denied");
 });
+
+it("recovers only the selected shop's open ticket if the browser misses a disconnect", async () => {
+  vi.stubGlobal("window", { navigator: { onLine: true } });
+  const networkError = new TypeError("Failed to fetch");
+  lookup.mockRejectedValue(networkError);
+  await expect(loadHeldOrder("active-a", "a")).resolves.toMatchObject({ id: "active-a", storeId: "a" });
+  for (const id of ["active-b", "cancel-a", "done-a", "unknown"]) {
+    await expect(loadHeldOrder(id, "a")).rejects.toBe(networkError);
+  }
+});
+
+it.each([401, 403, "42501"])("never falls back on a rejected lookup (%s) with a network hint", async code => {
+  vi.stubGlobal("window", { navigator: { onLine: true } });
+  const refused = Object.assign(new Error("Network access denied"), { code, status: code });
+  lookup.mockRejectedValueOnce(refused);
+  await expect(loadHeldOrder("active-a", "a")).rejects.toBe(refused);
+});

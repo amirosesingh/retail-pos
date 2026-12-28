@@ -23,6 +23,14 @@
     with 6 opt-in skips. Scoped ESLint and tsc --noEmit passed.
     No queue or persistent data changed by the fix. Pending CI and
     hosted reload. Revert this change to restore the prior read path.
+  - Review of #740 at 9fb0bc33b identified a missing fallback when
+    the browser reports online but the branch lookup loses connectivity.
+    Preserve only the matching branch and ticket on connection failure.
+    Never use the fallback on denial or a confirmed missing or final row.
+    Reproduced the failed recovery. Added checks for a missed disconnect,
+    mismatched and finished tickets, and 401, 403 and 42501 denials.
+    After correction, 1,960 passed with 6 opt-in skips. TypeScript,
+    scoped ESLint and all nine isolated Chrome workflows passed again.
 
 - 28 December 2026 · Keep the checkout Clear button visible and tappable while a
   notification is displayed. Verify direct cancellation and search
