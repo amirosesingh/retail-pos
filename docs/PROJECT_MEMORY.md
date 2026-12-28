@@ -1,3 +1,12 @@
+### 28 December 2026 — Compact checkout toolbar
+
+Shorten the member search in the register and keep Hold order, Apply
+coupon and Held bills near it. Move Receipt into a three-dot More actions
+menu. Retain split, cash drawer, price correction and void safeguards.
+Respect saved zoom, small screens, permissions and existing member
+workflows. The owner asked for a recommendation on combining product
+lookup and scanning. Leave those inputs unchanged for this UI update.
+
 ### 28 December 2026 — Selling and checkout
 
 Use a sliding summary on smaller screens and collapse the sidebar until

@@ -80,4 +80,22 @@ describe("Standard POS presentation", () => {
       expect(register).toContain(label);
     }
   });
+
+  it("keeps member lookup and quick actions together and moves receipt into the menu", () => {
+    const register = readFileSync("src/routes/index.tsx", "utf8");
+    const toolbar = register.slice(register.indexOf('className="selling-bill-tools'), register.indexOf("{slot_cartLines}"));
+    const quick = toolbar.slice(0, toolbar.indexOf("<DropdownMenu "));
+    expect(quick).toContain("{slot_memberSearch}");
+    expect(quick).toContain("{atom_actHold}");
+    expect(quick).toContain("{atom_actCoupon}");
+    expect(quick).toContain("Held bills");
+    expect(quick).not.toContain("setReceiptPreview");
+    expect(toolbar).toContain('aria-label="More actions"');
+    const menu = toolbar.slice(toolbar.indexOf("<DropdownMenuContent"));
+    for (const action of ["Receipt", "Split bill", "Price override", "Open cash drawer", "Void cart"]) {
+      expect(menu).toContain(action);
+    }
+    expect(menu).toContain('visible("register.splitBill")');
+    expect(menu).toContain('requirePermission("can_open_drawer")');
+  });
 });

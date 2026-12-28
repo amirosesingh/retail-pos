@@ -1,3 +1,34 @@
+### Register toolbar follow-up
+
+- 28 December 2026. Based on Beta ee4207bd2. The owner requested
+  a compact member search with frequent bill actions alongside it.
+  Replace the expanding grid with a three-dot menu and put Receipt
+  in it. Preserve permissions, lock states and sale handling.
+  Check keyboard, touch, responsive layouts, dialog dismissal and
+  access to authorized actions using isolated records. Scanning
+  versus combined search is a recommendation only.
+- Local verification on the compact register branch. The focused
+  Vitest run passed 384 tests in 31 files, along with TypeScript and
+  ESLint. Checked the real register with synthetic data in Chromium
+  across 320–1440px, dark mode, zoom, landscape and reduced motion.
+  Exercised search, barcode, discounts, member results, coupon,
+  receipt, restricted controls, item selection, clear and payment
+  preview. Fixed the closing menu intercepting the first Escape on
+  Receipt and verified the next lookup with an eight-line cart.
+  No live sale, hardware or hosted account test. Revert this toolbar
+  PR to restore the prior layout. No database change.
+- #731 review. On c046c195f, Back to actions removed the focused
+  item. Keyboard focus fell to the document body for both admin
+  and restricted profiles at 390, 820 and 1360px. Restore focus to
+  Price override, keep arrow navigation and check that fresh menus
+  still start on Receipt before merging.
+  Verified the fix twice in succession for each profile and width,
+  including arrow navigation and Receipt on reopen. The same
+  384 tests, type check, lint, checkout, menu and eight-line bill
+  checks passed. An isolated preview adapter was missing its member
+  cache. After correcting the disposable adapter, attach, detach
+  and no-match search passed without changing the B$34 test cart.
+
 ### Selling design for Beta
 
 - 27 December 2026. Owner approved the revised Selling overview and
