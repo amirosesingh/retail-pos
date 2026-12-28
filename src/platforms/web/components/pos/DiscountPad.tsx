@@ -2,13 +2,12 @@
  * Calculator-style discount entry: five-step percentage presets plus a
  * keypad for a custom percentage or cash amount.
  */
-import { useEffect, useState } from "react";
-import { Delete, Percent, DollarSign } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, Delete, Percent, DollarSign } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -26,6 +25,7 @@ export function DiscountPad({
   max,
   percentOnly = false,
   onApply,
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -36,14 +36,20 @@ export function DiscountPad({
   max?: number;
   percentOnly?: boolean;
   onApply: (value: number, type: DiscountType) => void;
+  children?: React.ReactNode;
 }) {
   const [entry, setEntry] = useState(value ? String(value) : "");
-  const [mode, setMode] = useState<DiscountType>(type);
+  const [mode, setMode] = useState<DiscountType>(value ? type : "percent");
+  const [custom, setCustom] = useState(false);
+  const keypadId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const expanded = mode === "amount" || custom;
 
   useEffect(() => {
     if (!open) return;
     setEntry(value ? String(value) : "");
-    setMode(type);
+    setMode(value ? type : "percent");
+    setCustom(false);
   }, [open, value, type]);
 
   const numeric = Number(entry || 0);
@@ -59,18 +65,29 @@ export function DiscountPad({
             ? `That is more than the ${ceiling.toFixed(2)} this discount can come off.`
             : null;
   const invalid = problem !== null;
+  function apply(next: number, kind: DiscountType) {
+    onApply(next, kind);
+    onOpenChange(false);
+  }
 
   const push = (k: string) =>
     setEntry((e) => (k === "." && e.includes(".") ? e : (e + k).replace(/^0(?=\d)/, "")));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xs">
+      <DialogContent
+        className="max-h-[90dvh] max-w-sm gap-3 overflow-y-auto rounded-2xl"
+        onOpenAutoFocus={event => {
+          // Enter must not silently accept the first preset on opening.
+          event.preventDefault();
+          heading.current?.focus();
+        }}
+      >
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle ref={heading} tabIndex={-1} className="pr-6 outline-none">{title}</DialogTitle>
         </DialogHeader>
 
-        {!percentOnly && <div className="flex overflow-hidden rounded-md border border-border">
+        {!percentOnly && <div className="flex gap-1 rounded-xl bg-muted p-1">
           {(
             [
               { t: "percent" as const, label: "Percent", icon: Percent },
@@ -79,10 +96,17 @@ export function DiscountPad({
           ).map((o) => (
             <button
               key={o.t}
-              onClick={() => setMode(o.t)}
-              className={`flex flex-1 items-center justify-center gap-1 py-2 text-xs ${
+              type="button"
+              aria-pressed={mode === o.t}
+              onClick={() => {
+                if (mode === o.t) return;
+                setMode(o.t);
+                setEntry("");
+                setCustom(false);
+              }}
+              className={`flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg text-sm ${
                 mode === o.t
-                  ? "bg-primary/15 text-primary"
+                  ? "bg-card font-medium text-primary shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -91,24 +115,17 @@ export function DiscountPad({
           ))}
         </div>}
 
-        <div className="numeric rounded-md border border-border bg-surface-2 px-3 py-3 text-right text-2xl font-semibold">
-          {entry || "0"}
-          <span className="ml-1 text-base text-muted-foreground">
-            {mode === "percent" ? "%" : ""}
-          </span>
-        </div>
-        {problem && <p className="text-[11px] text-destructive">{problem}</p>}
-
         {mode === "percent" && (
-          <div className="grid grid-cols-5 gap-1.5">
+          <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="Apply a percentage">
             {PRESETS.map((p) => (
               <button
                 key={p}
-                onClick={() => setEntry(String(p))}
-                className={`rounded-md border py-2 text-xs transition-colors ${
-                  entry === String(p)
+                type="button"
+                onClick={() => apply(p, "percent")}
+                className={`min-h-11 rounded-xl border text-sm font-medium transition-colors ${
+                  value === p && type === "percent"
                     ? "border-primary bg-primary/15 text-primary"
-                    : "border-border text-muted-foreground hover:text-foreground"
+                    : "border-border hover:border-primary hover:bg-primary/5"
                 }`}
               >
                 {p}%
@@ -117,42 +134,74 @@ export function DiscountPad({
           </div>
         )}
 
-        <div className="grid grid-cols-3 gap-1.5">
-          {KEYS.map((k) => (
-            <Button key={k} variant="outline" className="h-11 text-base" onClick={() => push(k)}>
-              {k}
+        {mode === "percent" && (
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              className="h-10 min-w-0 flex-1 justify-between rounded-lg px-2"
+              aria-controls={keypadId}
+              aria-expanded={custom}
+              onClick={() => setCustom(current => !current)}
+            >
+              {value && type === "percent" && !PRESETS.includes(value) ? `Custom · ${value}%` : "Custom percentage"}
+              <ChevronDown className={`size-4 motion-safe:transition-transform ${custom ? "rotate-180" : ""}`} />
             </Button>
-          ))}
-          <Button
-            variant="outline"
-            className="h-11"
-            onClick={() => setEntry((e) => e.slice(0, -1))}
-            aria-label="Backspace"
-          >
-            <Delete className="size-4" />
-          </Button>
+            {value > 0 && <Button variant="ghost" onClick={() => apply(0, mode)}>Clear</Button>}
+          </div>
+        )}
+        <div
+          id={keypadId}
+          inert={!expanded}
+          aria-hidden={!expanded}
+          className={`grid motion-safe:transition-[grid-template-rows] motion-safe:duration-200 ${expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
+        >
+          <div className="min-h-0 space-y-2 overflow-hidden">
+            <div className="flex items-center rounded-xl border bg-muted/40 px-3 py-2 focus-within:border-primary">
+              <input
+                aria-label={mode === "percent" ? "Discount percentage" : "Discount amount"}
+                aria-invalid={invalid}
+                inputMode="none"
+                autoComplete="off"
+                placeholder="0"
+                value={entry}
+                onChange={event => {
+                  if (/^\d*\.?\d*$/.test(event.target.value)) setEntry(event.target.value);
+                }}
+                onKeyDown={event => {
+                  if (event.key === "Enter" && !invalid && entry) {
+                    event.preventDefault();
+                    apply(numeric, mode);
+                  }
+                }}
+                className="numeric min-w-0 flex-1 bg-transparent text-right text-2xl font-semibold outline-none"
+              />
+              {mode === "percent" && <span className="ml-1 text-muted-foreground">%</span>}
+            </div>
+            {problem && <p role="alert" className="text-xs text-destructive">{problem}</p>}
+            <div className="grid grid-cols-3 gap-1.5">
+              {KEYS.map((k) => (
+                <Button key={k} variant="outline" className="h-11 rounded-xl text-base" onClick={() => push(k)}>
+                  {k}
+                </Button>
+              ))}
+              <Button
+                variant="outline"
+                className="h-11 rounded-xl"
+                onClick={() => setEntry((e) => e.slice(0, -1))}
+                aria-label="Backspace"
+              >
+                <Delete className="size-4" />
+              </Button>
+            </div>
+            <div className="flex gap-2">
+              {mode === "amount" && <Button variant="outline" onClick={() => apply(0, mode)}>Clear</Button>}
+              <Button className="flex-1" disabled={invalid || !entry} onClick={() => apply(numeric, mode)}>
+                Apply
+              </Button>
+            </div>
+          </div>
         </div>
-
-        <DialogFooter className="gap-2">
-          <Button
-            variant="outline"
-            onClick={() => {
-              onApply(0, mode);
-              onOpenChange(false);
-            }}
-          >
-            Clear
-          </Button>
-          <Button
-            disabled={invalid}
-            onClick={() => {
-              onApply(numeric, mode);
-              onOpenChange(false);
-            }}
-          >
-            Apply
-          </Button>
-        </DialogFooter>
+        {children}
       </DialogContent>
     </Dialog>
   );

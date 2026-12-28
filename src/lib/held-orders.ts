@@ -1,4 +1,5 @@
 import { localDb } from "@/core/local-db/local-db";
+import { isConnectionError } from "@/core/local-db/db-mode";
 import { createRefreshQueue, subscribeBackgroundRefresh } from "./background-refresh";
 import { normalizeUuidFields } from "./uuid-fields";
 import { sameRecordId } from "./sale-identity";
@@ -60,6 +61,7 @@ const isElectronRenderer = () =>
   typeof window !== "undefined" && !!(window as unknown as { pos?: unknown }).pos;
 let electronOrders: HeldOrder[] = [];
 let electronReadSequence = 0;
+let heldListRevision = 0;
 let correctionRetryWrite = Promise.resolve();
 
 function serializeCorrectionRetryWrite(work: () => Promise<void>): Promise<void> {
@@ -116,14 +118,43 @@ export function readHeldOrders(): HeldOrder[] {
   }
 }
 
+// Browser storage remembers local edits, not cancellations from other sessions.
+// A connected register must wait for its authorized branch read. The SQL till
+// and offline fallback keep their existing sources.
+function isOnlineBrowser() {
+  return typeof window !== "undefined" && !isElectronRenderer() && window.navigator?.onLine === true;
+}
+
+function heldReadLostConnection(error: unknown) {
+  const failure = error as { status?: number; code?: string };
+  // A permission response can mention the network. Its code takes priority.
+  if ([failure?.status, failure?.code].some(value => ["401", "403", "42501"].includes(String(value)))) return false;
+  return isConnectionError(error);
+}
+
 /** Deep links may arrive before the Holds hook's first database read finishes. */
-export async function loadHeldOrder(id: string): Promise<HeldOrder | undefined> {
+export async function loadHeldOrder(id: string, storeId?: string): Promise<HeldOrder | undefined> {
+  if (storeId && isOnlineBrowser()) {
+    let row;
+    try {
+      row = await db.getHeldOrder(id, storeId);
+    } catch (error) {
+      if (!heldReadLostConnection(error)) throw error;
+      const cached = readHeldOrders().find(order => sameRecordId(order.id, id) && order.storeId === storeId);
+      if (!cached || cached.status === "completed" || cached.status === "cancelled") throw error;
+      return cached;
+    }
+    if (!row) return undefined;
+    const order = rowToHeldOrder(row);
+    return sameRecordId(order.id, id) && order.storeId === storeId &&
+      order.status !== "completed" && order.status !== "cancelled" ? order : undefined;
+  }
   const cached = readHeldOrders().find(order => sameRecordId(order.id, id));
   const order = cached ?? (await db.listHeldOrders()).map(row => rowToHeldOrder(row as Record<string, unknown>)).find(order => sameRecordId(order.id, id));
   return order && !["completed", "cancelled"].includes(order.status ?? "held") ? order : undefined;
 }
 
-function write(orders: HeldOrder[]) {
+function write(orders: HeldOrder[], cancelledId?: string) {
   if (typeof window === "undefined") return;
   if (isElectronRenderer()) electronOrders = orders;
   try {
@@ -131,7 +162,12 @@ function write(orders: HeldOrder[]) {
   } catch {
     /* storage full or blocked — the in-memory event still updates the UI */
   }
-  window.dispatchEvent(new CustomEvent(EVENT));
+  refreshHeldOrders(cancelledId);
+}
+
+export function refreshHeldOrders(cancelledId?: string) {
+  heldListRevision++;
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(EVENT, { detail: cancelledId }));
 }
 
 export function setHeldOrders(update: (current: HeldOrder[]) => HeldOrder[]) {
@@ -143,9 +179,21 @@ export async function addHeldOrder(order: HeldOrder) {
   setHeldOrders((hs) => [...hs.filter((held) => held.id !== order.id), order]);
 }
 
-export async function removeHeldOrder(id: string) {
-  await db.removeHeldOrder(id);
-  setHeldOrders((hs) => hs.filter((h) => h.id !== id));
+export async function removeHeldOrder(id: string, scope?: { storeId: string; status?: HeldOrder["status"] }) {
+  const target = await db.removeHeldOrder(id, scope);
+  if (scope?.status && target !== "offline") {
+    // A conditional update can succeed with zero matches if another till got there first.
+    const confirmed = await db.getHeldOrder(id, scope.storeId).catch(error => {
+      refreshHeldOrders();
+      throw error;
+    });
+    if (confirmed?.status !== "cancelled") {
+      refreshHeldOrders();
+      throw new Error("Cancellation could not be confirmed. Check the saved bills again.");
+    }
+  }
+  write(readHeldOrders().filter(order => !sameRecordId(order.id, id)), id);
+  return target;
 }
 
 /**
@@ -275,11 +323,12 @@ export async function clearPendingCorrectionHold(saleId: string) {
 
 export function useHeldOrders(storeId?: string): HeldOrder[] {
   const [orders, setOrders] = useState<HeldOrder[]>(() =>
-    readHeldOrders().filter((order) => !storeId || order.storeId === storeId),
+    storeId && isOnlineBrowser() ? [] : readHeldOrders().filter((order) => !storeId || order.storeId === storeId),
   );
   useEffect(() => {
     let active = true;
     const queue = createRefreshQueue(async () => {
+      const beforeRead = heldListRevision;
       let loaded: HeldOrder[] | null = null;
       {
         const requestSequence = ++electronReadSequence;
@@ -287,14 +336,16 @@ export function useHeldOrders(storeId?: string): HeldOrder[] {
           // Keep the process-wide cache complete. Branch-filtered reads from
           // two mounted screens must never replace each other's tickets.
           const rows = await db.listHeldOrders();
-          if (!active) return;
+          if (!active || beforeRead !== heldListRevision) return;
           loaded = rows.map((row) => rowToHeldOrder(row as Record<string, unknown>));
           if (requestSequence === electronReadSequence) electronOrders = loaded;
-        } catch {
-          // Keep the last confirmed SQL result visible while connection recovery runs.
+        } catch (error) {
+          // An online refusal must not cause a fallback to stale browser tickets.
+          if (storeId && isOnlineBrowser() && !heldReadLostConnection(error)) return;
+          // Preserve the local fallback during connection recovery.
         }
       }
-      if (active) {
+      if (active && beforeRead === heldListRevision) {
         // Even if another hook issued a newer shared-cache request, this hook
         // can still render the durable rows it just loaded.
         const current = loaded ?? readHeldOrders();
@@ -305,14 +356,20 @@ export function useHeldOrders(storeId?: string): HeldOrder[] {
     refresh();
     const offCatchup = subscribeBackgroundRefresh(refresh, 60_000, Boolean(localDb()));
     const offData = subscribeDataChange(change => { if (change.table === "held_orders") refresh(); });
-    window.addEventListener(EVENT, refresh);
+    const changed = (event: Event) => {
+      const id = (event as CustomEvent<string | undefined>).detail;
+      // Don't leave a cancelled ticket clickable during a slow list refresh.
+      if (id) setOrders(previous => previous.filter(order => !sameRecordId(order.id, id)));
+      refresh();
+    };
+    window.addEventListener(EVENT, changed);
     window.addEventListener("storage", refresh);
     return () => {
       active = false;
       queue.stop();
       offCatchup();
       offData();
-      window.removeEventListener(EVENT, refresh);
+      window.removeEventListener(EVENT, changed);
       window.removeEventListener("storage", refresh);
     };
   }, [storeId]);

@@ -12,7 +12,7 @@ import { draftTicketId } from "@/lib/session-draft";
 import { LegacyExchangeForm } from "@/platforms/web/components/pos/LegacyExchangeForm";
 import { isNativeApp, scanOnceNative } from "@/platforms/mobile/camera";
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter } from "@/components/ui/alert-dialog";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   useCallback,
   useDeferredValue,
@@ -59,11 +59,12 @@ import {
   Sparkles,
   History,
   CalendarClock,
-  ChevronUp,
-  MonitorPlay,
+  Clock3,
+  Ellipsis,
+  ChevronRight,
   MessageCircle,
-  PauseCircle,
   Percent,
+  LockKeyhole,
   DollarSign,
   TicketPercent,
   Split,
@@ -79,9 +80,12 @@ import { commitLabel } from "@/core/api/pos-db";
 import { searchMembershipForPos } from "@/lib/membership-service.functions";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { ActionButton } from "@/platforms/web/components/pos/ActionButton";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CatalogPanel } from "@/platforms/web/components/pos/CatalogPanel";
 import { ColumnResizer, usePanelWidth } from "@/platforms/web/components/pos/ColumnResizer";
+import { observeLayout } from "@/lib/observe-layout";
 import { ProductSearchDialog } from "@/platforms/web/components/pos/ProductSearchDialog";
+import { HeldBillsButton } from "@/platforms/web/components/pos/HeldBillsButton";
 import { ScanBar } from "@/platforms/web/components/pos/ScanBar";
 import { BookingCartPanel } from "@/platforms/web/components/pos/booking/BookingCartPanel";
 import { QuickMemberDialog } from "@/platforms/web/components/pos/QuickMemberDialog";
@@ -125,7 +129,8 @@ import { discountLabel, loadMemberVouchers, scopeLabel } from "@/lib/coupons";
 import type { IntakeCharge, Member, Sale } from "@/core/types/pos-types";
 import { applyCombo, intakeTotals, newJobTag } from "@/lib/booking-charges";
 import { TenderSplit } from "@/platforms/web/components/pos/TenderSplit";
-import { lineUnitDiscount, r2, validateTenders } from "@/core/types/pos-types";
+import { r2, validateTenders } from "@/core/types/pos-types";
+import { registerLineAmounts } from "@/lib/register/line-amounts";
 import { tenderIcon } from "@/core/types/payment-types";
 import { NO_SALE_REASON_MAX, NO_SALE_REASON_MIN, recordNoSale } from "@/lib/drawer-events";
 
@@ -148,7 +153,6 @@ import { evaluatePromotions, focLine } from "@/lib/pos-promotions";
 import { openCashDrawer, printSaleReceipt, saleReceiptPreview } from "@/lib/pos-print";
 import { ShiftCloseDialog } from "@/platforms/web/components/pos/ShiftCloseDialog";
 import {
-  openCustomerDisplay,
   publishDisplay,
   displayRounding,
   toDisplayLine,
@@ -188,13 +192,13 @@ export const Route = createFileRoute("/")({
 });
 
 function RegisterEntry() {
-  const { isAdmin, isSupervisor, isCashier } = useAuth();
+  const { isAdmin, isSupervisor, isCashier, can } = useAuth();
   const search = Route.useSearch();
   return shouldOpenRegister({
     isAdmin,
     isSupervisor,
     isCashier,
-    forcedSelling: search.sell,
+    forcedSelling: search.sell && can("can_process_sale"),
     resumeSale: !!search.resume,
     bookingFlow: !!search.booking,
   }) ? (
@@ -512,6 +516,8 @@ function Register() {
     );
   };
   const [closeShiftDialogId, setCloseShiftDialogId] = useState<string | null>(null);
+  const checkingCloseRef = useRef(false);
+  const [checkingClose, setCheckingClose] = useState(false);
   const canDiscount = can("can_give_discount");
   const [discountOverride, setDiscountOverride] = useState(false);
   const discountAllowed = canDiscount || discountOverride;
@@ -523,6 +529,7 @@ function Register() {
   }
   const canRefund = can("can_process_refund");
   const [query, setQuery] = useState("");
+  const [productSearchOpen, setProductSearchOpen] = useState(false);
   /** Narrow-window product browser. */
   const [catalogOpen, setCatalogOpen] = useState(false);
   /** Code that failed to resolve, shown in the search dialog. */
@@ -588,6 +595,8 @@ function Register() {
     () => projectReusableCoupon(pricedLines, rawCartCoupon, state.promotions, new Date(), currentStore.groupId),
     [pricedLines, rawCartCoupon, state.promotions, currentStore.groupId],
   );
+  const lineAmounts = useMemo(() => lines.map(registerLineAmounts), [lines]);
+  const offerSaving = r2(lineAmounts.reduce((sum, line) => sum + line.offerSaving, 0));
   revokeApprovalDiscountRef.current = (approval) => {
     // Functional updates cannot overwrite a cart mutation that landed after
     // the invalidation callback was created.
@@ -881,9 +890,22 @@ function Register() {
     resetJobCard,
   } = useBookingIntake();
 
-  /** Narrow windows: the action deck collapses so it can't cover the totals. */
-  const [deckOpen, setDeckOpen] = useState(false);
-  /* Operation deck state */
+  const [actionsPage, setActionsPage] = useState<"main" | "price-items" | "back-from-price">("main");
+  const [inlineBillTools, setInlineBillTools] = useState(false);
+  // The menu is portalled outside the cart. Use the zoomed, resizable row
+  // to decide which surface owns the shortcuts, including keyboard access.
+  const measureBillTools = useCallback((row: HTMLDivElement | null) => {
+    if (!row) return;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      setInlineBillTools(row.clientWidth >= 44 * rem);
+    };
+    measure();
+    return observeLayout([row], measure);
+  }, []);
+  const choosingPriceItem = actionsPage === "price-items";
+  // Each view replaces the focused menu item. Give its counterpart focus on mount.
+  const focusMenuItem = useCallback((node: HTMLDivElement | null) => node?.focus(), []);
   const [receiptPreview, setReceiptPreview] = useState(false);
   /* No-sale drawer open */
   const [noSaleOpen, setNoSaleOpen] = useState(false);
@@ -898,7 +920,8 @@ function Register() {
     () => state.products.filter((p) => catalogueVisible(p, state.currentStoreId)),
     [state.products, catalogueVisible, state.currentStoreId],
   );
-  const deferredProductQuery = useDeferredValue(query);
+  // The advanced dialog also accepts unknown scans. Never leave an invisible filter behind.
+  const deferredProductQuery = useDeferredValue(productSearchOpen ? query : "");
   const lookup = useMemo(() => createSellingLookup(visibleProducts, includeAutoZeroStock),
     [visibleProducts, includeAutoZeroStock]);
   const recommendedProducts = useMemo(
@@ -1079,6 +1102,7 @@ function Register() {
   // the checkout charges and stores.
   const rounding = applyRounding(totals.total, state.settings.integrations.rounding, roundingPaymentMethod(method, tenders));
   const roundedTotal = rounding.total;
+  const totalSaving = r2(totals.discount + offerSaving);
   const balanceDue = roundedTotal >= 0 ? roundedTotal : 0;
   const refundDue = roundedTotal < 0 ? r2(-roundedTotal) : 0;
 
@@ -1294,12 +1318,13 @@ function Register() {
   ]);
   const detail = detailId === null ? null : productsById.get(detailId) ?? null;
 
+  const isVoucherCode = (code: string) => /(^|\/)vch_[a-z0-9]+$/i.test(code.trim());
   /** Adds the product matching a scanned/typed code to the ticket. */
   function scanCode(raw: string) {
     const code = raw.trim();
     if (!code) return;
     // Customer vouchers arrive as a token or as the full redeem.* URL.
-    if (/(^|\/)vch_[a-z0-9]+$/i.test(code)) {
+    if (isVoucherCode(code)) {
       void applyVoucher(code);
       return;
     }
@@ -1384,7 +1409,7 @@ function Register() {
     mode: lines.length ? "cart" : "idle",
     memberName: member?.name ?? null,
     memberPoints: member?.points ?? null,
-    lines: lines.map((l) => toDisplayLine(l, r2((l.price - lineUnitDiscount(l)) * l.qty))),
+    lines: lines.map((l, i) => toDisplayLine(l, lineAmounts[i].total)),
     subtotal: totals.subtotal,
     discount: totals.discount,
     couponCode: coupon?.code,
@@ -1932,59 +1957,70 @@ function Register() {
   const terminalKey = readTerminalConfig()?.tokenId ?? currentStore.id ?? "default";
 
   const closeShiftFromRegister = async () => {
-    if (!activeShift || shiftClosing) return;
-    if (!(await requirePermission("can_close_shift"))) return;
-    const grant = await authorize({
-      action: "shift_close",
-      title: "Authorise shift close",
-      reason: "Closing the shift produces the final drawer count and Z report.",
-      storeId: currentStore.id,
-      terminalId: terminalKey,
-      requestedBy: user?.staffId ?? user?.name ?? null,
-    });
-    if (!grant.ok) return;
-    setCloseShiftDialogId(activeShift.id);
+    // F9 and the button can both fire before the permission dialog mounts.
+    if (!activeShift || shiftClosing || checkingCloseRef.current || closeShiftDialogId === activeShift.id) return;
+    checkingCloseRef.current = true;
+    setCheckingClose(true);
+    try {
+      if (!(await requirePermission("can_close_shift"))) return;
+      const grant = await authorize({
+        action: "shift_close",
+        title: "Authorise shift close",
+        reason: "Closing the shift produces the final drawer count and Z report.",
+        storeId: currentStore.id,
+        terminalId: terminalKey,
+        requestedBy: user?.staffId ?? user?.name ?? null,
+      });
+      if (!grant.ok) return;
+      setCloseShiftDialogId(activeShift.id);
+    } catch (error) {
+      notifyError(error, "Checking shift close permission");
+    } finally {
+      checkingCloseRef.current = false;
+      setCheckingClose(false);
+    }
   };
 
-  const atom_actExchange = visible("register.exchange") ? (
-    <div className="flex h-full min-w-0 items-center px-1">
-      <ActionButton
-        layout="inline"
-        variant="outline"
-        className="h-full"
-        label="Exchange"
-        icon={<Repeat className="size-4" />}
-        onClick={() => void beginExchange()}
-      />
-    </div>
-  ) : null;
-
-  const atom_actClear = (
-    <div className="flex h-full min-w-0 items-center px-1">
-      <ActionButton
-        layout="inline"
-        variant="ghost"
-        className="h-full"
-        label="Clear"
-        icon={<Trash2 className="size-4" />}
-        disabled={!lines.length}
-        onClick={() => void clearCart("clear")}
-      />
-    </div>
-  );
+  const billShortcuts = [
+    {
+      label: "Exchange", icon: Repeat, visible: visible("register.exchange"),
+      disabled: false, open: () => void beginExchange(),
+    },
+    {
+      label: "Manage Booking", icon: CalendarClock, visible: true, count: activeBookingCount,
+      disabled: tillLocked, open: () => setBookingHubOpen(true),
+    },
+  ].filter(action => action.visible).map(({ label, icon: Icon, count, disabled, open }) => {
+    const content = (
+      <>
+        <Icon className="size-4" aria-hidden />
+        {label}
+        {!!count && <Badge className="ml-auto h-5 min-w-5 justify-center px-1.5 text-[10px]">{count}</Badge>}
+      </>
+    );
+    return inlineBillTools ? (
+      <Button key={label} type="button" variant="outline" disabled={disabled} onClick={open}>
+        {content}
+      </Button>
+    ) : (
+      <DropdownMenuItem key={label} disabled={disabled} onSelect={open}>
+        {content}
+      </DropdownMenuItem>
+    );
+  });
 
   const slot_billHeader = (
-    <div className="flex flex-col gap-3 border-b border-border bg-card px-5 py-4">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+    <div className="selling-bill-header flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3">
+      <div className="grid min-w-0 grow grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><ReceiptText className="size-5" aria-hidden /></span>
           <div className="min-w-0">
-          <p className="truncate text-lg font-semibold tracking-tight">Current bill</p>
+          <p className="text-lg font-semibold tracking-tight">Current bill</p>
           <p className="numeric mt-1 break-all text-sm font-semibold leading-snug text-primary" aria-label="Current bill number">
             {billNo ? `#${billNo}` : "New bill — scan an item to start"}
           </p>
           {appliedApproval && (
-            <p className="truncate text-[10px] font-medium text-success">
+            <p className="break-words text-xs font-medium text-success">
               Approval certificate · {appliedApprovalText}
             </p>
           )}
@@ -2002,102 +2038,107 @@ function Register() {
           {shiftClosing ? "Closing" : activeShift ? "Shift open" : "No shift open"}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {visible("register.exchange") && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-auto min-h-9 rounded-lg border-accent/20 bg-accent/5 px-3 py-2 text-accent hover:bg-accent/10"
-            onClick={() => void beginExchange()}
-          >
-            <Repeat className="size-4" /> Exchange
-          </Button>
-        )}
-        <div className="relative">
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-auto min-h-9 rounded-lg border-primary/20 bg-primary/5 px-3 py-2 text-primary hover:bg-primary/10"
-            disabled={tillLocked}
-            onClick={() => setBookingHubOpen(true)}
-          >
-            <CalendarClock className="size-4" /> Manage Booking
-          </Button>
-          {activeBookingCount > 0 && (
-            <Badge className="absolute -right-2 -top-2 h-5 min-w-5 justify-center px-1 text-[10px]">
-              {activeBookingCount}
-            </Badge>
-          )}
-        </div>
+      {lines.length > 0 && (
         <Button
+          type="button"
           variant="ghost"
-          size="sm"
-          disabled={!lines.length}
+          size="icon"
+          className="selling-clear rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          aria-label="Clear current bill"
+          title="Clear current bill"
           onClick={() => void clearCart("clear")}
         >
-          <Trash2 className="size-4" /> Clear
+          <Trash2 aria-hidden />
         </Button>
-      </div>
+      )}
     </div>
   );
 
+  const focusBarcode = () => document.querySelector<HTMLInputElement>("[data-scan-focus] input")?.focus();
+  function closeProductSearch() {
+    setProductSearchOpen(false);
+    setQuery("");
+    focusBarcode();
+  }
+
   const slot_scanBar = (
-    <>
-      <div className="min-w-0" data-scan-focus>
-        <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">
-          Scan barcode
-        </Label>
-        <div className="mt-2">
-          <ScanBar onScan={scanCode} />
-        </div>
-      </div>
-    </>
+    <div className="selling-scan-row" data-scan-focus>
+      <ScanBar onScan={scanCode} inlineAdd />
+      <Button type="button" variant="outline" size="icon" className="selling-scan-search"
+        aria-label={productSearchOpen ? "Close search" : "Search"}
+        title={productSearchOpen ? "Close search" : "Search products"}
+        aria-expanded={productSearchOpen} aria-controls={productSearchOpen ? "register-product-search" : undefined}
+        disabled={!activeShift && !productSearchOpen}
+        onClick={() => productSearchOpen ? closeProductSearch() : setProductSearchOpen(true)}>
+        {productSearchOpen ? <X aria-hidden /> : <Search aria-hidden />}
+      </Button>
+    </div>
   );
 
   const workspaceBackButton = (
     <Button
       variant="outline"
       size="sm"
-      className="h-auto min-h-9 max-w-full gap-2 rounded-lg bg-background px-3 py-2 text-xs font-medium shadow-sm"
+      className="selling-back"
+      aria-label="Back to workspace"
+      title="Back to workspace"
       onClick={() => void navigate({ to: "/", search: {}, replace: true })}
     >
-      <ArrowLeft className="size-4 shrink-0" /> Back to workspace
+      <ArrowLeft aria-hidden="true" /><span>Back to workspace</span>
     </Button>
   );
 
   const slot_standardProductLookup = (
     <section className="flex h-full min-h-0 flex-col bg-background">
       <div className="register-lookup-controls space-y-3 border-b border-border bg-card p-3 sm:p-4">
-        {workspaceBackButton}
-        <div className="flex items-start justify-between gap-3">
+        <div className="selling-register-tools">
+          {workspaceBackButton}
+          <SellingShortcuts placement="lookup" />
+        </div>
+        <div className="selling-lookup-heading">
           <div className="min-w-0">
             <p className="text-base font-semibold tracking-tight">Product lookup</p>
-            <p className="truncate text-xs text-muted-foreground">{currentStore.name}</p>
+            <p className="break-words text-xs text-muted-foreground">{currentStore.name}</p>
           </div>
           {activeShift ? (
             visible("register.closeShift") && (
-              <Button variant="outline" size="sm" onClick={() => void closeShiftFromRegister()}>
-                Close shift
+              <Button type="button" variant="outline" className="selling-shift-control selling-shift-close"
+                aria-keyshortcuts="F9" aria-busy={checkingClose}
+                disabled={shiftClosing || checkingClose}
+                onClick={() => void closeShiftFromRegister()}>
+                <Clock3 aria-hidden="true" />
+                {shiftClosing ? "Closing…" : checkingClose ? "Checking…" : "Close shift"}
               </Button>
             )
           ) : (
-            <Button size="sm" onClick={() => setOpenShiftOpen(true)}>
-              Open shift
+            <Button type="button" className="selling-shift-control" onClick={() => setOpenShiftOpen(true)}>
+              <Clock3 aria-hidden="true" /> Open shift
             </Button>
           )}
         </div>
         {slot_scanBar}
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            disabled={!activeShift}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search name, SKU, barcode or category…"
-            aria-label="Search products"
-            className="h-12 rounded-xl pl-10 text-base"
-          />
-        </div>
+        {productSearchOpen && (
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id="register-product-search"
+              autoFocus
+              value={query}
+              disabled={!activeShift}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  closeProductSearch();
+                }
+              }}
+              placeholder="Name, SKU, barcode or category"
+              aria-label="Search products"
+              className="h-12 rounded-xl pl-10 text-base"
+            />
+          </div>
+        )}
       </div>
 
       <ScrollArea className={`register-lookup-results min-h-24 flex-1 ${deferredProductQuery.trim() ? "" : "register-lookup-suggestions"}`}>
@@ -2117,13 +2158,14 @@ function Register() {
               className="grid h-auto min-h-14 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl bg-card px-3 py-3 text-left font-normal shadow-none transition-colors hover:border-primary/60 hover:bg-primary/5"
             >
               <span className="min-w-0">
-                <span className="line-clamp-2 text-sm font-medium leading-snug">{product.name}</span>
-                <span className="numeric block truncate text-[11px] text-muted-foreground">
+                <span className="block break-words text-sm font-medium leading-snug">{product.name}</span>
+                <span className="numeric block break-words text-xs text-muted-foreground">
                   {product.sku} · {stockAt(product, currentStore.id)} in stock
                 </span>
               </span>
-              <span className="numeric shrink-0 text-sm font-semibold text-primary">
-                {money(product.price)}
+              <span className="selling-product-price numeric shrink-0 text-sm font-semibold text-primary">
+                <span>{money(product.price)}</span>
+                <span className="selling-add-hint">+ Add to cart</span>
               </span>
             </Button>
           ))}
@@ -2145,31 +2187,22 @@ function Register() {
         </div>
       </ScrollArea>
 
-      <div className="grid shrink-0 gap-2 border-t border-border p-3 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">
-        <Button variant="outline" className="h-auto min-h-10 gap-2 rounded-lg px-3 py-2 text-xs" disabled={!activeShift} onClick={() => setCatalogOpen(true)}>
+      <div className="shrink-0 border-t border-border p-3">
+        <Button variant="outline" className="h-auto min-h-10 w-full gap-2 whitespace-normal rounded-lg px-3 py-2 text-xs" disabled={!activeShift} onClick={() => setCatalogOpen(true)}>
           <PackageSearch className="size-4" /> Browse all / Advanced search
         </Button>
-        {visible("register.customerDisplay") && (
-          <Button variant="outline" className="h-auto min-h-10 gap-2 rounded-lg px-3 py-2 text-xs" onClick={openCustomerDisplay}>
-            <MonitorPlay className="size-4" /> Customer screen
-          </Button>
-        )}
       </div>
     </section>
   );
 
   const slot_memberSearch = (
-    <>
-      <div className="min-w-0">
-        <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">
-          Search loyalty member
-        </Label>
+      <div className="selling-member min-w-0">
         {member ? (
-          <div className="mt-2 flex items-center gap-2 rounded-md border border-accent/50 bg-accent/10 px-3 py-2">
+          <div className="flex items-center gap-2 rounded-lg border border-accent/50 bg-accent/10 px-3 py-2">
             <BadgeCheck className="size-4 shrink-0 text-accent" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{member.name}</p>
-              <p className="numeric text-[11px] text-muted-foreground">
+              <p className="break-words text-sm font-medium">{member.name}</p>
+              <p className="numeric whitespace-normal break-words text-xs text-muted-foreground">
                 {member.code} · {member.tier} · {member.points} pts · {member.phone}
               </p>
             </div>
@@ -2207,36 +2240,39 @@ function Register() {
         ) : null}
         {member ? null : (
           <>
-            <div className="mt-2 flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1">
                 <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   ref={memberInputRef}
                   value={memberQuery}
                   onChange={(e) => setMemberQuery(e.target.value)}
-                  placeholder="Phone number or name…"
-                  className="h-10 pl-8 text-sm"
+                  aria-label="Search loyalty member"
+                  placeholder="Member name or phone"
+                  className="h-11 rounded-lg pl-9 text-sm"
                 />
               </div>
               {can("can_add_member") && (
                 <Button
                   variant="outline"
-                  className="h-10 shrink-0"
+                  aria-label="New member"
+                  title="New member"
+                  size="icon"
+                  className="size-11 shrink-0 rounded-lg"
                   onClick={() => setQuickMemberOpen(true)}
                 >
                   <UserPlus className="size-4" />
-                  <span className="hidden sm:inline">New member</span>
                 </Button>
               )}
             </div>
-            <div className="mt-2 space-y-1">
+            <div className="selling-member-results mt-2 space-y-1 empty:hidden">
               {memberMatches.map((m) => (
                 <div
                   key={m.id}
-                  className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5"
+                  className="flex flex-wrap items-center gap-2 rounded-md border border-border px-2 py-1.5"
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-medium">{m.name}</p>
+                  <div className="min-w-0 grow basis-32">
+                    <p className="break-words text-sm font-medium">{m.name}</p>
                     <p className="numeric text-[11px] text-muted-foreground">
                       {m.phone} · {m.points} pts · {m.tier}
                     </p>
@@ -2294,7 +2330,6 @@ function Register() {
           </>
         )}
       </div>
-    </>
   );
 
   const slot_cartLines = (
@@ -2305,22 +2340,16 @@ function Register() {
         tabIndex={-1}
         aria-label="Current cart"
       >
-        <div className="register-lines divide-y divide-border">
+        <div className="register-lines">
           {lines.map((l, i) => (
             <div
               key={`${l.credit ? "C" : "S"}-${l.productId}-${i}`}
-              className={`px-4 py-3 ${l.credit ? "bg-accent/5" : ""}`}
+              className={l.credit ? "bg-accent/5" : undefined}
             >
               <div className="register-line grid items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     <span className="min-w-0 break-words">{l.name}</span>
-                    {l.itemSaleBasePrice !== undefined && (() => {
-                      const offer = itemOffers.get(recordId(l.productId));
-                      if (!offer) return null;
-                      return <ClearanceCartOffer key={offer.id + (offer.saleCampaign?.revision ?? "")}
-                        line={l} offer={offer} onChoose={clearanceChoice => patchLine(i, {clearanceChoice})} />;
-                    })()}
                     {l.credit && (
                       <Badge variant="outline" className="ml-2 text-[10px]">
                         credit
@@ -2372,10 +2401,15 @@ function Register() {
                       </Button>
                     </div>
                   )}
-                  <p className="numeric text-[11px] text-muted-foreground">
-                    {money(l.price)}
-                    {taxSettings.enabled ? ` · tax ${taxSettings.rate}%` : ""}
-                  </p>
+                  <div className="numeric flex flex-wrap gap-x-2 text-muted-foreground">
+                    {(l.qty !== 1 || !lineAmounts[i].saving) && (
+                      <span>{money(l.price)}{l.qty > 1 ? " each" : ""}</span>
+                    )}
+                    {lineAmounts[i].saving > 0 && (
+                      <span className="font-medium text-success">Saved {money(lineAmounts[i].saving)}</span>
+                    )}
+                    {taxSettings.enabled && <span>Tax {taxSettings.rate}%</span>}
+                  </div>
                 </div>
                 {l.foc && !l.credit ? <span className="numeric text-sm">Qty {l.qty}</span> :
                 <div className="flex shrink-0 items-center gap-1">
@@ -2399,84 +2433,37 @@ function Register() {
                     <Plus className="size-3" />
                   </Button>
                 </div>}
+                {!l.credit && !l.foc && (
+                  <div className="register-line-actions flex min-w-0 flex-col gap-1">
+                    {(() => {
+                      const offer = l.itemSaleBasePrice !== undefined ? itemOffers.get(recordId(l.productId)) : undefined;
+                      return (
+                        <ClearanceCartOffer
+                          key={JSON.stringify([offer?.id, offer?.saleCampaign?.revision])}
+                          line={l}
+                          offer={offer}
+                          discountAllowed={discountAllowed}
+                          onManual={() => discountAllowed ? setPadTarget(i) : void unlockDiscounts()}
+                          onChoose={clearanceChoice => patchLine(i, { clearanceChoice })}
+                        />
+                      );
+                    })()}
+                  </div>
+                )}
                 <span
                   className={`numeric register-line-total text-right text-sm font-semibold ${l.credit ? "text-accent" : ""}`}
                 >
-                  {money((l.price - lineUnitDiscount(l)) * l.qty)}
+                  {!!l.clearanceChoice?.percent && (
+                    <span className="basis-full text-sm font-semibold text-success">{l.clearanceChoice.percent}% discount</span>
+                  )}
+                  {lineAmounts[i].saving > 0 && (
+                    <del className="text-sm font-normal text-muted-foreground">
+                      <span className="sr-only">Original price </span>{money(lineAmounts[i].original)}
+                    </del>
+                  )}
+                  <span>{money(lineAmounts[i].total)}</span>
                 </span>
               </div>
-              {!l.credit && !l.foc && l.discount > 0 && (
-                <div className="mt-2 rounded-xl border border-success/25 bg-success/5 p-3" aria-label={`Discount breakdown for ${l.name}`}>
-                  <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-success">
-                    <Percent className="size-4 shrink-0" aria-hidden="true" />
-                    {(l.discountType ?? "amount") === "percent" ? `${l.discount}% discount` : "Item discount"}
-                  </div>
-                  <dl className="register-line-breakdown grid gap-2 text-xs">
-                    <div><dt className="text-muted-foreground">Before</dt><dd className="numeric mt-1 break-words text-sm text-muted-foreground line-through">{money(l.price * l.qty)}</dd></div>
-                    <div><dt className="text-muted-foreground">Discount</dt><dd className="numeric mt-1 break-words text-sm font-medium text-success">−{money(lineDiscountTotal(l))}</dd></div>
-                    <div><dt className="text-muted-foreground">After</dt><dd className="numeric mt-1 break-words text-sm font-semibold">{money((l.price - lineUnitDiscount(l)) * l.qty)}</dd></div>
-                  </dl>
-                </div>
-              )}
-              {!l.credit && !l.foc && !discountAllowed && (
-                <div className="mt-2 flex justify-end">
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    onClick={() => void unlockDiscounts()}
-                    className="h-auto p-0 text-[11px] text-muted-foreground"
-                  >
-                    Discount locked · supervisor override
-                  </Button>
-                </div>
-              )}
-              {!l.credit && !l.foc && discountAllowed && (
-                <div className="register-line-actions mt-2 flex flex-wrap items-center justify-end gap-2">
-                  <span className="mr-auto text-xs text-muted-foreground">Discount</span>
-                  <ActionButton
-                    layout="inline"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPadTarget(i)}
-                    className="numeric h-10 min-h-10 max-w-full shrink-0 justify-center gap-2 px-3 text-[11px]"
-                    label={
-                      l.discount
-                        ? `${l.discount}${(l.discountType ?? "amount") === "percent" ? "%" : ""}`
-                        : "Add discount"
-                    }
-                    icon={(l.discountType ?? "amount") === "percent" ? <Percent className="size-4" /> : <DollarSign className="size-4" />}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-9 shrink-0 px-2 text-[11px] text-muted-foreground"
-                    onClick={() => {
-                      setPriceTarget(i);
-                      setPriceDraft(String(l.price));
-                      setPriceReason("");
-                    }}
-                  >
-                    <Pencil className="size-3" /> Override price
-                  </Button>
-                </div>
-              )}
-              {!l.credit && !l.foc && !discountAllowed && (
-                <div className="mt-2 flex justify-end">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-[11px] text-muted-foreground"
-                    onClick={() => {
-                      setPriceTarget(i);
-                      setPriceDraft(String(l.price));
-                      setPriceReason("");
-                    }}
-                  >
-                    <Pencil className="size-3" /> Override price
-                  </Button>
-                </div>
-              )}
             </div>
           ))}
           {!lines.length && (
@@ -2492,10 +2479,10 @@ function Register() {
   );
 
   const atom_totalsBlock = (
-    <div className="w-full min-w-0 space-y-2 px-4 py-2 text-sm">
+    <div className="selling-totals w-full min-w-0 space-y-2 px-4 py-2 text-sm">
       {exchangeRef && (
         <div className="flex items-center justify-between rounded-md border border-accent/40 bg-accent/10 px-2 py-1.5 text-[11px]">
-          <span className="min-w-0 truncate">Exchange against bill #{exchangeRef}</span>
+          <span className="min-w-0 break-words">Exchange against bill #{exchangeRef}</span>
           <Button
             type="button"
             size="icon"
@@ -2512,53 +2499,32 @@ function Register() {
           </Button>
         </div>
       )}
-      <Row label="Subtotal" value={money(totals.subtotal)} />
+      <Row label={offerSaving > 0 ? "Before offers" : "Subtotal"} value={money(r2(totals.subtotal + offerSaving))} />
+      {totals.lineDiscount > 0 && <Row label="Item discounts" value={`−${money(totals.lineDiscount)}`} />}
       {totals.credit > 0 && (
         <Row label={`Store credit #${exchangeRef ?? ""}`} value={`-${money(totals.credit)}`} />
       )}
-      {!discountAllowed && (
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => void unlockDiscounts()}
-          className="flex h-auto w-full min-w-0 items-center justify-between gap-3 px-0 py-1 font-normal text-muted-foreground"
-        >
-          <span className="min-w-0 truncate">Bill discount</span>
-          <span className="shrink-0 text-[11px] underline-offset-2 hover:underline">
-            locked · supervisor override
-          </span>
-        </Button>
-      )}
-      {/* Label left, control flush right — sized by its own content so it can
-          never push past the panel edge. */}
-      <div
-        className={`flex w-full min-w-0 items-center justify-between gap-3 ${discountAllowed ? "" : "hidden"}`}
-      >
-        <span className="min-w-0 flex-1 truncate text-base font-semibold text-foreground">Bill discount</span>
-        <ActionButton
-          fitContent
-          layout="inline"
-          variant="outline"
-          size="sm"
-          onClick={() => setPadTarget("bill")}
-          className="numeric h-9 min-h-9 max-w-full shrink-0 justify-center gap-1.5 rounded-lg border-primary/25 bg-primary/5 px-2.5 py-1.5 text-xs text-primary hover:bg-primary/10"
-          label={
-            cartDiscount
-              ? `${cartDiscount}${cartDiscountType === "percent" ? "%" : ""}`
-              : "Add discount"
-          }
-          icon={cartDiscountType === "percent" ? <Percent className="size-4" /> : <DollarSign className="size-4" />}
+      <Row label="Bill discount" value={
+        cartDiscount ? (cartDiscountType === "percent" ? `${cartDiscount}%` : money(cartDiscount)) : "—"
+      } />
+      {totals.billDiscount > 0 && (
+        <Row
+          label={promo.promoDiscount > 0 || billCouponDiscount > 0 ? "Bill savings incl. offers" : "Bill savings"}
+          value={`−${money(totals.billDiscount)}`}
         />
-      </div>
-      {promo.promoDiscount > 0 && (
-        <Row label="Promotion discount" value={`-${money(promo.promoDiscount)}`} />
       )}
-      {totals.discount > 0 ? (
+      {promo.promoDiscount > 0 && (
+        <Row
+          label={promo.promoDiscount > totals.billDiscount ? "Promotion before bill limit" : "Includes promotion discount"}
+          value={money(promo.promoDiscount)}
+        />
+      )}
+      {totalSaving > 0 ? (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-emerald-800 dark:text-emerald-300" aria-label="Total discount applied">
-          <span className="text-sm font-semibold">Discount applied</span>
-          <strong className="numeric text-xl font-bold">−{money(totals.discount)}</strong>
+          <span className="text-sm font-semibold">{offerSaving > 0 ? "Total saved incl. offers" : "Discount applied"}</span>
+          <strong className="numeric text-xl font-bold">−{money(totalSaving)}</strong>
         </div>
-      ) : <Row label="Discount applied" value={`-${money(totals.discount)}`} />}
+      ) : <Row label="Discount applied" value={money(-totals.discount || 0)} />}
       {taxSettings.enabled && !!totals.tax && (
         <Row
           label={
@@ -2569,10 +2535,10 @@ function Register() {
           value={money(totals.tax)}
         />
       )}
-      {showsRoundingLine(rounding.adjustment, state.settings.integrations.rounding) && (
+      {rounding.adjustment !== 0 && (
         <Row
-          label={roundingOf(state.settings.integrations.rounding).receiptLabel}
-          value={`-${money(Math.abs(rounding.adjustment))}`}
+          label={rounding.adjustment < 0 ? roundingOf(state.settings.integrations.rounding).receiptLabel : "Round up"}
+          value={`${rounding.adjustment < 0 ? "−" : "+"}${money(Math.abs(rounding.adjustment))}`}
         />
       )}
       {promo.applied.length > 0 && (
@@ -2596,7 +2562,7 @@ function Register() {
       )}
       {coupon && (
         <div className="flex items-center justify-between rounded-md border border-primary/40 bg-primary/10 px-2 py-1.5 text-[11px]">
-          <span className="min-w-0 truncate">
+          <span className="min-w-0 break-words">
             Coupon <span className="font-semibold">{coupon.code}</span> ·{" "}
             {coupon.scope === "item" ? coupon.productName : "whole bill"} ·{" "}
             <span className="numeric">-{money(coupon.discount)}</span>
@@ -2630,34 +2596,82 @@ function Register() {
     </div>
   );
 
-  const receiptToggle = <Button type="button" variant={printThisBill ? "outline" : "secondary"} size="icon"
-    className="size-12 shrink-0 rounded-xl" aria-label="Skip printing this bill" aria-pressed={!printThisBill}
+  const receiptToggle = <Button type="button" variant={printThisBill ? "outline" : "secondary"}
+    aria-label="Skip printing this bill" aria-pressed={!printThisBill}
     title={printThisBill ? "Printing on. Click to skip the receipt for this bill only." : "Printing off for this bill only. The drawer still follows its cash-payment rules."}
     disabled={saving || !lines.length} onClick={() => setPrintThisBill(value => !value)}>
     {printThisBill ? <Printer className="size-4" /> : <PrinterX className="size-4" />}
+    <span>{printThisBill ? "Print on" : "Print off"}</span>
   </Button>;
-  const atom_actCharge = can("can_process_sale") ? (
-    <div className="flex h-full min-w-0 items-center gap-2">
-      {receiptToggle}
-      <ActionButton
-        layout="inline"
-        className="h-full w-full rounded-xl border-transparent bg-primary px-6 text-lg font-semibold text-primary-foreground shadow-md transition-[transform,box-shadow] hover:bg-primary/90 hover:shadow-lg active:scale-[0.995]"
-        disabled={!lines.length || tillLocked || (refundDue > 0 && !canRefund)}
-        disabledReason={tillLocked ? lockedReason : undefined}
-        onClick={() => openPayment()}
-        icon={<Banknote className="size-5" />}
-        label={
-          !activeShift
-            ? "Shift closed — selling locked"
-            : refundDue > 0
-              ? canRefund
-                ? `Refund ${money(refundDue)}`
-                : "Refunds locked for this user"
-              : `Charge ${money(balanceDue)}`
-        }
-      />
+  const showCharge = visible("register.paymentExecution") && can("can_process_sale");
+  const canHold = visible("register.holdOrder") && can("can_hold_cart");
+  const canViewHeld = visibleRoute("/holds") && can("can_view_held_orders");
+  const showBillTools = canViewHeld || (canHold && lines.length > 0);
+  const billDiscountLabel = !discountAllowed
+    ? "Bill discount locked · supervisor override"
+    : cartDiscount ? "Edit bill discount" : "Add bill discount";
+  const billOffers = (
+    <div className="selling-bill-offers">
+      {visible("register.coupon") && (
+        <Button type="button" variant="outline" disabled={tillLocked} title={tillLocked ? lockedReason : "Add voucher or apply coupon"}
+          onClick={() => setCouponOpen(true)}>
+          <TicketPercent aria-hidden />
+          <span>Add voucher</span>
+        </Button>
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        className="selling-bill-discount border-primary/25 bg-primary/5 text-primary hover:bg-primary/10"
+        aria-label={billDiscountLabel}
+        title={billDiscountLabel}
+        onClick={() => discountAllowed ? setPadTarget("bill") : void unlockDiscounts()}
+      >
+        {!discountAllowed ? <LockKeyhole aria-hidden /> : cartDiscountType === "percent" ? <Percent aria-hidden /> : <DollarSign aria-hidden />}
+        <span>{!discountAllowed ? "Unlock discount" : cartDiscount ? "Edit discount" : "Add discount"}</span>
+      </Button>
     </div>
-  ) : null;
+  );
+  const billActions = (
+    <div className="selling-footer-actions">
+      {showCharge && receiptToggle}
+      {showBillTools && (
+        <HeldBillsButton
+          key={currentStore.id}
+          held={held}
+          storeId={currentStore.id}
+          currentDraftId={getDraftId()}
+          currentBillNo={billNo}
+          hasCart={lines.length > 0}
+          canHold={canHold}
+          canView={canViewHeld}
+          canReopen={can("can_reopen_held_order")}
+          lockedReason={tillLocked ? lockedReason : saving ? "Saving the bill…" : undefined}
+          onHold={() => holdOrder()}
+          onReopen={resumeHeld}
+        />
+      )}
+      {showCharge && (
+        <ActionButton
+          layout="inline"
+          className="h-full w-full rounded-xl border-transparent bg-primary px-6 text-lg font-semibold text-primary-foreground shadow-md transition-[transform,box-shadow] hover:bg-primary/90 hover:shadow-lg active:scale-[0.995]"
+          disabled={!lines.length || tillLocked || (refundDue > 0 && !canRefund)}
+          disabledReason={tillLocked ? lockedReason : undefined}
+          onClick={() => openPayment()}
+          icon={<Banknote className="size-5" />}
+          label={
+            !activeShift
+              ? "Shift closed — selling locked"
+              : refundDue > 0
+                ? canRefund
+                  ? `Refund ${money(refundDue)}`
+                  : "Refunds locked for this user"
+                : `Charge ${money(balanceDue)}`
+          }
+        />
+      )}
+    </div>
+  );
 
   /** Always on the right panel, cart empty or not. */
   const atom_reprintDeck = lastSale ? (
@@ -2745,97 +2759,15 @@ function Register() {
   ) : null;
 
   const slot_billFooter = (
-    <div className="w-full min-w-0 shrink-0 space-y-2 border-t border-border bg-card pb-4 pt-3 text-sm">
-      {atom_totalsBlock}
-      <div className="px-4">
-        <Separator />
+    <div className="selling-payment">
+      <div className="selling-summary">
+        {atom_totalsBlock}
+        <div className="selling-balance">{atom_balanceDue}</div>
       </div>
-      <div className="h-12">{atom_balanceDue}</div>
-      {visible("register.paymentExecution") && can("can_process_sale") && (
-        <div className="h-14 px-4 pt-1">{atom_actCharge}</div>
-      )}
-      {lastSale && <div className="border-t border-border">{atom_reprintDeck}</div>}
-    </div>
-  );
-
-  const atom_actHold =
-    visible("register.holdOrder") && can("can_hold_cart") && lines.length > 0 ? (
-      <div className="flex h-full min-w-0 items-center px-1">
-        <ActionButton
-          variant="outline"
-          layout="inline"
-          className="h-full w-full min-w-0"
-          label="Hold order"
-          icon={<PauseCircle className="size-4" />}
-          disabled={!lines.length || tillLocked}
-          disabledReason={tillLocked ? lockedReason : undefined}
-          onClick={() => void holdOrder()}
-        />
+      <div className="selling-charge">
+        {billOffers}
+        {(showCharge || showBillTools) && billActions}
       </div>
-    ) : null;
-
-  const atom_actVoid = (
-    <div className="flex h-full min-w-0 items-center px-1">
-      <ActionButton
-        variant="outline"
-        layout="inline"
-        className="h-full w-full min-w-0 text-destructive hover:text-destructive"
-        label="Void cart"
-        icon={<Trash2 className="size-4" />}
-        disabled={!lines.length || tillLocked}
-        disabledReason={tillLocked ? lockedReason : undefined}
-        onClick={() => void clearCart()}
-      />
-    </div>
-  );
-
-  const atom_actCoupon = visible("register.coupon") ? (
-    <div className="flex h-full min-w-0 items-center px-1">
-      <ActionButton
-        variant="outline"
-        layout="inline"
-        className="h-full w-full min-w-0"
-        label="Apply coupon"
-        icon={<TicketPercent className="size-4" />}
-        disabled={tillLocked}
-        disabledReason={tillLocked ? lockedReason : undefined}
-        onClick={() => setCouponOpen(true)}
-      />
-    </div>
-  ) : null;
-
-  const atom_actSplit = visible("register.splitBill") ? (
-    <div className="flex h-full min-w-0 items-center px-1">
-      <ActionButton
-        variant="outline"
-        layout="inline"
-        className="h-full w-full min-w-0"
-        label="Split bill"
-        icon={<Split className="size-4" />}
-        disabled={balanceDue <= 0 || tillLocked}
-        disabledReason={tillLocked ? lockedReason : undefined}
-        onClick={() => setSplitOpen(true)}
-      />
-    </div>
-  ) : null;
-
-  const atom_actDrawer = (
-    <div className="flex h-full min-w-0 items-center px-1">
-      <ActionButton
-        layout="inline"
-        variant="outline"
-        className="h-full w-full sm:gap-3"
-        label="Open cash drawer"
-        icon={<Vault className="size-4" />}
-        disabled={tillLocked}
-        disabledReason={tillLocked ? lockedReason : undefined}
-        onClick={async () => {
-          if (!(await requirePermission("can_open_drawer"))) return;
-          setNoSaleNote("");
-          setNoSaleReason("");
-          setNoSaleOpen(true);
-        }}
-      />
     </div>
   );
 
@@ -2851,8 +2783,7 @@ function Register() {
     "cart.coupon": () => setCouponOpen(true),
     "cart.split": () => setSplitOpen(true),
     "cart.receipt": () => setReceiptPreview((v) => !v),
-    "cart.barcode": () =>
-      document.querySelector<HTMLInputElement>("[data-scan-focus] input")?.focus(),
+    "cart.barcode": focusBarcode,
     "hold.new": () => {
       if (can("can_hold_cart")) void holdOrder();
     },
@@ -2861,7 +2792,7 @@ function Register() {
       if (can("can_manage_bookings")) setBookingHubOpen(true);
     },
     "shift.open": () => { if (!shiftClosing) setOpenShiftOpen(true); },
-    "shift.close": () => { if (activeShift && !shiftClosing) setCloseShiftDialogId(activeShift.id); },
+    "shift.close": closeShiftFromRegister,
     "drawer.open": () => {
       void requirePermission("can_open_drawer").then((approved) => {
         if (!approved) return;
@@ -2890,7 +2821,6 @@ function Register() {
   return (
     <AppShell>
       <div className="flex h-full min-h-0 flex-col">
-        <SellingShortcuts />
         <div className="min-h-0 flex-1">
           <ZoomCanvas>
             <RegisterActionsProvider handlers={registerActionHandlers}>
@@ -2918,59 +2848,97 @@ function Register() {
                     <section className="register-sale flex flex-col bg-background">
                       {slot_billHeader}
 
-                      <div className="border-b border-border px-4 py-3">{slot_memberSearch}</div>
-
-                      <div className="border-b border-border bg-background/70 px-3 py-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {atom_actHold && (
-                            <div className="h-10 min-w-32 flex-1">{atom_actHold}</div>
-                          )}
-                          {atom_actCoupon && (
-                            <div className="h-10 min-w-32 flex-1">{atom_actCoupon}</div>
-                          )}
-                          <Button asChild variant="outline" className="h-auto min-h-10 min-w-32 flex-1 rounded-lg border-primary/20 bg-primary/5 px-3 py-2 text-primary hover:bg-primary/10">
-                            <Link to="/holds">
-                              <PauseCircle className="size-4" /> Held bills
-                              {held.length > 0 && (
-                                <Badge className="ml-1 h-5 min-w-5 justify-center px-1 text-[10px]">
-                                  {held.length}
-                                </Badge>
-                              )}
-                            </Link>
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="h-auto min-h-10 min-w-28 flex-1 rounded-lg px-3 py-2"
-                            onClick={() => setReceiptPreview((open) => !open)}
-                          >
-                            <Printer className="size-4" /> Receipt
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="h-auto min-h-10 min-w-28 rounded-lg px-3 py-2"
-                            aria-expanded={deckOpen}
-                            onClick={() => setDeckOpen((open) => !open)}
-                          >
-                            More actions
-                            <ChevronUp
-                              className={`size-4 transition-transform ${deckOpen ? "" : "rotate-180"}`}
-                            />
-                          </Button>
-                        </div>
-                        {deckOpen && (
-                          <div className="mt-2 grid gap-2 rounded-lg border border-border bg-card p-2 sm:grid-cols-3">
-                            {atom_actSplit && <div className="h-10">{atom_actSplit}</div>}
-                            <div className="h-10">{atom_actDrawer}</div>
-                            <div className="h-10">{atom_actVoid}</div>
+                      <div className="selling-bill-tools border-b border-border bg-card" ref={measureBillTools}>
+                        {slot_memberSearch}
+                        {/* Only the selected dialog should lock background interaction.
+                            Keep the item chooser inside this menu even on narrow phones. */}
+                        <DropdownMenu modal={false} onOpenChange={open => { if (!open) setActionsPage("main"); }}>
+                          <div className="selling-member-actions">
+                            {inlineBillTools && billShortcuts}
+                            <DropdownMenuTrigger asChild>
+                              <Button type="button" variant="outline" size="icon" className="selling-more-trigger"
+                                aria-label="More actions" title="More actions">
+                                <Ellipsis className="size-5" />
+                              </Button>
+                            </DropdownMenuTrigger>
                           </div>
-                        )}
+                          <DropdownMenuContent
+                            align="end"
+                            collisionPadding={10}
+                            aria-label={choosingPriceItem ? "Choose a bill item" : "More actions"}
+                            className="selling-actions-menu w-64 max-w-[calc(100vw-20px)] rounded-xl p-1.5"
+                            onCloseAutoFocus={event => {
+                              // A delayed close must not take focus from a reopened menu or its dialog.
+                              if (document.querySelector('[role="dialog"][data-state="open"], .selling-actions-menu[data-state="open"]')) {
+                                event.preventDefault();
+                              }
+                            }}
+                          >
+                            {choosingPriceItem ? (
+                              <>
+                                <DropdownMenuItem
+                                  key="back"
+                                  ref={focusMenuItem}
+                                  onSelect={event => { event.preventDefault(); setActionsPage("back-from-price"); }}
+                                >
+                                  <ArrowLeft /> Back to actions
+                                </DropdownMenuItem>
+                                <DropdownMenuLabel>Choose a bill item</DropdownMenuLabel>
+                                {lines.map((line, index) => !line.credit && !line.foc && (
+                                  <DropdownMenuItem key={index} className="justify-between" disabled={tillLocked || saving}
+                                    onSelect={() => {
+                                      setPriceTarget(index);
+                                      setPriceDraft(String(line.price));
+                                      setPriceReason("");
+                                    }}>
+                                    <span className="min-w-0 break-words">{index + 1}. {line.name} × {line.qty}</span>
+                                    <span className="shrink-0 tabular-nums">{money(line.price)}</span>
+                                  </DropdownMenuItem>
+                                ))}
+                              </>
+                            ) : (
+                              <>
+                                <DropdownMenuItem onSelect={() => setReceiptPreview(true)}>
+                                  <Printer /> Receipt
+                                </DropdownMenuItem>
+                                {!inlineBillTools && billShortcuts}
+                                {visible("register.splitBill") && (
+                                  <DropdownMenuItem disabled={balanceDue <= 0 || tillLocked} onSelect={() => setSplitOpen(true)}>
+                                    <Split /> Split bill
+                                  </DropdownMenuItem>
+                                )}
+                                {lines.some(line => !line.credit && !line.foc) && (
+                                  <DropdownMenuItem disabled={tillLocked || saving}
+                                    ref={actionsPage === "back-from-price" ? focusMenuItem : undefined}
+                                    onSelect={event => { event.preventDefault(); setActionsPage("price-items"); }}>
+                                    <Pencil /> Price override <ChevronRight className="ml-auto" />
+                                  </DropdownMenuItem>
+                                )}
+                                <DropdownMenuItem disabled={tillLocked} onSelect={async () => {
+                                  if (!(await requirePermission("can_open_drawer"))) return;
+                                  setNoSaleNote("");
+                                  setNoSaleReason("");
+                                  setNoSaleOpen(true);
+                                }}>
+                                  <Vault /> Open cash drawer
+                                </DropdownMenuItem>
+                                <SellingShortcuts placement="actions" />
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem className="text-destructive focus:text-destructive"
+                                  disabled={!lines.length || tillLocked} onSelect={() => void clearCart()}>
+                                  <Trash2 /> Void cart
+                                </DropdownMenuItem>
+                                {tillLocked && <DropdownMenuLabel className="text-muted-foreground">{lockedReason}</DropdownMenuLabel>}
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
 
                       {slot_cartLines}
 
                       {slot_billFooter}
+                      {lastSale && <div className="border-t border-border">{atom_reprintDeck}</div>}
                     </section>
                   </div>
                 </div>
@@ -2981,7 +2949,10 @@ function Register() {
               open={catalogOpen}
               onOpenChange={(v) => {
                 setCatalogOpen(v);
-                if (!v) setUnknownCode(null);
+                if (!v) {
+                  setUnknownCode(null);
+                  if (!productSearchOpen) setQuery("");
+                }
               }}
               query={query}
               onQueryChange={setQuery}
@@ -3065,17 +3036,20 @@ function Register() {
       <Dialog open={couponOpen} onOpenChange={setCouponOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Apply coupon</DialogTitle>
+            <DialogTitle>Add voucher or coupon</DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
-            <Label>Coupon code</Label>
+            <Label htmlFor="register-coupon-code">Voucher or coupon code</Label>
             <Input
+              id="register-coupon-code"
               autoFocus
               value={couponCode}
               onChange={(e) => setCouponCode(e.target.value)}
-              placeholder="e.g. WEEKEND10"
+              placeholder="Scan a voucher or enter a code"
             />
-            {state.promotions.some((rule) => rule.type === "code" && rule.name.toUpperCase() === couponCode.trim().toUpperCase()) ? (
+            {isVoucherCode(couponCode) ? (
+              <p className="text-sm text-muted-foreground">The voucher determines which items qualify.</p>
+            ) : state.promotions.some((rule) => rule.type === "code" && rule.name.toUpperCase() === couponCode.trim().toUpperCase()) ? (
               <p className="text-sm text-muted-foreground">The campaign’s saved bill/item scope and store coverage apply automatically.</p>
             ) : <><Label>Apply to</Label>
             <div className="flex gap-2">
@@ -3131,7 +3105,13 @@ function Register() {
             <Button variant="outline" onClick={() => setCouponOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={() => void applyCoupon()}>Apply</Button>
+            <Button onClick={() => {
+              if (tillLocked) return;
+              if (!isVoucherCode(couponCode)) return void applyCoupon();
+              setCouponOpen(false);
+              setCouponCode("");
+              void applyVoucher(couponCode);
+            }}>Apply</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -4435,6 +4415,11 @@ function Register() {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>Price override</DialogTitle>
+            {priceTarget !== null && lines[priceTarget] && (
+              <p className="break-words text-sm text-muted-foreground">
+                {priceTarget + 1}. {lines[priceTarget].name} · {money(lines[priceTarget].price)} per unit
+              </p>
+            )}
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1">
@@ -4593,9 +4578,9 @@ function Register() {
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex w-full min-w-0 items-center justify-between gap-3">
-      <span className="min-w-0 truncate text-muted-foreground">{label}</span>
-      <span className="numeric shrink-0 text-right">{value}</span>
+    <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <span className="min-w-0 break-words text-muted-foreground">{label}</span>
+      <span className="numeric ml-auto min-w-0 text-right">{value}</span>
     </div>
   );
 }

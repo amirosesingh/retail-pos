@@ -3,6 +3,7 @@ import { createRouter } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
 import { isOnlineOnly } from "./lib/live-mode";
 import { installStaleAssetRecovery } from "./lib/stale-asset-recovery";
+import { registerLocation } from "./lib/register/location";
 
 installStaleAssetRecovery();
 
@@ -26,6 +27,7 @@ export const getRouter = () => {
 
   const router = createRouter({
     routeTree,
+    rewrite: registerLocation,
     context: { queryClient },
     scrollRestoration: true,
     defaultPreload: "intent",

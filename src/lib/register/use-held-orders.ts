@@ -17,6 +17,7 @@ import { notifyError } from "@/lib/notify";
 import {
   addHeldOrder,
   loadHeldOrder,
+  removeHeldOrder,
   updateHeldOrder,
   useHeldOrders,
   type HeldOrder,
@@ -225,12 +226,14 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
         toast.warning("Ticket held, but the current cart changed while it was saving", {
           description: "The newer cart was left open. The saved version is available in Holds.",
         });
-        return sessionDraft ? null : order;
+        // A switch must stop here too. Installing the selected ticket
+        // would replace the newer lines that we deliberately left open.
+        return sessionDraft || resuming.current.size > 0 ? null : order;
       }
       released.current.add(bill);
       activeId.current = null;
       latestDeps.current.resetCart("held");
-      if (!silent) toast.success("Order held — reopen it from Hold tickets");
+      if (!silent) toast.success("Order held");
       return order;
     } catch (error) {
       notifyError(error, "Holding the ticket");
@@ -253,7 +256,7 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
     const branchStillSelected = () => sameBranchId(latestDeps.current.storeId, deps.storeId);
     const requireSelectedBranch = () => { if (!branchStillSelected()) throw new Error("The branch changed while this ticket was opening. It remains available in its original branch's Holds."); };
     try {
-      const order = held.find((h) => h.id === id) ?? await loadHeldOrder(id);
+      const order = held.find((h) => h.id === id) ?? await loadHeldOrder(id, deps.storeId);
       requireSelectedBranch();
       if (!order) { toast.error("This held ticket is no longer available"); return; }
       if (order.storeId !== deps.storeId) {
@@ -390,6 +393,7 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
       toast.success(
         parked ? "Switched ticket — the previous one is on hold" : "Held order resumed",
       );
+      return true;
     } catch (error) {
       notifyError(error, "Reopening the held ticket");
     } finally {
@@ -420,7 +424,7 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
     if (action === "cancel") {
       if (current.billNo) released.current.add(current.billNo);
       const id = activeId.current ?? (current.billNo ? draftTicketId(current.storeId, current.billNo) : null);
-      try { if (id) await enqueue(() => db.removeHeldOrder(id)); }
+      try { if (id) await enqueue(() => removeHeldOrder(id, { storeId: current.storeId })); }
       catch (error) { if (current.billNo) released.current.delete(current.billNo); throw error; }
       activeId.current = null;
     } else if (action === "hold") {

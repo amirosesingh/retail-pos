@@ -1,3 +1,78 @@
+### 28 December 2026 — Compact checkout toolbar
+
+Put Add inside the checkout barcode field and use a Search icon beside
+it on that row. This replaces the separate Search button above the field.
+
+Keep notifications visible without covering Clear on the register.
+Preserve their actions, duration and stacking on other screens.
+
+Keep barcode entry visible in checkout. Use a Search button to reveal
+the product search box beneath it when needed.
+
+Allow cancellation from the register's held-bill popup without
+reopening or changing the current ticket. Clearing or voiding a
+reopened unpaid bill must remove it from the active list. Preserve
+the cancellation record and the existing authorization checks.
+
+Keep bill identity, shift and Clear in the header. Place Exchange and
+Manage Booking after New member and before More actions. Show those
+actions in the menu when the member row is too narrow.
+
+The owner chose the Lagoon layout with soft dividers and consistent
+surfaces. Follow Appearance colors with blue by default. This replaces
+the local green trial. The latest checkout correction keeps only bill
+history next to Back to workspace. Keep Customer Display in the overview
+Selling tools popup and checkout More actions so it can open without
+leaving a bill. Keep both screens free of a second navigation bar.
+
+Put Add voucher (coupon or scanned voucher) before bill discount
+in the first row, then Print and Hold / reopen, then Charge with
+the payment icon and store currency across the entire last row.
+This supersedes both the menu and the earlier member row placement.
+Use one button beside the printer for both holding and reopening a
+bill. The owner wants a popup so the cashier stays in the register.
+Keep the full Held tickets page accessible from the workspace.
+Use two columns for the bottom of a wide cart. Breakdown and balance
+on the left, only controls on the right. Stack for narrow windows.
+Show an icon-only Clear in the bill header when the cart has items.
+
+Shorten the member search in the register. The footer arrangement above
+supersedes putting hold and coupon controls here. Keep Receipt in the
+More actions menu. Retain split, cash drawer, price correction and void safeguards.
+Respect saved zoom, small screens, permissions and existing member
+workflows. The owner asked for a recommendation on combining product
+lookup and scanning. Leave those inputs unchanged for this UI update.
+
+### 28 December 2026 — Selling and checkout
+
+Show a product's available offer separately from the discount actually
+applied. Strike through the original amount beside the discounted line
+total. Follow the saved rounding method for the final bill only. The
+cashier must be able to see an adjustment in either direction, while
+customer receipts follow their existing visibility settings.
+Show the active item’s “Up to …%” as plain text above the discount
+button. Only Add discount or Edit discount opens the campaign
+percentage picker. Keep the manual adjustment available there and
+preserve all permissions, approval checks and saved prices.
+Presets take one tap. A custom value requires explicit application.
+The till uses the saved round-down label, defaulting to Extra Discount.
+Keep receipt history with Back to workspace.
+Use the footer for held bills.
+
+Use a sliding summary on smaller screens and collapse the sidebar until
+the operator saves a preference. Sell now opens /selling/register. Keep
+barcode, search, current bill, shift, item and bill discounts, balance
+and Charge easy to find. Keep the existing controlled price correction
+under More actions instead of repeating an override on every item.
+Shift Management links must respect the destination's permission.
+
+### 27 December 2026 — Shared shift status
+
+The owner chose a single stopwatch with a status dot in the navbar.
+Keep the opening time and duration in its details panel so the control
+fits one row on phones. The selected shop's status is read-only.
+The terminal's own shift continues to govern selling and closing.
+
 ### Live catalogue pricing
 
 A stock-only refresh must preserve the same selling and online prices as a full read for the active shop, cluster and registered terminal. Keep the previous verified row if the price read fails. The owner authorized separate Beta PRs and verified integration, beginning with PRICE-113 and loading. Use isolated data for transactions. Keep existing authorization, financial evidence and offline work intact. Use existing free Beta services only. Do not incur new charges or send operational data to third parties. Hosted schema application, installers and Production need separate approval.

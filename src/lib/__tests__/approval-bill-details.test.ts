@@ -340,16 +340,19 @@ describe("approval bill details", () => {
     const holds = readFileSync("src/routes/holds.tsx", "utf8");
     const register = readFileSync("src/routes/index.tsx", "utf8");
     const heldOrders = readFileSync("src/lib/register/use-held-orders.ts", "utf8");
-    const discardStart = holds.indexOf("async function discard");
-    const discard = holds.slice(discardStart, holds.indexOf("\n  return (", discardStart));
+    const popup = readFileSync("src/platforms/web/components/pos/HeldBillsButton.tsx", "utf8");
+    const discard = readFileSync("src/lib/register/use-cancel-held-bill.ts", "utf8");
+    expect(holds).toContain("useCancelHeldBill(currentStore.id");
+    expect(popup).toContain("useCancelHeldBill(storeId");
 
     expect(server).toContain("status=in.(pending,approved)");
     expect(functions).toContain("checkBusinessAuthorization(who, { ...data, storeId })");
     const business = readFileSync("src/lib/business-authorization.server.ts", "utf8");
     expect(business).toContain('request.status !== "approved"');
     expect(business).toContain('error: "That approval is no longer valid"');
-    expect(discard.indexOf("cancelAuthorizationRequest")).toBeLessThan(
-      discard.indexOf("removeHeldOrder(order.id)"),
+    expect(discard.indexOf("await cancelAuthorizationRequest(")).toBeGreaterThan(0);
+    expect(discard.indexOf("await cancelAuthorizationRequest(")).toBeLessThan(
+      discard.indexOf("await removeHeldOrder(order.id,"),
     );
     expect(register).toContain("Approved bill or item changed before completion");
     expect(register).toContain("appliedSnapshotHash");

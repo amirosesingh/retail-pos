@@ -11,6 +11,32 @@ import {
   palettePreviewOffset,
 } from "@/lib/canvas-coordinates";
 
+it("routes F9 through the same shift permission and approval checks as the button", () => {
+  const register = readFileSync(resolve("src/routes/index.tsx"), "utf8");
+  expect(REGISTER_ACTIONS.find(action => action.hotkey === "F9")?.id).toBe("shift.close");
+  expect(register).toMatch(/"shift\.close":\s*closeShiftFromRegister,/);
+  expect(register).toContain("onClick={() => void closeShiftFromRegister()}");
+  const close = register.slice(register.indexOf("const closeShiftFromRegister"), register.indexOf("setCloseShiftDialogId(activeShift.id)"));
+  expect(close).toContain('requirePermission("can_close_shift")');
+  expect(close).toContain('action: "shift_close"');
+  expect(close).toContain("if (!grant.ok) return");
+  expect(close).toContain("checkingCloseRef.current");
+  expect(register).toContain("disabled={shiftClosing || checkingClose}");
+  expect(register).toContain('visible("register.closeShift")');
+  expect(register).toContain('aria-busy={checkingClose}');
+});
+
+it("keeps the notification stack out of the register's Clear control without disabling toast actions", () => {
+  const css = readFileSync(resolve("src/platforms/web/components/pos/selling.css"), "utf8");
+  const scope = 'body:has(.register-standard-viewport) [data-sonner-toaster][data-x-position="right"][data-y-position="top"]';
+  const rules = css.split(scope);
+  expect(rules).toHaveLength(3);
+  expect(rules[1].split("}")[0]).toContain("var(--safe-right");
+  expect(rules[1].split("}")[0]).toContain("width: auto");
+  expect(rules[2].split("}")[0]).toMatch(/\[data-sonner-toast\]\s*\{\s*width: 100%/);
+  for (const rule of rules.slice(1)) expect(rule.split("}")[0]).not.toMatch(/pointer-events|transform|display:\s*none/);
+});
+
 describe("register canvas pointer alignment", () => {
   const rect = { left: 100, top: 50, width: 960, height: 540 };
 

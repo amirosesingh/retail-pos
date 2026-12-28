@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const h = vi.hoisted(() => ({ refs: [] as { current: unknown }[], cursor: 0, load: vi.fn(), status: vi.fn(), update: vi.fn(), add: vi.fn(), draft: null as null | ((action: string) => Promise<unknown>) }));
+const h = vi.hoisted(() => ({ refs: [] as { current: unknown }[], cursor: 0, load: vi.fn(), status: vi.fn(), update: vi.fn(), add: vi.fn(), remove: vi.fn(), draft: null as null | ((action: string) => Promise<unknown>) }));
 vi.mock("react", () => ({
   useRef: (initial: unknown) => { const index = h.cursor++; return h.refs[index] ??= { current: initial }; },
   useCallback: (fn: unknown) => fn,
   useEffect: (fn: () => unknown) => { fn(); },
 }));
 vi.mock("@/core/api/pos-db", () => ({ db: { setHeldOrderStatus: h.status } }));
-vi.mock("@/lib/held-orders", () => ({ useHeldOrders: () => [], loadHeldOrder: h.load, updateHeldOrder: h.update, addHeldOrder: h.add }));
+vi.mock("@/lib/held-orders", () => ({ useHeldOrders: () => [], loadHeldOrder: h.load, updateHeldOrder: h.update, addHeldOrder: h.add, removeHeldOrder: h.remove }));
 vi.mock("@/lib/session-draft", () => ({ draftTicketId: () => "draft", registerSessionDraft: (fn: typeof h.draft) => { h.draft = fn; return () => {}; } }));
 vi.mock("@/lib/approval-centre", () => ({ claimApproval: vi.fn(), loadApprovalCentre: vi.fn() }));
 vi.mock("@/lib/notify", () => ({ notifyError: vi.fn() }));
@@ -22,7 +22,7 @@ function render(branch: string, updates: ReturnType<typeof setters>, overrides: 
   // eslint-disable-next-line react-hooks/rules-of-hooks -- deterministic hook dispatcher exercises async branch changes.
   return useRegisterHeldOrders({ storeId: branch, shiftId: "shift", lines: [], total: 0, cartDiscount: 0, cartDiscountType: "amount", exchangeRef: null, memberId: null, memberName: null, coupon: null, billNo: null, cashier: "Cashier", ensureBillNumber: async () => "BILL", ...updates, ...overrides });
 }
-beforeEach(() => { h.refs = []; h.cursor = 0; h.load.mockReset(); h.status.mockReset(); h.update.mockReset(); h.add.mockReset(); h.draft = null; vi.mocked(toast.error).mockClear(); __resetSessionEpoch(); });
+beforeEach(() => { h.refs = []; h.cursor = 0; h.load.mockReset(); h.status.mockReset(); h.update.mockReset(); h.add.mockReset(); h.remove.mockReset(); h.draft = null; vi.mocked(toast.error).mockClear(); __resetSessionEpoch(); });
 afterEach(() => { vi.useRealTimers(); });
 it("does not inject an old-branch held ticket after a delayed load resolves", async () => {
   let finish!: (row: unknown) => void;
@@ -49,6 +49,67 @@ const cart = (qty: number, shiftId = "shift") => ({
   lines: [{ productId: "p", name: "Product", price: 1, qty, taxRate: 0, discount: 0 }],
 });
 const closedShift = Object.assign(new Error("This shift is closing or closed. The draft cannot be changed."), { code: "P0001" });
+
+const parkedTicket = { id: "saved", storeId: "a", ...cart(3), billNo: "SAVED", status: "held" };
+
+it("cancels the reopened ticket by saved ID after draft writes and retains it on failure", async () => {
+  vi.useFakeTimers();
+  const updates = setters();
+  h.load.mockResolvedValue(parkedTicket);
+  await render("a", updates).resumeHeld("saved");
+  const current = render("a", updates, { ...cart(3), billNo: "SAVED" });
+  let finish!: () => void;
+  h.add.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(h.add).toHaveBeenCalledWith(expect.objectContaining({ id: "saved", status: "draft" }));
+  h.remove.mockRejectedValueOnce(new Error("Write failed"));
+  const cancel = h.draft!("cancel");
+  expect(h.remove).not.toHaveBeenCalled();
+  finish();
+  await expect(cancel).rejects.toThrow("Write failed");
+  expect(current.getDraftId()).toBe("saved");
+  await h.draft!("cancel");
+  expect(h.remove).toHaveBeenCalledTimes(2);
+  expect(h.remove).toHaveBeenLastCalledWith("saved", { storeId: "a" });
+  expect(current.getDraftId()).toBeNull();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(h.add).toHaveBeenCalledOnce();
+});
+
+it("switches in place only after holding the open bill and restores the selected number", async () => {
+  vi.useFakeTimers();
+  h.load.mockResolvedValue(parkedTicket);
+  const updates = setters();
+  const done = await render("a", updates, cart(2)).resumeHeld("saved");
+  expect(done).toBe(true);
+  expect(h.add).toHaveBeenCalledWith(expect.objectContaining({ status: "held", billNo: "BILL", total: 2 }));
+  expect(h.add.mock.invocationCallOrder[0]).toBeLessThan(h.status.mock.invocationCallOrder[0]);
+  expect(h.status).toHaveBeenCalledWith("saved", "draft");
+  expect(updates.setBillNo).toHaveBeenCalledWith("SAVED");
+  expect(updates.setLines).toHaveBeenCalledWith(parkedTicket.lines);
+});
+
+it("keeps the current bill open when saving it fails during a switch", async () => {
+  vi.useFakeTimers();
+  h.load.mockResolvedValue(parkedTicket);
+  h.add.mockRejectedValueOnce(closedShift);
+  const updates = setters();
+  expect(await render("a", updates, cart(2)).resumeHeld("saved")).toBeFalsy();
+  expect(updates.resetCart).not.toHaveBeenCalled();
+  expect(updates.setLines).not.toHaveBeenCalled();
+  expect(h.status).not.toHaveBeenCalled();
+});
+
+it("does not replace a newly edited cart when parking the earlier version during a switch", async () => {
+  vi.useFakeTimers();
+  h.load.mockResolvedValue(parkedTicket);
+  const updates = setters();
+  h.add.mockImplementationOnce(async () => { render("a", updates, cart(4)); });
+  expect(await render("a", updates, cart(2)).resumeHeld("saved")).toBeFalsy();
+  expect(updates.resetCart).not.toHaveBeenCalled();
+  expect(updates.setLines).not.toHaveBeenCalled();
+  expect(h.status).not.toHaveBeenCalled();
+});
 
 it("reports a rejected draft once and preserves the cart for an explicit retry", async () => {
   vi.useFakeTimers();

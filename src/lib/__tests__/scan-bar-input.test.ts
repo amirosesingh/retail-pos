@@ -11,6 +11,15 @@ import { ScanBar } from "@/platforms/web/components/pos/ScanBar";
 
 afterEach(() => { mocks.effects.length = 0; vi.unstubAllGlobals(); });
 
+it.each([false, true])("keeps one submit action and opts only checkout into the inset layout (%s)", inlineAdd => {
+  const html = renderToStaticMarkup(createElement(ScanBar, { onScan: vi.fn(), inlineAdd }));
+  expect(html.match(/type="submit"/g)).toHaveLength(1);
+  expect(html).toContain('aria-label="Scan barcode"');
+  expect(html).toContain('aria-label="Add entered barcode"');
+  expect(html.includes("selling-barcode-field")).toBe(inlineAdd);
+  expect(/<input[^>]+>\s*<button[^>]+type="submit"/.test(html)).toBe(inlineAdd);
+});
+
 it.each([false, true])("hardware scanner respects disabled=%s", disabled => {
   let handler: ((event: unknown) => void) | undefined;
   const remove = vi.fn();

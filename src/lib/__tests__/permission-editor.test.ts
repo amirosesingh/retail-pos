@@ -64,6 +64,13 @@ describe("permission editor hierarchy", () => {
 
 
 describe("related permission controls", () => {
+ it("references held ticket visibility in Register without changing who can see tickets", () => {
+  expect(permissionControlOwner("can_view_held_orders").id).toBe("holds");
+  expect(permissionReferenceKeys("register")).toContain("can_view_held_orders");
+  expect(setEditablePageFeatures(NO_PERMISSIONS, "register", true).can_view_held_orders).toBe(false);
+  const allowed = {...NO_PERMISSIONS, can_view_held_orders:true};
+  expect(setEditablePageFeatures(allowed, "register", false).can_view_held_orders).toBe(true);
+ });
  it("includes existing direct page controls without changing permission ownership", () => {
   for (const page of PERMISSION_PAGES) {
     const visible = [...page.keys, ...permissionRelatedKeys(page.id)];

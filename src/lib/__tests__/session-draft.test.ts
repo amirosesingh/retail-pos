@@ -30,6 +30,18 @@ describe("database ticket lifecycle",()=>{
   await flushTicketDrafts();await flushTicketDrafts("cancel");
   expect(handler.mock.calls.map(call=>call[0])).toEqual(["save","cancel"]);
  });
+ it("never sends the same cancellation to a replacement handler after the held list rerenders", async()=>{
+  const replacement=vi.fn(async()=>{});
+  const off=registerSessionDraft(async()=>{
+   off();
+   unregister.push(registerSessionDraft(replacement));
+  });
+  unregister.push(off);
+  await flushTicketDrafts("cancel");
+  expect(replacement).not.toHaveBeenCalled();
+  await flushTicketDrafts("save");
+  expect(replacement).toHaveBeenCalledWith("save");
+ });
  it("returns the reserved bill from the saved draft for checkout", async()=>{
   unregister.push(registerSessionDraft(async()=>"B-WIN01-001"));
   expect(await flushTicketDrafts()).toBe("B-WIN01-001");

@@ -16,7 +16,12 @@ vi.mock("@/platform-config/platform", () => ({ isElectron: () => fixture.desktop
 vi.mock("@tanstack/react-router", () => ({ useRouterState: ({ select }: { select: (state: unknown) => unknown }) => select({ location: { pathname: "/" } }), Link: ({ to, children, search, ...props }: { to: string; children: ReactNode; search?: unknown }) => h("a", { ...props, href: to, "data-search": JSON.stringify(search) }, children) }));
 vi.mock("@/components/ui/tooltip", () => ({ TooltipProvider: ({ children }: { children: ReactNode }) => children, Tooltip: ({ children }: { children: ReactNode }) => children, TooltipTrigger: ({ children }: { children: ReactNode }) => children, TooltipContent: ({ children }: { children: ReactNode }) => h("span", null, children) }));
 vi.mock("@/platforms/web/components/pos/AppShell", () => ({ AppShell: ({ children }: { children: ReactNode }) => children }));
-vi.mock("@/platforms/web/components/pos/SellingShortcuts", () => ({ SellingShortcuts: () => null }));
+// Expose the open popup contents to the server-rendered permission tests.
+vi.mock("@/components/ui/dropdown-menu", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/ui/dropdown-menu")>();
+  const contents = ({ children }: { children: ReactNode }) => children;
+  return { ...actual, DropdownMenu: contents, DropdownMenuTrigger: contents, DropdownMenuItem: contents, DropdownMenuContent: contents };
+});
 vi.mock("@/lib/use-report-sales", () => ({ useReportSales: () => ({ sales: fixture.sales, loading: fixture.loading, error: fixture.error }) }));
 vi.mock("@/lib/use-viewed-branch-shift", () => ({ useViewedBranchShift: () => ({ shift: null, checked: true, error: false }) }));
 vi.mock("@/platforms/web/components/pos/AnimatedMetric", () => ({ AnimatedMetric: ({ value }: { value: number }) => value }));
@@ -34,6 +39,30 @@ const render = (collapsed = false) => renderToStaticMarkup(h(SidebarNav, {
 const sale = (total = 10): Sale => ({ id: "sale", receiptNo: "R1", storeId: "branch-a", shiftId: "shift", createdAt: "2026-10-30T12:00:00Z", cashier: "Cashier", lines: [], subtotal: total, discount: 0, tax: 0, total, paid: total, change: 0, method: "cash", memberId: null, pointsEarned: 0 });
 beforeEach(() => { fixture.permissions = { can_process_sale: true }; fixture.hidden = []; fixture.desktop = false; fixture.products = []; fixture.ready = true; fixture.sales = []; fixture.loading = false; fixture.error = ""; });
 describe("restricted Home and Selling navigation", () => {
+  it("limits checkout shortcuts while preserving workspace routes and display preferences", async () => {
+    const { SellingShortcuts } = await vi.importActual<typeof import("@/platforms/web/components/pos/SellingShortcuts")>(
+      "@/platforms/web/components/pos/SellingShortcuts",
+    );
+    const shortcuts = (placement: "lookup" | "actions" | "workspace" = "lookup") =>
+      renderToStaticMarkup(h(SellingShortcuts, { placement }));
+    expect(shortcuts()).not.toContain('href="/receipts"');
+    fixture.permissions = { can_view_sales_reports: true, can_view_held_orders: true, can_close_shift: true };
+    expect(shortcuts()).toContain('href="/receipts"');
+    expect(shortcuts()).not.toContain("Customer Display");
+    expect(shortcuts("actions")).toContain("Customer Display");
+    expect(shortcuts("actions")).not.toContain("/receipts");
+    for (const path of ["/shifts", "/holds"]) {
+      expect(shortcuts()).not.toContain(`href="${path}"`);
+      expect(shortcuts("workspace")).toContain(`href="${path}"`);
+    }
+    fixture.hidden = ["register.customerDisplay", "/receipts"];
+    expect(shortcuts()).toBe("");
+    expect(shortcuts("actions")).toBe("");
+    expect(shortcuts("workspace")).toContain('href="/display"');
+    fixture.hidden = ["/display"];
+    expect(shortcuts("actions")).toBe("");
+    expect(shortcuts("workspace")).not.toContain('href="/display"');
+  });
   it.each([false, true])("hides Home without dashboard permission, collapsed=%s", collapsed => {
     const html = render(collapsed);
     expect(html).not.toContain('aria-label="Home"');
@@ -80,6 +109,35 @@ describe("restricted Home and Selling navigation", () => {
 });
 
 describe("restricted Retail workspace", () => {
+  it("matches the Shift Management destination when grants change and respects page visibility", () => {
+    const workspace = () => renderToStaticMarkup(h(TerminalWorkspaceHome));
+    expect(routePermissionForPath("/shifts")).toBe("can_close_shift");
+    fixture.permissions.can_open_shift = true;
+    expect(workspace()).not.toContain('href="/shifts"');
+    fixture.permissions.can_open_shift = false;
+    fixture.permissions.can_close_shift = true;
+    expect(workspace()).toContain('href="/shifts"');
+    fixture.hidden = ["/shifts"];
+    expect(workspace()).not.toContain('href="/shifts"');
+    fixture.hidden = [];
+    fixture.permissions.can_close_shift = false;
+    expect(workspace()).not.toContain('href="/shifts"');
+  });
+
+  it("groups the four permitted tools once and hides an empty Selling tools menu", () => {
+    fixture.permissions = { can_process_sale: true, can_close_shift: true, can_view_held_orders: true, can_view_sales_reports: true };
+    const html = renderToStaticMarkup(h(TerminalWorkspaceHome));
+    expect(html).toContain("Selling tools");
+    expect(html).not.toContain("selling-shortcuts");
+    for (const path of ["/receipts", "/shifts", "/holds", "/display"]) {
+      expect(html.split(`href="${path}"`)).toHaveLength(2);
+    }
+    fixture.hidden = ["/receipts", "/shifts", "/holds", "/display"];
+    const restricted = renderToStaticMarkup(h(TerminalWorkspaceHome));
+    expect(restricted).not.toContain("Selling tools");
+    expect(restricted).toContain("Sell now");
+  });
+
   it("keeps revenue information inside the same permission and visibility boundary as its total", () => {
     expect(renderToStaticMarkup(h(TerminalWorkspaceHome))).not.toContain("Subtotal before discounts");
     fixture.permissions.can_view_sales_reports = true;

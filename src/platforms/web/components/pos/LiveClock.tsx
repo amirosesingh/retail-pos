@@ -1,25 +1,10 @@
 import { formatDate, formatTime } from "@/lib/time-zone";
-/**
- * The one place the current date and time is always visible.
- *
- * Ticks every second in the app header, and shows how long the open shift has
- * been running so the cashier never has to guess.
- */
 import { useEffect, useState } from "react";
 import { Clock } from "lucide-react";
-import { usePos } from "@/lib/pos-store";
 import { cn } from "@/lib/utils";
 
-const elapsed = (fromIso: string, now: number) => {
-  const ms = Math.max(0, now - Date.parse(fromIso));
-  const mins = Math.floor(ms / 60_000);
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return h ? `${h}h ${m}m` : `${m}m`;
-};
-
-export function LiveClock({ className, compact }: { className?: string; compact?: boolean }) {
-  const { activeShift } = usePos();
+/** Stop ticking while the app is hidden. */
+function useVisibleClock() {
   // Rendered only after mount so the server and the browser never disagree.
   const [now, setNow] = useState<number | null>(null);
 
@@ -41,6 +26,19 @@ export function LiveClock({ className, compact }: { className?: string; compact?
     };
   }, []);
 
+  return now;
+}
+
+/** Mounted only while shift details are visible. Report completed minutes. */
+export function ShiftRunningTime({ start }: { start: number }) {
+  const now = useVisibleClock();
+  if (now === null || now < start) return <>—</>;
+  const minutes = Math.floor((now - start) / 60_000);
+  return <>{minutes >= 60 && `${Math.floor(minutes / 60)}h `}{minutes % 60}m</>;
+}
+
+export function LiveClock({ className, compact }: { className?: string; compact?: boolean }) {
+  const now = useVisibleClock();
   if (now === null) return null;
   const d = new Date(now);
   const date = formatDate(d);
@@ -59,9 +57,6 @@ export function LiveClock({ className, compact }: { className?: string; compact?
         {!compact && <span className="text-muted-foreground">{date} · </span>}
         <span className="font-semibold">{time}</span>
       </span>
-      {activeShift && (
-        <span className="numeric text-[11px] text-success">· {elapsed(activeShift.openedAt, now)}</span>
-      )}
     </div>
   );
 }

@@ -1,3 +1,410 @@
+### Register toolbar follow-up
+
+- 28 December 2026 · Put Add inside the barcode field and an icon-only Search button on
+  the same row. Keep the product search field below the scanner on
+  demand. Preserve scanner focus, Enter, camera access, booking inputs,
+  shift checks and accessible labels. Check phone, tablet and desktop
+  layouts and the live Beta register before preparing the Production PR.
+  #740 merged 6e3323106 into Beta as 315363e08 with all applicable
+  checks passing, including a second label run. Merged tree matched.
+  All 9 post-merge checks passed. The first local layout clipped the
+  long placeholder in a narrow desktop pane. Check the short hint,
+  Add by tap, Enter and search toggling with a partly entered code.
+  Live Beta on 315363e08 showed the correct zero held count from
+  first render. The QA bill remained cancelled. The new scanner
+  layout passed all ten local Chrome checks after a short hint was
+  added. Tapping Add and pressing Enter each added one item and
+  restoring scanner focus retained the typed code across Search.
+  Tested through 320–1440 px, including simulated camera layout at
+  320 and 390 px. No physical scanner or camera tested. Vitest
+  passed 1,964 with 6 opt-in skips, scoped ESLint and tsc --noEmit
+  passed. CI and hosted scanner check pending. Roll back this
+  layout independently by reverting its PR.
+
+- 28 December 2026 · Held-bill cancellation follow-up. Beta #739 merged
+  7d4e06c3b as 2baa4671b after 12 applicable checks. All 9 merged
+  checks passed and the deployed styles matched. The live Beta Demo
+  Shop test found the labelled towel by name, SKU and barcode. An
+  unknown code and Escape left the cart empty. Reopen left Clear
+  accessible during the notification. Re-holding preserved one bill,
+  Keep preserved it, and Cancel recorded one cancellation and no sale.
+  Stock stayed at one unit, sales and payments at 18 each.
+  On both reloads the register briefly showed 7 holds before zero.
+  Block promotion until online checkout uses the branch read for
+  its initial list and cannot resume old browser-only entries from a
+  link. Preserve offline behavior, other branches, queued changes,
+  existing bill and approval rules. Verify in isolation and on Beta
+  reload without posting more transactions.
+  - Six regression cases failed before the change on 2baa4671b.
+    The local Chrome demo showed 7 stale entries before a response
+    of 2 or 0. At 390, 820 and 1360 px, the updated counter showed only
+    the current 2 or none. Search, hold, reopen, cancellation, retry,
+    Clear, matrix and shift checks passed. Vitest with held orders,
+    approvals, web outbox and checkout dependencies passed 1,956
+    with 6 opt-in skips. Scoped ESLint and tsc --noEmit passed.
+    No queue or persistent data changed by the fix. Pending CI and
+    hosted reload. Revert this change to restore the prior read path.
+  - Review of #740 at 9fb0bc33b identified a missing fallback when
+    the browser reports online but the branch lookup loses connectivity.
+    Preserve only the matching branch and ticket on connection failure.
+    Never use the fallback on denial or a confirmed missing or final row.
+    Reproduced the failed recovery. Added checks for a missed disconnect,
+    mismatched and finished tickets, and 401, 403 and 42501 denials.
+    After correction, 1,960 passed with 6 opt-in skips. TypeScript,
+    scoped ESLint and all nine isolated Chrome workflows passed again.
+
+- 28 December 2026 · Keep the checkout Clear button visible and tappable while a
+  notification is displayed. Verify direct cancellation and search
+  against live Beta Demo Shop data using an unpaid QA hold only.
+  This supersedes the earlier isolated-only limit for this verification.
+  Preserve other bills, stock, and payments. Prepare a Production PR
+  only after verification. No Production merge or release.
+  - Based on Beta eb0638e5f. Two stacked notifications blocked the
+    immediate Clear retry at 768, 820 and 1360 px. After the register-only
+    CSS change the Chrome retry passed at 320, 390, 600, 768, 820 and 1360 px.
+    The local demo search, hold, reopen, cancellation, closed shift and
+    layout checks passed. Focused Vitest run (register, held orders,
+    permissions and checkout dependencies) passed 1,919 with 6 skipped.
+    Scoped ESLint and tsc --noEmit passed. CI and hosted acceptance pending.
+    Roll back by reverting this layout change. No data migration.
+
+- 28 December 2026 · Keep Scan barcode visible in checkout, reveal the
+  product name and SKU field below it only on Search, and return focus
+  to scanning on close. Check keyboard shortcuts, scanner entry, search
+  selection, advanced search, branch permissions and responsive layouts
+  in isolation. Separate Beta change, no change to pricing or checkout.
+  Based on 610778cba after #737 merged. The default register now keeps
+  the scanner visible and opens quick product search on request. Local
+  Vitest passed 1,840 tests with 6 opt-in skips. Focused ESLint, tsc
+  --noEmit and git diff --check passed. Isolated Chrome covered 320,
+  390, 820 and 1360 px for focus, name, barcode and SKU, no matches,
+  closing, add, scanner, unknown codes, advanced lookup and closed shift.
+  Rechecked Enter, F1, F2, restricted Holds and retry at 390, 820 and
+  1360 px. Layout checks passed at nine widths through 1440 px. No
+  live sale, physical scanner or installed device test.
+
+- 28 December 2026 · Cancel unpaid held bills in the register. Add Cancel bill with a
+  ticket-specific confirmation beside Reopen. Reuse the Hold Tickets
+  permission, branch scope, approval cancellation and audit path. Check
+  Clear, Void and last-line removal after reopening, stale reads,
+  failed saves, denied access, other bills and responsive layouts.
+  Isolated transactions only. No live cancellations, refunds or edits.
+  Reproduced stale holds on d0fcf20ad in all nine combinations of
+  Clear, Void and last-line removal at 390, 820 and 1360 px. A refresh
+  during cancellation could also run a replacement draft handler. Fixed
+  list invalidation, single dispatch, scoped confirmation and shared
+  approval checks. Local Vitest passed 1,812 tests with 6 opt-in skips.
+  After the stale-ticket refresh adjustment, 254 focused tests passed.
+  Isolated Chrome passed all nine cases plus Keep, Escape, denial,
+  busy, failure and retry, already paid, original cart and other bill
+  preservation. No hosted transaction or installed terminal tested.
+
+- 28 December 2026 · Checkout campaign label on 2512398e5. The existing limit was a
+  second button opening the clearance pad. Make it a non-interactive
+  caption while keeping the picker and the independent manual action
+  available. Check per-item limits, changing campaigns, fixed offers,
+  locked discounts, rounding and approval on phone, tablet and desktop.
+  Design only. No live checkout, campaign, setting or database edits.
+  The previous button failed the new caption check. Vitest passed
+  1,662 related tests with 6 opt-in cases skipped. Focused ESLint
+  and tsc --noEmit passed. In isolated Chrome, the original phone
+  spacing sent taps to a nearby button. Retested after spacing the
+  caption for touch. Verified inert taps, keyboard entry, manual and
+  extra discounts, removal, locked permissions, fixed offers, approval
+  over the limit, rounding and customer display at phone, tablet and
+  desktop widths. No live payment or installed device tested.
+
+- 28 December 2026 · Checkout shift button follow-up on da9d599ad.
+  Remove the Customer Display shortcut above Close shift. Keep history
+  in checkout and Customer Display in Selling tools. Verify the action
+  fits at narrow lookup widths, opens the right dialog, respects access
+  checks, and leaves the bill unchanged on cancel. No live closing.
+  Reproduced 24–31 px height and a wrapped label. Keep the existing
+  second-screen action in More actions for an open cart. Show feedback
+  while the existing close checks run. Test F9 and repeat clicks.
+  Based on da9d599ad. Local Vitest shift, checkout and related suites
+  passed 1,660 tests with 6 skipped. ESLint and tsc --noEmit passed.
+  Isolated Chrome at phone, tablet and desktop widths verified history,
+  the second display with the bill intact, cancellation, closed shift
+  lock, denied access, both handover settings, and only one permission
+  check on repeated F9 during a delayed click. No real drawer, actual
+  shift commit, hosted sign-in or installed device exercised.
+
+- With handover off, another authorized cashier on the same till got
+  a normal close prompt. The dialog, store, Windows policy and hosted
+  function check the till. Owner confirmed design only. Keep the
+  existing shift policy and mandatory reason for everyone. The previous
+  and current register matched in 15 isolated cases. No policy change
+  is pending.
+
+- 28 December 2026 · Adopt Lagoon in the register and overview using
+  saved theme colors with the default blue. Remove the extra Selling
+  bar on both pages. Group history and display with Back to workspace
+  and move overview routes into a Selling tools popup beside Sell now.
+  Preserve shift, bill, held-order and display access, the cart and
+  member row. Check denied routes, keyboard, touch, zoom and palettes.
+  This decision supersedes both preview-only notes below. On the
+  Beta 07a98f864 base, both new presentation tests reproduced the
+  previous placement. Focused Vitest passed 617 tests in 68 files,
+  scoped ESLint and tsc --noEmit passed. Isolated Chromium with
+  demo data checked all seven palettes, 320–1440 px, zoom, touch,
+  keyboard, the four allowed destinations and denied/empty menus.
+  Waited for each keyboard focus transition when testing the popup.
+  Verified the secondary display opened with the BND 75 cart retained,
+  member attach/detach, panel resize, quantity edits, print toggle,
+  shift lock, menu and exchange preview. Short screens use vertical
+  scrolling to reach the full bill. No transactions were submitted.
+  Hosted and installed device checks remain separate. Revert the
+  Selling UI change as a unit to restore the previous navigation.
+
+- 28 December 2026 · Member row preview on Beta 07a98f864. Move
+  Exchange and Manage Booking between New member and More actions.
+  Use the menu in narrow carts, keep the booking count, exchange
+  visibility and shift controls. Check resize, keyboard and touch,
+  search, selected member and closed shifts without posting changes.
+  Verified locally on codex/register-member-tools. The focused Vitest
+  run passed 606 tests in 66 files. ESLint on both TS files, tsc --noEmit
+  and git diff --check passed. In isolated Chrome, quick-member passed
+  both themes from 320 to 1360 px including touch, search, attach,
+  detach, both dialogs and resizing with a BND 75 bill. Quick-member-edges
+  verified the divider moving both shortcuts in and out, hidden Exchange
+  and locked bookings. The keyboard test initially sampled focus before
+  it moved. Waiting for focus passed for both roles at 390, 820 and
+  1360 px. Menu, exchange preview and layout checks passed. No live
+  till, payment, physical device or hosted deployment tested. Keep
+  the preview local. Revert the member row diff to restore the header.
+
+- PR #733 at c41ca1ba0 failed application shard 4. The register
+  consulted View held tickets but its list of related controls lacked
+  that reference. Verify the editor lists it under Register for
+  information only. The Held tickets page retains sole ownership.
+  The existing test and a new ownership test failed before the
+  reference was added. All 57 cases in the five focused suites and
+  scoped ESLint then passed. With synthetic data on three widths,
+  a closed shift blocked charging, vouchers and reopening. Scanning
+  prompted shift opening without adding a line. The same BND 220
+  exchange preview showed the refund action only with permission,
+  otherwise a locked control. No real receipt or money was posted.
+
+- Verification on 28 December 2026 against Beta 866a4163a. The focused
+  Vitest run passed 533 tests in 49 files including checkout, permissions,
+  branch isolation and held ticket races. TypeScript and scoped ESLint
+  passed. Local isolated Chrome tested 320–1440px, 150% zoom, light
+  and dark, keyboard, touch, eight permission restrictions, switching
+  two tickets, a failed save and retry, receipt preview, eight lines,
+  a used voucher, adding and removing a synthetic voucher and coupon,
+  five rounding settings and the payment preview. Delayed menu close
+  lost keyboard focus before the fix and passed afterward, including
+  21 more keyboard cases. Corrected the undersized payment tools and
+  kept the breakdown and controls together on short phone screens.
+  The optional sample theme and all fixtures remain outside this PR.
+  Hosted acceptance, real printer output, live voucher redemption,
+  installed offline tills and physical mobile devices remain unverified.
+  Revert this register PR to restore the earlier placement on Beta.
+  There are no migrations or changes to saved settings.
+
+- Keep the register visually connected with soft dividers and preserve
+  the draggable separator. Show a second theme in the local demo only.
+  Check phone, tablet, desktop, keyboard reopening and short windows.
+  Leave membership unchanged and recommend placement of shortcuts.
+  Delaying the previous menu's focus restoration until a new menu
+  opened reproduced lost keyboard focus at 820 and 1360 pixels.
+  Keep focus inside the new menu and preserve Escape back to the
+  trigger and receipt dialog focus.
+
+- Latest checkout layout. First row Add voucher and bill discount,
+  second Print and Hold / reopen, third a full-width Charge with the
+  payment icon and formatted due amount. Verify ordering, reflow,
+  locked and refund variations and preserve coupon and scan workflows.
+
+- Final placement requested after the split preview. Balance due goes
+  with the breakdown. Group Apply coupon and Add discount with Print,
+  Hold / reopen and Charge on the right. This supersedes the coupon
+  menu placement. Hide Clear for an empty cart. Use an accessible
+  icon by Manage Booking otherwise, retaining the existing clear flow.
+
+- Owner follow-up on checkout. Split the bottom into equal columns
+  when space permits. Put totals and the saved rounding label on the
+  left, actions and balance on the right. Keep one set of controls,
+  stack on narrow screens and verify bill discount and the new dialog.
+
+- Latest decision for the same Beta change. Merge the two proposed
+  shortcuts into one by the printer. Open a dialog in checkout, hold
+  this bill or reopen a selected saved bill without navigation. Keep
+  the separate workspace page. Check switch, denied access, empty
+  list, failure and cancellation, and keep the current draft out of
+  the saved choices. Preserve charge, approval and branch restrictions.
+  A delayed hold that preserved newer cart edits still returned success
+  to reopen, which installed the next bill over those edits. The isolated
+  switch test reproduced this. Stop the switch on that path. Show the
+  stored amount as before rounding since payment applies rounding later.
+
+- 28 December 2026 after #732. Owner requested moving Apply coupon
+  into More actions, replacing #731's quick coupon placement.
+  Preserve disabled and hidden states and keyboard access. Verify
+  the printer, cart, discount and charge controls remain reachable
+  at phone, tablet and desktop sizes. Owner confirmed both Hold order
+  and Held bills belong by the printer. Preserve their distinct access
+  checks and leave payment availability independent.
+  Restore the interactive local register alongside chat. Verify an
+  edit appears without a manual refresh in the demo tab. Keep demo
+  data and any development reload machinery out of the shipped app.
+  In isolated Chrome the first version squeezed Charge at 150%
+  register zoom on a 320px phone. Check a full-width payment action
+  at extreme zoom and keep the three smaller controls together.
+
+- 28 December 2026. Based on Beta ee4207bd2. The owner requested
+  a compact member search with frequent bill actions alongside it.
+  Replace the expanding grid with a three-dot menu and put Receipt
+  in it. Preserve permissions, lock states and sale handling.
+  Check keyboard, touch, responsive layouts, dialog dismissal and
+  access to authorized actions using isolated records. Scanning
+  versus combined search is a recommendation only.
+- Local verification on the compact register branch. The focused
+  Vitest run passed 384 tests in 31 files, along with TypeScript and
+  ESLint. Checked the real register with synthetic data in Chromium
+  across 320–1440px, dark mode, zoom, landscape and reduced motion.
+  Exercised search, barcode, discounts, member results, coupon,
+  receipt, restricted controls, item selection, clear and payment
+  preview. Fixed the closing menu intercepting the first Escape on
+  Receipt and verified the next lookup with an eight-line cart.
+  No live sale, hardware or hosted account test. Revert this toolbar
+  PR to restore the prior layout. No database change.
+- #731 review. On c046c195f, Back to actions removed the focused
+  item. Keyboard focus fell to the document body for both admin
+  and restricted profiles at 390, 820 and 1360px. Restore focus to
+  Price override, keep arrow navigation and check that fresh menus
+  still start on Receipt before merging.
+  Verified the fix twice in succession for each profile and width,
+  including arrow navigation and Receipt on reopen. The same
+  384 tests, type check, lint, checkout, menu and eight-line bill
+  checks passed. An isolated preview adapter was missing its member
+  cache. After correcting the disposable adapter, attach, detach
+  and no-match search passed without changing the B$34 test cart.
+
+### Selling design for Beta
+
+- 28 December 2026 follow-up. Show available clearance, applied discount
+  and original and reduced line amounts together. Show the signed bill
+  adjustment on the register using the active rounding settings.
+  Verify B$89 less 15%, multi-unit lines, credits, coupons and tender
+  restrictions. Preserve approval limits, payments and receipt settings.
+  Reproduced the cart and customer screen showing 90.00 for three
+  units at 33.33 less 10% when checkout calculates 89.99. The local
+  preview used disabled rounding and an invalid sample promotion.
+  The owner requested live preview updates, the short available rate
+  above Add discount and prices on the right. Presets apply immediately
+  in the register. Keep the custom keypad collapsed until requested,
+  with the existing validation and full bill review.
+  Local verification on the register pricing branch based on Beta
+  1eb1f7cf1. Vitest passed 479 checks across 44 files, with TypeScript
+  and ESLint clean. Isolated Chromium verified fixed and discretionary
+  offers, one-tap presets, custom percentages and cash amounts, invalid
+  input, removal, cashier approval, keyboard and menu controls.
+  At 320–1360px the B$89 case showed B$75.65 before bill rounding.
+  Tested round-down, round-up, nearest, cash and disabled settings.
+  No live payment or hardware check. Revert this PR for the previous UI.
+  No change to settings, saved financial facts or payment calculation.
+  Owner correction on #732. Use the configured label for a downward
+  adjustment. On checkout keep Bill Search & History and Customer
+  Display in the top shortcuts, remove the duplicate display action
+  beside Advanced search, preserve the two routes' visibility and
+  permissions and leave the Selling overview available.
+  Latest verification. 480 focused tests, TypeScript and ESLint passed.
+  Chromium at 390, 820 and 1360px verified Advanced search, two links,
+  Extra Discount and the separate customer window with the cart intact.
+  Cash-only rounding switched from 75.00 to 75.65 on card and back on
+  cash. A 45% selection above 40% required approval. Three B$89 units
+  at 12.5% gave B$233.62 in the cart, Charge and display snapshot.
+
+- 27 December 2026. Owner approved the revised Selling overview and
+  register for Beta after phone, tablet, desktop and regression checks.
+  Restore sliding cards on small screens. Default to a collapsed sidebar
+  until an operator chooses otherwise. Support a direct register address
+  and keep existing links compatible. Prioritize scan, product/member
+  search, shift, booking, exchange, bill, quantities, discounts, totals
+  and payment. Remove repeated price overrides from normal cart lines,
+  preserving the authorized flow in More actions. Track the shortcut
+  permission correction separately. No live sale or Production release.
+  The isolated demo first reproduced blocked clicks after cancelling
+  price override. A non-modal chooser now hands control to the dialog.
+  Chromium passed at nine widths from 320 through 1440 px. At 390, 820
+  and 1360 px verified the direct URL, reload, back, barcode, bill ID,
+  member and product search, booking, exchange, price dialog cancellation,
+  discounts, Clear and payment preview. BND 34 less 10% and then 5%
+  showed 29.07. The simulated cashier received an approval prompt
+  and the authorized admin reached payment. Verified scrolling an
+  eight-line bill, stock warning, receipt and coupon at four widths.
+  Confirmed permission-denied direct entry and keyboard F2 and F4.
+  With Beta 6b4627bc9, 379 focused Vitest cases passed along with
+  TypeScript and scoped ESLint. The isolated preview uses demo services.
+  No hosted or physical device checkout. Revert this PR to roll back
+  the layout and route without changing stock, bills or permissions.
+
+### Selling overview and register preview
+
+- 27 December 2026. Owner asked to restyle both Selling screens and keep
+  current information and actions visible. Preserve permission, shift,
+  pricing, checkout and stock behavior. Review with synthetic data on
+  phone, tablet and desktop before any separate Beta promotion.
+  Based on c282fed44. The isolated Vite preview, TypeScript, targeted
+  ESLint and 81 Vitest cases passed. Chromium tested nine widths
+  (320 to 1440 px), including a cashier at 100% register zoom. Checked
+  search, bill reservation, quantity changes, print toggle and totals.
+  Tested coupon and receipt dialogs, an eight-line cart and a stock
+  warning at 390, 740 landscape, 820 and 1360 px. The demo needed a
+  session storage adapter and the real app's toast position. No live
+  checkout, physical device or hosted Selling test. Review locally
+  before any Selling PR. Revert only the Selling changes to roll back.
+
+- [x] The separate Shift Management shortcut correction merged to Beta
+  in #728 at 696640265. The F9 correction merged in #729 at 6b4627bc9.
+
+### Register shift shortcut
+
+- 28 December 2026. Follow-up to the owner's Shift Management
+  permission request. On 696640265 the F9 handler opens the close
+  dialog directly. Require the same permission and approval path
+  as the button. Verify denial and allowed entry using synthetic
+  shifts without posting a close. Preserve the existing PIN option.
+  Reproduced the unexpected dialog for an open-only cashier at 390,
+  820 and 1360 px. With the shared handler, the local demo blocked
+  both paths at the permission check and an admin reached the dialog.
+  Register, shift, closing, workspace, permission and authorization
+  tests passed (1,172 cases, six opt-in integration cases skipped).
+  No hosted or native close tested. Revert this shortcut patch alone
+  to restore the prior wiring.
+
+### Selling shortcut permission
+
+- 27 December 2026. Owner authorized fixing the Selling card and
+  verifying and merging into Beta. Match Shift Management with the
+  destination permission and page visibility. Test open-only, close,
+  revoked and hidden access. Do not change role grants or shift actions.
+  Reproduced the open-only failure on c282fed44. After the correction
+  86 tests passed along with scoped ESLint, TypeScript and the isolated
+  Vite build. The admin card opened Shifts at 390, 820 and 1440 px.
+  Neither the shortcut nor the card appeared for the restricted cashier.
+  No live shift change. Revert this PR to restore the earlier shortcut.
+
+### Compact shift status in the shared navbar
+
+- 27 December 2026. Owner selected the icon-only local preview. Replace
+  the shift strip and repeated elapsed time across POS pages. Tap or
+  use the keyboard to see selected-shop details and permitted navigation.
+  Verify branch switching, disconnected reads, closing locks and
+  responsive layouts before merging to Beta. No change to shift writes,
+  permissions, Production, installers or schema.
+- Tested locally on Beta base 3679d3103. TypeScript and focused lint
+  passed. 130 Vitest cases across 13 suites and the mobile interface
+  contract passed. Isolated Chrome with synthetic data rendered one
+  indicator on 95 routes using the shared header. Two booking modals
+  correctly held focus until dismissed. Touch and keyboard checks
+  covered 12 widths from 320 to 1440 px, open and overnight shifts,
+  a shop without an open shift, restricted navigation, closing details
+  and the Shift Management link. Join, three record-specific routes,
+  physical devices and hosted user sessions were outside this run.
+
 ### PRICE-710 — Save a price for just one shop
 
 - **Scope.** The owner resumed the deferred branch price save on 27 December 2026.

@@ -6,7 +6,6 @@ import { useAuth } from "@/lib/pos-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { BranchShiftBanner } from "./BranchShiftBanner";
 import { parsePositiveAmount } from "@/core/pricing/amount";
 import { permissionMessage } from "@/platforms/web/components/pos/PermissionGate";
 import { notifyError } from "@/lib/notify";
@@ -44,20 +43,17 @@ export function ShiftGuard({ children, scopePending = false }: { children: React
   // active store, then a neutral phrase while the store list is still loading.
   const branchLabel = terminalStoreName?.trim() || currentStore?.name?.trim() || "this terminal";
 
-  // The old shift/settings must not open an action panel in a new branch view.
-  // Match the normal wrapper shape so navigation and header stay mounted.
-  if (scopePending) return <div className="flex min-h-0 flex-1 flex-col">
-    <div role="status" className="flex items-center gap-2 border-b border-border bg-muted/40 px-4 py-1.5 text-[11px] text-muted-foreground">
-      <Loader2 className="size-3 animate-spin" /><span>Updating {branchLabel}…</span>
-    </div>
-    <div className="flex min-h-0 flex-1">{children}</div>
-  </div>;
-
-  if (activeShift) {
-    const closing = shiftIsClosing(activeShift);
+  // Keep navigation and the ticket mounted through checks and closing.
+  // Never open the old branch's closing dialog during a scope change.
+  if (scopePending || activeShift || bypass || !shiftChecked) {
+    const closing = !scopePending && shiftIsClosing(activeShift);
     return (
       <div className={closing ? "relative flex min-h-0 flex-1" : "flex min-h-0 flex-1 flex-col"}>
-        {closing ? null : <BranchShiftBanner />}
+        {scopePending && (
+          <div role="status" className="flex items-center gap-2 border-b border-border bg-muted/40 px-4 py-1.5 text-[11px] text-muted-foreground">
+            <Loader2 className="size-3 animate-spin" /><span>Updating {branchLabel}…</span>
+          </div>
+        )}
         <div
           inert={closing}
           aria-hidden={closing || undefined}
@@ -66,29 +62,6 @@ export function ShiftGuard({ children, scopePending = false }: { children: React
           {children}
         </div>
         {closing && <ShiftCloseDialog open onOpenChange={() => undefined} />}
-      </div>
-    );
-  }
-
-  if (bypass) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <BranchShiftBanner />
-        <div className="flex min-h-0 flex-1">{children}</div>
-      </div>
-    );
-  }
-
-  // Until the database has actually answered, the terminal is not "locked" —
-  // it is still asking. Showing the lock here is what caused the flash.
-  if (!shiftChecked) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-muted/40 px-4 py-1.5 text-[11px] text-muted-foreground">
-          <Loader2 className="size-3 animate-spin" />
-          <span>Checking the open shift at {branchLabel}…</span>
-        </div>
-        <div className="flex min-h-0 flex-1">{children}</div>
       </div>
     );
   }
