@@ -130,4 +130,27 @@ describe("Standard POS presentation", () => {
     expect(header).toContain('onClick={() => void clearCart("clear")}');
     expect(header).not.toContain("/> Clear");
   });
+
+  it("moves the same exchange and booking controls between the member row and its menu", () => {
+    const source = readFileSync("src/routes/index.tsx", "utf8");
+    const actions = source.slice(source.indexOf("  const billShortcuts ="), source.indexOf("  const slot_billHeader ="));
+    const header = source.slice(source.indexOf("  const slot_billHeader ="), source.indexOf("  const slot_scanBar ="));
+    const row = source.slice(source.indexOf('className="selling-bill-tools'), source.indexOf("{slot_cartLines}"));
+    expect(actions).toContain('visible("register.exchange")');
+    expect(actions).toContain("beginExchange()");
+    expect(actions).toContain("count: activeBookingCount");
+    expect(actions).toContain("disabled: tillLocked");
+    expect(actions).toContain("setBookingHubOpen(true)");
+    expect(header).not.toMatch(/Manage Booking|beginExchange/);
+    expect(row).toMatch(/slot_memberSearch[\s\S]+\{inlineBillTools && billShortcuts\}[\s\S]+DropdownMenuTrigger/);
+    expect(row).toMatch(/DropdownMenuContent[\s\S]+\{!inlineBillTools && billShortcuts\}/);
+  });
+
+  it("keeps history and display with Back to workspace and labels the product action", () => {
+    const register = readFileSync("src/routes/index.tsx", "utf8");
+    const lookup = register.slice(register.indexOf("  const slot_standardProductLookup"), register.indexOf("  const slot_memberSearch"));
+    expect(register.match(/<SellingShortcuts checkout/g)).toHaveLength(1);
+    expect(lookup).toMatch(/workspaceBackButton[\s\S]*<SellingShortcuts checkout[\s\S]*Product lookup/);
+    expect(lookup).toMatch(/addLine\(product.id\)[\s\S]*Add to cart/);
+  });
 });

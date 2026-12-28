@@ -1,5 +1,42 @@
 ### Register toolbar follow-up
 
+- 28 December 2026 · Adopt Lagoon in the register and overview using
+  saved theme colors with the default blue. Remove the extra Selling
+  bar on both pages. Group history and display with Back to workspace
+  and move overview routes into a Selling tools popup beside Sell now.
+  Preserve shift, bill, held-order and display access, the cart and
+  member row. Check denied routes, keyboard, touch, zoom and palettes.
+  This decision supersedes both preview-only notes below. On the
+  Beta 07a98f864 base, both new presentation tests reproduced the
+  previous placement. Focused Vitest passed 617 tests in 68 files,
+  scoped ESLint and tsc --noEmit passed. Isolated Chromium with
+  demo data checked all seven palettes, 320–1440 px, zoom, touch,
+  keyboard, the four allowed destinations and denied/empty menus.
+  Waited for each keyboard focus transition when testing the popup.
+  Verified the secondary display opened with the BND 75 cart retained,
+  member attach/detach, panel resize, quantity edits, print toggle,
+  shift lock, menu and exchange preview. Short screens use vertical
+  scrolling to reach the full bill. No transactions were submitted.
+  Hosted and installed device checks remain separate. Revert the
+  Selling UI change as a unit to restore the previous navigation.
+
+- 28 December 2026 · Member row preview on Beta 07a98f864. Move
+  Exchange and Manage Booking between New member and More actions.
+  Use the menu in narrow carts, keep the booking count, exchange
+  visibility and shift controls. Check resize, keyboard and touch,
+  search, selected member and closed shifts without posting changes.
+  Verified locally on codex/register-member-tools. The focused Vitest
+  run passed 606 tests in 66 files. ESLint on both TS files, tsc --noEmit
+  and git diff --check passed. In isolated Chrome, quick-member passed
+  both themes from 320 to 1360 px including touch, search, attach,
+  detach, both dialogs and resizing with a BND 75 bill. Quick-member-edges
+  verified the divider moving both shortcuts in and out, hidden Exchange
+  and locked bookings. The keyboard test initially sampled focus before
+  it moved. Waiting for focus passed for both roles at 390, 820 and
+  1360 px. Menu, exchange preview and layout checks passed. No live
+  till, payment, physical device or hosted deployment tested. Keep
+  the preview local. Revert the member row diff to restore the header.
+
 - PR #733 at c41ca1ba0 failed application shard 4. The register
   consulted View held tickets but its list of related controls lacked
   that reference. Verify the editor lists it under Register for

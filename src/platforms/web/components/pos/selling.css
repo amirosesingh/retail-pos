@@ -47,8 +47,65 @@
   max-width: 100%;
   background: var(--card);
 }
-.selling-primary {
-  min-width: 9rem;
+.selling-launch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.selling-launch:empty {
+  display: none;
+}
+.selling-launch > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  min-height: 2.85rem;
+  padding: 0.65rem 1rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--card);
+  color: var(--foreground);
+}
+.selling-launch > :focus-visible,
+.selling-register-tools :is(button, a):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.selling-tool-trigger:is(:hover, [data-state="open"]) {
+  background: var(--muted);
+  border-color: var(--primary);
+}
+.selling-tools-menu[role="menu"] {
+  width: min(21rem, var(--radix-dropdown-menu-content-available-width));
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  padding: 0.45rem;
+  border-radius: 1rem;
+  overflow-y: auto;
+}
+.selling-tools-menu [role="menuitem"] {
+  cursor: pointer;
+  gap: 0.8rem;
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+}
+.selling-tools-menu [role="menuitem"][data-highlighted] {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.selling-launch .selling-primary,
+.register-standard .selling-footer-actions > div button {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--primary) 92%, var(--foreground)), var(--primary));
+  color: var(--primary-foreground);
+  border-color: transparent;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.selling-launch .selling-primary:hover,
+.register-standard .selling-footer-actions > div button:enabled:hover {
+  background: color-mix(in srgb, var(--primary) 90%, var(--foreground));
 }
 .selling-home .workspace-metric {
   border-radius: 1.05rem;
@@ -104,79 +161,6 @@
   color: var(--foreground);
   font-weight: 600;
 }
-.selling-tools {
-  padding-top: 0.4rem;
-}
-.selling-tools h2 {
-  font-weight: 650;
-}
-.selling-tools h2 + p {
-  font-size: 0.84rem;
-}
-.selling-home .workspace-actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
-  gap: 0.8rem;
-}
-.selling-home .workspace-action-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  border-radius: 1rem;
-  box-shadow: none;
-}
-.selling-home .workspace-action-header {
-  padding: 1rem 1.15rem 0.4rem;
-  gap: 0.8rem;
-}
-.selling-home .workspace-action-content {
-  padding: 0 1.15rem 1.1rem;
-  font-size: 0.85rem;
-}
-.selling-home .workspace-action-title {
-  font-size: 1rem;
-}
-.selling-home .workspace-action-header > span {
-  padding: 0.6rem;
-}
-.selling-home .workspace-action-header > svg {
-  color: var(--primary);
-}
-@container (max-width: 51rem) {
-  .selling-home .workspace-actions {
-    grid-template-columns: 1fr;
-    gap: 0.55rem;
-  }
-  .selling-home .workspace-action-card {
-    display: grid;
-    grid-template-columns: 2.7rem 1fr 1.25rem;
-    gap: 0.2rem 0.8rem;
-    padding: 0.9rem 1rem;
-  }
-  .selling-home .workspace-action-header {
-    display: contents;
-  }
-  .selling-home .workspace-action-header > span {
-    grid-column: 1;
-    grid-row: 1/3;
-    align-self: center;
-    width: max-content;
-  }
-  .selling-home .workspace-action-header > svg {
-    grid-column: 3;
-    grid-row: 1/3;
-    align-self: center;
-  }
-  .selling-home .workspace-action-title {
-    grid-column: 2;
-    font-size: 0.94rem;
-  }
-  .selling-home .workspace-action-content {
-    grid-column: 2;
-    padding: 0;
-    font-size: 0.8rem;
-  }
-}
 @container (max-width: 38rem) {
   .selling-intro > div {
     gap: 0.85rem;
@@ -192,8 +176,14 @@
     font-size: 0.8rem;
     line-height: 1.4;
   }
-  .selling-primary {
+  .selling-intro > div > .selling-launch {
     width: 100%;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+  .selling-launch > * {
+    flex: 1 0 auto;
+    padding-inline: 0.7rem;
   }
   .selling-home .workspace-metric > div {
     gap: 0.35rem;
@@ -236,43 +226,64 @@
     display: none;
   }
 }
-.selling-shortcuts {
-  padding: 0.4rem 1rem;
-  background: var(--card);
+.selling-register-tools,
+.selling-register-links {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
-.selling-shortcuts a {
-  border-radius: 0.6rem;
-  color: var(--foreground);
-  font-weight: 500;
+.selling-register-tools {
+  container: register-tools / inline-size;
+  justify-content: space-between;
+  --lookup-action-size: max(3rem, 56px);
 }
-.selling-shortcuts a svg {
+.register-lookup-controls .selling-register-tools .selling-back,
+.selling-register-links a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--primary);
+  min-height: var(--lookup-action-size);
+  border-radius: 0.8rem;
+  box-shadow: none;
 }
-@media (max-width: 640px) {
-  .selling-shortcuts {
-    padding: 0.25rem 0.5rem;
+.register-lookup-controls .selling-register-tools .selling-back {
+  font-weight: 600;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  gap: 0.45rem;
+}
+.selling-register-links a {
+  width: var(--lookup-action-size);
+  background: var(--selling-tint);
+}
+.selling-register-tools :is(.selling-back, a) svg {
+  height: 1.35rem;
+  width: 1.35rem;
+}
+.selling-register-links a:hover {
+  background: var(--selling-hover);
+}
+.selling-register-tools .selling-back:hover span {
+  text-decoration: underline;
+}
+@container register-tools (max-width: 18rem) {
+  .selling-register-tools .selling-back span {
+    display: none;
   }
-  .selling-shortcuts > div {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.08rem;
-  }
-  .selling-shortcuts a {
-    min-height: 2.65rem;
-    padding: 0.35rem 0.5rem;
-    gap: 0.45rem;
-    white-space: normal;
-    line-height: 1.35;
-  }
-  .selling-shortcuts a svg {
-    flex-shrink: 0;
+  .selling-register-tools .selling-back {
+    width: var(--lookup-action-size);
   }
 }
-
 /* The till keeps the operator's saved zoom and the draggable lookup width. */
 .register-standard-viewport .register-standard {
-  --register-divider: color-mix(in srgb, var(--border) 48%, transparent);
-  background: var(--background);
+  --register-divider: color-mix(in srgb, var(--border) 56%, transparent);
+  --selling-tint: color-mix(in srgb, var(--primary) 6%, var(--card));
+  --selling-hover: color-mix(in srgb, var(--primary) 12%, var(--card));
+  --selling-ink: color-mix(in srgb, var(--primary) 40%, var(--foreground));
+  --selling-shadow: color-mix(in srgb, var(--foreground) 6%, transparent);
+  background: color-mix(in srgb, var(--primary) 2%, var(--background));
   padding: 1rem;
   scroll-padding-block-end: 8rem;
 }
@@ -280,28 +291,22 @@
 .register-standard .register-sale {
   background: var(--card);
   border-color: var(--register-divider);
-  border-radius: 1.25rem;
+  border-radius: 1.5rem;
+  box-shadow: 0 4px 18px var(--selling-shadow);
   scroll-padding-block-end: 8rem;
   overflow-wrap: anywhere;
 }
 .register-standard .register-lookup-controls,
 .register-standard .selling-bill-header {
   border-color: transparent;
-  background: linear-gradient(
-    120deg,
-    var(--card),
-    color-mix(in srgb, var(--primary) 5%, var(--card))
-  );
-  border-radius: 1.25rem 1.25rem 0 0;
+  background: var(--card);
+  border-radius: 1.5rem 1.5rem 0 0;
 }
 .register-standard .selling-bill-header {
   gap: 0.85rem;
 }
 .selling-bill-header > div:first-child {
-  flex: 1 1 21rem;
-}
-.selling-bill-header > div:last-child {
-  gap: 0.75rem;
+  flex: 1 1 0;
 }
 .register-standard .selling-bill-header p {
   word-break: normal;
@@ -318,23 +323,37 @@
   grid-column: 1/-1;
   min-width: 0;
 }
-.register-standard .register-lookup-controls > button:first-child {
-  justify-self: start;
-  box-shadow: none;
-  border: 0;
-  background: transparent;
-  color: var(--primary);
-  padding: 0;
+.register-standard :is(.selling-bill-tools, .register-lookup-controls) input {
+  background: color-mix(in srgb, var(--primary) 3%, var(--card));
+  border-color: var(--register-divider);
 }
-.register-standard .register-lookup-controls [data-scan-focus] input {
+.register-standard .register-lookup-results,
+.register-standard .register-lookup > section {
   background: var(--card);
 }
-.register-standard .register-lookup-results button {
+.register-standard .register-lookup-results button:has(.selling-product-price) {
+  background: color-mix(in srgb, var(--primary) 3%, var(--card));
+  border-color: transparent;
   border-radius: 0.9rem;
-  gap: 0.75rem;
+  gap: 0.4rem;
 }
-.register-standard .register-lookup-results button:hover {
-  box-shadow: 0 0 0 1px var(--primary);
+.register-standard .register-lookup-results button:has(.selling-product-price):enabled:hover {
+  background: var(--selling-tint);
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--card));
+}
+.selling-product-price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.3rem;
+}
+.selling-add-hint {
+  color: var(--selling-ink);
+  background: var(--selling-hover);
+  border-radius: 0.55rem;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.85rem;
+  line-height: 1.5;
 }
 .register-standard .register-lookup-results button .numeric {
   font-family: inherit;
@@ -347,14 +366,21 @@
   container-type: inline-size;
 }
 .register-standard .register-sale [data-register-cart] {
-  background: color-mix(in srgb, var(--background) 32%, var(--card));
+  background: color-mix(in srgb, var(--primary) 2%, var(--card));
   border-bottom: 0;
 }
-.register-standard .register-lines > div:has(.register-line) {
+.register-standard .register-lines {
+  padding: 0.5rem 0.85rem;
+}
+.register-standard .register-line {
+  margin-block: 0.55rem;
+  padding: 1rem;
   background: var(--card);
+  border: 1px solid var(--register-divider);
+  border-radius: 1rem;
 }
 .selling-bill-tools {
-  border-color: var(--register-divider);
+  border-color: transparent;
   --bill-tool-height: max(44px, 2.75rem, calc(40px * var(--pos-scale)));
   display: grid;
   grid-template-columns: minmax(0, 36rem) auto;
@@ -377,7 +403,19 @@
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
-.selling-bill-tools .selling-more-trigger,
+.selling-member-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.selling-member-actions button:not(.selling-more-trigger) {
+  padding-inline: 0.85rem;
+  white-space: nowrap;
+}
+.selling-member-actions button:not(.selling-more-trigger) svg {
+  color: var(--primary);
+}
+.selling-member-actions button,
 .selling-member input,
 .selling-member button[aria-label="New member"] {
   height: var(--bill-tool-height);
@@ -458,6 +496,22 @@
   background: var(--card);
   box-shadow: 0 -5px 14px color-mix(in srgb, var(--foreground) 4%, transparent);
 }
+.register-standard .selling-totals [aria-label="Total discount applied"] {
+  background: var(--selling-hover);
+  border-color: transparent;
+  color: var(--selling-ink);
+}
+.selling-bill-offers > button,
+.selling-footer-actions > button {
+  border-color: transparent;
+  background: var(--selling-tint);
+  color: var(--selling-ink);
+  font-weight: 600;
+}
+.selling-bill-offers > button:enabled:hover,
+.selling-footer-actions > button:enabled:hover {
+  background: var(--selling-hover);
+}
 .selling-bill-offers,
 .selling-footer-actions {
   display: grid;
@@ -527,7 +581,8 @@
 }
 .register-standard .register-lookup-controls p:first-child,
 .selling-bill-header p:first-child {
-  font-size: 1.35rem;
+  font-size: 1.22rem;
+  letter-spacing: -0.02em;
   line-height: 1.25;
 }
 .register-standard .register-lookup-controls p:nth-child(2),
@@ -543,9 +598,6 @@
 .register-standard .selling-bill-header button {
   font-size: 0.95rem;
   min-height: 2.85rem;
-}
-.register-standard .register-lookup-controls button:first-child {
-  min-height: 1.75rem;
 }
 .register-standard .selling-bill-header [aria-label="Current bill number"] {
   font-family: inherit;
@@ -693,25 +745,6 @@
   }
   .register-standard .register-lookup-controls {
     gap: 0.65rem;
-  }
-  .register-standard .register-lookup-controls > button:first-child {
-    grid-column: 1;
-    grid-row: 1;
-    align-self: center;
-  }
-  .register-standard .register-lookup-controls > div:nth-child(2) {
-    display: contents;
-  }
-  .register-standard .register-lookup-controls > div:nth-child(2) > button {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .register-standard .register-lookup-controls > div:nth-child(2) > div {
-    display: flex;
-    grid-column: 1/-1;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem 0.75rem;
   }
   .register-standard .register-lookup > section > div:last-child {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
