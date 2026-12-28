@@ -36,8 +36,11 @@ applied. Strike through the original amount beside the discounted line
 total. Follow the saved rounding method for the final bill only. The
 cashier must be able to see an adjustment in either direction, while
 customer receipts follow their existing visibility settings.
-Put the short available limit above the item discount action. Preset
-percentages take one tap. A custom value requires explicit application.
+Show the active item’s “Up to …%” as plain text above the discount
+button. Only Add discount or Edit discount opens the campaign
+percentage picker. Keep the manual adjustment available there and
+preserve all permissions, approval checks and saved prices.
+Presets take one tap. A custom value requires explicit application.
 The till uses the saved round-down label, defaulting to Extra Discount.
 Keep receipt history with Back to workspace.
 Use the footer for held bills.

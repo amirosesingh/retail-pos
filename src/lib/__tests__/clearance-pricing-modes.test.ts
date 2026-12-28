@@ -78,7 +78,7 @@ it("applies fixed prices, clamps upward overrides, and gives a discretionary cas
   expect(priceItemSales(previous, offers("up_to", 35, "new"))[0]).toMatchObject({ price: 100 });
   expect(priceItemSales(previous, new Map())).toEqual([item]);
 });
-it("shows each scanned item's approval limit and chosen percentage on its cart control", () => {
+it("shows each item's campaign limit as text above a single discount action", () => {
   const rule = offers("up_to", 90).get("sku")!;
   const scoped = itemSaleOffers([{
     ...rule,
@@ -92,11 +92,43 @@ it("shows each scanned item's approval limit and chosen percentage on its cart c
     { ...chosen(25), productId: "mug", name: "Mug" },
   ], scoped);
   const labels = lines.map(line => renderToStaticMarkup(createElement(ClearanceCartOffer, {
-    line, offer: scoped.get(line.productId)!, onChoose: () => {},
+    line, offer: scoped.get(line.productId)!, onChoose: () => {}, onManual: () => {}, discountAllowed: true,
   })));
-  expect(labels[0]).toContain("Choose clearance discount for Tea, up to 30% without approval, 0% chosen");
-  expect(labels[1]).toContain("Choose clearance discount for Mug, up to 50% without approval, 25% chosen");
-  expect(labels.map(label => label.replace(/<[^>]+>/g, ""))).toEqual(["Up to 30%", "Up to 50%"]);
+  for (const [i, limit] of [30, 50].entries()) {
+    const [caption, action] = labels[i].split("<button");
+    expect(caption).toContain(`>Up to ${limit}%</span>`);
+    expect(caption).not.toMatch(/tabindex|role="button"|<a /i);
+    expect(labels[i].match(/<button/g)).toHaveLength(1);
+    expect(action).not.toContain("Up to");
+    expect(action).toContain('aria-describedby=');
+  }
+  expect(labels[0]).toContain("Add discount for Tea");
+  expect(labels[1]).toContain("Edit discount for Mug");
+  expect(labels[1]).toContain("25% chosen");
+});
+it("uses the active campaign winner and never shows a discretionary limit for fixed prices", () => {
+  const low = { ...offers("up_to", 20).get("sku")!, id: "low" };
+  const high = { ...offers("up_to", 45).get("sku")!, id: "high" };
+  const fixed = { ...offers("fixed", 15).get("sku")!, id: "fixed" };
+  const inactive = { ...high, id: "inactive", value: 90, active: false };
+  const render = (rules: Promotion[]) => renderToStaticMarkup(createElement(ClearanceCartOffer, {
+    line: item, offer: itemSaleOffers(rules, "2026-12-10", "west", "A").get("sku"),
+    discountAllowed: true, onChoose: () => {}, onManual: () => {},
+  }));
+  expect(render([low, inactive, high])).toContain("Up to 45%");
+  expect(render([high, fixed, low])).toContain("15% off applied");
+  expect(render([fixed, high])).not.toContain("Up to");
+  expect(render([inactive])).not.toContain("Up to");
+});
+it("preserves fixed clearance and the manual discount permission when no choice is needed", () => {
+  const render = (offer?: Promotion) => renderToStaticMarkup(createElement(ClearanceCartOffer, {
+    line: item, offer, onChoose: () => {}, onManual: () => {}, discountAllowed: false,
+  }));
+  expect(render(offers("fixed").get("sku"))).toContain("40% off applied");
+  for (const markup of [render(), render(offers("fixed").get("sku"))]) {
+    expect(markup).not.toContain("Up to");
+    expect(markup).toContain("Discount locked");
+  }
 });
 it.each([
   [0, 0, 0, null],

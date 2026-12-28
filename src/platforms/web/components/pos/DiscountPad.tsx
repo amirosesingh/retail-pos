@@ -25,6 +25,7 @@ export function DiscountPad({
   max,
   percentOnly = false,
   onApply,
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -35,6 +36,7 @@ export function DiscountPad({
   max?: number;
   percentOnly?: boolean;
   onApply: (value: number, type: DiscountType) => void;
+  children?: React.ReactNode;
 }) {
   const [entry, setEntry] = useState(value ? String(value) : "");
   const [mode, setMode] = useState<DiscountType>(value ? type : "percent");
@@ -199,6 +201,7 @@ export function DiscountPad({
             </div>
           </div>
         </div>
+        {children}
       </DialogContent>
     </Dialog>
   );
