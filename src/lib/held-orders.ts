@@ -1,4 +1,5 @@
 import { localDb } from "@/core/local-db/local-db";
+import { isConnectionError } from "@/core/local-db/db-mode";
 import { createRefreshQueue, subscribeBackgroundRefresh } from "./background-refresh";
 import { normalizeUuidFields } from "./uuid-fields";
 import { sameRecordId } from "./sale-identity";
@@ -117,8 +118,37 @@ export function readHeldOrders(): HeldOrder[] {
   }
 }
 
+// Browser storage remembers local edits, not cancellations from other sessions.
+// A connected register must wait for its authorized branch read. The SQL till
+// and offline fallback keep their existing sources.
+function isOnlineBrowser() {
+  return typeof window !== "undefined" && !isElectronRenderer() && window.navigator?.onLine === true;
+}
+
+function heldReadLostConnection(error: unknown) {
+  const failure = error as { status?: number; code?: string };
+  // A permission response can mention the network. Its code takes priority.
+  if ([failure?.status, failure?.code].some(value => ["401", "403", "42501"].includes(String(value)))) return false;
+  return isConnectionError(error);
+}
+
 /** Deep links may arrive before the Holds hook's first database read finishes. */
-export async function loadHeldOrder(id: string): Promise<HeldOrder | undefined> {
+export async function loadHeldOrder(id: string, storeId?: string): Promise<HeldOrder | undefined> {
+  if (storeId && isOnlineBrowser()) {
+    let row;
+    try {
+      row = await db.getHeldOrder(id, storeId);
+    } catch (error) {
+      if (!heldReadLostConnection(error)) throw error;
+      const cached = readHeldOrders().find(order => sameRecordId(order.id, id) && order.storeId === storeId);
+      if (!cached || cached.status === "completed" || cached.status === "cancelled") throw error;
+      return cached;
+    }
+    if (!row) return undefined;
+    const order = rowToHeldOrder(row);
+    return sameRecordId(order.id, id) && order.storeId === storeId &&
+      order.status !== "completed" && order.status !== "cancelled" ? order : undefined;
+  }
   const cached = readHeldOrders().find(order => sameRecordId(order.id, id));
   const order = cached ?? (await db.listHeldOrders()).map(row => rowToHeldOrder(row as Record<string, unknown>)).find(order => sameRecordId(order.id, id));
   return order && !["completed", "cancelled"].includes(order.status ?? "held") ? order : undefined;
@@ -293,7 +323,7 @@ export async function clearPendingCorrectionHold(saleId: string) {
 
 export function useHeldOrders(storeId?: string): HeldOrder[] {
   const [orders, setOrders] = useState<HeldOrder[]>(() =>
-    readHeldOrders().filter((order) => !storeId || order.storeId === storeId),
+    storeId && isOnlineBrowser() ? [] : readHeldOrders().filter((order) => !storeId || order.storeId === storeId),
   );
   useEffect(() => {
     let active = true;
@@ -309,8 +339,10 @@ export function useHeldOrders(storeId?: string): HeldOrder[] {
           if (!active || beforeRead !== heldListRevision) return;
           loaded = rows.map((row) => rowToHeldOrder(row as Record<string, unknown>));
           if (requestSequence === electronReadSequence) electronOrders = loaded;
-        } catch {
-          // Keep the last confirmed SQL result visible while connection recovery runs.
+        } catch (error) {
+          // An online refusal must not cause a fallback to stale browser tickets.
+          if (storeId && isOnlineBrowser() && !heldReadLostConnection(error)) return;
+          // Preserve the local fallback during connection recovery.
         }
       }
       if (active && beforeRead === heldListRevision) {
