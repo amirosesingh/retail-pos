@@ -1,5 +1,72 @@
 ### Register toolbar follow-up
 
+- Verification on 28 December 2026 against Beta 866a4163a. The focused
+  Vitest run passed 533 tests in 49 files including checkout, permissions,
+  branch isolation and held ticket races. TypeScript and scoped ESLint
+  passed. Local isolated Chrome tested 320–1440px, 150% zoom, light
+  and dark, keyboard, touch, eight permission restrictions, switching
+  two tickets, a failed save and retry, receipt preview, eight lines,
+  a used voucher, adding and removing a synthetic voucher and coupon,
+  five rounding settings and the payment preview. Delayed menu close
+  lost keyboard focus before the fix and passed afterward, including
+  21 more keyboard cases. Corrected the undersized payment tools and
+  kept the breakdown and controls together on short phone screens.
+  The optional sample theme and all fixtures remain outside this PR.
+  Hosted acceptance, real printer output, live voucher redemption,
+  installed offline tills and physical mobile devices remain unverified.
+  Revert this register PR to restore the earlier placement on Beta.
+  There are no migrations or changes to saved settings.
+
+- Keep the register visually connected with soft dividers and preserve
+  the draggable separator. Show a second theme in the local demo only.
+  Check phone, tablet, desktop, keyboard reopening and short windows.
+  Leave membership unchanged and recommend placement of shortcuts.
+  Delaying the previous menu's focus restoration until a new menu
+  opened reproduced lost keyboard focus at 820 and 1360 pixels.
+  Keep focus inside the new menu and preserve Escape back to the
+  trigger and receipt dialog focus.
+
+- Latest checkout layout. First row Add voucher and bill discount,
+  second Print and Hold / reopen, third a full-width Charge with the
+  payment icon and formatted due amount. Verify ordering, reflow,
+  locked and refund variations and preserve coupon and scan workflows.
+
+- Final placement requested after the split preview. Balance due goes
+  with the breakdown. Group Apply coupon and Add discount with Print,
+  Hold / reopen and Charge on the right. This supersedes the coupon
+  menu placement. Hide Clear for an empty cart. Use an accessible
+  icon by Manage Booking otherwise, retaining the existing clear flow.
+
+- Owner follow-up on checkout. Split the bottom into equal columns
+  when space permits. Put totals and the saved rounding label on the
+  left, actions and balance on the right. Keep one set of controls,
+  stack on narrow screens and verify bill discount and the new dialog.
+
+- Latest decision for the same Beta change. Merge the two proposed
+  shortcuts into one by the printer. Open a dialog in checkout, hold
+  this bill or reopen a selected saved bill without navigation. Keep
+  the separate workspace page. Check switch, denied access, empty
+  list, failure and cancellation, and keep the current draft out of
+  the saved choices. Preserve charge, approval and branch restrictions.
+  A delayed hold that preserved newer cart edits still returned success
+  to reopen, which installed the next bill over those edits. The isolated
+  switch test reproduced this. Stop the switch on that path. Show the
+  stored amount as before rounding since payment applies rounding later.
+
+- 28 December 2026 after #732. Owner requested moving Apply coupon
+  into More actions, replacing #731's quick coupon placement.
+  Preserve disabled and hidden states and keyboard access. Verify
+  the printer, cart, discount and charge controls remain reachable
+  at phone, tablet and desktop sizes. Owner confirmed both Hold order
+  and Held bills belong by the printer. Preserve their distinct access
+  checks and leave payment availability independent.
+  Restore the interactive local register alongside chat. Verify an
+  edit appears without a manual refresh in the demo tab. Keep demo
+  data and any development reload machinery out of the shipped app.
+  In isolated Chrome the first version squeezed Charge at 150%
+  register zoom on a 320px phone. Check a full-width payment action
+  at extreme zoom and keep the three smaller controls together.
+
 - 28 December 2026. Based on Beta ee4207bd2. The owner requested
   a compact member search with frequent bill actions alongside it.
   Replace the expanding grid with a three-dot menu and put Receipt

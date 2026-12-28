@@ -76,26 +76,58 @@ describe("Standard POS presentation", () => {
 
   it("keeps frequent actions visible and secondary actions grouped", () => {
     const register = readFileSync("src/routes/index.tsx", "utf8");
-    for (const label of ["Hold order", "Held bills", "Apply coupon", "Receipt", "More actions"]) {
+    for (const label of ["HeldBillsButton", "Add voucher", "Receipt", "More actions"]) {
       expect(register).toContain(label);
     }
   });
 
-  it("keeps member lookup and quick actions together and moves receipt into the menu", () => {
+  it("keeps one hold dialog, coupon and payment controls together, with receipt in More actions", () => {
     const register = readFileSync("src/routes/index.tsx", "utf8");
     const toolbar = register.slice(register.indexOf('className="selling-bill-tools'), register.indexOf("{slot_cartLines}"));
     const quick = toolbar.slice(0, toolbar.indexOf("<DropdownMenu "));
     expect(quick).toContain("{slot_memberSearch}");
-    expect(quick).toContain("{atom_actHold}");
-    expect(quick).toContain("{atom_actCoupon}");
-    expect(quick).toContain("Held bills");
+    expect(quick).not.toContain("Hold order");
+    expect(quick).not.toContain("Apply coupon");
+    expect(quick).not.toContain("Held bills");
     expect(quick).not.toContain("setReceiptPreview");
     expect(toolbar).toContain('aria-label="More actions"');
+    expect(toolbar).toContain('.selling-actions-menu[data-state="open"]');
     const menu = toolbar.slice(toolbar.indexOf("<DropdownMenuContent"));
     for (const action of ["Receipt", "Split bill", "Price override", "Open cash drawer", "Void cart"]) {
       expect(menu).toContain(action);
     }
     expect(menu).toContain('visible("register.splitBill")');
+    expect(menu).not.toContain("Apply coupon");
     expect(menu).toContain('requirePermission("can_open_drawer")');
+    const footer = register.slice(register.indexOf("  const showCharge = "), register.indexOf("  const registerActionHandlers:"));
+    expect(footer).toContain('visible("register.holdOrder") && can("can_hold_cart")');
+    expect(footer).toContain('visibleRoute("/holds") && can("can_view_held_orders")');
+    expect(footer).toContain("showCharge && receiptToggle");
+    expect(footer).toContain('visible("register.coupon")');
+    expect(footer).toContain("disabled={tillLocked}");
+    expect(footer).toContain("onClick={() => setCouponOpen(true)}");
+    expect(footer).toContain("<span>Add voucher</span>");
+    expect(footer.indexOf("Add voucher")).toBeLessThan(footer.indexOf("aria-label={billDiscountLabel}"));
+    expect(footer.indexOf("showCharge && receiptToggle")).toBeLessThan(footer.indexOf("<HeldBillsButton"));
+    expect(footer.indexOf("<HeldBillsButton")).toBeLessThan(footer.indexOf("Charge ${money(balanceDue)}"));
+    expect(register).toContain("if (!isVoucherCode(couponCode)) return void applyCoupon()");
+    expect(register).toContain("void applyVoucher(couponCode)");
+    expect(footer.indexOf("{atom_balanceDue}")).toBeLessThan(footer.indexOf('className="selling-charge"'));
+    expect(footer).toContain('canReopen={can("can_reopen_held_order")}');
+    expect(footer).toContain("onHold={() => holdOrder()}");
+    expect(footer).toContain("onReopen={resumeHeld}");
+    expect(footer).toContain("showBillTools &&");
+    expect(footer).toContain('discountAllowed ? setPadTarget("bill") : void unlockDiscounts()');
+    expect(footer).toContain("showCharge || showBillTools");
+    expect(footer).not.toContain('to="/holds"');
+    const popup = readFileSync("src/platforms/web/components/pos/HeldBillsButton.tsx", "utf8");
+    expect(popup).toContain("Hold current bill");
+    expect(popup).toContain("canReopen && (!hasCart || canHold)");
+    expect(popup).toContain("onReopen(order.id)");
+    const header = register.slice(register.indexOf("  const slot_billHeader ="), register.indexOf("  const slot_scanBar ="));
+    expect(header).toContain("lines.length > 0 &&");
+    expect(header).toContain('aria-label="Clear current bill"');
+    expect(header).toContain('onClick={() => void clearCart("clear")}');
+    expect(header).not.toContain("/> Clear");
   });
 });
