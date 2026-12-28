@@ -43,19 +43,25 @@ describe("restricted Home and Selling navigation", () => {
     const { SellingShortcuts } = await vi.importActual<typeof import("@/platforms/web/components/pos/SellingShortcuts")>(
       "@/platforms/web/components/pos/SellingShortcuts",
     );
-    const shortcuts = (checkout = true) => renderToStaticMarkup(h(SellingShortcuts, { checkout }));
+    const shortcuts = (placement: "lookup" | "actions" | "workspace" = "lookup") =>
+      renderToStaticMarkup(h(SellingShortcuts, { placement }));
     expect(shortcuts()).not.toContain('href="/receipts"');
     fixture.permissions = { can_view_sales_reports: true, can_view_held_orders: true, can_close_shift: true };
     expect(shortcuts()).toContain('href="/receipts"');
-    expect(shortcuts()).toContain('href="/display"');
+    expect(shortcuts()).not.toContain("Customer Display");
+    expect(shortcuts("actions")).toContain("Customer Display");
+    expect(shortcuts("actions")).not.toContain("/receipts");
     for (const path of ["/shifts", "/holds"]) {
       expect(shortcuts()).not.toContain(`href="${path}"`);
-      expect(shortcuts(false)).toContain(`href="${path}"`);
+      expect(shortcuts("workspace")).toContain(`href="${path}"`);
     }
     fixture.hidden = ["register.customerDisplay", "/receipts"];
     expect(shortcuts()).toBe("");
+    expect(shortcuts("actions")).toBe("");
+    expect(shortcuts("workspace")).toContain('href="/display"');
     fixture.hidden = ["/display"];
-    expect(shortcuts()).not.toContain('href="/display"');
+    expect(shortcuts("actions")).toBe("");
+    expect(shortcuts("workspace")).not.toContain('href="/display"');
   });
   it.each([false, true])("hides Home without dashboard permission, collapsed=%s", collapsed => {
     const html = render(collapsed);

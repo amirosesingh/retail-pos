@@ -7,33 +7,38 @@ import { useAuth } from "@/lib/pos-auth";
 import { useVisibility } from "@/lib/ui-visibility";
 import { navGroups } from "./nav-config";
 
-export function SellingShortcuts({ checkout = false }: { checkout?: boolean }) {
+type Placement = "workspace" | "lookup" | "actions";
+
+export function SellingShortcuts({ placement = "workspace" }: { placement?: Placement }) {
   const { can, isAdmin } = useAuth();
   const { visible, visibleRoute } = useVisibility();
   const items = (navGroups.find((group) => group.id === "register")?.items ?? []).filter(
     (item) =>
       item.to !== "/" &&
-      (!checkout || item.to === "/receipts" || (item.to === "/display" && visible("register.customerDisplay"))) &&
+      (placement === "workspace" ||
+        (placement === "lookup" && item.to === "/receipts") ||
+        (placement === "actions" && item.to === "/display" && visible("register.customerDisplay"))) &&
       visibleRoute(item.to) &&
       (!item.flag || can(item.flag)) &&
       (!item.adminOnly || !!item.flag || isAdmin),
   );
   if (!items.length) return null;
-  if (checkout) {
+  if (placement === "actions") {
+    const display = items[0];
+    // Open the second screen without navigating away from an active ticket.
+    return (
+      <DropdownMenuItem onSelect={() => { openCustomerDisplay(); }}>
+        <display.icon aria-hidden="true" /> {display.label}
+      </DropdownMenuItem>
+    );
+  }
+  if (placement === "lookup") {
     return (
       <div className="selling-register-links">
         {items.map(item => (
           <Tooltip key={item.to}>
             <TooltipTrigger asChild>
-              <Link
-                to={item.to}
-                aria-label={item.label}
-                onClick={item.to === "/display" ? event => {
-                  // Keep the current bill mounted while the second screen is open.
-                  event.preventDefault();
-                  openCustomerDisplay();
-                } : undefined}
-              >
+              <Link to={item.to} aria-label={item.label}>
                 <item.icon aria-hidden="true" />
               </Link>
             </TooltipTrigger>

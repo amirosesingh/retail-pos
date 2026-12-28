@@ -59,6 +59,7 @@ import {
   Sparkles,
   History,
   CalendarClock,
+  Clock3,
   Ellipsis,
   ChevronRight,
   MessageCircle,
@@ -515,6 +516,8 @@ function Register() {
     );
   };
   const [closeShiftDialogId, setCloseShiftDialogId] = useState<string | null>(null);
+  const checkingCloseRef = useRef(false);
+  const [checkingClose, setCheckingClose] = useState(false);
   const canDiscount = can("can_give_discount");
   const [discountOverride, setDiscountOverride] = useState(false);
   const discountAllowed = canDiscount || discountOverride;
@@ -1952,18 +1955,28 @@ function Register() {
   const terminalKey = readTerminalConfig()?.tokenId ?? currentStore.id ?? "default";
 
   const closeShiftFromRegister = async () => {
-    if (!activeShift || shiftClosing) return;
-    if (!(await requirePermission("can_close_shift"))) return;
-    const grant = await authorize({
-      action: "shift_close",
-      title: "Authorise shift close",
-      reason: "Closing the shift produces the final drawer count and Z report.",
-      storeId: currentStore.id,
-      terminalId: terminalKey,
-      requestedBy: user?.staffId ?? user?.name ?? null,
-    });
-    if (!grant.ok) return;
-    setCloseShiftDialogId(activeShift.id);
+    // F9 and the button can both fire before the permission dialog mounts.
+    if (!activeShift || shiftClosing || checkingCloseRef.current || closeShiftDialogId === activeShift.id) return;
+    checkingCloseRef.current = true;
+    setCheckingClose(true);
+    try {
+      if (!(await requirePermission("can_close_shift"))) return;
+      const grant = await authorize({
+        action: "shift_close",
+        title: "Authorise shift close",
+        reason: "Closing the shift produces the final drawer count and Z report.",
+        storeId: currentStore.id,
+        terminalId: terminalKey,
+        requestedBy: user?.staffId ?? user?.name ?? null,
+      });
+      if (!grant.ok) return;
+      setCloseShiftDialogId(activeShift.id);
+    } catch (error) {
+      notifyError(error, "Checking shift close permission");
+    } finally {
+      checkingCloseRef.current = false;
+      setCheckingClose(false);
+    }
   };
 
   const billShortcuts = [
@@ -2070,22 +2083,26 @@ function Register() {
       <div className="register-lookup-controls space-y-3 border-b border-border bg-card p-3 sm:p-4">
         <div className="selling-register-tools">
           {workspaceBackButton}
-          <SellingShortcuts checkout />
+          <SellingShortcuts placement="lookup" />
         </div>
-        <div className="flex items-start justify-between gap-3">
+        <div className="selling-lookup-heading">
           <div className="min-w-0">
             <p className="text-base font-semibold tracking-tight">Product lookup</p>
             <p className="break-words text-xs text-muted-foreground">{currentStore.name}</p>
           </div>
           {activeShift ? (
             visible("register.closeShift") && (
-              <Button variant="outline" size="sm" onClick={() => void closeShiftFromRegister()}>
-                Close shift
+              <Button type="button" variant="outline" className="selling-shift-control selling-shift-close"
+                aria-keyshortcuts="F9" aria-busy={checkingClose}
+                disabled={shiftClosing || checkingClose}
+                onClick={() => void closeShiftFromRegister()}>
+                <Clock3 aria-hidden="true" />
+                {shiftClosing ? "Closing…" : checkingClose ? "Checking…" : "Close shift"}
               </Button>
             )
           ) : (
-            <Button size="sm" onClick={() => setOpenShiftOpen(true)}>
-              Open shift
+            <Button type="button" className="selling-shift-control" onClick={() => setOpenShiftOpen(true)}>
+              <Clock3 aria-hidden="true" /> Open shift
             </Button>
           )}
         </div>
@@ -2901,6 +2918,7 @@ function Register() {
                                 }}>
                                   <Vault /> Open cash drawer
                                 </DropdownMenuItem>
+                                <SellingShortcuts placement="actions" />
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem className="text-destructive focus:text-destructive"
                                   disabled={!lines.length || tillLocked} onSelect={() => void clearCart()}>
