@@ -17,6 +17,7 @@ import { notifyError } from "@/lib/notify";
 import {
   addHeldOrder,
   loadHeldOrder,
+  removeHeldOrder,
   updateHeldOrder,
   useHeldOrders,
   type HeldOrder,
@@ -423,7 +424,7 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
     if (action === "cancel") {
       if (current.billNo) released.current.add(current.billNo);
       const id = activeId.current ?? (current.billNo ? draftTicketId(current.storeId, current.billNo) : null);
-      try { if (id) await enqueue(() => db.removeHeldOrder(id)); }
+      try { if (id) await enqueue(() => removeHeldOrder(id, { storeId: current.storeId })); }
       catch (error) { if (current.billNo) released.current.delete(current.billNo); throw error; }
       activeId.current = null;
     } else if (action === "hold") {

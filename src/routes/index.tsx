@@ -2618,6 +2618,8 @@ function Register() {
         <HeldBillsButton
           key={currentStore.id}
           held={held}
+          storeId={currentStore.id}
+          currentDraftId={getDraftId()}
           currentBillNo={billNo}
           hasCart={lines.length > 0}
           canHold={canHold}

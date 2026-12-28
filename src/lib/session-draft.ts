@@ -9,7 +9,13 @@ export function registerSessionDraft(handler: DraftHandler) {
 }
 export async function flushTicketDrafts(action: Parameters<DraftHandler>[0] = "save") {
   let bill: string | void = undefined;
-  for (const handler of handlers) { const result = await handler(action); if (result) bill = result; }
+  // A write can refresh Holds and register a new callback before it resolves.
+  // A live Set iterator would send the same action to that new callback again.
+  for (const handler of [...handlers]) {
+    if (!handlers.has(handler)) continue;
+    const result = await handler(action);
+    if (result) bill = result;
+  }
   return bill;
 }
 let pending: Promise<void> | null = null;

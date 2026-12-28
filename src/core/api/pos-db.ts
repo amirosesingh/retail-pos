@@ -3544,9 +3544,18 @@ export const db = {
       },
     ]),
 
-  /** Remove a parked ticket once it has been resumed or discarded. */
-  removeHeldOrder: (id: string) =>
-    commitOps("Cancelling held ticket", [{ kind: "update", table: "held_orders", match: { id }, values: { status: "cancelled" } }]),
+  async getHeldOrder(id: string, storeId: string) {
+    const [row] = await routedQuery("held_orders", { match: { id, store_id: storeId }, limit: 1 });
+    return row;
+  },
+
+  /** Keep the terminal row. A parked bill may have been reopened on another register. */
+  removeHeldOrder: (id: string, scope?: { storeId: string; status?: string }) =>
+    commitOps("Cancelling held ticket", [{
+      kind: "update", table: "held_orders",
+      match: { id, ...(scope ? { store_id: scope.storeId } : {}), ...(scope?.status ? { status: scope.status } : {}) },
+      values: { status: "cancelled" },
+    }]),
 
   setHeldOrderStatus: (id: string, status: "draft" | "held") =>
     commitOps("Holding ticket", [{ kind: "update", table: "held_orders", match: { id }, values: { status } }]),
