@@ -1,5 +1,29 @@
 ### Register toolbar follow-up
 
+- 28 December 2026 · Held-bill cancellation follow-up. Beta #739 merged
+  7d4e06c3b as 2baa4671b after 12 applicable checks. All 9 merged
+  checks passed and the deployed styles matched. The live Beta Demo
+  Shop test found the labelled towel by name, SKU and barcode. An
+  unknown code and Escape left the cart empty. Reopen left Clear
+  accessible during the notification. Re-holding preserved one bill,
+  Keep preserved it, and Cancel recorded one cancellation and no sale.
+  Stock stayed at one unit, sales and payments at 18 each.
+  On both reloads the register briefly showed 7 holds before zero.
+  Block promotion until online checkout uses the branch read for
+  its initial list and cannot resume old browser-only entries from a
+  link. Preserve offline behavior, other branches, queued changes,
+  existing bill and approval rules. Verify in isolation and on Beta
+  reload without posting more transactions.
+  - Six regression cases failed before the change on 2baa4671b.
+    The local Chrome demo showed 7 stale entries before a response
+    of 2 or 0. At 390, 820 and 1360 px, the updated counter showed only
+    the current 2 or none. Search, hold, reopen, cancellation, retry,
+    Clear, matrix and shift checks passed. Vitest with held orders,
+    approvals, web outbox and checkout dependencies passed 1,956
+    with 6 opt-in skips. Scoped ESLint and tsc --noEmit passed.
+    No queue or persistent data changed by the fix. Pending CI and
+    hosted reload. Revert this change to restore the prior read path.
+
 - 28 December 2026 · Keep the checkout Clear button visible and tappable while a
   notification is displayed. Verify direct cancellation and search
   against live Beta Demo Shop data using an unpaid QA hold only.

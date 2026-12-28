@@ -5,10 +5,12 @@ vi.mock("@/lib/business-storage", () => ({ readBusinessValue: () => JSON.stringi
  {id:'active-a',storeId:'a',status:'held'}, {id:'done-a',storeId:'a',status:'completed'},
  {id:'cancel-a',storeId:'a',status:'cancelled'}, {id:'active-b',storeId:'b',status:'held'},
 ]), writeBusinessValue: vi.fn() }));
-import { useHeldOrders, type HeldOrder } from "../held-orders";
+const lookup = vi.hoisted(() => vi.fn());
+vi.mock("@/core/api/pos-db", () => ({ db: { getHeldOrder: lookup } }));
+import { loadHeldOrder, useHeldOrders, type HeldOrder } from "../held-orders";
 afterEach(() => vi.unstubAllGlobals());
 it("keeps the held-order effect dependency stable across unrelated renders", () => {
- vi.stubGlobal('window', {});
+ vi.stubGlobal('window', {navigator:{onLine:false}});
  function Probe() {
   const [pass,setPass]=useState(0);
   const snapshot=useHeldOrders('a');
@@ -21,4 +23,40 @@ it("keeps the held-order effect dependency stable across unrelated renders", () 
   return null;
  }
  renderToString(createElement(Probe));
+});
+
+it("does not flash cached holds before the online branch read", () => {
+  vi.stubGlobal("window", { navigator: { onLine: true } });
+  function Probe() {
+    return useHeldOrders("a").map(order => order.id).join(",");
+  }
+  expect(renderToString(createElement(Probe))).toBe("");
+});
+
+it.each(["cancelled", "completed", "missing", "other branch", "held"])(
+  "checks a cached register link against its current branch row (%s)", async status => {
+    vi.stubGlobal("window", { navigator: { onLine: true } });
+    lookup.mockReset();
+    lookup.mockResolvedValueOnce(status === "missing" ? undefined : {
+      id: "active-a", store_id: status === "other branch" ? "b" : "a", total: 17, lines: [], status,
+    });
+    const result = await loadHeldOrder("active-a", "a");
+    expect(lookup).toHaveBeenCalledOnce();
+    expect(lookup).toHaveBeenCalledWith("active-a", "a");
+    if (status === "held") expect(result).toMatchObject({ id: "active-a", total: 17 });
+    else expect(result).toBeUndefined();
+  },
+);
+
+it("keeps the offline branch ticket available without using a network lookup", async () => {
+  vi.stubGlobal("window", { navigator: { onLine: false } });
+  lookup.mockClear();
+  expect(await loadHeldOrder("active-a", "a")).toMatchObject({ id: "active-a", storeId: "a" });
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("does not use an old browser entry if the shop lookup rejects access", async () => {
+  vi.stubGlobal("window", { navigator: { onLine: true } });
+  lookup.mockRejectedValueOnce(new Error("Access denied"));
+  await expect(loadHeldOrder("active-a", "a")).rejects.toThrow("Access denied");
 });

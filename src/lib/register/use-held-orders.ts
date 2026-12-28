@@ -256,7 +256,7 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
     const branchStillSelected = () => sameBranchId(latestDeps.current.storeId, deps.storeId);
     const requireSelectedBranch = () => { if (!branchStillSelected()) throw new Error("The branch changed while this ticket was opening. It remains available in its original branch's Holds."); };
     try {
-      const order = held.find((h) => h.id === id) ?? await loadHeldOrder(id);
+      const order = held.find((h) => h.id === id) ?? await loadHeldOrder(id, deps.storeId);
       requireSelectedBranch();
       if (!order) { toast.error("This held ticket is no longer available"); return; }
       if (order.storeId !== deps.storeId) {
