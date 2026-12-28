@@ -1,4 +1,7 @@
 import { Link } from "@tanstack/react-router";
+import { ChevronDown, LayoutGrid } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { openCustomerDisplay } from "@/lib/customer-display";
 import { useAuth } from "@/lib/pos-auth";
 import { useVisibility } from "@/lib/ui-visibility";
@@ -16,28 +19,56 @@ export function SellingShortcuts({ checkout = false }: { checkout?: boolean }) {
       (!item.adminOnly || !!item.flag || isAdmin),
   );
   if (!items.length) return null;
-  return (
-    <nav
-      aria-label="Selling tools"
-      className="selling-shortcuts min-w-0 shrink-0 border-b border-border bg-background px-3 py-2"
-    >
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
-      {items.map((item) => (
-        <Link
-          key={item.to}
-          to={item.to}
-          onClick={checkout && item.to === "/display" ? event => {
-            // Keep the current bill mounted while the second screen is open.
-            event.preventDefault();
-            openCustomerDisplay();
-          } : undefined}
-          className="inline-flex whitespace-nowrap items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <item.icon className="size-4" aria-hidden="true" />
-          {item.label}
-        </Link>
-      ))}
+  if (checkout) {
+    return (
+      <div className="selling-register-links">
+        {items.map(item => (
+          <Tooltip key={item.to}>
+            <TooltipTrigger asChild>
+              <Link
+                to={item.to}
+                aria-label={item.label}
+                onClick={item.to === "/display" ? event => {
+                  // Keep the current bill mounted while the second screen is open.
+                  event.preventDefault();
+                  openCustomerDisplay();
+                } : undefined}
+              >
+                <item.icon aria-hidden="true" />
+              </Link>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{item.label}</TooltipContent>
+          </Tooltip>
+        ))}
       </div>
-    </nav>
+    );
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="selling-tool-trigger">
+          <LayoutGrid aria-hidden="true" className="size-4" />
+          Selling tools
+          <ChevronDown aria-hidden="true" className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={8} collisionPadding={10}
+        aria-label="Selling tools" className="selling-tools-menu">
+        {items.map(item => (
+          <DropdownMenuItem key={item.to} asChild>
+            <Link to={item.to} aria-label={item.label}>
+              <span className="rounded-xl bg-primary/10 p-2 text-primary">
+                <item.icon aria-hidden="true" className="size-5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block font-semibold">{item.label}</span>
+                <span className="block text-xs text-muted-foreground">{item.blurb}</span>
+              </span>
+            </Link>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

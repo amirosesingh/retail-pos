@@ -82,6 +82,7 @@ import { ActionButton } from "@/platforms/web/components/pos/ActionButton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CatalogPanel } from "@/platforms/web/components/pos/CatalogPanel";
 import { ColumnResizer, usePanelWidth } from "@/platforms/web/components/pos/ColumnResizer";
+import { observeLayout } from "@/lib/observe-layout";
 import { ProductSearchDialog } from "@/platforms/web/components/pos/ProductSearchDialog";
 import { HeldBillsButton } from "@/platforms/web/components/pos/HeldBillsButton";
 import { ScanBar } from "@/platforms/web/components/pos/ScanBar";
@@ -886,6 +887,18 @@ function Register() {
   } = useBookingIntake();
 
   const [actionsPage, setActionsPage] = useState<"main" | "price-items" | "back-from-price">("main");
+  const [inlineBillTools, setInlineBillTools] = useState(false);
+  // The menu is portalled outside the cart. Use the zoomed, resizable row
+  // to decide which surface owns the shortcuts, including keyboard access.
+  const measureBillTools = useCallback((row: HTMLDivElement | null) => {
+    if (!row) return;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      setInlineBillTools(row.clientWidth >= 44 * rem);
+    };
+    measure();
+    return observeLayout([row], measure);
+  }, []);
   const choosingPriceItem = actionsPage === "price-items";
   // Each view replaces the focused menu item. Give its counterpart focus on mount.
   const focusMenuItem = useCallback((node: HTMLDivElement | null) => node?.focus(), []);
@@ -1953,18 +1966,33 @@ function Register() {
     setCloseShiftDialogId(activeShift.id);
   };
 
-  const atom_actExchange = visible("register.exchange") ? (
-    <div className="flex h-full min-w-0 items-center px-1">
-      <ActionButton
-        layout="inline"
-        variant="outline"
-        className="h-full"
-        label="Exchange"
-        icon={<Repeat className="size-4" />}
-        onClick={() => void beginExchange()}
-      />
-    </div>
-  ) : null;
+  const billShortcuts = [
+    {
+      label: "Exchange", icon: Repeat, visible: visible("register.exchange"),
+      disabled: false, open: () => void beginExchange(),
+    },
+    {
+      label: "Manage Booking", icon: CalendarClock, visible: true, count: activeBookingCount,
+      disabled: tillLocked, open: () => setBookingHubOpen(true),
+    },
+  ].filter(action => action.visible).map(({ label, icon: Icon, count, disabled, open }) => {
+    const content = (
+      <>
+        <Icon className="size-4" aria-hidden />
+        {label}
+        {!!count && <Badge className="ml-auto h-5 min-w-5 justify-center px-1.5 text-[10px]">{count}</Badge>}
+      </>
+    );
+    return inlineBillTools ? (
+      <Button key={label} type="button" variant="outline" disabled={disabled} onClick={open}>
+        {content}
+      </Button>
+    ) : (
+      <DropdownMenuItem key={label} disabled={disabled} onSelect={open}>
+        {content}
+      </DropdownMenuItem>
+    );
+  });
 
   const slot_billHeader = (
     <div className="selling-bill-header flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3">
@@ -1995,47 +2023,19 @@ function Register() {
           {shiftClosing ? "Closing" : activeShift ? "Shift open" : "No shift open"}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {visible("register.exchange") && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-auto min-h-9 rounded-lg border-accent/20 bg-accent/5 px-3 py-2 text-accent hover:bg-accent/10"
-            onClick={() => void beginExchange()}
-          >
-            <Repeat className="size-4" /> Exchange
-          </Button>
-        )}
-        <div className="relative">
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-auto min-h-9 rounded-lg border-primary/20 bg-primary/5 px-3 py-2 text-primary hover:bg-primary/10"
-            disabled={tillLocked}
-            onClick={() => setBookingHubOpen(true)}
-          >
-            <CalendarClock className="size-4" /> Manage Booking
-          </Button>
-          {activeBookingCount > 0 && (
-            <Badge className="absolute -right-2 -top-2 h-5 min-w-5 justify-center px-1 text-[10px]">
-              {activeBookingCount}
-            </Badge>
-          )}
-        </div>
-        {lines.length > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="selling-clear rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-            aria-label="Clear current bill"
-            title="Clear current bill"
-            onClick={() => void clearCart("clear")}
-          >
-            <Trash2 aria-hidden />
-          </Button>
-        )}
-      </div>
+      {lines.length > 0 && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="selling-clear rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          aria-label="Clear current bill"
+          title="Clear current bill"
+          onClick={() => void clearCart("clear")}
+        >
+          <Trash2 aria-hidden />
+        </Button>
+      )}
     </div>
   );
 
@@ -2056,17 +2056,22 @@ function Register() {
     <Button
       variant="outline"
       size="sm"
-      className="h-auto min-h-9 max-w-full gap-2 rounded-lg bg-background px-3 py-2 text-xs font-medium shadow-sm"
+      className="selling-back"
+      aria-label="Back to workspace"
+      title="Back to workspace"
       onClick={() => void navigate({ to: "/", search: {}, replace: true })}
     >
-      <ArrowLeft className="size-4 shrink-0" /> Back to workspace
+      <ArrowLeft aria-hidden="true" /><span>Back to workspace</span>
     </Button>
   );
 
   const slot_standardProductLookup = (
     <section className="flex h-full min-h-0 flex-col bg-background">
       <div className="register-lookup-controls space-y-3 border-b border-border bg-card p-3 sm:p-4">
-        {workspaceBackButton}
+        <div className="selling-register-tools">
+          {workspaceBackButton}
+          <SellingShortcuts checkout />
+        </div>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-base font-semibold tracking-tight">Product lookup</p>
@@ -2120,8 +2125,9 @@ function Register() {
                   {product.sku} · {stockAt(product, currentStore.id)} in stock
                 </span>
               </span>
-              <span className="numeric shrink-0 text-sm font-semibold text-primary">
-                {money(product.price)}
+              <span className="selling-product-price numeric shrink-0 text-sm font-semibold text-primary">
+                <span>{money(product.price)}</span>
+                <span className="selling-add-hint">+ Add to cart</span>
               </span>
             </Button>
           ))}
@@ -2296,11 +2302,11 @@ function Register() {
         tabIndex={-1}
         aria-label="Current cart"
       >
-        <div className="register-lines divide-y divide-border">
+        <div className="register-lines">
           {lines.map((l, i) => (
             <div
               key={`${l.credit ? "C" : "S"}-${l.productId}-${i}`}
-              className={`px-4 py-3 ${l.credit ? "bg-accent/5" : ""}`}
+              className={l.credit ? "bg-accent/5" : undefined}
             >
               <div className="register-line grid items-center gap-2">
                 <div className="min-w-0 flex-1">
@@ -2794,7 +2800,6 @@ function Register() {
   return (
     <AppShell>
       <div className="flex h-full min-h-0 flex-col">
-        <SellingShortcuts checkout />
         <div className="min-h-0 flex-1">
           <ZoomCanvas>
             <RegisterActionsProvider handlers={registerActionHandlers}>
@@ -2822,17 +2827,20 @@ function Register() {
                     <section className="register-sale flex flex-col bg-background">
                       {slot_billHeader}
 
-                      <div className="selling-bill-tools border-b border-border bg-card">
+                      <div className="selling-bill-tools border-b border-border bg-card" ref={measureBillTools}>
                         {slot_memberSearch}
                         {/* Only the selected dialog should lock background interaction.
                             Keep the item chooser inside this menu even on narrow phones. */}
                         <DropdownMenu modal={false} onOpenChange={open => { if (!open) setActionsPage("main"); }}>
-                          <DropdownMenuTrigger asChild>
-                            <Button type="button" variant="outline" size="icon" className="selling-more-trigger"
-                              aria-label="More actions" title="More actions">
-                              <Ellipsis className="size-5" />
-                            </Button>
-                          </DropdownMenuTrigger>
+                          <div className="selling-member-actions">
+                            {inlineBillTools && billShortcuts}
+                            <DropdownMenuTrigger asChild>
+                              <Button type="button" variant="outline" size="icon" className="selling-more-trigger"
+                                aria-label="More actions" title="More actions">
+                                <Ellipsis className="size-5" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                          </div>
                           <DropdownMenuContent
                             align="end"
                             collisionPadding={10}
@@ -2872,6 +2880,7 @@ function Register() {
                                 <DropdownMenuItem onSelect={() => setReceiptPreview(true)}>
                                   <Printer /> Receipt
                                 </DropdownMenuItem>
+                                {!inlineBillTools && billShortcuts}
                                 {visible("register.splitBill") && (
                                   <DropdownMenuItem disabled={balanceDue <= 0 || tillLocked} onSelect={() => setSplitOpen(true)}>
                                     <Split /> Split bill

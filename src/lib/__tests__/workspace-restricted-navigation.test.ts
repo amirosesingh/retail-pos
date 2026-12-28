@@ -16,7 +16,12 @@ vi.mock("@/platform-config/platform", () => ({ isElectron: () => fixture.desktop
 vi.mock("@tanstack/react-router", () => ({ useRouterState: ({ select }: { select: (state: unknown) => unknown }) => select({ location: { pathname: "/" } }), Link: ({ to, children, search, ...props }: { to: string; children: ReactNode; search?: unknown }) => h("a", { ...props, href: to, "data-search": JSON.stringify(search) }, children) }));
 vi.mock("@/components/ui/tooltip", () => ({ TooltipProvider: ({ children }: { children: ReactNode }) => children, Tooltip: ({ children }: { children: ReactNode }) => children, TooltipTrigger: ({ children }: { children: ReactNode }) => children, TooltipContent: ({ children }: { children: ReactNode }) => h("span", null, children) }));
 vi.mock("@/platforms/web/components/pos/AppShell", () => ({ AppShell: ({ children }: { children: ReactNode }) => children }));
-vi.mock("@/platforms/web/components/pos/SellingShortcuts", () => ({ SellingShortcuts: () => null }));
+// Expose the open popup contents to the server-rendered permission tests.
+vi.mock("@/components/ui/dropdown-menu", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/ui/dropdown-menu")>();
+  const contents = ({ children }: { children: ReactNode }) => children;
+  return { ...actual, DropdownMenu: contents, DropdownMenuTrigger: contents, DropdownMenuItem: contents, DropdownMenuContent: contents };
+});
 vi.mock("@/lib/use-report-sales", () => ({ useReportSales: () => ({ sales: fixture.sales, loading: fixture.loading, error: fixture.error }) }));
 vi.mock("@/lib/use-viewed-branch-shift", () => ({ useViewedBranchShift: () => ({ shift: null, checked: true, error: false }) }));
 vi.mock("@/platforms/web/components/pos/AnimatedMetric", () => ({ AnimatedMetric: ({ value }: { value: number }) => value }));
@@ -111,6 +116,20 @@ describe("restricted Retail workspace", () => {
     fixture.hidden = [];
     fixture.permissions.can_close_shift = false;
     expect(workspace()).not.toContain('href="/shifts"');
+  });
+
+  it("groups the four permitted tools once and hides an empty Selling tools menu", () => {
+    fixture.permissions = { can_process_sale: true, can_close_shift: true, can_view_held_orders: true, can_view_sales_reports: true };
+    const html = renderToStaticMarkup(h(TerminalWorkspaceHome));
+    expect(html).toContain("Selling tools");
+    expect(html).not.toContain("selling-shortcuts");
+    for (const path of ["/receipts", "/shifts", "/holds", "/display"]) {
+      expect(html.split(`href="${path}"`)).toHaveLength(2);
+    }
+    fixture.hidden = ["/receipts", "/shifts", "/holds", "/display"];
+    const restricted = renderToStaticMarkup(h(TerminalWorkspaceHome));
+    expect(restricted).not.toContain("Selling tools");
+    expect(restricted).toContain("Sell now");
   });
 
   it("keeps revenue information inside the same permission and visibility boundary as its total", () => {
