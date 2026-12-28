@@ -26,14 +26,11 @@ import {
 } from "@/components/ui/table";
 import { money, usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
-import { useUserPermissions } from "@/lib/pos-permissions";
-import { removeHeldOrder, useHeldOrders, type HeldOrder } from "@/lib/held-orders";
-import { TICKET_ACTIONS, logTicketEvent, useTicketTrail } from "@/lib/ticket-audit";
+import { useHeldOrders, type HeldOrder } from "@/lib/held-orders";
+import { useCancelHeldBill } from "@/lib/register/use-cancel-held-bill";
+import { useTicketTrail } from "@/lib/ticket-audit";
 import { loadApprovalCentre, subscribeApprovals } from "@/lib/approval-centre";
 import type { AuthorizationRequest } from "@/lib/authorization";
-import { cancelAuthorizationRequest } from "@/lib/authorization-client";
-import { getPosCallerAuth } from "@/lib/pos-caller-auth";
-
 export const Route = createFileRoute("/holds")({
   head: () => ({
     meta: [
@@ -66,7 +63,6 @@ function heldFor(iso: string) {
 function HoldTickets() {
   const { currentStore } = usePos();
   const { user, can } = useAuth();
-  const { requirePermission } = useUserPermissions();
   const navigate = useNavigate();
   const held = useHeldOrders(currentStore.id);
   const trail = useTicketTrail();
@@ -106,6 +102,8 @@ function HoldTickets() {
   const tickets = held.filter((h) => !h.storeId || h.storeId === currentStore.id);
 
   const pager = usePagination(tickets);
+  const { canCancel, cancel } = useCancelHeldBill(currentStore.id,
+    order => tickets.some(ticket => ticket.id === order.id));
 
   function reopen(order: HeldOrder) {
     if (!can("can_reopen_held_order")) {
@@ -113,41 +111,6 @@ function HoldTickets() {
       return;
     }
     void navigate({ to: "/", search: { resume: order.id } });
-  }
-
-  async function discard(order: HeldOrder) {
-    if (!(await requirePermission("can_discard_held_order"))) return;
-    if (order.pendingRequestId) {
-      const cancelled = await cancelAuthorizationRequest({
-        data: {
-          ...(await getPosCallerAuth()),
-          id: order.pendingRequestId,
-          reason: "Held bill discarded before completion",
-        },
-      }).catch(() => null);
-      if (!cancelled?.ok) {
-        toast.error(
-          (cancelled && "error" in cancelled ? cancelled.error : "") ||
-            "Could not void the bill's approval; the held bill was kept",
-        );
-        return;
-      }
-    }
-    try {
-      await removeHeldOrder(order.id);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "The held ticket could not be removed");
-      return;
-    }
-    logTicketEvent(TICKET_ACTIONS.discarded, {
-      holdRef: order.id,
-      lines: order.lines.length,
-      value: order.total,
-      heldAt: order.heldAt,
-      heldBy: order.heldBy ?? null,
-      storeId: currentStore.id,
-    });
-    toast.success("Held ticket discarded");
   }
 
   return (
@@ -247,8 +210,8 @@ function HoldTickets() {
                           size="sm"
                           variant="ghost"
                           className="text-destructive hover:text-destructive"
-                          disabled={!can("can_discard_held_order")}
-                          onClick={() => void discard(h)}
+                          disabled={!canCancel}
+                          onClick={() => void cancel(h)}
                         >
                           <Trash2 className="size-4" /> Cancel bill
                         </Button>

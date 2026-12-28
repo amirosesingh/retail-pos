@@ -1,5 +1,10 @@
 ### 28 December 2026 — Compact checkout toolbar
 
+Allow cancellation from the register's held-bill popup without
+reopening or changing the current ticket. Clearing or voiding a
+reopened unpaid bill must remove it from the active list. Preserve
+the cancellation record and the existing authorization checks.
+
 Keep bill identity, shift and Clear in the header. Place Exchange and
 Manage Booking after New member and before More actions. Show those
 actions in the menu when the member row is too narrow.

@@ -1,5 +1,21 @@
 ### Register toolbar follow-up
 
+- 28 December 2026 · Cancel unpaid held bills in the register. Add Cancel bill with a
+  ticket-specific confirmation beside Reopen. Reuse the Hold Tickets
+  permission, branch scope, approval cancellation and audit path. Check
+  Clear, Void and last-line removal after reopening, stale reads,
+  failed saves, denied access, other bills and responsive layouts.
+  Isolated transactions only. No live cancellations, refunds or edits.
+  Reproduced stale holds on d0fcf20ad in all nine combinations of
+  Clear, Void and last-line removal at 390, 820 and 1360 px. A refresh
+  during cancellation could also run a replacement draft handler. Fixed
+  list invalidation, single dispatch, scoped confirmation and shared
+  approval checks. Local Vitest passed 1,812 tests with 6 opt-in skips.
+  After the stale-ticket refresh adjustment, 254 focused tests passed.
+  Isolated Chrome passed all nine cases plus Keep, Escape, denial,
+  busy, failure and retry, already paid, original cart and other bill
+  preservation. No hosted transaction or installed terminal tested.
+
 - 28 December 2026 · Checkout campaign label on 2512398e5. The existing limit was a
   second button opening the clearance pad. Make it a non-interactive
   caption while keeping the picker and the independent manual action
