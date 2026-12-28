@@ -1,5 +1,30 @@
 ### Register toolbar follow-up
 
+- 28 December 2026 · Checkout shift button follow-up on da9d599ad.
+  Remove the Customer Display shortcut above Close shift. Keep history
+  in checkout and Customer Display in Selling tools. Verify the action
+  fits at narrow lookup widths, opens the right dialog, respects access
+  checks, and leaves the bill unchanged on cancel. No live closing.
+  Reproduced 24–31 px height and a wrapped label. Keep the existing
+  second-screen action in More actions for an open cart. Show feedback
+  while the existing close checks run. Test F9 and repeat clicks.
+  Based on da9d599ad. Local Vitest shift, checkout and related suites
+  passed 1,660 tests with 6 skipped. ESLint and tsc --noEmit passed.
+  Isolated Chrome at phone, tablet and desktop widths verified history,
+  the second display with the bill intact, cancellation, closed shift
+  lock, denied access, both handover settings, and only one permission
+  check on repeated F9 during a delayed click. No real drawer, actual
+  shift commit, hosted sign-in or installed device exercised.
+
+- Follow-up on closing policy requested separately. With the company
+  switch on, honor any permitted closer in scope. With it off, the
+  owner wants the opener or an admin with a reason. Reproduced a
+  different cashier on the same till getting a normal close with it
+  off. The dialog, store, Windows policy and hosted function check
+  the till. Keep the current Open shift permission, variance workflow
+  and branch restrictions. Awaiting scope and reason confirmation
+  before changing authorization. No policy or database edit here.
+
 - 28 December 2026 · Adopt Lagoon in the register and overview using
   saved theme colors with the default blue. Remove the extra Selling
   bar on both pages. Group history and display with Back to workspace

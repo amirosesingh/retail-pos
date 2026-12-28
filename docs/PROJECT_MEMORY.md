@@ -6,9 +6,10 @@ actions in the menu when the member row is too narrow.
 
 The owner chose the Lagoon layout with soft dividers and consistent
 surfaces. Follow Appearance colors with blue by default. This replaces
-the local green trial. Move history and customer display next to Back
-to workspace. Put overview shortcuts in Selling tools, with no second
-navigation bar on either screen.
+the local green trial. The latest checkout correction keeps only bill
+history next to Back to workspace. Keep Customer Display in the overview
+Selling tools popup and checkout More actions so it can open without
+leaving a bill. Keep both screens free of a second navigation bar.
 
 Put Add voucher (coupon or scanned voucher) before bill discount
 in the first row, then Print and Hold / reopen, then Charge with
@@ -38,7 +39,7 @@ customer receipts follow their existing visibility settings.
 Put the short available limit above the item discount action. Preset
 percentages take one tap. A custom value requires explicit application.
 The till uses the saved round-down label, defaulting to Extra Discount.
-Group receipt history and customer display with Back to workspace.
+Keep receipt history with Back to workspace.
 Use the footer for held bills.
 
 Use a sliding summary on smaller screens and collapse the sidebar until

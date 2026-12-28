@@ -243,6 +243,7 @@
   align-items: center;
   justify-content: center;
   color: var(--primary);
+  height: var(--lookup-action-size);
   min-height: var(--lookup-action-size);
   border-radius: 0.8rem;
   box-shadow: none;
@@ -268,7 +269,7 @@
 .selling-register-tools .selling-back:hover span {
   text-decoration: underline;
 }
-@container register-tools (max-width: 18rem) {
+@container register-tools (max-width: 16rem) {
   .selling-register-tools .selling-back span {
     display: none;
   }
@@ -313,10 +314,41 @@
   overflow-wrap: anywhere;
 }
 .register-standard .register-lookup-controls {
+  container: lookup-controls / inline-size;
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
   gap: 1rem;
+}
+.selling-lookup-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+.register-standard .selling-lookup-heading .selling-shift-control {
+  height: max(3rem, 56px);
+  flex: none;
+  gap: 0.5rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.8rem;
+  white-space: nowrap;
+  font-weight: 600;
+  box-shadow: none;
+}
+.selling-shift-control.selling-shift-close {
+  color: var(--selling-ink);
+  border-color: transparent;
+  background: var(--selling-tint);
+}
+.selling-shift-control.selling-shift-close:enabled:hover {
+  background: var(--selling-hover);
+}
+@container lookup-controls (width < 18rem) {
+  .selling-lookup-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
 }
 .register-standard .register-lookup-controls > * {
   margin: 0;

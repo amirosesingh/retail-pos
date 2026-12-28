@@ -20,6 +20,10 @@ it("routes F9 through the same shift permission and approval checks as the butto
   expect(close).toContain('requirePermission("can_close_shift")');
   expect(close).toContain('action: "shift_close"');
   expect(close).toContain("if (!grant.ok) return");
+  expect(close).toContain("checkingCloseRef.current");
+  expect(register).toContain("disabled={shiftClosing || checkingClose}");
+  expect(register).toContain('visible("register.closeShift")');
+  expect(register).toContain('aria-busy={checkingClose}');
 });
 
 describe("register canvas pointer alignment", () => {

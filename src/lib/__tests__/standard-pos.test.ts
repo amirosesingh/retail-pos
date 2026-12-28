@@ -146,11 +146,13 @@ describe("Standard POS presentation", () => {
     expect(row).toMatch(/DropdownMenuContent[\s\S]+\{!inlineBillTools && billShortcuts\}/);
   });
 
-  it("keeps history and display with Back to workspace and labels the product action", () => {
+  it("keeps only history with Back to workspace and opens the customer screen from More actions", () => {
     const register = readFileSync("src/routes/index.tsx", "utf8");
     const lookup = register.slice(register.indexOf("  const slot_standardProductLookup"), register.indexOf("  const slot_memberSearch"));
-    expect(register.match(/<SellingShortcuts checkout/g)).toHaveLength(1);
-    expect(lookup).toMatch(/workspaceBackButton[\s\S]*<SellingShortcuts checkout[\s\S]*Product lookup/);
+    expect(lookup).toMatch(/workspaceBackButton[\s\S]*<SellingShortcuts placement="lookup"[\s\S]*Product lookup/);
+    expect(lookup).not.toContain('placement="actions"');
+    const menu = register.slice(register.indexOf('className="selling-bill-tools'), register.indexOf("{slot_cartLines}"));
+    expect(menu).toContain('<SellingShortcuts placement="actions"');
     expect(lookup).toMatch(/addLine\(product.id\)[\s\S]*Add to cart/);
   });
 });
