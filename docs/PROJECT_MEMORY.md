@@ -1,5 +1,19 @@
 ### 28 December 2026 — Compact checkout toolbar
 
+Use soft dividers and consistent surfaces. The alternate theme is
+for local comparison only until the owner decides which parts to use.
+
+Put Add voucher (coupon or scanned voucher) before bill discount
+in the first row, then Print and Hold / reopen, then Charge with
+the payment icon and store currency across the entire last row.
+This supersedes both the menu and the earlier member row placement.
+Use one button beside the printer for both holding and reopening a
+bill. The owner wants a popup so the cashier stays in the register.
+Keep the full Held tickets page accessible from the workspace.
+Use two columns for the bottom of a wide cart. Breakdown and balance
+on the left, only controls on the right. Stack for narrow windows.
+Show an icon-only Clear by Manage Booking when the cart has items.
+
 Shorten the member search in the register and keep Hold order, Apply
 coupon and Held bills near it. Move Receipt into a three-dot More actions
 menu. Retain split, cash drawer, price correction and void safeguards.

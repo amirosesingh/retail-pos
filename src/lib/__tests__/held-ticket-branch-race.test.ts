@@ -50,6 +50,43 @@ const cart = (qty: number, shiftId = "shift") => ({
 });
 const closedShift = Object.assign(new Error("This shift is closing or closed. The draft cannot be changed."), { code: "P0001" });
 
+const parkedTicket = { id: "saved", storeId: "a", ...cart(3), billNo: "SAVED", status: "held" };
+
+it("switches in place only after holding the open bill and restores the selected number", async () => {
+  vi.useFakeTimers();
+  h.load.mockResolvedValue(parkedTicket);
+  const updates = setters();
+  const done = await render("a", updates, cart(2)).resumeHeld("saved");
+  expect(done).toBe(true);
+  expect(h.add).toHaveBeenCalledWith(expect.objectContaining({ status: "held", billNo: "BILL", total: 2 }));
+  expect(h.add.mock.invocationCallOrder[0]).toBeLessThan(h.status.mock.invocationCallOrder[0]);
+  expect(h.status).toHaveBeenCalledWith("saved", "draft");
+  expect(updates.setBillNo).toHaveBeenCalledWith("SAVED");
+  expect(updates.setLines).toHaveBeenCalledWith(parkedTicket.lines);
+});
+
+it("keeps the current bill open when saving it fails during a switch", async () => {
+  vi.useFakeTimers();
+  h.load.mockResolvedValue(parkedTicket);
+  h.add.mockRejectedValueOnce(closedShift);
+  const updates = setters();
+  expect(await render("a", updates, cart(2)).resumeHeld("saved")).toBeFalsy();
+  expect(updates.resetCart).not.toHaveBeenCalled();
+  expect(updates.setLines).not.toHaveBeenCalled();
+  expect(h.status).not.toHaveBeenCalled();
+});
+
+it("does not replace a newly edited cart when parking the earlier version during a switch", async () => {
+  vi.useFakeTimers();
+  h.load.mockResolvedValue(parkedTicket);
+  const updates = setters();
+  h.add.mockImplementationOnce(async () => { render("a", updates, cart(4)); });
+  expect(await render("a", updates, cart(2)).resumeHeld("saved")).toBeFalsy();
+  expect(updates.resetCart).not.toHaveBeenCalled();
+  expect(updates.setLines).not.toHaveBeenCalled();
+  expect(h.status).not.toHaveBeenCalled();
+});
+
 it("reports a rejected draft once and preserves the cart for an explicit retry", async () => {
   vi.useFakeTimers();
   const updates = setters();

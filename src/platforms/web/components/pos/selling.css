@@ -271,6 +271,7 @@
 
 /* The till keeps the operator's saved zoom and the draggable lookup width. */
 .register-standard-viewport .register-standard {
+  --register-divider: color-mix(in srgb, var(--border) 48%, transparent);
   background: var(--background);
   padding: 1rem;
   scroll-padding-block-end: 8rem;
@@ -278,12 +279,14 @@
 .register-standard .register-lookup,
 .register-standard .register-sale {
   background: var(--card);
+  border-color: var(--register-divider);
   border-radius: 1.25rem;
   scroll-padding-block-end: 8rem;
   overflow-wrap: anywhere;
 }
 .register-standard .register-lookup-controls,
 .register-standard .selling-bill-header {
+  border-color: transparent;
   background: linear-gradient(
     120deg,
     var(--card),
@@ -344,16 +347,18 @@
   container-type: inline-size;
 }
 .register-standard .register-sale [data-register-cart] {
-  background: color-mix(in srgb, var(--background) 50%, var(--card));
-  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 32%, var(--card));
+  border-bottom: 0;
 }
 .register-standard .register-lines > div:has(.register-line) {
   background: var(--card);
 }
 .selling-bill-tools {
+  border-color: var(--register-divider);
   --bill-tool-height: max(44px, 2.75rem, calc(40px * var(--pos-scale)));
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  grid-template-columns: minmax(0, 36rem) auto;
+  justify-content: space-between;
   align-items: start;
   gap: 0.65rem;
   padding: 0.9rem 1rem;
@@ -372,39 +377,12 @@
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
-.selling-quick-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  min-width: 0;
-}
-.selling-quick-actions > * {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: var(--bill-tool-height);
-}
-.selling-quick-actions > div {
-  align-items: stretch;
-  height: auto;
-  padding: 0;
-}
-.selling-quick-actions > div > div {
-  display: flex;
-}
-.selling-quick-actions :is(a, button),
 .selling-bill-tools .selling-more-trigger,
 .selling-member input,
 .selling-member button[aria-label="New member"] {
   height: var(--bill-tool-height);
   border-radius: 0.75rem;
   font-size: 0.97rem;
-}
-.selling-quick-actions :is(a, button) {
-  height: auto;
-  gap: 0.55rem;
-  padding: 0.45rem 1rem;
-  line-height: 1.3;
-  white-space: normal;
 }
 .selling-bill-tools .selling-more-trigger,
 .selling-member button[aria-label="New member"] {
@@ -421,35 +399,6 @@
   border-radius: 0.55rem;
   cursor: pointer;
 }
-@container (max-width: 60rem) {
-  .selling-bill-tools {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .selling-quick-actions {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .selling-quick-actions :is(a, button) {
-    padding-inline: 0.5rem;
-  }
-  .selling-member-results:not(:empty) {
-    grid-row: 3;
-  }
-}
-@container (max-width: 34rem) {
-  .selling-quick-actions {
-    display: grid;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
-  }
-  .selling-quick-actions :is(a, button) {
-    gap: 0.3rem;
-    padding-inline: 0.3rem;
-  }
-  .selling-quick-actions :is(a, button) svg {
-    display: none;
-  }
-}
 .selling-bill-tools button .truncate,
 .selling-charge button .truncate {
   white-space: normal;
@@ -464,36 +413,110 @@
   flex-shrink: 0;
   min-width: 0;
 }
-.selling-payment > div:first-child {
-  padding-block: 1rem;
+.register-standard .selling-clear {
+  width: max(3rem, 63px);
+  height: max(3rem, 63px);
 }
-.selling-charge {
-  position: sticky;
-  bottom: 0;
-  z-index: 3;
+.selling-clear svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+.selling-summary {
+  align-self: stretch;
   display: grid;
-  gap: 0.7rem;
-  padding-block: 0.9rem;
-  border-top: 1px solid var(--border);
-  background: var(--card);
-  box-shadow: 0 -5px 14px color-mix(in srgb, var(--foreground) 4%, transparent);
+  align-content: center;
+  padding-block: 0.4rem;
 }
-.selling-charge > div:first-child > div {
+.selling-balance {
+  margin: 0 1rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--register-divider);
+}
+.selling-balance > div {
+  padding-inline: 0;
   flex-wrap: wrap;
+  gap: 0.25rem;
 }
-.selling-charge .numeric {
+.selling-balance .numeric {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-family: inherit;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.025em;
 }
-.selling-charge button {
-  min-height: 3.65rem;
+.selling-charge {
+  /* 63 CSS pixels give a 44px touch target at the default 70% zoom. */
+  --bill-action-size: max(3.65rem, clamp(44px, 15cqi, 63px));
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  border-top: 1px solid var(--register-divider);
+  background: var(--card);
+  box-shadow: 0 -5px 14px color-mix(in srgb, var(--foreground) 4%, transparent);
 }
-.selling-charge button:not([aria-pressed]) {
-  font-size: 1.2rem;
+.selling-bill-offers,
+.selling-footer-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(var(--bill-action-size), auto);
+  gap: 0.6rem;
 }
-.selling-charge button[aria-pressed] {
-  width: 3.65rem;
+.selling-bill-offers > button,
+.selling-footer-actions > button {
+  min-width: 0;
+  height: auto;
+  padding-inline: 0.55rem;
+  border-radius: 0.75rem;
+  font-size: 1rem;
+}
+.selling-bill-offers > button:only-of-type,
+.selling-footer-actions > button:only-of-type,
+.selling-footer-actions > div {
+  grid-column: 1 / -1;
+}
+.selling-bill-offers span,
+.selling-footer-actions > button > span {
+  min-width: 0;
+  line-height: 1.2;
+}
+.selling-footer-actions > div {
+  display: grid;
+  min-height: calc(var(--bill-action-size) * 1.14);
+}
+.selling-footer-actions > div button {
+  padding-inline: 0.5rem;
+  font-size: 1.3rem;
+  font-variant-numeric: tabular-nums;
+}
+.selling-footer-actions > button svg,
+.selling-bill-offers > button svg {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+.selling-footer-actions .selling-park svg {
+  color: var(--primary);
+}
+@container (max-width: 26rem) {
+  .selling-charge {
+    --bill-action-size: clamp(36px, 18cqi, 52px);
+  }
+  .selling-bill-header > div:first-child {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+}
+@container (width < 21rem) or (29rem <= width < 48rem) {
+  .selling-bill-offers > button,
+  .selling-footer-actions > button {
+    flex-direction: column;
+    gap: 0.2rem;
+    font-size: 0.9rem;
+    padding: 0.35rem 0.1rem;
+  }
 }
 .register-standard .register-lookup-results button > span:first-child > span:first-child {
   font-size: 1.04rem;
@@ -557,8 +580,7 @@
   grid-template-columns: minmax(0, 1fr) auto minmax(8rem, 11rem) minmax(7rem, 23%);
   gap: 0.7rem 1rem;
 }
-.register-standard .register-line-actions button,
-.register-standard .selling-payment > div:first-child button.numeric {
+.register-standard .register-line-actions button {
   font-size: 0.97rem;
   line-height: 1.3;
 }
@@ -585,7 +607,7 @@
 .register-standard .register-sale > div > div > label {
   font-size: 0.85rem;
 }
-.register-standard .selling-payment > div:first-child {
+.register-standard .selling-totals {
   font-size: 1rem;
 }
 @container (min-width: 51.01rem) {
@@ -622,16 +644,51 @@
     max-width: 42cqi;
   }
 }
-@container (min-width:40rem) {
-  .selling-charge:has(> div:nth-child(2)) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: center;
+@container (min-width: 29rem) {
+  .selling-payment {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--register-divider);
+    background: var(--card);
+    box-shadow: 0 -5px 18px color-mix(in srgb, var(--foreground) 3%, transparent);
+  }
+  .selling-charge {
+    align-content: center;
+    position: static;
+    border-top: 0;
+    background: var(--card);
+    box-shadow: none;
+  }
+}
+@container (29rem <= width < 48rem) {
+  .selling-payment {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+  }
+  .selling-charge {
+    padding: 0.6rem;
+  }
+  .register-standard .selling-totals {
+    padding-inline: 0.65rem;
+  }
+  .selling-totals [aria-label="Total discount applied"] {
+    flex-wrap: wrap;
+    gap: 0.2rem;
+    padding: 0.4rem;
+  }
+  .selling-balance {
+    margin-inline: 0.65rem;
+  }
+  .selling-balance .numeric,
+  .selling-footer-actions > div button {
+    font-size: 1.12rem;
   }
 }
 @container (width < 60rem) {
   .register-standard-viewport .register-standard {
     padding: 0.7rem 0.7rem 0;
-    scroll-padding-block-end: 11rem;
+    scroll-padding-block-end: 17rem;
     gap: 0.7rem;
   }
   .register-standard .register-lookup-controls {
@@ -662,12 +719,15 @@
   .register-standard .register-sale {
     overflow: visible;
   }
+}
+@container (width < 29rem) {
   .selling-charge {
     box-shadow: 0 -5px 14px color-mix(in srgb, var(--foreground) 4%, transparent),
       0 1.5rem var(--card);
   }
 }
 @media (max-height: 520px) {
+  .selling-payment,
   .selling-charge {
     position: static;
   }

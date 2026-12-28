@@ -12,7 +12,7 @@ import { draftTicketId } from "@/lib/session-draft";
 import { LegacyExchangeForm } from "@/platforms/web/components/pos/LegacyExchangeForm";
 import { isNativeApp, scanOnceNative } from "@/platforms/mobile/camera";
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter } from "@/components/ui/alert-dialog";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   useCallback,
   useDeferredValue,
@@ -62,8 +62,8 @@ import {
   Ellipsis,
   ChevronRight,
   MessageCircle,
-  PauseCircle,
   Percent,
+  LockKeyhole,
   DollarSign,
   TicketPercent,
   Split,
@@ -83,6 +83,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { CatalogPanel } from "@/platforms/web/components/pos/CatalogPanel";
 import { ColumnResizer, usePanelWidth } from "@/platforms/web/components/pos/ColumnResizer";
 import { ProductSearchDialog } from "@/platforms/web/components/pos/ProductSearchDialog";
+import { HeldBillsButton } from "@/platforms/web/components/pos/HeldBillsButton";
 import { ScanBar } from "@/platforms/web/components/pos/ScanBar";
 import { BookingCartPanel } from "@/platforms/web/components/pos/booking/BookingCartPanel";
 import { QuickMemberDialog } from "@/platforms/web/components/pos/QuickMemberDialog";
@@ -1299,12 +1300,13 @@ function Register() {
   ]);
   const detail = detailId === null ? null : productsById.get(detailId) ?? null;
 
+  const isVoucherCode = (code: string) => /(^|\/)vch_[a-z0-9]+$/i.test(code.trim());
   /** Adds the product matching a scanned/typed code to the ticket. */
   function scanCode(raw: string) {
     const code = raw.trim();
     if (!code) return;
     // Customer vouchers arrive as a token or as the full redeem.* URL.
-    if (/(^|\/)vch_[a-z0-9]+$/i.test(code)) {
+    if (isVoucherCode(code)) {
       void applyVoucher(code);
       return;
     }
@@ -1964,20 +1966,6 @@ function Register() {
     </div>
   ) : null;
 
-  const atom_actClear = (
-    <div className="flex h-full min-w-0 items-center px-1">
-      <ActionButton
-        layout="inline"
-        variant="ghost"
-        className="h-full"
-        label="Clear"
-        icon={<Trash2 className="size-4" />}
-        disabled={!lines.length}
-        onClick={() => void clearCart("clear")}
-      />
-    </div>
-  );
-
   const slot_billHeader = (
     <div className="selling-bill-header flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3">
       <div className="grid min-w-0 grow grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
@@ -2034,14 +2022,19 @@ function Register() {
             </Badge>
           )}
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={!lines.length}
-          onClick={() => void clearCart("clear")}
-        >
-          <Trash2 className="size-4" /> Clear
-        </Button>
+        {lines.length > 0 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="selling-clear rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            aria-label="Clear current bill"
+            title="Clear current bill"
+            onClick={() => void clearCart("clear")}
+          >
+            <Trash2 aria-hidden />
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -2485,40 +2478,9 @@ function Register() {
       {totals.credit > 0 && (
         <Row label={`Store credit #${exchangeRef ?? ""}`} value={`-${money(totals.credit)}`} />
       )}
-      {!discountAllowed && (
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => void unlockDiscounts()}
-          className="flex h-auto w-full min-w-0 items-center justify-between gap-3 px-0 py-1 font-normal text-muted-foreground"
-        >
-          <span className="min-w-0 truncate">Bill discount</span>
-          <span className="shrink-0 text-[11px] underline-offset-2 hover:underline">
-            locked · supervisor override
-          </span>
-        </Button>
-      )}
-      {/* Label left, control flush right — sized by its own content so it can
-          never push past the panel edge. */}
-      <div
-        className={`flex w-full min-w-0 items-center justify-between gap-3 ${discountAllowed ? "" : "hidden"}`}
-      >
-        <span className="min-w-0 flex-1 text-base font-semibold text-foreground">Bill discount</span>
-        <ActionButton
-          fitContent
-          layout="inline"
-          variant="outline"
-          size="sm"
-          onClick={() => setPadTarget("bill")}
-          className="numeric h-9 min-h-9 max-w-full shrink-0 justify-center gap-1.5 rounded-lg border-primary/25 bg-primary/5 px-2.5 py-1.5 text-xs text-primary hover:bg-primary/10"
-          label={
-            cartDiscount
-              ? `${cartDiscount}${cartDiscountType === "percent" ? "%" : ""}`
-              : "Add discount"
-          }
-          icon={cartDiscountType === "percent" ? <Percent className="size-4" /> : <DollarSign className="size-4" />}
-        />
-      </div>
+      <Row label="Bill discount" value={
+        cartDiscount ? (cartDiscountType === "percent" ? `${cartDiscount}%` : money(cartDiscount)) : "—"
+      } />
       {totals.billDiscount > 0 && (
         <Row
           label={promo.promoDiscount > 0 || billCouponDiscount > 0 ? "Bill savings incl. offers" : "Bill savings"}
@@ -2608,34 +2570,80 @@ function Register() {
     </div>
   );
 
-  const receiptToggle = <Button type="button" variant={printThisBill ? "outline" : "secondary"} size="icon"
-    className="size-12 shrink-0 rounded-xl" aria-label="Skip printing this bill" aria-pressed={!printThisBill}
+  const receiptToggle = <Button type="button" variant={printThisBill ? "outline" : "secondary"}
+    aria-label="Skip printing this bill" aria-pressed={!printThisBill}
     title={printThisBill ? "Printing on. Click to skip the receipt for this bill only." : "Printing off for this bill only. The drawer still follows its cash-payment rules."}
     disabled={saving || !lines.length} onClick={() => setPrintThisBill(value => !value)}>
     {printThisBill ? <Printer className="size-4" /> : <PrinterX className="size-4" />}
+    <span>{printThisBill ? "Print on" : "Print off"}</span>
   </Button>;
-  const atom_actCharge = can("can_process_sale") ? (
-    <div className="flex h-full min-w-0 items-center gap-2">
-      {receiptToggle}
-      <ActionButton
-        layout="inline"
-        className="h-full w-full rounded-xl border-transparent bg-primary px-6 text-lg font-semibold text-primary-foreground shadow-md transition-[transform,box-shadow] hover:bg-primary/90 hover:shadow-lg active:scale-[0.995]"
-        disabled={!lines.length || tillLocked || (refundDue > 0 && !canRefund)}
-        disabledReason={tillLocked ? lockedReason : undefined}
-        onClick={() => openPayment()}
-        icon={<Banknote className="size-5" />}
-        label={
-          !activeShift
-            ? "Shift closed — selling locked"
-            : refundDue > 0
-              ? canRefund
-                ? `Refund ${money(refundDue)}`
-                : "Refunds locked for this user"
-              : `Charge ${money(balanceDue)}`
-        }
-      />
+  const showCharge = visible("register.paymentExecution") && can("can_process_sale");
+  const canHold = visible("register.holdOrder") && can("can_hold_cart");
+  const canViewHeld = visibleRoute("/holds") && can("can_view_held_orders");
+  const showBillTools = canViewHeld || (canHold && lines.length > 0);
+  const billDiscountLabel = !discountAllowed
+    ? "Bill discount locked · supervisor override"
+    : cartDiscount ? "Edit bill discount" : "Add bill discount";
+  const billOffers = (
+    <div className="selling-bill-offers">
+      {visible("register.coupon") && (
+        <Button type="button" variant="outline" disabled={tillLocked} title={tillLocked ? lockedReason : "Add voucher or apply coupon"}
+          onClick={() => setCouponOpen(true)}>
+          <TicketPercent aria-hidden />
+          <span>Add voucher</span>
+        </Button>
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        className="selling-bill-discount border-primary/25 bg-primary/5 text-primary hover:bg-primary/10"
+        aria-label={billDiscountLabel}
+        title={billDiscountLabel}
+        onClick={() => discountAllowed ? setPadTarget("bill") : void unlockDiscounts()}
+      >
+        {!discountAllowed ? <LockKeyhole aria-hidden /> : cartDiscountType === "percent" ? <Percent aria-hidden /> : <DollarSign aria-hidden />}
+        <span>{!discountAllowed ? "Unlock discount" : cartDiscount ? "Edit discount" : "Add discount"}</span>
+      </Button>
     </div>
-  ) : null;
+  );
+  const billActions = (
+    <div className="selling-footer-actions">
+      {showCharge && receiptToggle}
+      {showBillTools && (
+        <HeldBillsButton
+          key={currentStore.id}
+          held={held}
+          currentBillNo={billNo}
+          hasCart={lines.length > 0}
+          canHold={canHold}
+          canView={canViewHeld}
+          canReopen={can("can_reopen_held_order")}
+          lockedReason={tillLocked ? lockedReason : saving ? "Saving the bill…" : undefined}
+          onHold={() => holdOrder()}
+          onReopen={resumeHeld}
+        />
+      )}
+      {showCharge && (
+        <ActionButton
+          layout="inline"
+          className="h-full w-full rounded-xl border-transparent bg-primary px-6 text-lg font-semibold text-primary-foreground shadow-md transition-[transform,box-shadow] hover:bg-primary/90 hover:shadow-lg active:scale-[0.995]"
+          disabled={!lines.length || tillLocked || (refundDue > 0 && !canRefund)}
+          disabledReason={tillLocked ? lockedReason : undefined}
+          onClick={() => openPayment()}
+          icon={<Banknote className="size-5" />}
+          label={
+            !activeShift
+              ? "Shift closed — selling locked"
+              : refundDue > 0
+                ? canRefund
+                  ? `Refund ${money(refundDue)}`
+                  : "Refunds locked for this user"
+                : `Charge ${money(balanceDue)}`
+          }
+        />
+      )}
+    </div>
+  );
 
   /** Always on the right panel, cart empty or not. */
   const atom_reprintDeck = lastSale ? (
@@ -2724,47 +2732,16 @@ function Register() {
 
   const slot_billFooter = (
     <div className="selling-payment">
-      {atom_totalsBlock}
-      <div className="selling-charge">
-        <div className="min-h-12">{atom_balanceDue}</div>
-        {visible("register.paymentExecution") && can("can_process_sale") && (
-          <div className="min-h-12 px-4">{atom_actCharge}</div>
-        )}
+      <div className="selling-summary">
+        {atom_totalsBlock}
+        <div className="selling-balance">{atom_balanceDue}</div>
       </div>
-      {lastSale && <div className="border-t border-border">{atom_reprintDeck}</div>}
+      <div className="selling-charge">
+        {billOffers}
+        {(showCharge || showBillTools) && billActions}
+      </div>
     </div>
   );
-
-  const atom_actHold =
-    visible("register.holdOrder") && can("can_hold_cart") && lines.length > 0 ? (
-      <div className="flex h-full min-w-0 items-center px-1">
-        <ActionButton
-          variant="outline"
-          layout="inline"
-          className="h-full w-full min-w-0"
-          label="Hold order"
-          icon={<PauseCircle className="size-4" />}
-          disabled={!lines.length || tillLocked}
-          disabledReason={tillLocked ? lockedReason : undefined}
-          onClick={() => void holdOrder()}
-        />
-      </div>
-    ) : null;
-
-  const atom_actCoupon = visible("register.coupon") ? (
-    <div className="flex h-full min-w-0 items-center px-1">
-      <ActionButton
-        variant="outline"
-        layout="inline"
-        className="h-full w-full min-w-0"
-        label="Apply coupon"
-        icon={<TicketPercent className="size-4" />}
-        disabled={tillLocked}
-        disabledReason={tillLocked ? lockedReason : undefined}
-        onClick={() => setCouponOpen(true)}
-      />
-    </div>
-  ) : null;
 
   const registerActionHandlers: ActionHandlers = {
     "cart.focus": () => {
@@ -2847,20 +2824,6 @@ function Register() {
 
                       <div className="selling-bill-tools border-b border-border bg-card">
                         {slot_memberSearch}
-                        <div className="selling-quick-actions">
-                          {atom_actHold}
-                          {atom_actCoupon}
-                          <Button asChild variant="outline" className="border-primary/20 bg-primary/5 text-primary hover:bg-primary/10">
-                            <Link to="/holds">
-                              <PauseCircle className="size-4" /> Held bills
-                              {held.length > 0 && (
-                                <Badge className="h-5 min-w-5 justify-center px-1 text-[10px]">
-                                  {held.length}
-                                </Badge>
-                              )}
-                            </Link>
-                          </Button>
-                        </div>
                         {/* Only the selected dialog should lock background interaction.
                             Keep the item chooser inside this menu even on narrow phones. */}
                         <DropdownMenu modal={false} onOpenChange={open => { if (!open) setActionsPage("main"); }}>
@@ -2876,7 +2839,10 @@ function Register() {
                             aria-label={choosingPriceItem ? "Choose a bill item" : "More actions"}
                             className="selling-actions-menu w-64 max-w-[calc(100vw-20px)] rounded-xl p-1.5"
                             onCloseAutoFocus={event => {
-                              if (document.querySelector('[role="dialog"][data-state="open"]')) event.preventDefault();
+                              // A delayed close must not take focus from a reopened menu or its dialog.
+                              if (document.querySelector('[role="dialog"][data-state="open"], .selling-actions-menu[data-state="open"]')) {
+                                event.preventDefault();
+                              }
                             }}
                           >
                             {choosingPriceItem ? (
@@ -2941,6 +2907,7 @@ function Register() {
                       {slot_cartLines}
 
                       {slot_billFooter}
+                      {lastSale && <div className="border-t border-border">{atom_reprintDeck}</div>}
                     </section>
                   </div>
                 </div>
@@ -3035,17 +3002,20 @@ function Register() {
       <Dialog open={couponOpen} onOpenChange={setCouponOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Apply coupon</DialogTitle>
+            <DialogTitle>Add voucher or coupon</DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
-            <Label>Coupon code</Label>
+            <Label htmlFor="register-coupon-code">Voucher or coupon code</Label>
             <Input
+              id="register-coupon-code"
               autoFocus
               value={couponCode}
               onChange={(e) => setCouponCode(e.target.value)}
-              placeholder="e.g. WEEKEND10"
+              placeholder="Scan a voucher or enter a code"
             />
-            {state.promotions.some((rule) => rule.type === "code" && rule.name.toUpperCase() === couponCode.trim().toUpperCase()) ? (
+            {isVoucherCode(couponCode) ? (
+              <p className="text-sm text-muted-foreground">The voucher determines which items qualify.</p>
+            ) : state.promotions.some((rule) => rule.type === "code" && rule.name.toUpperCase() === couponCode.trim().toUpperCase()) ? (
               <p className="text-sm text-muted-foreground">The campaign’s saved bill/item scope and store coverage apply automatically.</p>
             ) : <><Label>Apply to</Label>
             <div className="flex gap-2">
@@ -3101,7 +3071,13 @@ function Register() {
             <Button variant="outline" onClick={() => setCouponOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={() => void applyCoupon()}>Apply</Button>
+            <Button onClick={() => {
+              if (tillLocked) return;
+              if (!isVoucherCode(couponCode)) return void applyCoupon();
+              setCouponOpen(false);
+              setCouponCode("");
+              void applyVoucher(couponCode);
+            }}>Apply</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

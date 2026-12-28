@@ -225,12 +225,14 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
         toast.warning("Ticket held, but the current cart changed while it was saving", {
           description: "The newer cart was left open. The saved version is available in Holds.",
         });
-        return sessionDraft ? null : order;
+        // A switch must stop here too. Installing the selected ticket
+        // would replace the newer lines that we deliberately left open.
+        return sessionDraft || resuming.current.size > 0 ? null : order;
       }
       released.current.add(bill);
       activeId.current = null;
       latestDeps.current.resetCart("held");
-      if (!silent) toast.success("Order held — reopen it from Hold tickets");
+      if (!silent) toast.success("Order held");
       return order;
     } catch (error) {
       notifyError(error, "Holding the ticket");
@@ -390,6 +392,7 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
       toast.success(
         parked ? "Switched ticket — the previous one is on hold" : "Held order resumed",
       );
+      return true;
     } catch (error) {
       notifyError(error, "Reopening the held ticket");
     } finally {
