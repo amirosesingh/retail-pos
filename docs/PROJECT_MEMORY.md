@@ -1,5 +1,8 @@
 ### 28 December 2026 — Compact checkout toolbar
 
+Keep barcode entry visible in checkout. Use a Search button to reveal
+the product search box beneath it when needed.
+
 Allow cancellation from the register's held-bill popup without
 reopening or changing the current ticket. Clearing or voiding a
 reopened unpaid bill must remove it from the active list. Preserve

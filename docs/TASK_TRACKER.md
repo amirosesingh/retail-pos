@@ -1,5 +1,20 @@
 ### Register toolbar follow-up
 
+- 28 December 2026 · Keep Scan barcode visible in checkout, reveal the
+  product name and SKU field below it only on Search, and return focus
+  to scanning on close. Check keyboard shortcuts, scanner entry, search
+  selection, advanced search, branch permissions and responsive layouts
+  in isolation. Separate Beta change, no change to pricing or checkout.
+  Based on 610778cba after #737 merged. The default register now keeps
+  the scanner visible and opens quick product search on request. Local
+  Vitest passed 1,840 tests with 6 opt-in skips. Focused ESLint, tsc
+  --noEmit and git diff --check passed. Isolated Chrome covered 320,
+  390, 820 and 1360 px for focus, name, barcode and SKU, no matches,
+  closing, add, scanner, unknown codes, advanced lookup and closed shift.
+  Rechecked Enter, F1, F2, restricted Holds and retry at 390, 820 and
+  1360 px. Layout checks passed at nine widths through 1440 px. No
+  live sale, physical scanner or installed device test.
+
 - 28 December 2026 · Cancel unpaid held bills in the register. Add Cancel bill with a
   ticket-specific confirmation beside Reopen. Reuse the Hold Tickets
   permission, branch scope, approval cancellation and audit path. Check

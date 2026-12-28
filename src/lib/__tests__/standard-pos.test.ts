@@ -146,6 +146,18 @@ describe("Standard POS presentation", () => {
     expect(row).toMatch(/DropdownMenuContent[\s\S]+\{!inlineBillTools && billShortcuts\}/);
   });
 
+  it("keeps scanning available while product search opens on demand below it", () => {
+    const register = readFileSync("src/routes/index.tsx", "utf8");
+    const lookup = register.slice(register.indexOf("  const slot_scanBar ="), register.indexOf("  const slot_memberSearch"));
+    expect(register).toContain("const [productSearchOpen, setProductSearchOpen] = useState(false)");
+    expect(lookup).toMatch(/Scan barcode[\s\S]*aria-expanded=\{productSearchOpen\}[\s\S]*<ScanBar onScan=\{scanCode\}/);
+    expect(lookup).toMatch(/\{slot_scanBar\}[\s\S]*productSearchOpen &&[\s\S]*autoFocus[\s\S]*aria-label="Search products"/);
+    expect(lookup).toContain('event.key === "Escape"');
+    expect(lookup).toContain("Browse all / Advanced search");
+    expect(register).toContain('"cart.barcode": focusBarcode');
+    expect(register).toContain('"product.search": () => setCatalogOpen(true)');
+  });
+
   it("keeps only history with Back to workspace and opens the customer screen from More actions", () => {
     const register = readFileSync("src/routes/index.tsx", "utf8");
     const lookup = register.slice(register.indexOf("  const slot_standardProductLookup"), register.indexOf("  const slot_memberSearch"));
