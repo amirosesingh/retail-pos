@@ -1,5 +1,17 @@
 ### Register toolbar follow-up
 
+- PR #733 at c41ca1ba0 failed application shard 4. The register
+  consulted View held tickets but its list of related controls lacked
+  that reference. Verify the editor lists it under Register for
+  information only. The Held tickets page retains sole ownership.
+  The existing test and a new ownership test failed before the
+  reference was added. All 57 cases in the five focused suites and
+  scoped ESLint then passed. With synthetic data on three widths,
+  a closed shift blocked charging, vouchers and reopening. Scanning
+  prompted shift opening without adding a line. The same BND 220
+  exchange preview showed the refund action only with permission,
+  otherwise a locked control. No real receipt or money was posted.
+
 - Verification on 28 December 2026 against Beta 866a4163a. The focused
   Vitest run passed 533 tests in 49 files including checkout, permissions,
   branch isolation and held ticket races. TypeScript and scoped ESLint
