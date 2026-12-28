@@ -2414,37 +2414,19 @@ function Register() {
                 </div>}
                 {!l.credit && !l.foc && (
                   <div className="register-line-actions flex min-w-0 flex-col gap-1">
-                    {l.itemSaleBasePrice !== undefined && (() => {
-                      const offer = itemOffers.get(recordId(l.productId));
-                      if (!offer) return null;
-                      return <ClearanceCartOffer key={offer.id + (offer.saleCampaign?.revision ?? "")}
-                        line={l} offer={offer} onChoose={clearanceChoice => patchLine(i, {clearanceChoice})} />;
+                    {(() => {
+                      const offer = l.itemSaleBasePrice !== undefined ? itemOffers.get(recordId(l.productId)) : undefined;
+                      return (
+                        <ClearanceCartOffer
+                          key={JSON.stringify([offer?.id, offer?.saleCampaign?.revision])}
+                          line={l}
+                          offer={offer}
+                          discountAllowed={discountAllowed}
+                          onManual={() => discountAllowed ? setPadTarget(i) : void unlockDiscounts()}
+                          onChoose={clearanceChoice => patchLine(i, { clearanceChoice })}
+                        />
+                      );
                     })()}
-                    {!discountAllowed ? (
-                      <Button
-                        type="button"
-                        variant="link"
-                        size="sm"
-                        onClick={() => void unlockDiscounts()}
-                        className="h-auto p-0 text-[11px] text-muted-foreground"
-                      >
-                        Discount locked · supervisor override
-                      </Button>
-                    ) : (
-                      <ActionButton
-                        layout="inline"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setPadTarget(i)}
-                        className="numeric h-10 min-h-10 max-w-full shrink-0 justify-center gap-2 px-3 text-[11px]"
-                        label={
-                          l.discount
-                            ? l.discountType === "percent" ? `${l.discount}% discount` : `${money(l.discount)} off`
-                            : l.clearanceChoice?.percent ? "Extra discount" : "Add discount"
-                        }
-                        icon={l.discount ? <Pencil className="size-4" /> : <Percent className="size-4" />}
-                      />
-                    )}
                   </div>
                 )}
                 <span

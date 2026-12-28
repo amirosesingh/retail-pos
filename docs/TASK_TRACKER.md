@@ -1,5 +1,20 @@
 ### Register toolbar follow-up
 
+- 28 December 2026 · Checkout campaign label on 2512398e5. The existing limit was a
+  second button opening the clearance pad. Make it a non-interactive
+  caption while keeping the picker and the independent manual action
+  available. Check per-item limits, changing campaigns, fixed offers,
+  locked discounts, rounding and approval on phone, tablet and desktop.
+  Design only. No live checkout, campaign, setting or database edits.
+  The previous button failed the new caption check. Vitest passed
+  1,662 related tests with 6 opt-in cases skipped. Focused ESLint
+  and tsc --noEmit passed. In isolated Chrome, the original phone
+  spacing sent taps to a nearby button. Retested after spacing the
+  caption for touch. Verified inert taps, keyboard entry, manual and
+  extra discounts, removal, locked permissions, fixed offers, approval
+  over the limit, rounding and customer display at phone, tablet and
+  desktop widths. No live payment or installed device tested.
+
 - 28 December 2026 · Checkout shift button follow-up on da9d599ad.
   Remove the Customer Display shortcut above Close shift. Keep history
   in checkout and Customer Display in Selling tools. Verify the action
@@ -16,14 +31,12 @@
   check on repeated F9 during a delayed click. No real drawer, actual
   shift commit, hosted sign-in or installed device exercised.
 
-- Follow-up on closing policy requested separately. With the company
-  switch on, honor any permitted closer in scope. With it off, the
-  owner wants the opener or an admin with a reason. Reproduced a
-  different cashier on the same till getting a normal close with it
-  off. The dialog, store, Windows policy and hosted function check
-  the till. Keep the current Open shift permission, variance workflow
-  and branch restrictions. Awaiting scope and reason confirmation
-  before changing authorization. No policy or database edit here.
+- With handover off, another authorized cashier on the same till got
+  a normal close prompt. The dialog, store, Windows policy and hosted
+  function check the till. Owner confirmed design only. Keep the
+  existing shift policy and mandatory reason for everyone. The previous
+  and current register matched in 15 isolated cases. No policy change
+  is pending.
 
 - 28 December 2026 · Adopt Lagoon in the register and overview using
   saved theme colors with the default blue. Remove the extra Selling
