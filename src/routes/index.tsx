@@ -61,7 +61,6 @@ import {
   CalendarClock,
   Ellipsis,
   ChevronRight,
-  MonitorPlay,
   MessageCircle,
   PauseCircle,
   Percent,
@@ -151,7 +150,6 @@ import { evaluatePromotions, focLine } from "@/lib/pos-promotions";
 import { openCashDrawer, printSaleReceipt, saleReceiptPreview } from "@/lib/pos-print";
 import { ShiftCloseDialog } from "@/platforms/web/components/pos/ShiftCloseDialog";
 import {
-  openCustomerDisplay,
   publishDisplay,
   displayRounding,
   toDisplayLine,
@@ -2152,15 +2150,10 @@ function Register() {
         </div>
       </ScrollArea>
 
-      <div className="grid shrink-0 gap-2 border-t border-border p-3 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">
-        <Button variant="outline" className="h-auto min-h-10 gap-2 rounded-lg px-3 py-2 text-xs" disabled={!activeShift} onClick={() => setCatalogOpen(true)}>
+      <div className="shrink-0 border-t border-border p-3">
+        <Button variant="outline" className="h-auto min-h-10 w-full gap-2 whitespace-normal rounded-lg px-3 py-2 text-xs" disabled={!activeShift} onClick={() => setCatalogOpen(true)}>
           <PackageSearch className="size-4" /> Browse all / Advanced search
         </Button>
-        {visible("register.customerDisplay") && (
-          <Button variant="outline" className="h-auto min-h-10 gap-2 rounded-lg px-3 py-2 text-xs" onClick={openCustomerDisplay}>
-            <MonitorPlay className="size-4" /> Customer screen
-          </Button>
-        )}
       </div>
     </section>
   );
@@ -2556,7 +2549,7 @@ function Register() {
       )}
       {rounding.adjustment !== 0 && (
         <Row
-          label={rounding.adjustment < 0 ? "Round down" : "Round up"}
+          label={rounding.adjustment < 0 ? roundingOf(state.settings.integrations.rounding).receiptLabel : "Round up"}
           value={`${rounding.adjustment < 0 ? "−" : "+"}${money(Math.abs(rounding.adjustment))}`}
         />
       )}
@@ -2824,7 +2817,7 @@ function Register() {
   return (
     <AppShell>
       <div className="flex h-full min-h-0 flex-col">
-        <SellingShortcuts />
+        <SellingShortcuts checkout />
         <div className="min-h-0 flex-1">
           <ZoomCanvas>
             <RegisterActionsProvider handlers={registerActionHandlers}>

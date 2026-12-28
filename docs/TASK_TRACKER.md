@@ -52,6 +52,17 @@
   Tested round-down, round-up, nearest, cash and disabled settings.
   No live payment or hardware check. Revert this PR for the previous UI.
   No change to settings, saved financial facts or payment calculation.
+  Owner correction on #732. Use the configured label for a downward
+  adjustment. On checkout keep Bill Search & History and Customer
+  Display in the top shortcuts, remove the duplicate display action
+  beside Advanced search, preserve the two routes' visibility and
+  permissions and leave the Selling overview available.
+  Latest verification. 480 focused tests, TypeScript and ESLint passed.
+  Chromium at 390, 820 and 1360px verified Advanced search, two links,
+  Extra Discount and the separate customer window with the cart intact.
+  Cash-only rounding switched from 75.00 to 75.65 on card and back on
+  cash. A 45% selection above 40% required approval. Three B$89 units
+  at 12.5% gave B$233.62 in the cart, Charge and display snapshot.
 
 - 27 December 2026. Owner approved the revised Selling overview and
   register for Beta after phone, tablet, desktop and regression checks.

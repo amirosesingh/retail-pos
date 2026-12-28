@@ -34,6 +34,24 @@ const render = (collapsed = false) => renderToStaticMarkup(h(SidebarNav, {
 const sale = (total = 10): Sale => ({ id: "sale", receiptNo: "R1", storeId: "branch-a", shiftId: "shift", createdAt: "2026-10-30T12:00:00Z", cashier: "Cashier", lines: [], subtotal: total, discount: 0, tax: 0, total, paid: total, change: 0, method: "cash", memberId: null, pointsEarned: 0 });
 beforeEach(() => { fixture.permissions = { can_process_sale: true }; fixture.hidden = []; fixture.desktop = false; fixture.products = []; fixture.ready = true; fixture.sales = []; fixture.loading = false; fixture.error = ""; });
 describe("restricted Home and Selling navigation", () => {
+  it("limits checkout shortcuts while preserving workspace routes and display preferences", async () => {
+    const { SellingShortcuts } = await vi.importActual<typeof import("@/platforms/web/components/pos/SellingShortcuts")>(
+      "@/platforms/web/components/pos/SellingShortcuts",
+    );
+    const shortcuts = (checkout = true) => renderToStaticMarkup(h(SellingShortcuts, { checkout }));
+    expect(shortcuts()).not.toContain('href="/receipts"');
+    fixture.permissions = { can_view_sales_reports: true, can_view_held_orders: true, can_close_shift: true };
+    expect(shortcuts()).toContain('href="/receipts"');
+    expect(shortcuts()).toContain('href="/display"');
+    for (const path of ["/shifts", "/holds"]) {
+      expect(shortcuts()).not.toContain(`href="${path}"`);
+      expect(shortcuts(false)).toContain(`href="${path}"`);
+    }
+    fixture.hidden = ["register.customerDisplay", "/receipts"];
+    expect(shortcuts()).toBe("");
+    fixture.hidden = ["/display"];
+    expect(shortcuts()).not.toContain('href="/display"');
+  });
   it.each([false, true])("hides Home without dashboard permission, collapsed=%s", collapsed => {
     const html = render(collapsed);
     expect(html).not.toContain('aria-label="Home"');

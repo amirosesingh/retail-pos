@@ -16,6 +16,9 @@ cashier must be able to see an adjustment in either direction, while
 customer receipts follow their existing visibility settings.
 Put the short available limit above the item discount action. Preset
 percentages take one tap. A custom value requires explicit application.
+The till uses the saved round-down label, defaulting to Extra Discount.
+Keep only the two receipt and customer display shortcuts at the top
+of checkout. Held bills remain by member lookup.
 
 Use a sliding summary on smaller screens and collapse the sidebar until
 the operator saves a preference. Sell now opens /selling/register. Keep
