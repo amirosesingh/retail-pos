@@ -21,7 +21,7 @@ import { HeldBillRecoveryReview } from "./HeldBillRecoveryReview";
 import { sameBranchId } from "@/lib/branch-id";
 import type { RecoveryEvidenceKind, SavedRecoveryEvidence, StoreSettingsEditUpload } from "@/core/local-db/local-db";
 
-type DatabaseState = { state?: string; enabled?: boolean; connected?: boolean; tradingReady?: boolean; localRecoveryPending?: boolean; profile?: { database?: string; id?: string; host?: string; instanceName?: string; port?: number } | null };
+type DatabaseState = { state?: string; enabled?: boolean; connected?: boolean; tradingReady?: boolean; localRecoveryPending?: boolean; startupLatencyMs?: number; lastCheckedAt?: string | null; profile?: { database?: string; id?: string; host?: string; instanceName?: string; port?: number } | null };
 type TableStatus = { table: string; local: string; cloud: string; status: "SYNCED" | "VERIFIED" | "DIFFERENT"; verified?: boolean; comparedAt?: string | null };
 const groupedSettingsLabels = {
   PAUSED: "Paused",
@@ -207,12 +207,12 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
   const applyDatabase = useCallback(async (next: DatabaseState, refreshChecks = false) => {
     databaseReadSequence.current++;
     const valid = isNativeDatabaseSnapshot(next);
-    if (valid) setState(next);
+    setState(valid ? next : {});
     setDatabaseReadFailed(!valid);
     // Background sync and repeated status broadcasts do not invalidate a SQL inspection.
     const profile = next?.profile;
     const context = valid && next.connected && next.enabled !== false
-      ? JSON.stringify([profile?.id, profile?.host, profile?.instanceName, profile?.port, profile?.database])
+      ? JSON.stringify([profile?.id, profile?.host, profile?.instanceName, profile?.port, profile?.database, next.lastCheckedAt])
       : null;
     if (context !== diagnosticsContext.current) {
       diagnosticsContext.current = context;
@@ -223,13 +223,22 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
     if (!context) return;
     const request = ++diagnosticsSequence.current;
     const database = shell().database;
-    const [healthResult, schemaResult] = await Promise.allSettled([
-      Promise.resolve().then(() => database?.health()),
-      Promise.resolve().then(() => database?.schemaStatus()),
+    const recent = !refreshChecks && next.state === "enabled_ready" && next.tradingReady === true &&
+      next.startupLatencyMs != null && Number.isFinite(next.startupLatencyMs) && next.startupLatencyMs >= 0;
+    if (recent) {
+      setHealth({ ok: true, latencyMs: next.startupLatencyMs });
+      setSchema({ ok: true, ready: true });
+    }
+    // Publish each probe separately. The schema probe opens a temporary pool
+    // and can take much longer than a live ping on the existing connection.
+    const inspect = async (read: () => Promise<Result> | undefined, apply: (result: Result) => void) => {
+      const result = await Promise.resolve().then(read).catch(() => undefined);
+      if (request === diagnosticsSequence.current) apply(result ?? { ok: false });
+    };
+    await Promise.all([
+      inspect(() => database?.health(), setHealth),
+      recent ? undefined : inspect(() => database?.schemaStatus(), setSchema),
     ]);
-    if (request !== diagnosticsSequence.current) return;
-    setHealth(healthResult.status === "fulfilled" && healthResult.value ? healthResult.value as Result : { ok: false });
-    setSchema(schemaResult.status === "fulfilled" && schemaResult.value ? schemaResult.value as Result : { ok: false });
   }, []);
   const applySync = useCallback((next: SyncState) => {
     syncReadSequence.current++;
@@ -273,26 +282,30 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
     }
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (forceChecks = true) => {
     const api = shell();
     const syncRequest = ++syncReadSequence.current;
     const databaseRequest = ++databaseReadSequence.current;
     const inspect = async () => {
-      const next = await Promise.resolve().then(() => api.database?.getState()).catch(() => undefined);
-      if (databaseRequest === databaseReadSequence.current) await applyDatabase(next ?? {}, true);
+      let next: DatabaseState | undefined;
+      try { next = await api.database?.getState(); } catch { /* an unreadable state is not a disconnect */ }
+      if (databaseRequest === databaseReadSequence.current) await applyDatabase(next ?? {}, forceChecks);
     };
-    const [jobResult, syncResult] = await Promise.allSettled([
-      api.jobs?.getActive(), api.sync?.getStatus(), refreshFailures(), inspect(),
-    ]);
-    if (jobResult.status === "fulfilled") setJob((jobResult.value as DatabaseJob | null | undefined) ?? null);
-    if (syncRequest === syncReadSequence.current) {
-      if (syncResult.status === "fulfilled" && syncResult.value) applySync(syncResult.value);
-      else setSyncReadFailed(true);
-    }
+    // Request the native snapshot first. Queue counts and diagnostics can
+    // each paint independently of a slower error-history or schema query.
+    const readStatus = async () => {
+      const [jobResult, syncResult] = await Promise.allSettled([api.jobs?.getActive(), api.sync?.getStatus()]);
+      if (jobResult.status === "fulfilled") setJob((jobResult.value as DatabaseJob | null | undefined) ?? null);
+      if (syncRequest === syncReadSequence.current) {
+        if (syncResult.status === "fulfilled" && syncResult.value) applySync(syncResult.value);
+        else setSyncReadFailed(true);
+      }
+    };
+    await Promise.allSettled([inspect(), readStatus(), refreshFailures()]);
   }, [applySync, applyDatabase, refreshFailures]);
 
   useEffect(() => {
-    void refresh();
+    void refresh(false);
     const api = shell();
     let wasRunning = false;
     const updateSync = (next: SyncState) => {
@@ -512,7 +525,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
     </Dialog> : null;
   return (
     <div className="space-y-3">
-      <DatabaseHealthCard state={state} health={health} schema={schema}>
+      <DatabaseHealthCard state={state} health={health} schema={schema} unavailable={databaseReadFailed}>
         <section className="space-y-3 border-t border-border pt-4" aria-label="Database jobs and synchronization">
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 space-y-1">

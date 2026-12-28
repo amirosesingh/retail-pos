@@ -1,4 +1,5 @@
 const { performance } = require("node:perf_hooks");
+const { isDeepStrictEqual } = require("node:util");
 const { safeError } = require("./errors.cjs");
 
 function escapeOdbc(value) {
@@ -28,6 +29,7 @@ function defaultDriver() {
 }
 
 class ConnectionManager {
+  #opening = null;
   constructor({ driver = null } = {}) {
     this.driver = driver;
     this.pool = null;
@@ -58,12 +60,37 @@ class ConnectionManager {
     if (previous && previous !== pool) await previous.close().catch(() => undefined);
     return pool;
   }
+  // Only the initial ODBC login overlaps the local web server launch. Keep the
+  // candidate private until validateStartup has checked the saved target again.
+  preconnect(profile) {
+    if (this.pool || this.#opening) return;
+    const candidate = new ConnectionManager({ driver: this.driver });
+    const opened = candidate.open(profile).then(() => ({}), error => ({ error }));
+    this.#opening = { profile: { ...profile }, candidate, opened };
+    return opened.then(() => undefined);
+  }
+  async discardPreconnect() {
+    const opening = this.#opening;
+    this.#opening = null;
+    if (!opening) return;
+    await opening.opened;
+    await opening.candidate.close().catch(() => undefined);
+  }
   // Validate a private candidate. No application reader or writer can reach
   // its pool until the full schema and write probe both succeed.
   async validateStartup(profile, validate, current) {
-    const candidate = new ConnectionManager({driver:this.driver});
+    const opening = this.#opening;
+    this.#opening = null;
+    const reuse = opening && isDeepStrictEqual(opening.profile, profile);
+    const candidate = reuse ? opening.candidate : new ConnectionManager({driver:this.driver});
     try {
-      const pool = await candidate.open(profile);
+      if (opening) {
+        const { error } = await opening.opened;
+        if (!reuse) await opening.candidate.close().catch(() => undefined);
+        if (!current() || this.pool) return {ok:false, ready:false, status:"changed", code:"ECURRENT_LOCAL_CONTEXT"};
+        if (reuse && error) throw error;
+      }
+      const pool = reuse && candidate.isConnected() ? candidate.pool : await candidate.open(profile);
       const result = await validate({temporary: async (target, database, work) => {
         if (profile !== target || database !== profile.database) throw new Error("Unexpected validation target.");
         return work(pool);
@@ -90,6 +117,7 @@ class ConnectionManager {
     if (this.pool) this.pool.__posConnectionFaulted = true;
   }
   async close() {
+    if (this.#opening) await this.discardPreconnect();
     const pool = this.pool;
     this.pool = null;
     this.profile = null;

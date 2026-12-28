@@ -20,6 +20,7 @@ const devServerUrl = packagedExecutable ? null : target || process.env.VITE_DEV_
 const smokeUserData = path.join(os.tmpdir(), `retail-pos-electron-runtime-smoke-${process.pid}`);
 
 async function main() {
+  const started = performance.now();
   const consoleErrors = [];
   const pageErrors = [];
   let phase = "launch";
@@ -64,6 +65,19 @@ async function main() {
     phase = "dom-content-loaded";
     await window.waitForLoadState("domcontentloaded");
     await window.waitForFunction(() => Boolean(window.pos), null, { timeout: 30_000 });
+    phase = "window-handoff";
+    // Preload runs while the real POS can still be hidden behind the splash.
+    const nativeWindow = await app.browserWindow(window);
+    let visible = false;
+    while (Date.now() < windowDeadline) {
+      visible = await nativeWindow.evaluate(win => win.isVisible()) &&
+        await app.evaluate(({ BrowserWindow }) => !BrowserWindow.getAllWindows().some(win =>
+          win.webContents.getURL().split("#")[0].endsWith("/splash.html")));
+      if (visible) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    if (!visible) throw new Error("The POS did not replace the startup window.");
+    const visibleAfterMs = Math.round(performance.now() - started);
     phase = "bridge-checks";
     const result = await window.evaluate(async () => {
       const bridge = window.pos;
@@ -142,7 +156,7 @@ async function main() {
       };
     });
     phase = "report";
-    console.log(JSON.stringify({ ok: true, result, consoleErrors, pageErrors }, null, 2));
+    console.log(JSON.stringify({ ok: true, visibleAfterMs, result, consoleErrors, pageErrors }, null, 2));
     if (consoleErrors.length || pageErrors.length || !result.bridge) process.exitCode = 1;
   } finally {
     clearTimeout(watchdog);

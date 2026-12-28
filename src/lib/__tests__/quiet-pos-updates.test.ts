@@ -10,6 +10,16 @@ vi.mock("@/components/shared/EmergencyAccessLink",()=>({EmergencyAccessLink:()=>
 import { TillLoader } from "@/components/shared/TillLoader";
 import { retainUnchangedFields } from "../live-state";
 describe("quiet POS updates",()=>{
+  it("keeps the Windows boot markup identical until its first SQL snapshot arrives", () => {
+    const initial = { compact: true, message: "Checking SQL", startupDatabase: null };
+    const server = renderToStaticMarkup(h(TillLoader, initial));
+    try {
+      platform.terminal = platform.local = true;
+      expect(renderToStaticMarkup(h(TillLoader, initial))).toBe(server);
+      expect(renderToStaticMarkup(h(TillLoader, { ...initial, startupDatabase: { enabled:true, connected:true } })))
+        .toContain("Local SQL Server, Connected");
+    } finally { platform.terminal = platform.local = false; }
+  });
   it("removes deleted snapshot fields while retaining unrelated references",()=>{
     const previous: { products: { id: string }[]; removed?: string } = {products:[{id:"one"}],removed:"old"};
     const next=retainUnchangedFields(previous,{products:[{id:"one"}]});
