@@ -347,14 +347,6 @@
   background: color-mix(in srgb, var(--background) 50%, var(--card));
   border-bottom: 1px solid var(--border);
 }
-.register-standard .register-sale > [data-register-cart]:has(.register-line-breakdown) {
-  min-height: 17rem;
-  flex-basis: 17rem;
-}
-.register-standard .register-line-breakdown :is(dt, dd) {
-  font-size: 0.95rem;
-  line-height: 1.4;
-}
 .register-standard .register-lines > div:has(.register-line) {
   background: var(--card);
 }
@@ -550,12 +542,19 @@
   line-height: 1.35;
 }
 .register-standard .register-line .register-line-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  column-gap: 0.6rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 1.18rem;
   grid-column: -2 / -1;
   max-width: 100%;
 }
 .register-standard .register-line {
-  grid-template-columns: minmax(0, 1fr) auto minmax(8rem, 12rem) minmax(7rem, 16%);
+  grid-template-columns: minmax(0, 1fr) auto minmax(8rem, 11rem) minmax(7rem, 23%);
   gap: 0.7rem 1rem;
 }
 .register-standard .register-line-actions button,
@@ -568,6 +567,12 @@
   min-height: 2.9rem;
   padding: 0.45rem;
   max-width: 100%;
+}
+.register-standard .register-line-actions .selling-offer-limit {
+  min-height: 2.25rem;
+  padding: 0.2rem 0.4rem;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--primary) 7%, var(--card));
 }
 .register-standard .register-line button[aria-label*="quantity"] {
   width: 3rem;
@@ -604,14 +609,17 @@
   }
   .register-standard .register-line .register-line-total {
     grid-row: 2;
-    max-width: 38cqi;
+    max-width: 48cqi;
   }
 }
 @container (max-width: 21rem) {
   .register-standard .register-line-actions {
     grid-row: 3;
-    grid-column: 1 / -1;
     justify-self: stretch;
+  }
+  .register-standard .register-line:has(.register-line-actions) .register-line-total {
+    grid-row: 3;
+    max-width: 42cqi;
   }
 }
 @container (min-width:40rem) {

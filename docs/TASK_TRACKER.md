@@ -31,6 +31,39 @@
 
 ### Selling design for Beta
 
+- 28 December 2026 follow-up. Show available clearance, applied discount
+  and original and reduced line amounts together. Show the signed bill
+  adjustment on the register using the active rounding settings.
+  Verify B$89 less 15%, multi-unit lines, credits, coupons and tender
+  restrictions. Preserve approval limits, payments and receipt settings.
+  Reproduced the cart and customer screen showing 90.00 for three
+  units at 33.33 less 10% when checkout calculates 89.99. The local
+  preview used disabled rounding and an invalid sample promotion.
+  The owner requested live preview updates, the short available rate
+  above Add discount and prices on the right. Presets apply immediately
+  in the register. Keep the custom keypad collapsed until requested,
+  with the existing validation and full bill review.
+  Local verification on the register pricing branch based on Beta
+  1eb1f7cf1. Vitest passed 479 checks across 44 files, with TypeScript
+  and ESLint clean. Isolated Chromium verified fixed and discretionary
+  offers, one-tap presets, custom percentages and cash amounts, invalid
+  input, removal, cashier approval, keyboard and menu controls.
+  At 320–1360px the B$89 case showed B$75.65 before bill rounding.
+  Tested round-down, round-up, nearest, cash and disabled settings.
+  No live payment or hardware check. Revert this PR for the previous UI.
+  No change to settings, saved financial facts or payment calculation.
+  Owner correction on #732. Use the configured label for a downward
+  adjustment. On checkout keep Bill Search & History and Customer
+  Display in the top shortcuts, remove the duplicate display action
+  beside Advanced search, preserve the two routes' visibility and
+  permissions and leave the Selling overview available.
+  Latest verification. 480 focused tests, TypeScript and ESLint passed.
+  Chromium at 390, 820 and 1360px verified Advanced search, two links,
+  Extra Discount and the separate customer window with the cart intact.
+  Cash-only rounding switched from 75.00 to 75.65 on card and back on
+  cash. A 45% selection above 40% required approval. Three B$89 units
+  at 12.5% gave B$233.62 in the cart, Charge and display snapshot.
+
 - 27 December 2026. Owner approved the revised Selling overview and
   register for Beta after phone, tablet, desktop and regression checks.
   Restore sliding cards on small screens. Default to a collapsed sidebar
