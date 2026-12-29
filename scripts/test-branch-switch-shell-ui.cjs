@@ -63,7 +63,7 @@ export const usePersonalAppearance=()=>({key:'fixture',owner:'fixture',profile:{
 export const useSettingsNav=()=>({cards:[]});export const useVisibility=()=>({visibleRoute:()=>true});
 export const useSidebarCollapsed=()=>useState(false);
 export const SidebarNav=({header,children})=><div data-fixture-sidebar="mounted">{header}<nav aria-label="Fixture sidebar">Reports</nav>{children}</div>;
-export const BranchShiftBanner=()=>{const s=useStateSource();return<div data-fixture-shift-banner>Shift for {s.branch}</div>};
+export const BranchShiftIndicator=()=>{const s=useStateSource();return<div data-fixture-shift-banner>Shift for {s.branch}</div>};
 export const ShiftCloseDialog=()=> <div data-fixture-closing-dialog>Finish closing shift</div>;
 export const PermissionDenied=()=> <div role="alert">Permission denied by current route guard</div>;export const permissionMessage=()=> 'Permission required';
 export const TerminalLogin=()=> <div data-fixture-login>Sign in required</div>;
@@ -101,7 +101,7 @@ createRoot(document.getElementById('root')).render(<AppShell><Page/></AppShell>)
   const names = [
     "@/lib/pos-store", "@/lib/pos-auth", /^@tanstack\/react-router$/, "@tanstack/react-start", "@/lib/branding", "@/platform-config/platform", "@/lib/management-device", "@/lib/use-revocation-check", "@/core/activation/registration-status",
     "@/lib/use-local-startup", "@/platform-config/features", "@/lib/connection-profile", "@/lib/personal-appearance", "@/lib/display-profile", "@/lib/time-zone", "@/platforms/web/components/pos/settings/use-settings-nav", "@/lib/ui-visibility",
-    "@/platforms/web/components/pos/SidebarNav", "@/platforms/web/components/pos/BranchShiftBanner", "@/platforms/web/components/pos/ShiftCloseDialog", "./BranchShiftBanner", "@/platforms/web/components/pos/PermissionGate",
+    "@/platforms/web/components/pos/SidebarNav", "@/platforms/web/components/pos/BranchShiftIndicator", "@/platforms/web/components/pos/ShiftCloseDialog", "./BranchShiftIndicator", "@/platforms/web/components/pos/PermissionGate",
     "@/platforms/web/components/pos/TerminalLogin", "@/platforms/web/components/pos/TerminalActivation", "@/platforms/web/components/pos/ConnectDatabaseScreen", "@/platforms/mobile/components/OfflineGate", "@/platforms/web/components/pos/LocationBootGuard", "@/components/shared/TillLoader",
     "@/lib/use-notification-delivery-pump", "@/lib/receipt-printer", "@/lib/auto-lock", "@/lib/use-ui-scale", "@/lib/pos-print", "@/core/types/pos-types", "@/lib/bill-number", "@/lib/activity-journal", "@/lib/active-branch", "@/lib/whatsapp", "@/lib/customer-display", "@/lib/app-health",
     "@/core/local-db/local-db", "@/lib/sync-engine", "@/lib/session-draft", "@/core/api/pos-db", "@/lib/notify", "@/platform-config/approval-token", "@/platforms/web/components/pos/StatusCluster", "@/platforms/web/components/pos/ActivityBell", "@/components/ui/native-update-orb",

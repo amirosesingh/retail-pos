@@ -1,3 +1,8 @@
+- **28 December 2026 · Windows startup.** Routine local preparation
+  belongs in the small launch window. Keep the existing recovery page
+  for actionable issues and explicit recovery. Show verified SQL health
+  promptly after login, keeping pending checks distinct from failures.
+
 ### 28 December 2026 — Compact checkout toolbar
 
 Put Add inside the checkout barcode field and use a Search icon beside

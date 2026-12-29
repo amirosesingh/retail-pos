@@ -1,3 +1,75 @@
+- [ ] **29 December 2026 · Windows startup Beta PR.** The owner requested
+  one reviewed Beta PR with faster local connection and screen opening,
+  isolated offline startup and reconnect checks before merge. Recheck
+  the latest Beta, all applicable jobs, review and merged code. Preserve
+  original scope, shutdown safety and pending uploads. No hosted database
+  changes, published installers, operating till changes or Production release.
+  - Based on Beta `51b031225`. The local server announcement now wakes
+    the TCP check. Three alternating pairs on the same desktop build took
+    120–145 ms previously and about 1 ms now from announcement to confirmation.
+    SQL reads columns, keys and foreign keys in one batch. A partial
+    response blocks validation. No checks or migration steps were removed.
+  - The desktop offline renderer test exposed a React hydration mismatch
+    on both startup routes. Aligned the first render and reused the native
+    snapshot. Desktop build and four renderer checks passed with simulated
+    offline and unresponsive central service. Sign-in appeared 262–342 ms
+    after DOM ready. These are component measurements, not cold launch times.
+  - `test-wizard-history-localdb.cjs --run` passed disconnected startup
+    and pool replacement on the same disposable SQL target. One initial
+    connection, 147 ms for validation, offline checks and ping. Two LocalDB
+    tills and simulated cloud passed `test-daily-sync-two-tills.cjs --run`
+    with interrupted recovery, 125 matching records per till, one new
+    upload exactly once and no repeat business changes on idle checks.
+  - Vitest passed 3,328 tests with 10 skipped. Eight Node suites passed
+    127 tests. TypeScript, focused lint, CJS syntax and five offscreen
+    Electron cases passed. During concurrent UI tests one navigation
+    timed out and a file watcher saw a locked test cache. Separate reruns
+    passed all 10 history and 38 startup review groups cleanly. All 13
+    branch switching groups passed. The packaged smoke now checks main
+    window visibility and splash removal before reporting readiness.
+  - [Beta #743](https://github.com/amirosesingh/retail-pos/pull/743)
+    passed packaged Windows launch on `ea7b74b13` but GitHub caught
+    two failing `desktop-boot-attempt` cases. The test observes all
+    Boolean setters together. The recovery mount flag was set even on
+    the ordinary route. Reproduced both failures locally and limited that
+    update to the recovery route. All 145 focused tests passed with
+    unchanged assertions. Recheck the revised build and all required jobs
+    before Beta integration. Branch PC timing remains unmeasured.
+
+- [ ] **28 December 2026 · Windows startup and immediate database health.**
+  Move routine SQL preparation into the small launch window, restore
+  the verified state in Settings promptly, measure latency independently
+  and reduce repeated work. Keep manual recovery, real errors, offline
+  checks and shutdown safeguards accessible. No registration, permission,
+  schema, stock or financial changes. Verify controlled delays, disconnect,
+  profile changes and startup handoff. Local preview and tests first.
+  **Local verification, 29 December.** The changes are in
+  `work/selling-look` on `codex/windows-startup-status`, based on Beta
+  `51b031225`. The saved ODBC connection can start while the app server
+  starts. Its private pool requires the original profile, schema and
+  readiness checks. The small window stays up during ordinary preparation.
+  Manual recovery, actionable failures and 15 seconds without progress
+  expose the recovery UI. Settings reuses a verified startup measurement
+  for up to 60 seconds on the same connection, pings again and keeps
+  manual schema refresh. No database or installer changes were deployed.
+  - Startup, sync, SQL, branch, offline, terminal and permission Vitest
+    groups passed 3,318 tests with 10 skipped. The six Node suites for
+    startup, SQL upgrades, shutdown and installation passed 79 tests.
+    TypeScript, focused ESLint, CJS syntax and diff checks passed.
+  - Offscreen Electron 44.9.1 with a simulated router passed normal,
+    failure, manual, online-only and closed-window cases. The stale
+    branch indicator fixture was corrected. Mounted startup review,
+    history and branch switching passed 38, 10 and 13 groups respectively.
+  - `node scripts/test-wizard-history-localdb.cjs --run` passed twice in
+    disposable Windows LocalDB. Final run used one pool, 1 ms to connect
+    and 96 ms for validation and ping. Fixture records were preserved.
+    In three controlled loopback cases, listener detection took 32–79 ms
+    after listening, previously 187–205 ms. These are component timings.
+  - Pending before rollout: signed packaged cold launch and sign-in timing
+    with the actual branch SQL network, offline and reconnect checks.
+    No installed profile was used. For recovery choose Open database
+    recovery. Never reset the local profile or queue.
+
 ### Register toolbar follow-up
 
 - 28 December 2026 · Put Add inside the barcode field and an icon-only Search button on

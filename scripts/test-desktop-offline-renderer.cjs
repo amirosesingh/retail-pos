@@ -6,7 +6,7 @@ if (new URL(baseURL).hostname !== '127.0.0.1') throw new Error('Use an isolated 
 (async () => {
  const browser = await chromium.launch({channel:'chrome', headless:true, args:['--no-sandbox','--disable-gpu']});
  try {
- for (const disconnected of [false, true]) {
+ for (const route of ["/", "/database-startup"]) for (const disconnected of [false, true]) {
  const context = await browser.newContext();
  await context.addInitScript(({ disconnected }) => {
  Object.defineProperty(navigator, 'onLine', { get: () => !disconnected });
@@ -38,13 +38,13 @@ if (new URL(baseURL).hostname !== '127.0.0.1') throw new Error('Use an isolated 
  }
  return route.continue();
  });
- await page.goto(baseURL,{waitUntil:'domcontentloaded'});
+ await page.goto(new URL(route,baseURL).href,{waitUntil:'domcontentloaded'});
  const start=Date.now();
  await page.getByText('Terminal sign in', {exact:true}).waitFor({timeout:5000});
  const elapsedMs=Date.now()-start;
  assert.deepEqual(errors,[]);
  assert.equal(await page.getByText("This page didn't load", {exact:true}).count(),0);
- console.log(JSON.stringify({disconnected,signInVisible:true,elapsedMs,pageErrors:errors.length}));
+ console.log(JSON.stringify({route,disconnected,signInVisible:true,elapsedMs,pageErrors:errors.length}));
  for(const release of pending)release();
  await context.close();
  }

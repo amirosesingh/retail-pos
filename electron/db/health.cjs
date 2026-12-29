@@ -43,6 +43,8 @@ async function validateDatabase(manager, profile) {
   try {
     const registry = loadRegistry();
     return await manager.temporary(profile, profile.database, async (pool) => {
+      // Read all three catalogue views in one round trip. A missing result
+      // set is a failed inspection, never evidence that a migration is due.
       const catalog = await pool.request().query(`SELECT t.name AS table_name, c.name AS column_name,
         ty.name AS data_type, c.max_length, c.precision, c.scale, c.is_nullable,
         dc.definition AS default_definition
@@ -50,9 +52,20 @@ async function validateDatabase(manager, profile) {
         JOIN sys.columns c ON c.object_id=t.object_id
         JOIN sys.types ty ON ty.user_type_id=c.user_type_id
         LEFT JOIN sys.default_constraints dc ON dc.parent_object_id=c.object_id AND dc.parent_column_id=c.column_id
-        WHERE s.name='dbo' ORDER BY t.name,c.column_id;`);
+        WHERE s.name='dbo' ORDER BY t.name,c.column_id;
+        SELECT t.name table_name,i.name index_name,i.is_primary_key,i.is_unique,i.has_filter,i.filter_definition,c.name column_name,ic.key_ordinal
+        FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.indexes i ON i.object_id=t.object_id AND i.index_id>0 AND i.is_hypothetical=0 AND i.is_disabled=0
+        JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id
+        WHERE s.name='dbo' AND ic.key_ordinal>0;
+        SELECT pt.name table_name,pc.name column_name,rt.name referenced_table,rc.name referenced_column
+        FROM sys.foreign_key_columns fkc JOIN sys.tables pt ON pt.object_id=fkc.parent_object_id JOIN sys.schemas ps ON ps.schema_id=pt.schema_id
+        JOIN sys.columns pc ON pc.object_id=pt.object_id AND pc.column_id=fkc.parent_column_id JOIN sys.tables rt ON rt.object_id=fkc.referenced_object_id
+        JOIN sys.columns rc ON rc.object_id=rt.object_id AND rc.column_id=fkc.referenced_column_id WHERE ps.name='dbo';`);
+      const [columns, keys, foreignKeys] = catalog.recordsets ?? [];
+      if (![columns, keys, foreignKeys].every(Array.isArray))
+        throw Object.assign(new Error("Incomplete SQL Server schema response."), {code:"ESCHEMA"});
       const actual = new Map();
-      for (const row of catalog.recordset ?? []) {
+      for (const row of columns) {
         if (!actual.has(row.table_name)) actual.set(row.table_name, new Map());
         actual.get(row.table_name).set(row.column_name, row);
       }
@@ -64,15 +77,6 @@ async function validateDatabase(manager, profile) {
       const missingMigrationVersions = migrationHistoryPresent
         ? requiredMigrationVersions.filter((version) => !installedMigrationVersions.has(version))
         : [];
-      const keyRows = await pool.request().query(`SELECT t.name table_name,i.name index_name,i.is_primary_key,i.is_unique,i.has_filter,i.filter_definition,c.name column_name,ic.key_ordinal
-        FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.indexes i ON i.object_id=t.object_id AND i.index_id>0 AND i.is_hypothetical=0 AND i.is_disabled=0
-        JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id
-        WHERE s.name='dbo' AND ic.key_ordinal>0;`);
-      const foreignRows = await pool.request().query(`SELECT pt.name table_name,pc.name column_name,rt.name referenced_table,rc.name referenced_column
-        FROM sys.foreign_key_columns fkc JOIN sys.tables pt ON pt.object_id=fkc.parent_object_id JOIN sys.schemas ps ON ps.schema_id=pt.schema_id
-        JOIN sys.columns pc ON pc.object_id=pt.object_id AND pc.column_id=fkc.parent_column_id JOIN sys.tables rt ON rt.object_id=fkc.referenced_object_id
-        JOIN sys.columns rc ON rc.object_id=rt.object_id AND rc.column_id=fkc.referenced_column_id WHERE ps.name='dbo';`);
-      const keys=keyRows.recordset??[], foreignKeys=foreignRows.recordset??[];
       const actualIndexes = new Map();
       for (const row of keys) {
         const id = `${String(row.table_name).toLowerCase()}.${String(row.index_name).toLowerCase()}`;
@@ -113,7 +117,10 @@ async function validateDatabase(manager, profile) {
       }
       const missingTables = details.filter((row) => !row.present).map((row) => row.table);
       const incompatibleColumns = details.flatMap((row) => [...row.missingColumns.map((column) => `${row.table}.${column}:missing`),...row.incompatible.map((issue)=>`${row.table}.${issue}`)]);
+      // Time a single real round trip, excluding schema inspection and write checks.
+      const started = performance.now();
       const changeTracking = await pool.request().query("SELECT is_auto_cleanup_on, retention_period, retention_period_units_desc FROM sys.change_tracking_databases WHERE database_id=DB_ID();");
+      const latencyMs = Math.round(performance.now() - started);
       const transaction = pool.transaction();
       await transaction.begin();
       let writeTest = false;
@@ -123,7 +130,7 @@ async function validateDatabase(manager, profile) {
       } finally { await transaction.rollback(); }
       if(!changeTracking.recordset?.length)differences.push({kind:"database",table:null,object:"change tracking",issue:"disabled",expected:"enabled",actual:"disabled"});
       const ready = registry.tables?.length > 0 && missingTables.length === 0 && incompatibleColumns.length === 0 && missingMigrationVersions.length === 0 && differences.filter((item)=>item.kind==="index").length===0 && writeTest && Boolean(changeTracking.recordset?.length);
-      return { ok: true, ready, schemaVersion: registry.version, requiredTables: (registry.tables?.length ?? 0)+Object.keys(LOCAL_SUPPORT_TABLES).length,
+      return { ok: true, ready, latencyMs, schemaVersion: registry.version, requiredTables: (registry.tables?.length ?? 0)+Object.keys(LOCAL_SUPPORT_TABLES).length,
         presentTables: (registry.tables?.length ?? 0)+Object.keys(LOCAL_SUPPORT_TABLES).length - missingTables.length, missingTables,
         columnsCompatible: incompatibleColumns.length === 0, incompatibleColumns, writeTest,
         changeTracking: Boolean(changeTracking.recordset?.length), migrationHistoryPresent,
