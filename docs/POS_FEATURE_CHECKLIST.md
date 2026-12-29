@@ -1,6 +1,8 @@
 # Retail POS feature checklist
 
-[Back to the task tracker](TASK_TRACKER.md)
+[Current work and release evidence](TASK_TRACKER.md#current-handoff-and-release-evidence)
+· [Owner decisions](PROJECT_MEMORY.md)
+· [Workflow rules](pos-workflow-rules.md#workflow-index)
 
 Use one checkbox per recommendation. A tick means the whole workflow has
 passed its acceptance checks on Beta. Add the PR, tested revision and evidence
@@ -28,6 +30,35 @@ Existing tools are listed so that improvements extend the same workflow.
 - [ ] **14. Staff performance** — Extend existing cashier summaries with authorized returns, discounts, basket value and comparable periods.
 - [ ] **15. Scheduled reports** — Configure daily, weekly and monthly delivery, recheck access at delivery time and record failures. No recipient is preapproved.
 - [ ] **16. Product images** — Support images in Inventory, Selling, Purchasing and details, with offline fallback and bounded image sizes.
+
+## Verified Beta web workflows
+
+These checks cover the named web actions only. Follow each evidence link
+for the tested environment, release status and remaining platform checks.
+
+- [x] **Shared-price checkout and stock refresh** — [#710](https://github.com/amirosesingh/retail-pos/pull/710), Beta `86da2380d`. Two browser sessions and one reconciled manual cash sale.
+- [x] **Shop price save and single-register checkout** — [#711](https://github.com/amirosesingh/retail-pos/pull/711), Beta `ee0648311`. The QA711 test reconciled the shop price, one payment and one stock deduction. Shared and online prices stayed unchanged. Web v1.4.115 shipped through #712. [Second register and other-shop checks remain open](TASK_TRACKER.md#pending-work).
+- [x] **Register search and cancellation of an unpaid hold** — [#740](https://github.com/amirosesingh/retail-pos/pull/740) and [#741](https://github.com/amirosesingh/retail-pos/pull/741), Beta `51b031225`. The [hosted check](TASK_TRACKER.md#register-verification) covered search, the held count, reopening and cancellation. Physical scanning remains separate.
+- [x] **Daily Sales filters on an existing test bill** — [#685](https://github.com/amirosesingh/retail-pos/pull/685), Beta `99d553830`, verified in the [combined #687 review](TASK_TRACKER.md#25-december-2026--daily-sales-visibility). Workbook read-back was isolated.
+- [x] **Shared price workbook and dated cost edits** — [#651](https://github.com/amirosesingh/retail-pos/pull/651), Beta `400201cde`. [Two shared price changes and restoration, all three cost date choices and earlier bill comparison](TASK_TRACKER.md#22-december-2026--catalogue-updates-from-excel). Verified receipt dates and branch price workbooks had isolated coverage.
+- [x] **Catalogue search** — [#682](https://github.com/amirosesingh/retail-pos/pull/682), Beta `03df1cb60`. [Active and archived lookups, filter restoration and register search](TASK_TRACKER.md#25-december-2026--web-startup-and-catalogue-latency).
+- [x] **Separate stock intake** — [#690](https://github.com/amirosesingh/retail-pos/pull/690), Beta `db5ab4262`. [Add stock, sell regular units first, confirm removal of the remainder and reconcile the full receipt](TASK_TRACKER.md#25-december-2026--separate-stock-intake-in-report-management). The [lost-reply fix](TASK_TRACKER.md#25-december-2026--retry-a-stock-intake-after-losing-confirmation) was exercised in isolation.
+
+## Related work already available
+
+These are narrower capabilities within the recommendations above. Leave the
+parent recommendation open until all its acceptance checks pass.
+
+| Recommendation | Evidence available | What remains |
+| --- | --- | --- |
+| 1. Daily reconciliation | [Shift history](../src/routes/shifts.tsx) already uses the [shift comparison](../src/lib/shift-reconciliation.ts). | Verify end-to-end totals, missing counts and later corrections across shops, days and shifts. Bank statement matching remains separate. |
+| 3. Inventory ageing | Slow movers already exists in Retail Performance. | Extend and verify that view, including positive stock without sales and incomplete receipt history. |
+| 5. Size and colour stock matrix | [#688](https://github.com/amirosesingh/retail-pos/pull/688) added branch size tracking for enrolled barcodes. [#690](TASK_TRACKER.md#25-december-2026--separate-stock-intake-in-report-management) separates additional intake from counted stock. | Verify a complete style, size, colour and branch matrix against independent balances. |
+| 6. Stock discrepancy review | [#690](https://github.com/amirosesingh/retail-pos/pull/690) tested an admin recount of an uncertain split in isolation. | Verify one review for negative stock, variances, adjustments and missing evidence. |
+
+Use the [tracker](TASK_TRACKER.md#current-handoff-and-release-evidence) for shipped fixes,
+database installations, platform limits and outstanding acceptance checks.
+Keep the detailed implementation rules in the workflow guide.
 
 ## Verification
 

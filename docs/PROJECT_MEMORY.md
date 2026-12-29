@@ -1,82 +1,255 @@
+# POS project memory
+
+## How to record decisions
+
+On 25 December 2026 the owner requested a single starting point for agent
+instructions and separate homes for workflow rules, decisions, task status
+and the feature checklist. Keep [AGENTS.md](../AGENTS.md) as that starting
+point. Record lasting decisions and their reasons here. Use the
+[task tracker](TASK_TRACKER.md) for approvals, progress and verification.
+
+Use the [current handoff](TASK_TRACKER.md#current-handoff-and-release-evidence)
+for open work. Historical approvals do not authorize another write,
+promotion, publication or live test.
+
+## Authority and current work boundary
+
+1. The owner's latest explicit instruction controls; document corrections and
+   superseded decisions rather than silently combining conflicting requirements.
+2. AGENTS.md holds permanent development safeguards. This file records approved
+   business architecture/decisions. TASK_TRACKER.md is the single current ledger.
+3. Source and deployed-definition inspection establish actual behavior, including
+   discrepancies from the approved architecture. They do not authorize changing it.
+4. Historical audits/checkpoints retain their dated/revision-specific evidence.
+   They do not override current owner decisions or certify a later build.
+
+## Decisions to check first
+
+- **29 December 2026 · Project handoff.** Keep the original local project
+  aligned with the requested Production tag while preserving local edits.
+  Send documentation updates through a separate Beta PR. Record releases
+  and open acceptance work in the [tracker](TASK_TRACKER.md#release-index).
+  Publication does not establish the state of the other branch PC.
+
 - **28 December 2026 · Windows startup.** Routine local preparation
   belongs in the small launch window. Keep the existing recovery page
   for actionable issues and explicit recovery. Show verified SQL health
   promptly after login, keeping pending checks distinct from failures.
+  Preserve the saved database, registration and pending uploads across
+  updates. See [startup and reconnect](database/pos-sync-rules.md#electron-startup-and-local-sql-readiness).
 
-### 28 December 2026 — Compact checkout toolbar
+- **28 December 2026 · Register barcode controls.** Put Add inside the checkout barcode field and use a Search icon beside
+  it on that row. This replaces the separate Search button above the field.
 
-Put Add inside the checkout barcode field and use a Search icon beside
-it on that row. This replaces the separate Search button above the field.
+- **28 December 2026 · Register notifications.** Keep notifications visible without covering Clear on the register.
+  Preserve their actions, duration and stacking on other screens.
 
-Keep notifications visible without covering Clear on the register.
-Preserve their actions, duration and stacking on other screens.
+- **28 December 2026 · Register Search.** Keep barcode entry visible in checkout. Use a Search button to reveal
+  the product search box beneath it when needed.
 
-Keep barcode entry visible in checkout. Use a Search button to reveal
-the product search box beneath it when needed.
+- **28 December 2026 · Held bills.** Allow cancellation from the register's held-bill popup without
+  reopening or changing the current ticket. Clearing or voiding a
+  reopened unpaid bill must remove it from the active list. Preserve
+  the cancellation record and the existing authorization checks.
 
-Allow cancellation from the register's held-bill popup without
-reopening or changing the current ticket. Clearing or voiding a
-reopened unpaid bill must remove it from the active list. Preserve
-the cancellation record and the existing authorization checks.
+- **28 December 2026 · Register clearance.** Show the active item’s “Up to …%” as plain text above the discount
+  button. Only Add discount or Edit discount opens the campaign
+  percentage picker. Keep the manual adjustment available there and
+  preserve all permissions, approval checks and saved prices.
 
-Keep bill identity, shift and Clear in the header. Place Exchange and
-Manage Booking after New member and before More actions. Show those
-actions in the menu when the member row is too narrow.
+- **28 December 2026 · Checkout shift design.** The owner clarified
+  that the register work concerns appearance only. Preserve the saved
+  handover policy, opening and closing permissions, override workflow
+  and required reason for every closing. Do not substitute a generated
+  note or add another setting.
 
-The owner chose the Lagoon layout with soft dividers and consistent
-surfaces. Follow Appearance colors with blue by default. This replaces
-the local green trial. The latest checkout correction keeps only bill
-history next to Back to workspace. Keep Customer Display in the overview
-Selling tools popup and checkout More actions so it can open without
-leaving a bill. Keep both screens free of a second navigation bar.
+- **28 December 2026 · Item discounts.** Keep the available clearance
+  limit separate from the selected discount. Place the crossed-out
+  original price beside the reduced price in the cart and use the
+  existing bill rounding settings only after discounts and tax.
+  Show the short available rate above the discount action. Presets
+  take one tap. Use the arrow for custom input. Keep the price on
+  the right. Update the sample preview alongside edits.
+  A downward adjustment uses the saved label, normally Extra Discount.
+  Preserve the current bill when opening the second screen.
+  Latest register revision supersedes the member row actions. Move both
+  holding and reopening to one popup button on the printer row.
+  Stay in the register when reopening a bill. Place the breakdown
+  and balance on the left and actions including Apply coupon on the
+  right. Show only an icon to clear a nonempty cart.
+  Put Add voucher and Discount above Print and Hold / reopen, then
+  a full-width Charge button with the payment icon and store currency.
+  Preserve the readable stacked version in narrow windows.
+  The owner selected Lagoon. Use soft dividers and the existing theme
+  palette, blue by default. This supersedes the local-only green trial
+  and the shortcut strip. Keep only Bill History with Back to workspace
+  after the owner's checkout correction. Customer Display remains in
+  the overview Selling tools popup and checkout More actions.
+  The owner wants Exchange and Manage Booking beside the member lookup
+  between New member and More actions. Use the menu instead where space
+  is limited. Keep the clear icon with the bill header.
 
-Put Add voucher (coupon or scanned voucher) before bill discount
-in the first row, then Print and Hold / reopen, then Charge with
-the payment icon and store currency across the entire last row.
-This supersedes both the menu and the earlier member row placement.
-Use one button beside the printer for both holding and reopening a
-bill. The owner wants a popup so the cashier stays in the register.
-Keep the full Held tickets page accessible from the workspace.
-Use two columns for the bottom of a wide cart. Breakdown and balance
-on the left, only controls on the right. Stack for narrow windows.
-Show an icon-only Clear in the bill header when the cart has items.
+- **28 December 2026 · Register controls.** Keep the compact member
+  lookup. The later footer layout above replaces the earlier placement
+  of coupon and held bill controls beside it. Keep Receipt and authorized
+  price correction under More actions. Keep the full Held tickets page
+  available from the workspace. Both Selling screens use one navigation
+  bar. See the [current layout and permissions](pos-workflow-rules.md#selling-checkout-receipts-and-shifts).
 
-Shorten the member search in the register. The footer arrangement above
-supersedes putting hold and coupon controls here. Keep Receipt in the
-More actions menu. Retain split, cash drawer, price correction and void safeguards.
-Respect saved zoom, small screens, permissions and existing member
-workflows. The owner asked for a recommendation on combining product
-lookup and scanning. Leave those inputs unchanged for this UI update.
+- **27 December 2026 · Selling.** Restyle the overview and register
+  together. Keep existing permitted information and actions available
+  at each screen size. After the local preview the owner selected
+  sliding metrics at small sizes, a collapsed sidebar by default
+  and a direct register address at `/selling/register`. Keep price corrections out of the
+  routine cart controls. Existing saved preferences remain valid.
 
-### 28 December 2026 — Selling and checkout
+- **27 December 2026 · Shift display.** Owner chose the stopwatch
+  icon with its status dot for the shared POS navbar. Keep the opening time,
+  elapsed duration and other read-only shift details one tap away.
+  This supersedes the wide shift banner and opening-time chip. It
+  does not change who can access or operate a shift. The selected shop's
+  read-only shift display cannot change the shift governing a sale.
 
-Show a product's available offer separately from the discount actually
-applied. Strike through the original amount beside the discounted line
-total. Follow the saved rounding method for the final bill only. The
-cashier must be able to see an adjustment in either direction, while
-customer receipts follow their existing visibility settings.
-Show the active item’s “Up to …%” as plain text above the discount
-button. Only Add discount or Edit discount opens the campaign
-percentage picker. Keep the manual adjustment available there and
-preserve all permissions, approval checks and saved prices.
-Presets take one tap. A custom value requires explicit application.
-The till uses the saved round-down label, defaulting to Extra Discount.
-Keep receipt history with Back to workspace.
-Use the footer for held bills.
+- **27 December 2026 · Recovery rollout.** The owner requested two
+  isolated Windows tills before merging the review UI and recovery fixes
+  into Beta, followed by Production when ready. The owner specifically
+  approved #726 at 3679d3103 for web v1.4.119, then Windows and Android
+  through Cloudflare after verification. This excludes iOS, branch PC
+  installation and live data repair. Management users need
+  account administration from Electron. Keep the existing online staff
+  workflow separate from offline table replication. No new authority to
+  issue credentials offline, prune local history or alter a live till.
+  See [current verification](TASK_TRACKER.md#current-handoff-and-release-evidence).
 
-Use a sliding summary on smaller screens and collapse the sidebar until
-the operator saves a preference. Sell now opens /selling/register. Keep
-barcode, search, current bill, shift, item and bill discounts, balance
-and Charge easy to find. Keep the existing controlled price correction
-under More actions instead of repeating an override on every item.
-Shift Management links must respect the destination's permission.
+- **27 December 2026 · Shared comparison layout.** The owner wants the
+  shift comparison layout for every reported table difference. In Database
+  errors, explain that the cloud confirms uploads automatically. Expose
+  the existing source radio buttons for verified eligible shifts in the
+  same window and separate unavailable comparisons and error history.
+  The request
+  concerns visibility and per-record review. It grants no new authority to
+  choose a financial result, change an approval or rewrite an audit record.
+  Keep unmatched IDs distinct from differing fields. See the
+  [coverage review](audit/windows-sync-coverage-v1.4.118.md).
 
-### 27 December 2026 — Shared shift status
+- **27 December 2026 · Production #723.** The owner specifically approved
+  #722 at 4da2a6d98 for #723, web v1.4.118 then the paired Windows and
+  Android update after validation. Skip iOS. The owner will test the
+  other PC. Preserve its data, pending operations and registration.
+  See [release evidence](TASK_TRACKER.md#current-handoff-and-release-evidence).
 
-The owner chose a single stopwatch with a status dot in the navbar.
-Keep the opening time and duration in its details panel so the control
-fits one row on phones. The selected shop's status is read-only.
-The terminal's own shift continues to govern selling and closing.
+- **27 December 2026 · Record review.** After inspecting v1.4.117 the
+  owner authorized Beta implementation. Route eligible one-sided records
+  automatically. A review choice belongs to a single conflicting record,
+  with an expandable comparison for that date. Group the source radios,
+  expand icon and clear icon in a single row. Show open and closed as
+  plain shift statuses. No default winner. Missing evidence and retryable uploads
+  are distinct from human conflicts. Preserve authorized final-closing
+  correction and approval workflows. See the [handoff](TASK_TRACKER.md#current-handoff-and-release-evidence).
+
+- **27 December 2026 · Pause synchronization for Windows installation.**
+  Owner accepted finishing the current safe step and deferring locally
+  committed pending work across installation. Requiring an empty cloud
+  queue would lock out a recovery update. On failure return to the prior
+  sync state. Combine this Beta fix and #719 for web, Windows and Android
+  after verification and specific approval. Skip iOS. The owner subsequently
+  approved this scope for [#721](https://github.com/amirosesingh/retail-pos/pull/721)
+  at `160a734c2` only. See [release evidence](TASK_TRACKER.md#current-handoff-and-release-evidence)
+  for conditions and results. Branch acceptance follows publication.
+
+- **27 December 2026 · Windows recovery promotion.** Prepare #719 for
+  Production and retest upgrade safety before release. The owner will
+  test the actual other branch PC later. This supersedes Beta-only
+  preparation. The specific Production PR and paired installer publication
+  still require confirmation. Preserve registration, pending uploads and
+  financial decisions. No live changes to the PC.
+
+- **27 December 2026 · Automatic recovery after release.** Investigate and fix
+  the reported authorization expiry and retained closing hold in Beta. Preserve
+  pending branch records. Use the errors observed in UltraViewer and isolated
+  tests first, then report unresolved holds before further live investigation.
+  Keep the existing administrator correction for competing
+  financial closings. The release approval for #718 does not extend to a new
+  Production build.
+
+- **27 December 2026 · Production release scope.** Owner approved #718 and
+  v1.4.116 for web followed by the matching Windows and Android packages,
+  excluding iOS. This supersedes draft-only permission. Live recovery on the
+  other PC is still deferred and requires its own evidence. Preserve pending
+  transactions and registration. See [handoff](TASK_TRACKER.md#current-handoff-and-release-evidence).
+
+- **27 December 2026 · Windows test location.** The owner intends to check
+  the released build on the other branch PC. Do not configure this PC for
+  registered live tests. After the isolated checks and separate test PR
+  pass on Beta, open a draft Production PR only. This supersedes the prior
+  pre-draft live gate. The other PC remains unverified until a separately
+  authorized release and live check.
+  See [handoff](TASK_TRACKER.md#current-handoff-and-release-evidence).
+
+- **27 December 2026 · Packaged Windows verification.** After the isolated
+  recovery tests, the owner extended verification to two isolated registered
+  Windows test tills on live Beta. Require offline and reconnect evidence
+  before opening a Production PR. This scope excludes any live branch PC
+  or Production change. See [handoff](TASK_TRACKER.md#current-handoff-and-release-evidence).
+
+- **27 December 2026 · Recovery implementation authorized.** After the review,
+  the owner approved four separate Beta fixes and isolated two-till testing.
+  Merge only passing, verified PRs. Keep the second live register deferred
+  and all live repair, installer and Production controls in place. See the
+  [current handoff](TASK_TRACKER.md#current-handoff-and-release-evidence).
+
+- **27 December 2026 · Web promotion and recovery review.** The owner
+  approved #712 for Production web after the single-register QA711 sale.
+  The second live register check is deferred. Investigate Windows recovery
+  and recommend changes before implementation. This is separate from
+  releasing web and grants no authority to alter live history, queues or
+  installations. See the [tracker](TASK_TRACKER.md#current-handoff-and-release-evidence).
+
+- **27 December 2026 · Price save resumed.** The owner reopened PRICE-710.
+  Complete edits and tests locally first, then submit the verified change
+  to Beta. Labelled products and test activity are allowed in Beta only.
+  Preserve existing data. See the [current handoff](TASK_TRACKER.md#current-handoff-and-release-evidence).
+
+- **27 December 2026.** Keep the original project folder current with
+  Production while preserving local work. Keep the root agent guide short.
+  Maintain a single [handoff and pending list](TASK_TRACKER.md#pending-work)
+  and [report coverage map](pos-workflow-rules.md#report-coverage) so older
+  audit findings can be read alongside subsequent release evidence.
+
+- **26 December 2026.** The owner deferred the existing shop-specific price
+  save failure to the next update. Keep it pending separately from the current
+  web promotion, with shared-price checkout and all other checks still required.
+  See [PRICE-710](TASK_TRACKER.md#current-handoff-and-release-evidence).
+
+- **Access.** Read the [approved architecture](#approved-architecture),
+  [cluster and branch rules](pos-workflow-rules.md#cluster-and-branch-rules)
+  and [eight terminal cases](#mandatory-terminal-acceptance-matrix).
+  DEC-48 permits an authorized availability lookup of positive stock at
+  other active locations in the same cluster. The operating branch stays locked.
+- **Continuity.** Protect unsent work, operator settings and original
+  financial evidence. Apply the [synchronization rules](database/pos-sync-rules.md)
+  across startup, offline operation, reconnect and updates.
+- **Deferred work.** Membership remains **on hold**. The
+  [feature checklist](POS_FEATURE_CHECKLIST.md) records recommendations.
+  A recommendation alone gives no implementation or release authority.
+
+## Mandatory terminal acceptance matrix
+
+These are **requirements, not current pass results**. See tracker TST-01 and the
+AUTH findings for missing cases. Use isolated data and installed IPC integration.
+
+| Case | Required result |
+| --- | --- |
+| 1. Normal A + cashier | A only, with saved action permissions |
+| 2. Normal A + manager/admin | Still A only despite wider account rights |
+| 3. Normal A directly requests B via API/RPC/IPC | Denied; omitted/forged request fields do not remove binding |
+| 4. Normal A offline | A only, including shared physical SQL and warehouse reads |
+| 5. Normal A reconnects/retries/synchronizes | Original A ownership and attribution retained; no duplicate effects |
+| 6. Management authorized for A+B | Both allowed, with correct selected/consolidated data |
+| 7. Management authorized only for A | B denied; do not infer global access from role/device type |
+| 8. Branch reassignment | Separately authorized/audited; pending work remains recoverable and unrelabeled |
+
+## Recent decisions
 
 ### Live catalogue pricing
 
@@ -84,35 +257,69 @@ A stock-only refresh must preserve the same selling and online prices as a full 
 
 ### 25 December 2026 — Stock intake retry
 
-Keep the original reviewed quantity operation and confirmed progress during outages. Require fresh permissions before resuming in the same operator and shop context. The owner approved a separate Beta correction for #691. Retiring zero-stock catalogue rows is deferred. The hosted #690 workflow is complete and does not authorize additional live stock transactions.
+A lost reply can follow a successful stock change. Preserve the reviewed
+operation and confirmed progress in the same signed-in tab. Recheck the user,
+shop, project and permissions before resuming. After a reload or new sign-in,
+check History before entering the stock again. See the
+[retry workflow](pos-workflow-rules.md#inventory-controls-on-desktop-tablet-and-phone).
 
 ### 25 December 2026 — Separate stock intake
 
-Only regular quantities can transfer. Admins can reconcile uncertain splits against the recorded branch total with a reason, preserving prior financial evidence. The two Beta files and their approval scope are recorded in TASK_TRACKER. Keep transfers and recounts in disposable tests.
-
-After web #687, the owner requested additional units received without a purchase order. Enter a quantity for the current shop by barcode or Excel. Preserve normal receipts, one selling price, original bills and complete reporting. Ordinary deliveries remain regular. Allocate regular units first and reverse linked returns. Show the separate counts and dates under Manage report visibility → History. Removing units means they physically left the shop. Confirm the remaining quantity and require a reason. Keep old delivery rules and earlier allocation history readable. #690 is authorized for Beta after checks with the corrected migration recorded in TASK_TRACKER. Limit hosted testing to one synthetic workflow in Beta Demo Shop. Keep Production unchanged pending a separate review.
+Separate intake adds real units without a purchase order. Counting a size
+only divides the recorded stock. Selling uses regular units first and a
+linked return restores the original allocation. Ordinary deliveries remain
+regular. Only regular units may transfer. A reasoned admin recount corrects
+an uncertain split without moving stock. Removing remaining separate units
+means the goods left the shop and requires a confirmed stock-out with a reason.
+Retiring zero-stock catalogue entries is deferred. Keep older rules, original
+bills and allocation history readable. See the
+[quantity rules](pos-workflow-rules.md#separate-intake-transfers-and-recounts).
 
 ### 25 December 2026 — Selling price decisions on the visibility worksheet
 
-The owner approved the compact table for Beta. Use one choice per matched product with a different regular price. Preserve one selling price across report groups. Keep the current price by default, permit explicit Excel choices only with the existing catalogue pricing authority and review the selected price scope separately from the report locations. Keep old receipts intact. Confirm each batch together with its report settings and reuse the reviewed operation on retry.
+This decision concerns the product preference sheet. The
+[quantity sheet](pos-workflow-rules.md#separate-intake-transfers-and-recounts)
+records stock intake and cannot change an existing selling price.
+Both groups share one selling price. Show one choice per matched product
+with a different price. Keep the saved price by default. Catalogue pricing
+authority and the scope of a price change are separate from the report
+selection. Confirm prices and preferences together and reuse the reviewed
+operation on retry. Preserve prior receipts.
 
 ### 25 December 2026 — Daily Sales visibility
 
-The owner extended the saved product filter to Daily Sales and its bills. Keep the full amount before filtering visible for comparison, with quantities and sales per item. Apply the selected view consistently to Excel, without changing recorded sales, payments or original receipts. Live Beta test sale QA684 is already posted. Reuse it for read-only verification.
+Use saved branch preferences on clearly labelled management views. A cluster
+change applies to the active locations listed at confirmation. Keep access to
+filtered sales and management of the rules separate. A report selection
+must agree across day, shift, bills, items and Excel, with the original total
+available. Preserve complete stock, purchasing, receipts, payments, audit and
+official reports. See [scope and permissions](pos-workflow-rules.md#filtered-sales-and-saved-product-visibility).
 
 ### 25 December 2026 — Beta implementation authorized
 
-The owner chose to merge #684 after isolated and CI checks, then run the live test on the hosted Beta site. The Beta database migration is installed. Never repeat the migration or a synthetic transaction when resuming without checking the existing records first.
-
-The owner wants to choose the selected shop or its cluster for each saved report visibility change. Use shared database settings, keep actual stock, purchases, sales, invoices and financial records intact and test with synthetic Beta data only. Keep Production unchanged. This supersedes the preview-only limit below. The owner approved migration 20261225075047 for Beta only after checks. Cluster changes apply to the listed active locations at confirmation. Rules are central and require a signed-in online admin. Cashiers continue to sell and receive normally under their existing permissions.
+The original preview limit was superseded for #684. The owner chose hosted
+Beta verification after isolated tests, CI and the Beta merge. The
+[rollout history](TASK_TRACKER.md#25-december-2026--beta-report-visibility)
+records the one approved test and its limits. Do not repeat the transaction
+or migration on resume.
 
 ### 25 December 2026 — Web startup
 
-The owner wants one consistent loading view across web startup and independent reads in parallel. Classify the host before starting staff services. Verify identity, permissions and the permitted branch before business reads. Preserve the native connection indicators, genuine recovery, and access controls. Catalogue query performance is a separate Beta investigation. Compare real Production request timings read-only, since the Beta dataset is much smaller. Use isolated fixtures for changes and keep Production untouched.
+Use one consistent web loading view. Overlap independent reads, classify the
+host first and check identity, permissions and branch before business reads.
+Preserve native connection indicators and real recovery states.
 
 ### 24 December 2026 — Beta performance follow-up
 
-The owner approved separate Beta PRs to reduce repeated staff reads, group multi-shop reports and speed up catalogue receipt and cost lookups. Use live Beta reads and large isolated catalogues. Keep authorization, immediate revocation, branch and cost boundaries, exact totals and all local-first paths. No cross-request permission cache. The original batched catalogue file remained unapplied after a large test caught a query-plan slowdown. On 25 December the owner approved the revised file identified in TASK_TRACKER for the Beta PR and isolated Beta database after checks. Finish the open Beta PRs and verify the deployed combination before preparing the next Production comparison. Production changes and installer publication require separate decisions.
+Keep immediate revocation and cost restrictions. Never cache authority across requests.
+Use large isolated catalogues alongside authorized Beta checks. Production
+timing comparisons are read-only. See the [catalogue checks](TASK_TRACKER.md#25-december-2026--web-startup-and-catalogue-latency).
+
+## Earlier decisions and dated evidence
+
+For earlier work, check the date, checkout and any later correction. The
+[tracker](TASK_TRACKER.md#current-handoff-and-release-evidence) holds current
+progress and acceptance limits.
 
 ### 24 December 2026 — Catalogue startup and retry
 
@@ -1170,7 +1377,7 @@ Owner requires all proposed cloud/local database upgrades collected for exact fi
 ## 4 November FEED55 rollout evidence
 
 The exact owner-approved service-only bounded feed RPC and PR384 are applied/deployed on beta. Existing selector/privacy grants and businessrecords are preserved; native continuation is bound to authenticated response metadata. Live147request sample all200/ok with no CPU-exceeded; CPU2–114ms/mean9.469 means NO guarantee allrequestsbelow10ms. Electronfeed131613→133184, all6shiftCTvalid; largebacklog stilldraining. Keep implemented/sample-verified status distinct from fullsync completion, production promotion or installerpublication. Supabase migrationtool ledger20261104042158 corresponds to approvedfile20261104040251, SHA83495D696622241ECA2A8D396234E2FD65EE7C7A3050E93E4280638D6530D59B; do not replay based solely on differing timestamps.
-# POS project memory
+## Historical project memory
 
 ## 17 November — measured beta Electron catalogue acceptance
 
@@ -2104,16 +2311,7 @@ in draft PR #359 after the later deliberate web closure. Original cashier facts
 are selected, but a new exact reconciliation design and execution approval must
 preserve the web history. Never stage the superseded metadata replay.
 
-## Authority and current work boundary
-
-1. The owner's latest explicit instruction controls; document corrections and
-   superseded decisions rather than silently combining conflicting requirements.
-2. AGENTS.md holds permanent development safeguards. This file records approved
-   business architecture/decisions. TASK_TRACKER.md is the single current ledger.
-3. Source and deployed-definition inspection establish actual behavior, including
-   discrepancies from the approved architecture. They do not authorize changing it.
-4. Historical audits/checkpoints retain their dated/revision-specific evidence.
-   They do not override current owner decisions or certify a later build.
+## Historical scope of the initial batches
 
 The owner approved **documentation-only Batch 0** on 2026-10-27: preserve existing
 rules, record branch locking and all pending work, and keep Membership on hold.
@@ -2428,22 +2626,6 @@ that future contributors must recreate. Preserve unrelated local work and drafts
 - Give one concise status update when a task starts, enters verification or
   completes, identifying completed/working/pending work. Do not repeatedly report
   unchanged status or call an unverified draft complete.
-
-## Mandatory terminal acceptance matrix
-
-These are **requirements, not current pass results**. See tracker TST-01 and the
-AUTH findings for missing cases. Use isolated data and installed IPC integration.
-
-| Case | Required result |
-| --- | --- |
-| 1. Normal A + cashier | A only, with saved action permissions |
-| 2. Normal A + manager/admin | Still A only despite wider account rights |
-| 3. Normal A directly requests B via API/RPC/IPC | Denied; omitted/forged request fields do not remove binding |
-| 4. Normal A offline | A only, including shared physical SQL and warehouse reads |
-| 5. Normal A reconnects/retries/synchronizes | Original A ownership and attribution retained; no duplicate effects |
-| 6. Management authorized for A+B | Both allowed, with correct selected/consolidated data |
-| 7. Management authorized only for A | B denied; do not infer global access from role/device type |
-| 8. Branch reassignment | Separately authorized/audited; pending work remains recoverable and unrelabeled |
 
 ## What is actually verified versus unfinished
 
@@ -3084,7 +3266,7 @@ Do not alter active-shift selection, exact cursors, saved times or authorization
 The actual Operations snapshot returns raw shift recordsets (unlike its other
 codec-normalized tables); paged history already normalizes opened_at. The report
 adapter therefore handles native Date seeds without changing those shared paths.
-# 6 November — latest local preview continuity
+## 6 November — latest local preview continuity
 
 Keep latest merged beta Electron and web previews running beside each other.
 Reload integrated runtime changes safely; preserve unsaved checkout, SQL settings,
@@ -3093,7 +3275,7 @@ hosting environment, not device overrides or hardcoded credentials. DEV76 extend
 the already existing development-only shared-protocol loader to its exact public
 financial/recovery companions after an actual local SSR failure; no wire behavior
 or deployed/native security protocol is changed.
-# 6 November — branch-view loading is local to the content area
+## 6 November — branch-view loading is local to the content area
 
 Retain the already confirmed shell for the same authenticated session, tenant,
 storage mode and permissions when an authorized user changes branch. This is

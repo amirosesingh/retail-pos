@@ -16,6 +16,15 @@ The [technical master](docs/POS-MASTER-DOCUMENTATION.md) and existing audit repo
 remain references; their historical versions and completion labels are not proof
 of a later build. Check the Git root, branch and commit before editing a worktree.
 
+The [documentation map](AGENTS.md#where-to-read-and-record-changes) explains
+where to record updates. Find operator behavior in the
+[workflow rules](docs/pos-workflow-rules.md), offline and recovery requirements
+in the [synchronization rules](docs/database/pos-sync-rules.md) and planned
+improvements in the [feature checklist](docs/POS_FEATURE_CHECKLIST.md).
+Check the [release index](docs/TASK_TRACKER.md#release-index) for shipped
+versions and the [pending work list](docs/TASK_TRACKER.md#pending-work)
+for the next checks, including those that require a registered till.
+
 ## Development
 
 The sideloaded iPhone beta build and self-hosted OTA instructions are in

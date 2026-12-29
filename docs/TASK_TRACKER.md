@@ -1,4 +1,185 @@
-- [ ] **29 December 2026 · Windows startup Beta PR.** The owner requested
+# POS task tracker
+
+## Current handoff and release evidence
+
+Start with the [remaining checks](#pending-work). The register below
+separates release history from acceptance on a particular PC. A dated
+entry records the scope at that time. Follow its later decision and
+evidence before repeating a test or acting on an old approval.
+
+### Release index
+
+| Production | Delivered | Evidence boundary |
+| --- | --- | --- |
+| [v1.4.121](https://github.com/amirosesingh/retail-pos/tree/v1.4.121) · #744 · `bfa2c7dd9` | Windows startup and SQL status (#743), build dependency (#745). Web, Windows and Android published. | [Release checks](#windows-startup-release). Branch timing and reconciliation pending. Investigate the Windows test step. |
+| [v1.4.120](https://github.com/amirosesingh/retail-pos/tree/v1.4.120) · #742 · `dfbecfebb` | Navbar, Selling, shift permissions, held bills and barcode controls. Web, Windows and Android published. | [Beta register verification](#register-verification). Camera and scanner checks used simulation. |
+| [v1.4.119](https://github.com/amirosesingh/retail-pos/tree/v1.4.119) · #726 · `82039661c` | Table comparison, audit recovery, empty drawer proof and shift error handling. | [Recovery evidence](#recovery-and-review-evidence). The earlier [v1.4.118 observations](audit/windows-sync-coverage-v1.4.118.md) predate these fixes. |
+| [v1.4.118](https://github.com/amirosesingh/retail-pos/tree/v1.4.118) · #723 · `0dd987957` | Two-way comparison and eligible closing choices. | No general authority to overwrite financial or approval records. |
+| [v1.4.117](https://github.com/amirosesingh/retail-pos/tree/v1.4.117) · #721 · `33a0f30fd` | Protected closing recovery and controlled update handoff. | Verify previous-client behavior at each upgrade. |
+| [v1.4.116](https://github.com/amirosesingh/retail-pos/tree/v1.4.116) · #718 · `da584a203` | Expired history, retries, queue checks and dependency progress. | [Packaged verification](#windows-package-checks-27-december-2026) used disposable tills. |
+| [v1.4.115](https://github.com/amirosesingh/retail-pos/tree/v1.4.115) · #712 · `e7dcd7bb3` | Shop-specific price save and reload. | [QA711](#shop-price-verification) reconciled one register. Cross-register pickup remains deferred. |
+
+### Documentation handoff for v1.4.121
+
+- [x] **29 December 2026 · Reconcile the original project and Beta guides.**
+  The owner requested a local update to v1.4.121 that preserves all edits,
+  followed by a documentation-only Beta PR and merge after verification.
+  Check both incoming histories, all guide links, recorded decisions,
+  outstanding evidence and the final diff. Keep the original checkout on
+  the released main commit. This approval covers no application, workflow,
+  live database, installer or Production change.
+  - Fast-forwarded the original main checkout from `82039661c` to the
+    verified tag `bfa2c7dd9`. All ten working copies matched their
+    pre-update SHA-256 values before reconciliation. The status list
+    was unchanged and the tracked application matched the release.
+  - Reconciled the overlapping [decision history](https://github.com/amirosesingh/retail-pos/blob/v1.4.121/docs/PROJECT_MEMORY.md)
+    and [test history](https://github.com/amirosesingh/retail-pos/blob/v1.4.121/docs/TASK_TRACKER.md)
+    with the local notes. Preserve the original ten documents and tracked
+    patch locally for comparison. Recover individual passages as needed.
+    Keep the branch acceptance, second register and Windows workflow
+    investigation open. See the associated Beta documentation PR for
+    its exact revision, check results and merge status.
+
+### Windows startup release
+
+- [x] **29 December 2026 · Release v1.4.121.** Owner approved revised
+  #744 at `9a44e0fee` for Production, followed by web and SQL file
+  verification and paired Windows and Android publication on Cloudflare.
+  Keep iOS unchanged. No installation, live database edits or changes
+  to any branch queue. Verify each release phase, old-client update
+  handoff and preservation tests separately from the actual branch PC.
+  Rechecked all 22 applicable PR results, reviewed parents, clean
+  mergeability, unchanged description, zero review threads and web-first
+  mode. This supersedes the pending approval below.
+  - [#744](https://github.com/amirosesingh/retail-pos/pull/744) merged at
+    `76fd7f63b`, matching both reviewed parents and tree `dcbdb40ca`.
+    All eight [Production checks](https://github.com/amirosesingh/retail-pos/actions/runs/52418591613)
+    passed. [Release preparation](https://github.com/amirosesingh/retail-pos/actions/runs/52419018484)
+    created v1.4.121 at `bfa2c7dd9`. Main and tag matched. Cloudflare
+    passed. Eight Production routes returned HTTP 200 with v1.4.121 in
+    the served client. No signed-in Production checkout was attempted.
+  - Both SQL files matched the rehearsed release byte for byte. Only
+    version labels changed from v1.4.120. SHA-256 for the installer
+    `ce735828590fb79cb140e162b1529220544526bf43f0b3b76c41bf2abb2f8dce`
+    and for the existing-database update
+    `37f9e262828749d2db496fd24b7ea80f5428f9124611f2696db7c292851b523c`.
+    No live SQL changes. Exact tag archives passed verify-sync-registry
+    and 87 Node update, shutdown, startup and SQL tests each. Initial
+    partial extracts missed fixture dependencies. Full extracts passed.
+  - On Windows v1.4.121 source, test-wizard-history-localdb --run passed
+    setup, cached offline startup, reconnect, preserved sales and audit
+    history, 25,000 products and idle checks. An extra isolated handoff
+    from the v1.4.120 schema retained the same pending journal entry,
+    underlying unit, retry details and push checkpoint across offline
+    startup, reconnect and the actual v1.4.121 update SQL. No extra
+    entry or acknowledgement. Removed the five temporary test extracts.
+    test-daily-sync-two-tills --run passed with two isolated LocalDBs and
+    disposable central storage. Both recovered 125 matching records,
+    then a new record uploaded once. Lost acknowledgements, restart,
+    conflicts, audit recovery, shift and branch guards passed.
+  - [Paired release](https://github.com/amirosesingh/retail-pos/actions/runs/52449159825)
+    on the reviewed tag completed for Windows and Android. Both iOS
+    build and publish skipped. Windows packaged startup reached visibility
+    in 3.583 s on the runner, bridge present and no page or console errors.
+    Windows installer unsigned under the existing policy. Android signature
+    and signer certificate passed. See Windows test exception below.
+    Cloudflare build 8781, both shared manifests, both Android feeds,
+    Windows history, three updater YAML files and all nine range checks
+    passed after publication. One early Android pointer still showed
+    v1.4.120 during upload, then both matched the new tag. Rechecked all
+    eight web routes. Public Windows EXE, blockmap and Android APK matched
+    GitHub SHA-256 and lengths. Both Windows files also matched the R2
+    archive SHA-512 values. No installation or verification on the other
+    branch PC. Check its own queue before and after an in-app upgrade,
+    then reconcile after reconnect. Preserve registration and pending work.
+
+### Windows test failure propagation
+
+- [ ] **29 December 2026 · Windows test failure propagation.** The
+  [Windows release job](https://github.com/amirosesingh/retail-pos/actions/runs/52449159825/job/162250756617)
+  reported success even though the Vitest step recorded 10,004 passed,
+  11 skipped and one failed. The loopback-only shift-graph-exact-workerd
+  test hit read ECONNRESET. A later passing native command masked the
+  npm test exit in .github/workflows/desktop-release.yml lines 89–93.
+  Reviewed during automatic publication. On Windows Node 24.21.0, the
+  focused Vitest test and four direct repeats of the same workerd script
+  passed during the release run. Confirmed scripts, src/lib
+  and electron match the release tag. No failed financial assertion was
+  observed. The reset cause is unconfirmed. In a separate approved Beta
+  change, split the three commands into individual steps or check each
+  exit code immediately, prove an early failure blocks publication, and
+  investigate the runner reset without weakening test assertions.
+
+- [x] **29 December 2026 · node-forge in the build toolchain.** The
+  owner approved changing only the node-forge override and its locked
+  copy to 1.5.0 in a separate Beta PR. Verify the parent range and
+  package resolution, full and runtime audits, native package and web
+  checks, then merge to Beta on passing checks. Reverify the revised
+  #744. No change to signing credentials, permissions, database, local
+  tills, audit policy or release settings. Request specific approval
+  for the revised Production head before publication.
+  - [Beta #745](https://github.com/amirosesingh/retail-pos/pull/745)
+    at `2cd262b91`. Confirmed the original high alert and a clean
+    runtime-only audit. Kept the override and one dev-only package
+    entry. Excluded npm 11.19's unrelated metadata churn. Package
+    lock blob `059336b2a` (SHA-256 on disk
+    166c1755d2842fa9710f6064d21ae60ca5340f262e8a5f0a972eadd96e65dd74).
+    Isolated npm 11.4.2 ci --ignore-scripts installed 1,115 packages.
+    npm ls, CLI resolution, semver and import checks passed. Both npm
+    audits returned zero. 149 Node tests including valid and incomplete
+    local bundle packaging passed. 3,357 Vitest passes, 10 skips.
+    TypeScript and diff checks passed. No live transactions or iOS release.
+  - Merged #745 into Beta at `9a44e0fee` after 13 applicable passes.
+    The resulting tree matched the tested patch. Eight Beta push checks
+    and Cloudflare passed. One early hosted Beta session saw two 404
+    script responses but reached sign-in. Four subsequent clean sessions
+    reached sign-in with zero script failures and zero page exceptions.
+    On patched dependencies both LocalDB fixtures passed again. One
+    original connection, 153 ms for validation, offline checks and ping.
+    Both tills resumed on missing acknowledgement without duplication.
+    No dependency alert was dismissed and no audit rules changed.
+
+- [x] **29 December 2026 · Promote Windows startup #743.** The owner
+  requested a Production PR and a Windows release to test on another
+  branch PC. Recheck Beta `3f2d9b30a` against main and v1.4.120
+  `dfbecfebb`, startup, offline and reconnect, installer handoff, retained
+  work, release gates and all PR checks. The web-first setting is enabled.
+  Require specific Production approval and confirm the paired Windows and
+  Android publication scope. Verify web, SQL artifacts and both feeds.
+  No iOS, live database changes or installation on the branch PC.
+  - Owner approved [#744](https://github.com/amirosesingh/retail-pos/pull/744)
+    on `3f2d9b30a` and the paired release after verification only.
+    All 3,352 targeted Vitest tests passed with 10 skips and 146 Node
+    tests passed. Disposable SQL passed one-pool startup, disconnect,
+    matching reconnect, preserved fixtures, 25,000 products and idle checks.
+    Two isolated tills recovered 125 records and a single later upload
+    without duplication. No live testing on a shop PC.
+  - [The PR audit](https://github.com/amirosesingh/retail-pos/actions/runs/52411863993/job/162125619960)
+    failed on node-forge <=1.4.6. Both main and Beta pin 1.4.4 in
+    package.json. Beta package-lock.json (Git blob 081f66d6b,
+    SHA-256 479f343af2d75d66c93d4f978a25e19ad8d276a35de53ebbe8d9dad3f24a7c2d
+    on disk) contains one development copy through @capgo/cli 8.129.2
+    (^1.4.0). No direct application import identified. Keep promotion
+    blocked pending separate dependency approval, a verified Beta change,
+    full revised PR checks and new specific release approval.
+  - The #744 [Windows startup check](https://github.com/amirosesingh/retail-pos/actions/runs/52411864022/job/162125617808)
+    passed at 2.805 s to main-window visibility on a clean runner
+    profile, no page or console errors. Four offline renderer scenarios
+    passed again. Android compiled. The role/permission summary failed
+    solely because quality failed. All test shards, database and stock
+    jobs passed. Rehearsed GitHub's merge tree `bac9e5578` and confirmed
+    only version labels changed in the two generated SQL files. Both
+    public installer feeds still serve v1.4.120, build 8774.
+  - Revised #744 `9a44e0fee` adds only #745. Trial merge tree
+    `dcbdb40ca` has 21 reviewed changes. All 22 applicable results passed,
+    including the two security suites, Cloudflare and the [packaged Windows
+    test](https://github.com/amirosesingh/retail-pos/actions/runs/52413631810/job/162131549910)
+    with 2.777 s to visibility, bridge present and no console or page errors.
+    No unresolved review discussions. CodeRabbit skipped. Rehearsed
+    v1.4.121 with version-only changes in five generated files. Specific
+    approval requested for this revised head.
+
+- [x] **29 December 2026 · Windows startup Beta PR.** The owner requested
   one reviewed Beta PR with faster local connection and screen opening,
   isolated offline startup and reconnect checks before merge. Recheck
   the latest Beta, all applicable jobs, review and merged code. Preserve
@@ -33,10 +214,29 @@
     Boolean setters together. The recovery mount flag was set even on
     the ordinary route. Reproduced both failures locally and limited that
     update to the recovery route. All 145 focused tests passed with
-    unchanged assertions. Recheck the revised build and all required jobs
-    before Beta integration. Branch PC timing remains unmeasured.
+    unchanged assertions.
+  - Final head `2fbf2ed4d` passed 3,352 local Vitest tests with 10
+    skipped, all 127 Node tests, TypeScript, focused lint and the three
+    UI suites. Four compiled sign-in runs took 321–369 ms after DOM
+    ready. Offscreen Electron with the compiled desktop and simulated
+    SQL events passed ready, slow and failure-to-reconnect paths, each
+    with one handoff. All 14 applicable PR checks passed, including the
+    [packaged Windows check](https://github.com/amirosesingh/retail-pos/actions/runs/52336029054/job/161866955431).
+    Its fresh profile showed the main window after 3.57 s and reported
+    no renderer errors. Routine iOS builds and non-default CodeRabbit
+    reviews are disabled. Beta merge `3f2d9b30a` exactly matched the
+    tested tree `20f51bde6`. No branch PC or Production changes.
+  - All nine merge checks passed, including Cloudflare and the
+    [post-merge regression suite](https://github.com/amirosesingh/retail-pos/actions/runs/52337000844).
+    One public asset request returned HTML during the deployment check.
+    A fresh fetch returned JavaScript for four assets. Clean Beta browser
+    sessions reached login with no page exceptions or failed scripts.
+    The Cloudflare challenge script redirected to JavaScript with HTTP 200.
+    Installed Windows acceptance on a working till is still separate.
+    No Beta installer was published. To roll back, revert #743 on a Beta
+    branch and rebuild without removing the local profile or pending queue.
 
-- [ ] **28 December 2026 · Windows startup and immediate database health.**
+- [x] **28 December 2026 · Windows startup and immediate database health.**
   Move routine SQL preparation into the small launch window, restore
   the verified state in Settings promptly, measure latency independently
   and reduce repeated work. Keep manual recovery, real errors, offline
@@ -70,30 +270,117 @@
     No installed profile was used. For recovery choose Open database
     recovery. Never reset the local profile or queue.
 
-### Register toolbar follow-up
+- [x] **28 December 2026 · Windows database loading preview.**
+  Owner clarified that the requested screen has the online option.
+  Electron v1.4.120 starts at /database-startup after the splash when
+  local SQL is enabled and configured (electron/main.cjs:3746).
+  Opened and verified this actual route in the preview with simulated
+  enabled_connecting status. Continue with online terminal is disabled
+  during the check. No connection or setting changed.
+  Show the current v1.4.120 connection screen on loopback with
+  simulated status, held open for owner inspection. Preview only.
+  Leave the registered client, saved settings and databases untouched.
+  Verified the components and styles match v1.4.120. The sandbox
+  listener timed out. A loopback-only server on port 63581 served
+  the isolated build. In the in-app browser, /connecting showed
+  the SQL connection card, central online and SQL checking. The
+  /workspace loader showed its progress bar with both icons online.
+  No real connections, registration changes or application edits.
 
-- 28 December 2026 · Put Add inside the barcode field and an icon-only Search button on
+- [x] **28 December 2026 · Windows and Android v1.4.120 published.**
+  The owner extended the web-only release below to both stable
+  installers on the same tag. Verify the deployed web client,
+  GitHub tag, SQL readiness, updater and platform checks, then
+  publish through the paired workflow with iOS explicitly excluded.
+  Verify both Cloudflare update feeds and downloads. No installation
+  on a till or phone, database change or operator action requested.
+  - Remote main and tag matched dfbecfebb. Web and SQL verified before
+    dispatch. Isolated tag archive passed verify-sync-registry.cjs
+    (70 tables and 70 decisions) and 89 node --test checks for local
+    upgrades, shutdown, installer handoff, platform updates and release.
+  - [Paired workflow](https://github.com/amirosesingh/retail-pos/actions/runs/52236378592)
+    succeeded with windows_android_only and web_and_sql_verified set.
+    Windows reported 9,985 application tests passed, 11 optional skips,
+    60 updater and release tests passed, packaged startup and secure IPC
+    passed. The permitted unsigned Windows build has no Authenticode
+    signature. Android signature and release certificate passed. Both
+    iOS build and publication skipped.
+  - [Stable v1.4.120](https://github.com/amirosesingh/retail-pos/releases/tag/v1.4.120)
+    build 8774 replaced 8737. Both Cloudflare manifests, Windows
+    latest.yml, both Android feeds and the archive agreed. Eleven range
+    requests returned 206. Full installer (153,342,816 bytes), blockmap
+    (162,244) and APK (26,310,078) matched GitHub size and SHA-256.
+    Both Windows files also matched SHA-512. Web stayed at v1.4.120.
+    No physical installation or live sync test. If a device issue arises,
+    preserve local work and investigate before a reviewed follow-up.
+    Keep the published tag and installer bytes immutable.
+
+- [x] **28 December 2026 · Production #742, web v1.4.120 released.**
+  Owner approved the web promotion after final checks, superseding the
+  preparation-only limit below. Recheck Beta 51b031225 against main
+  82039661c, the register and permissions, review status and all PR
+  checks. Confirm the web-only release setting before merging. Verify
+  the merged tree, tag, published web assets and SQL downloads.
+  No installer publication, database operations or live test sales.
+  - Rechecked the approved revision and PR description. No review
+    threads. All 20 applicable checks passed, CodeRabbit skipped.
+    Repeated the focused Vitest suite (1,964 passed, 6 opt-in skips),
+    scoped ESLint, tsc --noEmit, 10 isolated Chrome scenarios and two
+    release preparation tests. Hosted Beta served the expected register
+    assets. Rehearsed the version bump without touching the checkout.
+    Only version strings changed across the five generated files.
+  - Confirmed web-only mode, removed the waiting label and merged
+    [#742](https://github.com/amirosesingh/retail-pos/pull/742)
+    as 4026b513e. Both parents and tree 01af47c25 matched the trial.
+    No SQL or dependency changes in the merge. All eight
+    [main checks](https://github.com/amirosesingh/retail-pos/actions/runs/52233816450)
+    and both Workers builds passed on the merge. [Version preparation](https://github.com/amirosesingh/retail-pos/actions/runs/52234173252)
+    passed and skipped platform publication. Tag v1.4.120 matched
+    main dfbecfebb2460644acc298c369f2b9df96dbccf7. The five generated
+    files including the two local SQL scripts matched the rehearsal
+    byte for byte. No scripts were applied to a database.
+  - Both Workers builds passed on the release commit (Production
+    161528815406, Beta domains 161529385225). Signed-out Production changed
+    from 1.4.119 to 1.4.120 in external-client-DIaRX41p.js. The new
+    /selling/register address went from 404 to 200. Also verified
+    200 and the new client on /, /selling/register?saved=1, /holds,
+    /approvals, /dashboard, /settings, /settings/database, /reports
+    and /inventory. The published checkout bundle included the new
+    barcode, search, cancellation, discount, notification and shift
+    controls. No signed-in Production tests, data edits or full row
+    audit. Functional evidence is from Beta and isolated tests below.
+    If needed, revert the affected change through Beta and a reviewed
+    web promotion. Preserve outstanding tickets and audit records.
+
+### Register verification
+
+- [x] **28 December 2026 · Single-line barcode controls.**
+  Put Add inside the barcode field and an icon-only Search button on
   the same row. Keep the product search field below the scanner on
   demand. Preserve scanner focus, Enter, camera access, booking inputs,
   shift checks and accessible labels. Check phone, tablet and desktop
   layouts and the live Beta register before preparing the Production PR.
-  #740 merged 6e3323106 into Beta as 315363e08 with all applicable
-  checks passing, including a second label run. Merged tree matched.
-  All 9 post-merge checks passed. The first local layout clipped the
-  long placeholder in a narrow desktop pane. Check the short hint,
-  Add by tap, Enter and search toggling with a partly entered code.
-  Live Beta on 315363e08 showed the correct zero held count from
-  first render. The QA bill remained cancelled. The new scanner
-  layout passed all ten local Chrome checks after a short hint was
-  added. Tapping Add and pressing Enter each added one item and
-  restoring scanner focus retained the typed code across Search.
-  Tested through 320–1440 px, including simulated camera layout at
-  320 and 390 px. No physical scanner or camera tested. Vitest
-  passed 1,964 with 6 opt-in skips, scoped ESLint and tsc --noEmit
-  passed. CI and hosted scanner check pending. Roll back this
-  layout independently by reverting its PR.
+  [Beta #741](https://github.com/amirosesingh/retail-pos/pull/741)
+  merged 1d12b282d as 51b031225 after 12 applicable checks passed.
+  The tested and merged trees matched. Two regression cases failed on
+  the old layout. Corrected prompt clipping on narrow lookup panes.
+  Final focused Vitest passed 1,964 with 6 opt-in skips. TypeScript,
+  scoped ESLint and ten local Chrome scenarios passed. Checked Add
+  placement, Enter, search focus, typed barcode preservation, held
+  bills and responsive layouts. A first camera simulation used the
+  wrong platform signal. With the simulated Android bridge the camera
+  control fit alongside Add and Search at 320 and 390 px. No physical
+  camera, hardware scanner or installed build tested.
+  Nine post-merge checks passed. Both routes served the updated
+  assets. In hosted Chrome on Beta Demo Shop, the scanner, inset
+  Add and Search shared the same center line. The Search field
+  opened below. Name, barcode and SKU found the same test item.
+  No results for an unknown code. Closing restored scanner focus
+  and the entered code. Cleared the input, checked zero holds and
+  left the cart empty. Add and Enter submissions ran in isolation.
+  Roll back placement by reverting #741 through Beta.
 
-- 28 December 2026 · Held-bill cancellation follow-up. Beta #739 merged
+- [x] 28 December 2026 · Held-bill cancellation follow-up. [Beta #739](https://github.com/amirosesingh/retail-pos/pull/739) merged
   7d4e06c3b as 2baa4671b after 12 applicable checks. All 9 merged
   checks passed and the deployed styles matched. The live Beta Demo
   Shop test found the labelled towel by name, SKU and barcode. An
@@ -102,45 +389,41 @@
   Keep preserved it, and Cancel recorded one cancellation and no sale.
   Stock stayed at one unit, sales and payments at 18 each.
   On both reloads the register briefly showed 7 holds before zero.
-  Block promotion until online checkout uses the branch read for
-  its initial list and cannot resume old browser-only entries from a
-  link. Preserve offline behavior, other branches, queued changes,
-  existing bill and approval rules. Verify in isolation and on Beta
-  reload without posting more transactions.
-  - Six regression cases failed before the change on 2baa4671b.
-    The local Chrome demo showed 7 stale entries before a response
-    of 2 or 0. At 390, 820 and 1360 px, the updated counter showed only
-    the current 2 or none. Search, hold, reopen, cancellation, retry,
-    Clear, matrix and shift checks passed. Vitest with held orders,
-    approvals, web outbox and checkout dependencies passed 1,956
-    with 6 opt-in skips. Scoped ESLint and tsc --noEmit passed.
-    No queue or persistent data changed by the fix. Pending CI and
-    hosted reload. Revert this change to restore the prior read path.
-  - Review of #740 at 9fb0bc33b identified a missing fallback when
-    the browser reports online but the branch lookup loses connectivity.
-    Preserve only the matching branch and ticket on connection failure.
-    Never use the fallback on denial or a confirmed missing or final row.
-    Reproduced the failed recovery. Added checks for a missed disconnect,
-    mismatched and finished tickets, and 401, 403 and 42501 denials.
-    After correction, 1,960 passed with 6 opt-in skips. TypeScript,
-    scoped ESLint and all nine isolated Chrome workflows passed again.
+  This blocked promotion pending a fix and hosted reload below.
+  - Held-bill startup #740 on 2baa4671b. First review found the
+    unreported disconnect path on 9fb0bc33b. Reproduced and addressed
+    it on 6e3323106. New tests exercise explicit denials, current
+    shop, stale links, offline access and failed reads. Focused Vitest
+    passed 1,960 with 6 opt-in skips. Scoped ESLint, tsc --noEmit and
+    all nine isolated Chrome workflows passed. Seven old tickets no
+    longer flashed before the correct 2 or 0 at 390, 820 and 1360 px.
+    The authorized live Beta test on #739 recorded two holds, one
+    reopen and one cancellation for the same ticket. No other bills,
+    approval, payments, shift settings or physical stock were edited.
+    [Beta #740](https://github.com/amirosesingh/retail-pos/pull/740)
+    merged as 315363e08 after all applicable checks passed. All nine
+    merged checks passed and the tree matched. Live Beta Demo Shop
+    now showed zero immediately and in the saved list after reload.
+    No additional test transactions. Revert each affected PR separately
+    through Beta if required. Preserve the cancelled ticket and audit trail.
 
-- 28 December 2026 · Keep the checkout Clear button visible and tappable while a
+- [x] **28 December 2026 · Register notifications.** Keep the checkout Clear button visible and tappable while a
   notification is displayed. Verify direct cancellation and search
   against live Beta Demo Shop data using an unpaid QA hold only.
   This supersedes the earlier isolated-only limit for this verification.
   Preserve other bills, stock, and payments. Prepare a Production PR
   only after verification. No Production merge or release.
-  - Based on Beta eb0638e5f. Two stacked notifications blocked the
-    immediate Clear retry at 768, 820 and 1360 px. After the register-only
-    CSS change the Chrome retry passed at 320, 390, 600, 768, 820 and 1360 px.
-    The local demo search, hold, reopen, cancellation, closed shift and
-    layout checks passed. Focused Vitest run (register, held orders,
-    permissions and checkout dependencies) passed 1,919 with 6 skipped.
-    Scoped ESLint and tsc --noEmit passed. CI and hosted acceptance pending.
-    Roll back by reverting this layout change. No data migration.
+  [Production PR #742](https://github.com/amirosesingh/retail-pos/pull/742)
+  compares Beta 51b031225 (#727–#741) against main 82039661c for web
+  v1.4.120. Git's prospective tree preserves the release metadata,
+  SQL and dependency files. The 41 changed files are source and docs.
+  No migration. Held bill 0003 remained cancelled with one audit
+  event and no sale. The PR was initially held for owner review.
+  Final GitHub recheck on 51b031225 was CLEAN with no review threads,
+  20 successful check entries, CodeRabbit skipped and no pending or
+  failed jobs. See the subsequent approval and release evidence above.
 
-- 28 December 2026 · Keep Scan barcode visible in checkout, reveal the
+- [x] **28 December 2026 · Register Search.** Keep Scan barcode visible in checkout, reveal the
   product name and SKU field below it only on Search, and return focus
   to scanning on close. Check keyboard shortcuts, scanner entry, search
   selection, advanced search, branch permissions and responsive layouts
@@ -154,8 +437,17 @@
   Rechecked Enter, F1, F2, restricted Holds and retry at 390, 820 and
   1360 px. Layout checks passed at nine widths through 1440 px. No
   live sale, physical scanner or installed device test.
+  [Beta #738](https://github.com/amirosesingh/retail-pos/pull/738)
+  merged 39e851246 as eb0638e5f after 12 applicable checks passed.
+  The merged tree matched and all 9 post-merge jobs passed. Verified
+  the deployed route and shared cancellation assets on Beta. At 390,
+  820 and 1360 px, two new synthetic tickets per viewport retained
+  assigned IDs through parking. Reopen then Clear and direct Cancel
+  each recorded one cancellation, leaving zero held. Wait for number
+  allocation before comparing the header with a saved bill. Roll back
+  via a targeted Beta revert. No Production or installer change.
 
-- 28 December 2026 · Cancel unpaid held bills in the register. Add Cancel bill with a
+- [x] **28 December 2026 · Held bills.** Cancel unpaid held bills in the register. Add Cancel bill with a
   ticket-specific confirmation beside Reopen. Reuse the Hold Tickets
   permission, branch scope, approval cancellation and audit path. Check
   Clear, Void and last-line removal after reopening, stale reads,
@@ -170,8 +462,16 @@
   Isolated Chrome passed all nine cases plus Keep, Escape, denial,
   busy, failure and retry, already paid, original cart and other bill
   preservation. No hosted transaction or installed terminal tested.
+  [Beta #737](https://github.com/amirosesingh/retail-pos/pull/737)
+  merged 4483df024 as 610778cba after all 12 applicable checks passed.
+  The merged tree matched and 9 post-merge jobs passed. Confirmed the
+  deployed popup and shared handler in public Beta assets. A desktop
+  error toast may temporarily cover Clear while hovered. Verified a
+  failed save kept the bill and a retry succeeded after dismissal.
+  Revert the scoped merge through Beta for rollback. No database change.
 
-- 28 December 2026 · Checkout campaign label on 2512398e5. The existing limit was a
+- [x] **28 December 2026 · Register offer.** Checkout campaign label
+  on 2512398e5. The existing limit was a
   second button opening the clearance pad. Make it a non-interactive
   caption while keeping the picker and the independent manual action
   available. Check per-item limits, changing campaigns, fixed offers,
@@ -185,15 +485,22 @@
   extra discounts, removal, locked permissions, fixed offers, approval
   over the limit, rounding and customer display at phone, tablet and
   desktop widths. No live payment or installed device tested.
+  [Beta PR #736](https://github.com/amirosesingh/retail-pos/pull/736)
+  at 1de4febe3. Demo query preview=campaigns with rounding=off
+  matched three simultaneous product offers. Selecting 15% of 89 and
+  10% of 69 kept the fixed 20% of 23 intact for BND 156.15 total.
+  All 12 applicable PR checks passed. iOS and CodeRabbit skipped.
+  Beta merge d0fcf20ad matches the tested files. All nine merged
+  checks passed. Public Beta served the updated register assets and
+  no previous picker button after Cloudflare completed. Authenticated
+  hosted checkout remains untested. No Production or installer changes.
+  Revert the focused UI change on Beta for rollback.
 
-- 28 December 2026 · Checkout shift button follow-up on da9d599ad.
-  Remove the Customer Display shortcut above Close shift. Keep history
-  in checkout and Customer Display in Selling tools. Verify the action
-  fits at narrow lookup widths, opens the right dialog, respects access
-  checks, and leaves the bill unchanged on cancel. No live closing.
-  Reproduced 24–31 px height and a wrapped label. Keep the existing
-  second-screen action in More actions for an open cart. Show feedback
-  while the existing close checks run. Test F9 and repeat clicks.
+- [x] **28 December 2026 · Checkout shift control.** Remove Customer
+  Display above Close shift. Keep Bill History and the overview popup.
+  Check the shift action, visibility and authorization, heights and fit,
+  opening and cancelling the dialog, and the bill on phone, tablet and
+  desktop in isolation. No live shift changes.
   Based on da9d599ad. Local Vitest shift, checkout and related suites
   passed 1,660 tests with 6 skipped. ESLint and tsc --noEmit passed.
   Isolated Chrome at phone, tablet and desktop widths verified history,
@@ -201,224 +508,201 @@
   lock, denied access, both handover settings, and only one permission
   check on repeated F9 during a delayed click. No real drawer, actual
   shift commit, hosted sign-in or installed device exercised.
+  [Beta PR #735](https://github.com/amirosesingh/retail-pos/pull/735)
+  passed 12 applicable checks on 7b5f78693, with iOS and CodeRabbit
+  skipped. Beta merge 2512398e5 matches the tested tree. The dialog
+  also fit at 70% and 150% register zoom. Roll back the UI by reverting
+  the focused PR on Beta. All nine merged checks passed. The public
+  Beta home and register served matching JS and CSS with the new
+  shift controls. No migration or live transactions.
 
-- With handover off, another authorized cashier on the same till got
-  a normal close prompt. The dialog, store, Windows policy and hosted
-  function check the till. Owner confirmed design only. Keep the
-  existing shift policy and mandatory reason for everyone. The previous
-  and current register matched in 15 isolated cases. No policy change
-  is pending.
+- [x] **28 December 2026 · Shift design only.** Owner declined the
+  proposed change to handover rules and automatic notes. Keep the
+  reason required for everyone. Compare the existing reasons, access
+  checks and override prompts with the pre-redesign register. No
+  settings, database or permissions changes authorized. Reproduced a
+  different cashier on the same till getting an enabled Start closing
+  after a reason with it off. A different till blocked that cashier.
+  Reproduced in isolated Chrome at 390/820/1360 px. No close submitted.
+  See ShiftCloseDialog.tsx, pos-store.tsx, electron/db/shift-close-policy.cjs
+  and shift_close_start in migration 20261013164447. With the switch
+  off, the standalone Windows policy also denied the opener on another
+  PC while allowing a colleague on the original PC. Keep terminal
+  and branch eligibility distinct from operator identity.
+  Preserve current opening, closing, variance and branch controls.
+  The behavior above is a finding only. No policy fix is pending.
+  Compared the v1.4.119 register (82039661c) and Beta (2512398e5)
+  in the same isolated demo shell. The local quick-compare-shift
+  Chrome run matched 15/15 button cases at 390, 820 and 1360 px.
+  Blank reasons blocked every start. Admin on another till with
+  handover off saw the override in both. No count or close submitted.
+  The shared dialog, settings, close service, Windows and hosted SQL
+  sources match. Previously merged F9 protection remains in place.
 
-- 28 December 2026 · Adopt Lagoon in the register and overview using
-  saved theme colors with the default blue. Remove the extra Selling
-  bar on both pages. Group history and display with Back to workspace
-  and move overview routes into a Selling tools popup beside Sell now.
-  Preserve shift, bill, held-order and display access, the cart and
-  member row. Check denied routes, keyboard, touch, zoom and palettes.
-  This decision supersedes both preview-only notes below. On the
-  Beta 07a98f864 base, both new presentation tests reproduced the
-  previous placement. Focused Vitest passed 617 tests in 68 files,
-  scoped ESLint and tsc --noEmit passed. Isolated Chromium with
-  demo data checked all seven palettes, 320–1440 px, zoom, touch,
-  keyboard, the four allowed destinations and denied/empty menus.
-  Waited for each keyboard focus transition when testing the popup.
-  Verified the secondary display opened with the BND 75 cart retained,
-  member attach/detach, panel resize, quantity edits, print toggle,
-  shift lock, menu and exchange preview. Short screens use vertical
-  scrolling to reach the full bill. No transactions were submitted.
-  Hosted and installed device checks remain separate. Revert the
-  Selling UI change as a unit to restore the previous navigation.
+- [x] **28 December 2026 · Adopt Lagoon for Selling.** Implement the
+  approved styling in the Beta-based local checkout and overview. Use
+  default blue and honor saved palettes. Remove both extra shortcut
+  bars. Place history and customer display next to Back to workspace.
+  Consolidate the overview links under Selling tools. Check restricted
+  access, bill continuity, touch targets, zoom, keyboard and theme changes.
+  [Beta PR #734](https://github.com/amirosesingh/retail-pos/pull/734)
+  integrated the member row and chosen layout at 7b1e01b75 after 12
+  applicable checks passed. Routine iOS and CodeRabbit were skipped.
+  Beta merge da9d599ad has the identical tree. All nine post-merge
+  checks passed, including Cloudflare. Both public Beta routes
+  served routes-D-nwCdjj.js and routes-DDmveyBl.css with the new controls
+  and without the old strip. Focused Vitest passed 617 tests across 68
+  files. TypeScript, scoped ESLint and diff checks passed.
+  Local isolated Chrome tested the seven palettes via Appearance,
+  320–1440 px, zoom, keyboard, touch and denied access. History left
+  one held BND 34 bill which reopened with its original number. The
+  second display preserved the BND 75 checkout. An obsolete local
+  screenshot assertion expected payment in the Print row. The current
+  three-row test passed at six widths with both ticket switches.
+  No real checkout, signed-in Beta, physical hardware or Production
+  change. Roll back by reverting #734 on Beta. No data migration.
 
-- 28 December 2026 · Member row preview on Beta 07a98f864. Move
-  Exchange and Manage Booking between New member and More actions.
-  Use the menu in narrow carts, keep the booking count, exchange
-  visibility and shift controls. Check resize, keyboard and touch,
-  search, selected member and closed shifts without posting changes.
-  Verified locally on codex/register-member-tools. The focused Vitest
-  run passed 606 tests in 66 files. ESLint on both TS files, tsc --noEmit
-  and git diff --check passed. In isolated Chrome, quick-member passed
-  both themes from 320 to 1360 px including touch, search, attach,
-  detach, both dialogs and resizing with a BND 75 bill. Quick-member-edges
-  verified the divider moving both shortcuts in and out, hidden Exchange
-  and locked bookings. The keyboard test initially sampled focus before
-  it moved. Waiting for focus passed for both roles at 390, 820 and
-  1360 px. Menu, exchange preview and layout checks passed. No live
-  till, payment, physical device or hosted deployment tested. Keep
-  the preview local. Revert the member row diff to restore the header.
+- [x] **28 December 2026 · Responsive member row, local preview.** Based on
+  Beta 07a98f864. Put Exchange and Manage Booking between New member and
+  More actions. In a narrow cart show them only in the menu, preserving
+  the booking count, permissions, shift lock and current bill. Check both
+  themes, cart resizing, search results, a selected member and keyboard.
+  Verified in work/selling-look on codex/register-member-tools. See the
+  local branch tracker for the test details. No hosted changes.
 
-- PR #733 at c41ca1ba0 failed application shard 4. The register
-  consulted View held tickets but its list of related controls lacked
-  that reference. Verify the editor lists it under Register for
-  information only. The Held tickets page retains sole ownership.
-  The existing test and a new ownership test failed before the
-  reference was added. All 57 cases in the five focused suites and
-  scoped ESLint then passed. With synthetic data on three widths,
-  a closed shift blocked charging, vouchers and reopening. Scanning
-  prompted shift opening without adding a line. The same BND 220
-  exchange preview showed the refund action only with permission,
-  otherwise a locked control. No real receipt or money was posted.
+- [x] **28 December 2026 · Bill controls after #732.** Move Apply
+  coupon into the menu, retaining till restrictions. The owner confirmed
+  both Hold order and Held bills should move next to the printer. Check
+  each permission, both entry points and the responsive payment area.
+  Latest decision supersedes separate controls. One button by the
+  printer opens a popup to hold the current bill or reopen another
+  within checkout. Verify switching, failed holds, access restrictions,
+  the empty list, cancellation and live local preview updates.
+  Latest decision supersedes coupon in More. Test the breakdown and
+  balance on the left, controls including Apply coupon on the right
+  and a narrow-screen fallback. Clear is icon-only for a nonempty
+  cart and absent otherwise.
+  Final arrangement for this change. First row Add voucher then bill
+  discount, second Print and Hold / reopen, third a full-width Charge
+  with the payment icon and formatted due amount. Keep the existing
+  coupon and scan workflows, check the locked and refund variations.
+  Soften the column dividers and check the full register as one
+  workspace. Compare a second theme locally only. Recommend what
+  belongs beside member lookup without changing Membership.
+  PR #733 targets Beta. Local tests reproduced and corrected a lost
+  keyboard focus after rapid menu reopening, short payment rows and
+  a potential loss of newer cart edits during a delayed ticket
+  switch. Shard 4 caught the missing Register reference to View held
+  tickets at c41ca1ba0. Confirmed both failing tests and corrected
+  only the reference at 1223366c3. Held tickets still owns access.
+  Local Lagoon trial only, excluded from Git and hosted versions.
+  Use the comparison switch in the sample register to evaluate the
+  softer color palette and the Add to cart cue. No changes to
+  membership, hosted settings or operator data.
+  #733 merged 1223366c3 into Beta 07a98f864 after 12 applicable
+  checks passed. iOS and CodeRabbit were skipped as configured.
+  The merged tree matches the reviewed files. Final local Vitest
+  passed 594 cases in 61 files, scoped ESLint and TypeScript passed.
+  Chrome checks covered 320–1440px, zoom, keyboard and touch, failed
+  hold and retry, two-way bill switches, closing the popup, bill
+  numbers, five rounding settings, voucher and coupon removal, used
+  voucher rejection, receipt, eight lines, closed shift blocks, refund
+  preview for an allowed user and a locked control for a denied user.
+  No live payment, voucher redemption, physical printer, native offline
+  or signed-in hosted checkout verified. Revert #733 on Beta for the
+  earlier controls. No migration or installer involved.
+  All nine checks after merge passed, including the Beta web build.
+  Both / and /selling/register returned HTTP 200 with index-DaERvZbc.js.
+  The actual Register import routes-DSReuj99.js served the new controls
+  without Lagoon or the local voucher. Keep hosted transaction checks
+  separate from this public asset verification.
 
-- Verification on 28 December 2026 against Beta 866a4163a. The focused
-  Vitest run passed 533 tests in 49 files including checkout, permissions,
-  branch isolation and held ticket races. TypeScript and scoped ESLint
-  passed. Local isolated Chrome tested 320–1440px, 150% zoom, light
-  and dark, keyboard, touch, eight permission restrictions, switching
-  two tickets, a failed save and retry, receipt preview, eight lines,
-  a used voucher, adding and removing a synthetic voucher and coupon,
-  five rounding settings and the payment preview. Delayed menu close
-  lost keyboard focus before the fix and passed afterward, including
-  21 more keyboard cases. Corrected the undersized payment tools and
-  kept the breakdown and controls together on short phone screens.
-  The optional sample theme and all fixtures remain outside this PR.
-  Hosted acceptance, real printer output, live voucher redemption,
-  installed offline tills and physical mobile devices remain unverified.
-  Revert this register PR to restore the earlier placement on Beta.
-  There are no migrations or changes to saved settings.
+- [x] **28 December 2026 · Register discounts and bill rounding.** Show
+  each eligible item's actual offer and the chosen discount, original
+  amount struck through and discounted amount together. Verify the
+  configured rounding direction on the bill only. Check the B$89 at
+  15% example, fixed discounts, quantities and permissions on mobile,
+  tablet and desktop. Leave saved settings and transaction rules intact.
+  Owner follow-up. Keep the original and final prices on the right,
+  put only the available limit above Add discount, apply percentage
+  presets in one tap and expand manual entry on demand. Preserve
+  approval checks and keep a live local preview.
+  Latest correction to #732. Use the saved receipt label on round-down
+  and remove the duplicate Customer screen button. Checkout retains
+  Bill Search & History and Customer Display in the top shortcuts.
+  Leave the overview and route permissions alone. The local demo also
+  needs its own sample promotion, rounding and customer display route.
+  #732 merged 5b570116d into Beta 866a4163a after 12 applicable checks.
+  Nine post-merge checks passed. Both web routes returned HTTP 200
+  with index-DFFIgx1v.js. Local fixtures covered the BND 89 example,
+  saved Extra Discount label and coupon and permission controls.
+  No Production or installer changes. Revert #732 for a targeted
+  rollback of this part, considering any later register changes.
 
-- Keep the register visually connected with soft dividers and preserve
-  the draggable separator. Show a second theme in the local demo only.
-  Check phone, tablet, desktop, keyboard reopening and short windows.
-  Leave membership unchanged and recommend placement of shortcuts.
-  Delaying the previous menu's focus restoration until a new menu
-  opened reproduced lost keyboard focus at 820 and 1360 pixels.
-  Keep focus inside the new menu and preserve Escape back to the
-  trigger and receipt dialog focus.
+- [x] **28 December 2026 · Compact register controls.** Owner requested
+  a smaller loyalty lookup beside quick bill tools and a three-dot
+  menu for Receipt and secondary actions. Verify closed and open menus,
+  permission gates, item selection, dialogs and keyboard/touch controls
+  on phone, tablet and desktop. This supersedes #730's visible Receipt
+  button and expanding action grid. Keep product search versus scanning
+  advice separate from implementation. No live sale or Production work.
+  On `c046c195f`, Back to actions lost keyboard focus. The correction
+  restored focus to Price override and kept fresh menus on Receipt.
+  #731 merged 92b02d54e into Beta 1eb1f7cf1. 384 tests in 31 files,
+  TypeScript, ESLint and local Chromium register checks at 320–1440px
+  passed. Fixed the focus loss on Back and an Escape timing issue.
+  The isolated member adapter was missing its cache and was corrected
+  in the preview only. All 12 applicable PR and nine post-merge checks
+  passed. Both public Beta routes served index-D5N0aEGF.js (HTTP 200).
+  No signed-in hosted checkout or physical hardware test. Revert #731
+  for the former layout.
 
-- Latest checkout layout. First row Add voucher and bill discount,
-  second Print and Hold / reopen, third a full-width Charge with the
-  payment icon and formatted due amount. Verify ordering, reflow,
-  locked and refund variations and preserve coupon and scan workflows.
+- [x] **27 December 2026 · Selling and register Beta update.** Owner
+  authorized the Shift Management shortcut fix, both Selling screens
+  and Beta merge after verification. Use the destination permission,
+  retain role and visibility checks, restore sliding cards on small
+  screens, default the side rail to collapsed, and link Sell now to
+  /selling/register. Keep the scanner, product and member searches,
+  bill identity, booking, exchange, clear, discounts, totals and
+  Charge usable. Remove the repeated price override from item rows.
+  Keep the existing controlled correction flow under More actions.
+  Test phone, tablet, desktop and restricted users in isolation.
+  Include F9 in the Shift Management permission check. It must use
+  the same permission and approval flow as the Close shift button.
+  No live postings, schema, installer or Production changes.
+  Merged to Beta on 28 December. #728 (696640265) aligned the
+  workspace shortcut with Shift Management access. #729 (6b4627bc9)
+  removed the separate F9 path after the restricted cashier reached
+  the closing dialog in isolation. #730 (ee4207bd2) delivered the
+  layouts and register URL. Each PR passed 12 applicable checks.
+  Each merge tree matched its tested head. No unresolved review
+  findings. Revert only the relevant PR through Beta if required.
+  The isolated Chromium tests covered nine widths from 320–1440 px
+  and landscape at 740 px. The local preview used the Selling overview
+  at `/` and the register at `/selling/register`. Confirmed
+  direct-entry denial, key shortcuts, permission gating, billing,
+  lookup, booking and exchange dialogs, dark theme, reduced motion,
+  swiping, persistence and payment preview. Fixed a blocked register
+  after cancelling price override. BND 34 less 10% then 5% produced
+  BND 29.07 and required cashier approval under a simulated 10% rule.
+  TypeScript and scoped lint passed. Vitest passed 86 shortcut cases,
+  1,172 shift-related cases (six opt-in integration cases skipped)
+  and 379 final Selling cases, with some overlap. No hosted sale,
+  real shift close, physical device, hardware scanner or printer test.
+  All nine post-merge jobs passed for each revision including Cloudflare.
+  The public Beta register initially returned the old 404 during rollout.
+  After deployment the overview and /selling/register both returned 200
+  with the same new assets on ordinary requests. The legacy /?sell=true
+  and trailing-slash links resolved to /selling/register. Signed-in hosted
+  verification remains separate before Production promotion.
 
-- Final placement requested after the split preview. Balance due goes
-  with the breakdown. Group Apply coupon and Add discount with Print,
-  Hold / reopen and Charge on the right. This supersedes the coupon
-  menu placement. Hide Clear for an empty cart. Use an accessible
-  icon by Manage Booking otherwise, retaining the existing clear flow.
-
-- Owner follow-up on checkout. Split the bottom into equal columns
-  when space permits. Put totals and the saved rounding label on the
-  left, actions and balance on the right. Keep one set of controls,
-  stack on narrow screens and verify bill discount and the new dialog.
-
-- Latest decision for the same Beta change. Merge the two proposed
-  shortcuts into one by the printer. Open a dialog in checkout, hold
-  this bill or reopen a selected saved bill without navigation. Keep
-  the separate workspace page. Check switch, denied access, empty
-  list, failure and cancellation, and keep the current draft out of
-  the saved choices. Preserve charge, approval and branch restrictions.
-  A delayed hold that preserved newer cart edits still returned success
-  to reopen, which installed the next bill over those edits. The isolated
-  switch test reproduced this. Stop the switch on that path. Show the
-  stored amount as before rounding since payment applies rounding later.
-
-- 28 December 2026 after #732. Owner requested moving Apply coupon
-  into More actions, replacing #731's quick coupon placement.
-  Preserve disabled and hidden states and keyboard access. Verify
-  the printer, cart, discount and charge controls remain reachable
-  at phone, tablet and desktop sizes. Owner confirmed both Hold order
-  and Held bills belong by the printer. Preserve their distinct access
-  checks and leave payment availability independent.
-  Restore the interactive local register alongside chat. Verify an
-  edit appears without a manual refresh in the demo tab. Keep demo
-  data and any development reload machinery out of the shipped app.
-  In isolated Chrome the first version squeezed Charge at 150%
-  register zoom on a 320px phone. Check a full-width payment action
-  at extreme zoom and keep the three smaller controls together.
-
-- 28 December 2026. Based on Beta ee4207bd2. The owner requested
-  a compact member search with frequent bill actions alongside it.
-  Replace the expanding grid with a three-dot menu and put Receipt
-  in it. Preserve permissions, lock states and sale handling.
-  Check keyboard, touch, responsive layouts, dialog dismissal and
-  access to authorized actions using isolated records. Scanning
-  versus combined search is a recommendation only.
-- Local verification on the compact register branch. The focused
-  Vitest run passed 384 tests in 31 files, along with TypeScript and
-  ESLint. Checked the real register with synthetic data in Chromium
-  across 320–1440px, dark mode, zoom, landscape and reduced motion.
-  Exercised search, barcode, discounts, member results, coupon,
-  receipt, restricted controls, item selection, clear and payment
-  preview. Fixed the closing menu intercepting the first Escape on
-  Receipt and verified the next lookup with an eight-line cart.
-  No live sale, hardware or hosted account test. Revert this toolbar
-  PR to restore the prior layout. No database change.
-- #731 review. On c046c195f, Back to actions removed the focused
-  item. Keyboard focus fell to the document body for both admin
-  and restricted profiles at 390, 820 and 1360px. Restore focus to
-  Price override, keep arrow navigation and check that fresh menus
-  still start on Receipt before merging.
-  Verified the fix twice in succession for each profile and width,
-  including arrow navigation and Receipt on reopen. The same
-  384 tests, type check, lint, checkout, menu and eight-line bill
-  checks passed. An isolated preview adapter was missing its member
-  cache. After correcting the disposable adapter, attach, detach
-  and no-match search passed without changing the B$34 test cart.
-
-### Selling design for Beta
-
-- 28 December 2026 follow-up. Show available clearance, applied discount
-  and original and reduced line amounts together. Show the signed bill
-  adjustment on the register using the active rounding settings.
-  Verify B$89 less 15%, multi-unit lines, credits, coupons and tender
-  restrictions. Preserve approval limits, payments and receipt settings.
-  Reproduced the cart and customer screen showing 90.00 for three
-  units at 33.33 less 10% when checkout calculates 89.99. The local
-  preview used disabled rounding and an invalid sample promotion.
-  The owner requested live preview updates, the short available rate
-  above Add discount and prices on the right. Presets apply immediately
-  in the register. Keep the custom keypad collapsed until requested,
-  with the existing validation and full bill review.
-  Local verification on the register pricing branch based on Beta
-  1eb1f7cf1. Vitest passed 479 checks across 44 files, with TypeScript
-  and ESLint clean. Isolated Chromium verified fixed and discretionary
-  offers, one-tap presets, custom percentages and cash amounts, invalid
-  input, removal, cashier approval, keyboard and menu controls.
-  At 320–1360px the B$89 case showed B$75.65 before bill rounding.
-  Tested round-down, round-up, nearest, cash and disabled settings.
-  No live payment or hardware check. Revert this PR for the previous UI.
-  No change to settings, saved financial facts or payment calculation.
-  Owner correction on #732. Use the configured label for a downward
-  adjustment. On checkout keep Bill Search & History and Customer
-  Display in the top shortcuts, remove the duplicate display action
-  beside Advanced search, preserve the two routes' visibility and
-  permissions and leave the Selling overview available.
-  Latest verification. 480 focused tests, TypeScript and ESLint passed.
-  Chromium at 390, 820 and 1360px verified Advanced search, two links,
-  Extra Discount and the separate customer window with the cart intact.
-  Cash-only rounding switched from 75.00 to 75.65 on card and back on
-  cash. A 45% selection above 40% required approval. Three B$89 units
-  at 12.5% gave B$233.62 in the cart, Charge and display snapshot.
-
-- 27 December 2026. Owner approved the revised Selling overview and
-  register for Beta after phone, tablet, desktop and regression checks.
-  Restore sliding cards on small screens. Default to a collapsed sidebar
-  until an operator chooses otherwise. Support a direct register address
-  and keep existing links compatible. Prioritize scan, product/member
-  search, shift, booking, exchange, bill, quantities, discounts, totals
-  and payment. Remove repeated price overrides from normal cart lines,
-  preserving the authorized flow in More actions. Track the shortcut
-  permission correction separately. No live sale or Production release.
-  The isolated demo first reproduced blocked clicks after cancelling
-  price override. A non-modal chooser now hands control to the dialog.
-  Chromium passed at nine widths from 320 through 1440 px. At 390, 820
-  and 1360 px verified the direct URL, reload, back, barcode, bill ID,
-  member and product search, booking, exchange, price dialog cancellation,
-  discounts, Clear and payment preview. BND 34 less 10% and then 5%
-  showed 29.07. The simulated cashier received an approval prompt
-  and the authorized admin reached payment. Verified scrolling an
-  eight-line bill, stock warning, receipt and coupon at four widths.
-  Confirmed permission-denied direct entry and keyboard F2 and F4.
-  With Beta 6b4627bc9, 379 focused Vitest cases passed along with
-  TypeScript and scoped ESLint. The isolated preview uses demo services.
-  No hosted or physical device checkout. Revert this PR to roll back
-  the layout and route without changing stock, bills or permissions.
-
-### Selling overview and register preview
-
-- 27 December 2026. Owner asked to restyle both Selling screens and keep
-  current information and actions visible. Preserve permission, shift,
-  pricing, checkout and stock behavior. Review with synthetic data on
-  phone, tablet and desktop before any separate Beta promotion.
+- [x] **27 December 2026 · Selling local preview.** Owner requested a
+  local preview of both the Selling overview and checkout register.
+  Keep existing information, shortcuts, access rules, stock and
+  financial logic. Verify responsive layouts and watch for lost or
+  covered information. Separate from the approved navbar Beta PR.
+  Source in work/selling-look, codex/selling-workspace-preview.
+  Both pages used demo data. The earlier hash URLs were temporary.
   Based on c282fed44. The isolated Vite preview, TypeScript, targeted
   ESLint and 81 Vitest cases passed. Chromium tested nine widths
   (320 to 1440 px), including a cashier at 100% register zoom. Checked
@@ -429,53 +713,1274 @@
   checkout, physical device or hosted Selling test. Review locally
   before any Selling PR. Revert only the Selling changes to roll back.
 
-- [x] The separate Shift Management shortcut correction merged to Beta
-  in #728 at 696640265. The F9 correction merged in #729 at 6b4627bc9.
+- [x] **Shift shortcut mismatch resolved.** The preview exposed a
+  Shift Management shortcut to a cashier with open permission alone.
+  #728 aligned the workspace with the route. #729 put F9 through the
+  Close shift guard. Both shipped in #742. Preserve the saved handover
+  policy, authorization and required closing reason.
 
-### Register shift shortcut
+- [x] **27 December 2026 · Shared navbar shift indicator for Beta.**
+  Owner chose the icon-only preview across all POS pages with a
+  navbar. Replace the wide status strip, remove the duplicate shift
+  duration from the clock and keep shift details available on demand.
+  Preserve selected-shop isolation, permissions and operational locks.
+  Check keyboard and touch on mobile, tablet and desktop. Merge into
+  Beta only after passing review and checks. No Production, installer,
+  transaction or schema changes.
+  [#727](https://github.com/amirosesingh/retail-pos/pull/727) at
+  e553eaadc merged to Beta as c282fed44, identical tree. TypeScript,
+  targeted ESLint, 130 Vitest cases, mobile contract, 95 isolated
+  page renders and 12 viewport widths passed. Keyboard, touch, cashier
+  restrictions and branch switching checked with demo records. Twelve
+  applicable checks passed. The iOS job needs a native test request
+  and CodeRabbit skips nondefault targets. All nine post-merge checks
+  passed. Public Beta served the new control in AppShell-B6jJdCpU.js.
+  No signed-in hosted session or physical device acceptance in this run.
 
-- 28 December 2026. Follow-up to the owner's Shift Management
-  permission request. On 696640265 the F9 handler opens the close
-  dialog directly. Require the same permission and approval path
-  as the button. Verify denial and allowed entry using synthetic
-  shifts without posting a close. Preserve the existing PIN option.
-  Reproduced the unexpected dialog for an open-only cashier at 390,
-  820 and 1360 px. With the shared handler, the local demo blocked
-  both paths at the permission check and an admin reached the dialog.
-  Register, shift, closing, workspace, permission and authorization
-  tests passed (1,172 cases, six opt-in integration cases skipped).
-  No hosted or native close tested. Revert this shortcut patch alone
-  to restore the prior wiring.
+- [x] **27 December 2026 · Compact shift preview.** Supersedes the
+  wide shift start and duration badge in the local demo only. One
+  stopwatch with a state dot, or add the opening time with `?shift=time`.
+  Tap for shop, till, opener, date, running time, float and the
+  Shift Management shortcut. No extra phone row. Existing navigation,
+  register locks, financial actions and live environments unchanged.
+  At 82039661c the isolated build rendered all 95 tested routes.
+  `node .tmp/pos-preview-119/compact-check.mjs` supersedes the earlier
+  header test. Both layouts passed 11 widths (320–1440 CSS px),
+  touch/keyboard, dismiss, overnight, shop switching, no open shift
+  and navigation to Shifts · Demo Shop after correcting the test's
+  URL matcher for the variant query string. No physical devices or
+  live permission, opening or closing transactions tested.
 
-### Selling shortcut permission
+- [x] **27 December 2026 · Full local POS demo.** Owner requested a
+  synthetic interface preview, immediate issue reports and a visible
+  shift start. Local v1.4.119 (82039661c), ignored preview files in
+  `.tmp/pos-preview-119`, loopback port 46119. Demo adapter fixes
+  cover Back navigation, missing percentDiscount in General Booking
+  and Racket Service, and stale shift selection on shop change.
+  `node .tmp/pos-preview-119/check.mjs` rendered 95/95 tested routes
+  in Chrome. Excludes join and three ID-specific detail routes.
+  `header-check.mjs` passed 11 widths from 320 through 1440 px for
+  today's shift, overnight date, no open shift and switching back.
+  This checks rendering with fixtures only. No live data, checkout,
+  installed device test, tracked application change or release.
+  - Finding for owner review. With the same 168 demo products,
+    Inventory calls 17 zero and 8 negative items archived
+    (src/lib/inventory-branch-view.ts:5–6). Home counts 13 saved
+    archive flags. Inventory excludes their 207 units, leaving 2,382
+    versus Home's 2,589 (src/lib/inventory-metrics.ts:63,113–116).
+    Recommend separate labels for availability and catalogue archive
+    state, plus explicit scope on unit totals. No stock rule changed.
 
-- 27 December 2026. Owner authorized fixing the Selling card and
-  verifying and merging into Beta. Match Shift Management with the
-  destination permission and page visibility. Test open-only, close,
-  revoked and hidden access. Do not change role grants or shift actions.
-  Reproduced the open-only failure on c282fed44. After the correction
-  86 tests passed along with scoped ESLint, TypeScript and the isolated
-  Vite build. The admin card opened Shifts at 390, 820 and 1440 px.
-  Neither the shortcut nor the card appeared for the restricted cashier.
-  No live shift change. Revert this PR to restore the earlier shortcut.
+- [x] **27 December 2026 · Original project update and local cleanup.**
+  Owner requests updating the original folder first and removing unneeded
+  worktrees and temporary files. Preserve local work, active previews,
+  credentials, history, test evidence and retained dependencies. No remote
+  branch changes, release, live database or operator profile work.
+  Started at e7dcd7bb3, v1.4.115, with 313 linked checkouts. Saved a
+  verified copy of the seven edited files and nine untracked document
+  and report files in work/local-handoff-119-20261227. Fast-forwarded
+  main 36 commits to 82039661c. The application matches origin/main,
+  v1.4.119 and the public client version. All 16 file hashes matched
+  before recording this handoff. No open GitHub PRs. Confirm free space,
+  original checkout, remaining worktrees and protected files afterward.
+  The owner also included unused linked Retail POS checkouts under
+  the local Codex worktrees folder. Exclude other projects and the unfinished
+  merge. Keep existing Git branches and all saved work recoverable.
+  - Removed 176 linked D: checkouts and 10 on C: using non-forced Git
+    removal. Retained 127 linked checkouts in addition to main, including
+    68 with tracked changes, 18 detached outside main/Beta, both private
+    signing locations, the pending merge and the open database preview.
+    These categories overlap. Removed reproducible build, test and package
+    caches. Free space rose from 1.08 to 96.25 GB on D: and from 26.03 to
+    43.71 GB on C:. The inventory and recovery paths are local only,
+    in `work/local-handoff-119-20261227/cleanup.md`.
+  - Reconnected the dependency junction in native-terminal-proof-diagnostic-beta
+    directly to its original node_modules in beta-upgrade-integration-20261102.
+    Removal of an intermediate checkout interrupted five linked lookups.
+    All five verified afterward. Final end-to-end link checks found no new
+    unresolved targets. Three older fixture links were unresolved at baseline.
+  - Verified every retired head remains reachable, all 130 relocated evidence
+    directories exist and every retained checkout matches the tracked edit
+    baseline. Git connectivity and the worktree prune dry run passed.
+    Main npm ls --depth=0 --omit=optional, all 70 SQL mappings and 24 tests
+    in five synchronization regression suites passed. The main lockfile
+    changed only in version fields. Original documentation and reports
+    remain local, plus this entry. No remote or installed app changes.
 
-### Compact shift status in the shared navbar
+### Recovery and review evidence
 
-- 27 December 2026. Owner selected the icon-only local preview. Replace
-  the shift strip and repeated elapsed time across POS pages. Tap or
-  use the keyboard to see selected-shop details and permitted navigation.
-  Verify branch switching, disconnected reads, closing locks and
-  responsive layouts before merging to Beta. No change to shift writes,
-  permissions, Production, installers or schema.
-- Tested locally on Beta base 3679d3103. TypeScript and focused lint
-  passed. 130 Vitest cases across 13 suites and the mobile interface
-  contract passed. Isolated Chrome with synthetic data rendered one
-  indicator on 95 routes using the shared header. Two booking modals
-  correctly held focus until dismissed. Touch and keyboard checks
-  covered 12 widths from 320 to 1440 px, open and overnight shifts,
-  a shop without an open shift, restricted navigation, closing details
-  and the Shift Management link. Join, three record-specific routes,
-  physical devices and hosted user sessions were outside this run.
+- [x] **27 December 2026 · [Production #726](https://github.com/amirosesingh/retail-pos/pull/726) released web, Windows and Android v1.4.119.**
+  Exact head 3679d31036aa7d4cb9130a1fa969839a93e01ecf over main
+  0dd987957ae4d59e9a57f073b65271a10690e9b1. The only changes are
+  #724 and #725. All 20 applicable jobs passed, CodeRabbit skipped.
+  Codex review completed with no findings and no unresolved threads.
+  Trial merge 22c7552c0 matched the local tree 9cfe87d0cdec3ce9.
+  Tested 299 suites and 3,492 tests on the trial merge with 11 optional
+  checks outside the default run. The SQL registry verified 70 tables.
+  The version rehearsal changed only 1.4.118 to 1.4.119 in the five
+  release files, including both local SQL scripts. No migration needed.
+  The Beta Settings route and application asset returned HTTP 200 signed
+  out. Windows behavior was tested separately in isolation.
+  - All 11 optional checks passed in a separate 42/42 run on the same
+    trial merge with owned LocalDB and synthetic PostgreSQL fixtures.
+    Owner approved #726 at 3679d3103 after checks and web v1.4.119
+    followed by Windows and Android through Cloudflare after verification.
+    No iOS, no database migration or live PC installation.
+  - Rechecked and merged the approved revision at ea5363c7dba4f3a0ef7ef3a74fb4d4d4a258c1f8.
+    The tree matched the trial. [Main checks](https://github.com/amirosesingh/retail-pos/actions/runs/52112993733)
+    and [release preparation](https://github.com/amirosesingh/retail-pos/actions/runs/52113370727)
+    passed. Tag v1.4.119 at 82039661cbd53d2c8f00b1fa4f136c968c76efdf
+    matched all five rehearsed files. SQL registry 70/70 and the
+    default regression run repeated with 3,492 passed and 11 optional
+    skipped. Local qa-726-handoff.cjs --run and qa-726-checkout.cjs
+    --installed-sender used v1.4.118 pending work on disposable Windows
+    SQL Server with a simulated central service. Both tills preserved the
+    pending keys on reopen. A pending cash sale retained all five journal
+    entries and replayed once after restart. Neither test involved a shop.
+  - Both Workers builds passed. The public Production client switched from
+    1.4.118 to 1.4.119 in external-client-B8LJRsBN.js. Signed-out checks
+    returned HTTP 200 on /, /approvals, /dashboard, /settings,
+    /settings/database, /reports and /inventory. This verifies serving
+    the client, not a signed-in session.
+  - [Windows and Android](https://github.com/amirosesingh/retail-pos/actions/runs/52113900716)
+    dispatched on the verified tag with iOS excluded. GitHub Windows
+    release suite passed 9,931 tests with 11 optional skips. All 60 local
+    updater, release and shutdown tests passed on the tag. Packaged
+    startup and secure IPC passed. No Windows Authenticode signature.
+    Android APK signature and release certificate verified. Both builds
+    and publication passed. iOS build and publish skipped. GitHub flagged
+    older Node 20 actions running on Node 24. Review action versions in a
+    separate tooling update. No failing release step.
+  - [Stable release](https://github.com/amirosesingh/retail-pos/releases/tag/v1.4.119)
+    build 8737, previously 8729. Both manifests, Windows latest.yml,
+    both Android feeds and the archive index agree. work/verify-119.cjs
+    matched the dotted GitHub asset names to the spaced Windows names,
+    checked nine partial downloads and streamed the three complete files.
+    All byte counts and SHA-256 values matched GitHub. Windows also
+    matched SHA-512. Separate last-KiB requests returned 206 for both
+    installers. Confirmed web v1.4.119 again after feed publication.
+    - EXE 153334169 bytes `4fc1300e06a0f0fe57a9819122151c1686098c5eefdd2052a84ca55fa9f7c020`
+    - Blockmap 161738 bytes `a1db7a96af87bf48f776acf684b484c3a00120cba1ea780bff55ec2aa65a822e`
+    - APK 26300888 bytes `9178d822a6e43c3875a2af55998bc57efebbccaf87eee1c1d4f542b557a15c50`
+  - Pending field verification only. No branch PC installation or data
+    repair. After a verified backup and idle till, preserve registration,
+    connection and pending evidence through the normal updater. Confirm
+    branch, same-operation receipts and both directions of recovery before
+    declaring the affected branch healthy. Never reset a checkpoint or
+    resubmit a payment on the strength of an old recorded error.
+
+- [x] **27 December 2026 · Windows recovery and Database errors Beta.**
+  The owner now authorizes fixes for repeated audit recovery, expired
+  drawer events and shift commit errors, plus the reviewed screen. Verify
+  on two isolated Windows tills with no lost or duplicate records and
+  merge into Beta only when applicable checks pass. This supersedes the
+  local-only implementation limit. Keep financial conflicts, registration,
+  branch isolation and pending work intact. No changes to live tills,
+  hosted data, Production or installer publication. Baseline Beta 4da2a6d98.
+  Check all three defects separately and distinguish any unverified live cause.
+  The owner subsequently requested Production after Beta acceptance. Prepare
+  the promotion when verified and obtain the specific Production PR approval.
+  Check Management staff creation and the meaning of download-only. Preserve
+  the hosted writer and terminal boundaries. No local security writes or
+  history cleanup were requested.
+  - [x] [Screen #724](https://github.com/amirosesingh/retail-pos/pull/724)
+    merged into Beta at 10cdca74c. All 12 applicable checks passed on
+    2d50f1fb5 after updating the stale review text test to exercise the
+    matching branch and denied routes. iOS disabled, CodeRabbit disabled
+    on Beta. The optional review bot did not complete on the initial head.
+    Merged tree matched the reviewed head. Beta security and Cloudflare passed.
+  - [x] [Recovery #725](https://github.com/amirosesingh/retail-pos/pull/725)
+    from 10cdca74c. Reproduced repeated audit pages after verification
+    interruption, duplicate submission of a late audit under an old baseline,
+    empty drawer blocked by an unrelated shift, out-of-order session writes,
+    and masking of ESHIFT_SESSION_CLOSED. See the
+    [recovery rules](database/pos-sync-rules.md#verification-and-retry).
+    The application at 632d58e59 remained identical on 01d435860, which
+    updated the old void-return assertion to require ordering and diagnostics.
+    All 12 applicable checks passed, with iOS and CodeRabbit disabled.
+    Merged 3679d3103 matched the tested application and passed Beta security
+    and Cloudflare. No schema or live repair. Repeated the full source
+    two-till, 56 expired positions and 21 graph checks after the test change.
+    Also passed 31 isolated native shift cases plus Management scope and
+    cursor tests, with 99 staff and permission tests. Electron staff changes
+    require the online staff service and trigger a scoped download.
+  - Electron 44.9.1 unpacked Windows package and SQL driver passed
+    test-daily-sync-two-tills.cjs --run --packaged with two disposable
+    LocalDB instances and PGlite. Separate source run also passed. Verified
+    interruption, retry, revoked binding, no idle echo, audit added during
+    proof, shift replay, pending journal, nonempty drawer and zero proof.
+    Package smoke and all nine changed Electron source byte checks passed.
+    Build emitted bundler grouping and cmdk directive warnings.
+    TypeScript, targeted lint and 243 focused tests passed. Repeated
+    browser, Electron IPC and test-record-comparison-sqlserver.cjs checks
+    passed on the combined app. The 51,102 vs 51,074 synthetic comparison
+    found 1 differing key, 29 PC-only, 1 cloud-only, no tracking mutations.
+    The branch PC has not run this candidate. No hosted user or live
+    transaction was created. Roll back by reverting the scoped commits in
+    reverse order without clearing journal, checkpoints or registration.
+
+- [x] **27 December 2026 · Post-release synchronization coverage review.**
+  The [coverage review](audit/windows-sync-coverage-v1.4.118.md) and
+  isolated checks were completed. #724 and #725 shipped in #726.
+  [Branch reconciliation](#pending-work) remains open.
+  Owner reports drawer_events expired, audit log delays and a local shift
+  commit error. Inspect v1.4.118 table directions, retention, bootstrap
+  and hold behavior. Verify with disposable tests and distinguish live
+  evidence from code paths. Read-only investigation. Do not clear pending
+  work, change the till or deploy changes.
+  - Owner follow-up authorizes local Beta implementation of a common
+    comparison for all differing tables following the shift review layout.
+    One row per record with details and per-source controls where the
+    existing authorized workflow permits a choice. Counts, missing records,
+    pending changes and protected fields alone never authorize overwrites.
+    Include unavailable evidence and pending verification. Membership on hold.
+    No live repair, financial reassignment, database or release authorization.
+  - Owner clarification after sign-in. Update Database errors itself and
+    the working preview. Distinguish automatic cloud confirmation from an
+    operator decision, bring the existing eligible shift radios and details
+    into the error screen and keep active and recorded errors understandable.
+    Preserve permissions, corrections, save and retry semantics.
+  - [Coverage and findings for all 70 tables](audit/windows-sync-coverage-v1.4.118.md).
+    Read-only check completed against release 0dd987957, installed Windows
+    v1.4.118 over UltraViewer and Production cloud counts. The last observed
+    recovery was still running when the session returned to sign-in.
+    No evidence of final acceptance for the four local audit changes yet.
+  - Implemented locally in work/all-table-comparison on branch
+    codex/all-table-comparison based on Beta 4da2a6d98. Expandable counts,
+    holds and dependent tables, masked read-only record comparisons for 40
+    tables, existing protected routes or summary for 30. No new writer.
+    126 focused tests passed including 3 opt-in Windows checks, plus tsc,
+    scoped lint, synthetic LocalDB, isolated Electron IPC and Chrome at four
+    widths. Corrected the synthetic Audit log locator and reran all widths.
+    After the second Admin sign-in, the PC reached 51,102 audit records
+    checked. The new audit entries were waiting for the cloud, not an
+    operator. A later cloud read returned 51,114 distinct audit IDs.
+    The PC still showed an earlier 51,074 in the comparison and checked
+    44,300 rows in a new pass before returning to sign-in. No confirmation
+    of full recovery or a new shift failure cause.
+  - Integrated the inline shift choice table in Database errors, with
+    automatic upload guidance, pending verification, dated count labels,
+    expandable recorded messages and separate conflict evidence. The
+    standalone review remains available at startup. The old UI test
+    expected a button where the release already uses a radio. Updated
+    its locator and retained all checks. All 15 standalone groups passed.
+    The disconnected demo in work/all-table-comparison/work/database-demo/preview.html
+    uses real React review components, mocked in-memory IPC and a simulated
+    Admin. The first narrow render exposed a four-pixel overflow. Fixed
+    the touch column width and verified opening, two choices, undo, details,
+    errors, mock save, pending and reopen at 320/360/768/1280 pixels.
+    A new time-zone import failed the startup test boundary. Kept date
+    formatting in Database settings and passed a formatting callback into
+    the shared review. Final 126/126 passed in the 12 focused suites,
+    including the 27 startup cases. No test boundary was relaxed.
+    This was the local preview stage. See #724–726 above for subsequent
+    authorization, isolated testing and release evidence.
+  - Still open. Confirm completion on the updated branch PC, identify the
+    unmatched shift alert and capture the original shift commit cause if
+    it recurs. A live registered two-till reconnect remains unverified.
+    Any change to financial correction rules requires separate approval.
+
+- [x] **27 December 2026 · Production #723 released v1.4.118 for Beta #722.**
+  The owner requests a Production PR, re-verification and the updated
+  Windows version to test on the other branch PC. This supersedes the
+  previous Beta-only preparation limit. Check exact promotion and
+  v1.4.117 queue handoff using isolated Windows fixtures. Reconfirm the
+  current publication channels. Specific Production PR approval is still
+  required before merging and publishing. No direct install, tests on the
+  operating till, live repair, registration reset or queue edits.
+  - Owner approved [Production #723](https://github.com/amirosesingh/retail-pos/pull/723)
+    at 4da2a6d98 after verification for web v1.4.118 and matching Windows
+    and Android via Cloudflare after web and SQL verification. No iOS.
+    GitHub trial 590cf9854 equals the local merge tree 2d8a92411230
+    with only #722. No migrations or dependency changes.
+  - All 20 distinct required/applicable PR and Beta checks passed plus
+    repeated label check. CodeRabbit skipped. No unresolved review threads.
+    Merged 5d819a754 with the tested tree and parents. All eight
+    [Production tests](https://github.com/amirosesingh/retail-pos/actions/runs/52096271980)
+    and [version generation](https://github.com/amirosesingh/retail-pos/actions/runs/52096572934)
+    passed. Main and tag v1.4.118 matched 0dd987957ae4d59e9a57f073b65271a10690e9b1.
+    All five release file hashes matched local generation. Only the
+    version labels changed in the SQL files. No database updates run.
+  - Disposable Windows LocalDB and isolated Postgres service double.
+    The first trial adapter refused generated SQL changes in the disposable
+    checkout before opening a database. Verified exactly five version-only
+    changes, retained their hashes, restored the clean trial and reran.
+    2,138 affected tests, 21 retained-graph groups, 61 saved review groups
+    and 56 eligible registry positions passed. Both trial and actual tag
+    passed v1.4.117 → candidate tests via scripts/qa-723-handoff.cjs --run
+    and qa-723-checkout.cjs --installed-sender in work/qa-release-118.
+    Both tills preserved journal identity through SQL reopen, 125 rows each
+    matched and repeated idle checks sent no data. The test cash sale kept
+    five pending entries, replayed the same request and had one acceptance.
+    70 schema/registry entries, 70 contract decisions and 64 release tests
+    passed on the tag. No installed update or live acceptance claimed.
+  - Web deployment on the tag succeeded. Signed-out GETs returned 200
+    for /, /approvals, /dashboard, /settings, /settings/database,
+    /reports and /inventory. Both external-client and pos-db assets loaded,
+    client version 1.4.118. Repeated all 2,138 affected Windows tests
+    on the immutable release tag. No branch sign-in or live acceptance.
+    [Cloudflare workflow](https://github.com/amirosesingh/retail-pos/actions/runs/52096815188)
+    requested on that tag with windows_android_only and web_and_sql_verified
+    enabled after both gates passed. iOS skipped.
+  - [v1.4.118](https://github.com/amirosesingh/retail-pos/releases/tag/v1.4.118)
+    published successfully. Windows packaged startup and secure IPC passed.
+    Publisher signing unconfigured, EXE unsigned. Android signature and
+    certificate checks passed. Both Cloudflare manifests on build 8729,
+    both Android latest feeds, Windows latest.yml and release archive
+    v1.4.118-0dd9879 matched. Nine public range checks passed. Independently
+    streamed all three downloads and matched the GitHub SHA-256 digests
+    and both Windows SHA-512 values. Windows SHA-256
+    4325a142555f33083dba4329902650df87ca3462212f5ae0fdf7e114630862c6,
+    blockmap 19c6dfba3c33c0e87d4056d5823fd8c7b65e278b7b655049a3ed819adc0ea7c5,
+    Android 9d2ec48a3c812f3e07b91858c20d612f026c8377dc283e0d7057eb4a81bcce22.
+  - Branch acceptance continues under [WIN-LIVE](#pending-work). Verify a current local
+    backup and pending evidence, finish active writes, use the built-in
+    updater, keep the same profile, database and registration. Confirm
+    actual accepted uploads and matching receipts without duplicates,
+    downloads without echoes and the 5 November closing before trading.
+    Do not force the older shift closed or clear any evidence. Use a
+    targeted code revert through Beta if required.
+
+- [x] **27 December 2026 · Beta record reconciliation after v1.4.117.**
+  The owner now authorizes a Beta fix, superseding the inspection-only
+  boundary below. Start at Beta 160a734c2. Reconcile provably missing
+  records in both directions, compare authorization amounts accurately,
+  retry audit uploads safely, repair shift comparison and paging, prevent
+  sign-ins on closed shifts and offer per-record This PC / Cloud radio
+  choices with expandable differences for real conflicts. Require two
+  isolated Windows tills, restart and duplicate/loss checks before merging.
+  No live repair or Production release. Existing conflict evidence,
+  financial authority, branch and journal protections remain mandatory.
+  UI follow-up before merge: keep both radios, Compare and Clear together
+  on one line, use accessible compact icons, show shift status as plain text
+  and check desktop, tablet and narrow layouts with expanded differences.
+  - [#722](https://github.com/amirosesingh/retail-pos/pull/722)
+    implements this at 4c079ad20, test-only correction b07586ca9.
+    Decimal precision caused false approval/activity differences. SQL GUID
+    and string ordering disagreed across shift pages. A late audit entry
+    could wait after an otherwise successful drain. A held comparison could
+    roll back independent shift downloads. Validate new joins against
+    current shift state, including offline and unacknowledged openings.
+    Admin review is under Database errors. Protected approval amounts are
+    read-only and competing final closings retain the Shifts correction rule.
+    See [sync safeguards](database/pos-sync-rules.md#verification-and-retry).
+  - Windows LocalDB with disposable central service double. Node and
+    Electron 44.9.1 unpacked Beta via test-daily-sync-two-tills.cjs --run
+    (also --packaged) passed. Both 125-row sets matched after interruption,
+    one more upload applied once, no repeat transfer in idle cycles.
+    Restart, pending, revocation, late audit, branch refusal and lost ACK
+    exercised. Packaged preload/Main amount bridge with simulated IPC
+    passed admin, cashier, foreign, bad table, stale context and sender checks.
+    test-shift-gap-recovery-sqlserver passed 21 groups, legacy-shift-recovery-
+    outbox passed 61 and registry-expiry recovered 56 eligible positions.
+  - Renderer build, typecheck and scoped lint passed. Two startup assertions
+    failed after Compare became an icon. Corrected the harness lookup by
+    accessible name. Reran sync, shifts, recovery, offline and installer
+    Vitest suites with isolated SQL flags, 2,138 passed in 176 files.
+    Local component demo at 320/360/768/1280 passed alignment, expansion,
+    Clear, two-choice save with reason, restricted and error states.
+    No live outage, installed PC, real hosted repair or Production evidence.
+    Roll back by reverting only the PR code. Do not alter saved decisions,
+    queues, terminal identity, SQL records or checkpoints.
+  - Merged [#722](https://github.com/amirosesingh/retail-pos/pull/722)
+    into Beta at 4da2a6d98 after all 12 distinct applicable checks passed
+    at b07586ca9, with no unresolved threads. iOS and CodeRabbit skipped.
+    Fetch confirmed both trees equal 342cd0db7e15. All nine checks on
+    the merged Beta revision passed, including Cloudflare. The public
+    website served HTML and asset references (HTTP 200). No Windows
+    installer publication or Production change requested. Keep live
+    verification on the affected PC pending until a separately authorized
+    release. Recheck the registered branch, pending evidence and actual
+    shift history before resuming sales or closing the stale shift.
+
+- [x] **27 December 2026 · Branch v1.4.117 inspection and review demonstration.**
+  The inspection and isolated demonstration below are complete. The
+  inconclusive comparison and older shift remain under [WIN-LIVE](#pending-work).
+  Owner requests an inspection of recovery, pending uploads and duplicate
+  risk via the connected branch PC, then an explanation first and a view
+  of the current comparisons. Review only. No code fix, decisions, forced
+  sync, data repair, queue changes or changes to registration. Use the
+  released component and isolated examples for choices unavailable live.
+  - Confirmed the Production branch and installed v1.4.117 heartbeat.
+    Local SQL was ready. The queue dropped to zero, then grew again. The pending badge can
+    change while recovery still reports 0 of 29 verified. Shift open-name
+    difference held 13 related tables, product scope held seven. Requests
+    flagged requested/approved amounts. Activity flagged amount. Other
+    holds include audit, payment types, PIN attempts and purchase orders.
+    Run check → Record contents attempted, returned to Database errors
+    without a conclusive full comparison. No repair selected.
+  - Critical discrepancy. A November shift appeared open on the PC and
+    closed centrally. Later sign-ins still used that shift. Hold sales and
+    closing on the affected shift until verified. The sampled bill and
+    payment identifiers were unique. An older sale referenced a missing
+    shift and one nonpositive receipt lacked lines. Some missed bills have
+    no shift by design. Historical exceptions remain unverified.
+  - Review saved closings reported two unavailable comparisons. Their
+    displayed prefixes match branch shifts from 9 and 31 October. Next
+    page failed with an incomplete-response warning. No choices saved.
+    Separate amount review is missing. Check decimal-scale representation,
+    older shift graphs and paging in isolation before any proposed repair.
+  - The comparison reported differing counts for sales, items, payments,
+    shifts, holds and audit rows. The samples were taken at different times.
+    Confirmed some later uploads, including a sign-in against the closed
+    shift, with audit uploads still pending. No repair or manual selection.
+    Reconcile by original operation ID before drawing conclusions.
+  - Owner requests advice first and a view of the current review, including
+    the absent authorization action. No implementation approval. In v1.4.117
+    the local shift list starts with ten local rows when conflict IDs are
+    absent. The PC header and counts remain unreliable. Compare amounts
+    using declared decimal storage precision and typed semantics. The
+    current verifier rejected synthetic 0.1 + 0.2 against SQL 0.300000000000.
+    Requested, approved and activity amounts differed in the
+    simulated conversion. No actual
+    PC row values available to prove which mismatch caused the hold.
+    Preserve ordinary deletions, ownership, business evidence and approval
+    permissions. Do not allow a review choice to grant an approval.
+  - Opened real Review shift closings, tested Next 10, left pending. Opened
+    shift-review-v14117.html in the local visualizations folder using the
+    unchanged tag component and matching desktop CSS with synthetic inputs,
+    no remote bridge. Verified selecting both sources for different examples,
+    reason requirement, mock save, read-only, exact, blocked and unprepared
+    database states in isolated Chrome with zero external requests. Initial
+    test selector matched a hidden option. Scoped it to the dialog and passed.
+
+- [x] **27 December 2026 · [Production #721](https://github.com/amirosesingh/retail-pos/pull/721).**
+  Owner explicitly approved `160a734c28c55a4057f56fcfa82fe877afccc51e` (#719
+  and #720) for web v1.4.117 followed by Cloudflare Windows and Android
+  once verified. No iOS or direct installation on the branch PC. No live
+  data changes. This replaces the earlier separate #719 release plan.
+  Final gates include Beta push 52075069401, PR 52075105596 and 52075105602,
+  labels and external checks. Main base `da584a203` is tag v1.4.116.
+  GitHub's trial merge matches local tree `9bfdecee702ec8cce62dca2a5892f69bcf387445`.
+  26 files, no dependency, migration, SQL, workflow or version changes.
+  Web-first enabled. Recheck heads and jobs before merge. Verify release
+  tag, web and SQL before paired dispatch. Verify published artifacts.
+  Preserve the existing backup, database and local journals. The owner
+  will test the other branch after publication. No live recovery claim.
+  - All 9 Beta push / Cloudflare results and 11 applicable PR results
+    passed on the approved head. CodeRabbit skipped. Maven Central returned
+    429 in Android attempt 1. [Attempt 2](https://github.com/amirosesingh/retail-pos/actions/runs/52075105602/job/161019333832)
+    compiled the same SHA at 07:33:22 UTC. No open review threads. Web-first
+    and release refs rechecked. Automatic approval review blocked the first
+    merge attempt pending Android evidence. GitHub's jobs endpoint confirms
+    the native compile step passed and #721 independently reports 20 green,
+    clean and open. The owner granted specific retry approval for #721
+    and completion of web, Windows and Android v1.4.117 after verification.
+  - Merged `841ac193e` matches reviewed tree and parents. All eight
+    [main checks](https://github.com/amirosesingh/retail-pos/actions/runs/52075816845)
+    and [version creation](https://github.com/amirosesingh/retail-pos/actions/runs/52076048388)
+    passed. Main and tag v1.4.117 matched `33a0f30fd20d125b5c01a2a8f80481ae4cec7634`.
+    Exactly five version files changed. Both SQL files match v1.4.116
+    byte for byte after substituting version labels. In work/qa-release-117
+    the 70-table registry and contract, 88 release checks and both
+    transition adapters passed again. Two disposable Windows SQL stores
+    retained pending entries, resumed at 100 of 125, reached 125 each,
+    preserved conflicts without cursor advance, retried approval and cash
+    checkout without duplication. Synthetic cloud, no operator database.
+  - Cloudflare Production build `62c7633a-6ed4-45bf-9a83-76363948993b`
+    passed. Before and after release, all seven signed-out routes listed
+    under #720 returned 200. Verified 1.4.116 → 1.4.117 in the served
+    external-client-BzzkLeW9.js and retrieved pos-db-DkjzrDF9.js. No
+    signed-in transactions. Tag workflow's second Worker check also passed.
+    The nine optional Vitest suites under the #718 flags ran with one
+    worker against v1.4.117. All 42 tests passed, zero skips.
+  - After web and SQL verification dispatched [paired publication](https://github.com/amirosesingh/retail-pos/actions/runs/52076448429)
+    at tag v1.4.117 with windows_android_only and web_and_sql_verified
+    true. Both builds and publication passed on the release tag. iOS
+    explicitly skipped. Windows passed 9,918 tests with 11 opt-in skips
+    exercised separately on this tag above. Packaged startup and secure
+    IPC passed. Windows signing was unconfigured, so the EXE is unsigned.
+    Android signing and certificate checks passed.
+  - [GitHub v1.4.117](https://github.com/amirosesingh/retail-pos/releases/tag/v1.4.117)
+    verified as latest. Both Cloudflare manifests identify build 8724,
+    archive `v1.4.117-33a0f30`. Windows latest.yml, releases.json and both
+    Android latest.json feeds matched. Retrieved both packages and the
+    blockmap. All three SHA-256 values matched GitHub. Installer SHA-512
+    matched latest.yml. Verified byte ranges and sizes on nine paths.
+    [Windows](https://updatecms.luckycharmsdnbhd.com/pos-app/latest/Retail%20Setup%201.4.117.exe)
+    SHA-256 `c53f58a4145537cc4b3332e2f2336ea866e991ff73a8abb12a99ae7216d81bff`.
+    [Android](https://updatecms.luckycharmsdnbhd.com/pos-app/releases/v1.4.117-33a0f30/android/Retail-1.4.117.apk)
+    SHA-256 `5585622572998996762b64317b2cf7286e5f61aa78fc6c8d7c7e7abba7013454`.
+  - Actual branch acceptance continues under [WIN-LIVE](#pending-work). Verify backup,
+    complete current payments and wait for running work to settle. Preserve
+    the same database, registration and journal through the first upgrade,
+    which uses the earlier installer logic. After restart compare pending
+    records, accepted receipts and unresolved differences. Keep genuine
+    financial conflicts for authorized review. If a regression appears,
+    preserve local evidence and prepare a targeted revert through Beta.
+    The separate Stock History cutoff warning remains unverified.
+
+- [x] **27 December 2026 · Windows installation handoff.** Owner now
+  requests the proposed pause before installation in a separate Beta
+  change and a combined Production release of #719 and this change for
+  Windows, Android and web. Supersedes preparing #719 by itself. Finish
+  accepted local work, wait for the active sync boundary, block new
+  automatic and manual sync through installer handoff, preserve durable
+  pending work for restart and resume on refusal or failure. Verify with
+  synthetic timers, active writes, transfers, offline and restart. Keep
+  original user pauses, guard branch identity and preserve active
+  transaction, bootstrap and local storage blockers. No live repairs.
+  Specific promotion approval still required. No iOS.
+  - [Beta #720](https://github.com/amirosesingh/retail-pos/pull/720)
+    at `3f9847f45` on `8d669d27f`. Reproduced three failures before
+    implementing the coordinator handoff in Electron Main. Holds the
+    sync lock after verifying storage through installer exit. A refused
+    or failed update reopens local writes and cancels its own lease.
+    Preserves the disabled online recovery hold. Scoped changes in
+    electron/main.cjs, electron/sync/coordinator.cjs and installer and
+    shutdown tests only. No SQL, membership, updater channel or policy edits.
+  - 88 Node updater, shutdown, installer, release and SQL checks passed.
+    Windows directory package (unsigned) matched all 14 combined Electron
+    files. Its 11 IPC/install tests passed using synthetic windows and
+    installer in Electron 44.9.1 Node mode. test-daily-sync-two-tills
+    --run --packaged passed on disposable LocalDB plus a synthetic peer.
+    Untracked test adapters in work/closing-auto-718/scripts/qa-719-*
+    checked v1.4.116 → #720 worker restart. Both retained uploads and
+    the five journal rows for one checkout survived, exactly one receipt
+    acceptance after replay. No Windows installer executed on a real
+    profile. The running version still controls the first upgrade.
+  - Initial Vitest run passed 2,080 tests across 173 files with opt-in
+    checks enabled. GitHub then failed application shard 4 and the combined
+    gate. Reproduced both current-local-service failures locally. Its extracted
+    runAutomaticSync did not receive the new coordinator dependency. In
+    `67896eccf` supplied it and tested the hold and release before the original
+    reconnect assertions. Only that test changed. All 53 reconnect and
+    diagnostic tests passed, along with ESLint on that file and 88 Node checks.
+
+  - Repeated the transition adapters on `67896eccf`. Both pending uploads
+    and all five checkout journal rows preserved with one acceptance.
+    Vitest run current-local-service sql-error-diagnostic sync recovery shift
+    expiry windows-database legacy-shift history-scope-legacy-readiness update
+    installer shutdown desktop-release electron-runtime offline-operations
+    --maxWorkers=2 with all five optional environment flags listed under
+    #718 passed 2,133 tests across 175 files. All 12 applicable GitHub
+    checks passed. iOS and CodeRabbit intentionally skipped. Zero open
+    review threads. Merged to Beta at `160a734c2`, tree identical to tested
+    revision. Signed-out Beta /, /approvals, /dashboard, /settings,
+    /settings/database, /reports, /inventory and two assets returned 200.
+    Beta uses its checked-in 1.4.99 metadata. No standalone /login route.
+    Web excludes /settings/updates via vite.config.ts. Earlier probes of
+    those paths returned the expected 404. Native coverage recorded above.
+
+- [x] **27 December 2026 · Production preparation for #719.** Owner asks
+  to prepare and verify the next Windows release for later testing on
+  the other branch PC. Check the exact Beta merge, existing update gates,
+  retained work through upgrade and reconnect on disposable Windows SQL,
+  no duplicate replay, matching SQL and web version. Confirm specific
+  promotion approval and the paired Android scope before merging or
+  publishing. No iOS, live repairs, resets, device installations or
+  direct database changes. Live branch acceptance remains separate.
+
+- [x] **27 December 2026 · Isolated recovery fix after #718.** Owner reports
+  expired authorization request tracking and repeated retained closing errors
+  at bootstrap and runtime. Trace v1.4.116, reproduce with disposable Windows
+  SQL and fix in a separate Beta change. Require automatic recovery for proven
+  safe cases, keep pending/conflicting facts, branch scope and admin decision
+  controls, verify restart, no duplicate uploads and unrelated table progress.
+  No live repairs or database changes. Owner authorized UltraViewer inspection,
+  then requested isolated tests first. No further live queries. Read-only app
+  observation at 14:27 on 27 Dec showed SQL ready and cloud reachable, 0 of
+  30 remaining positions verified in that pass. Shift proof held 13 linked
+  tables, product scope held 7. Activity, telemetry and authorization requests
+  differed, 18 audit entries pending. Runtime and bootstrap logged the same
+  closing failure at 14:27:31. Exact differing values and installed build
+  unconfirmed. No manual sync, SSMS diagnostics or intervention on the PC.
+  The Stock History panel also showed a separate cutoff read warning whose
+  relationship to the sync holds is unknown.
+  - [#719](https://github.com/amirosesingh/retail-pos/pull/719) on
+    `codex/beta-closing-auto-recovery`, `ca8484887` against `0e4b03860`.
+    Added a bounded retry for a racing upload behind a different hold,
+    early audit checks, exact retained shift comparisons and isolated
+    handling of safe notification, telemetry, request and catalogue
+    projection changes. Scope and checkpoint requirements remain in
+    [the recovery rules](database/pos-sync-rules.md#recovery-after-disconnection).
+    Restored concurrent shift review, field hints, scoped background retry
+    and deduplication of expected runtime holds. No schema changes.
+  - Reproduced failures before correction, including the driver row-count
+    problem. Verified updated identities by SQL OUTPUT. Vitest sync,
+    recovery, shift, expiry, windows-database and legacy-shift passed
+    1,950 with 10 skipped. The initial run had a stale mock import and
+    missing worktree workerd include. Fixed the harness and reran with
+    locked dependencies. TypeScript and desktop build passed. Local
+    npm 11.19.0 warned on the 11.4.2 pin and node-pty script. Windows
+    builder reported duplicate dependency references. No dependency edits.
+  - LocalDB scripts with --run passed. test-shift-gap-recovery-sqlserver
+    passed 19 groups. test-registry-expiry-sqlserver swept 70 tables,
+    recovered 56 eligible positions and checked protected cases including
+    a racing local edit. test-daily-sync-two-tills passed with source
+    and --packaged (Electron 44.9.1 as Node, unsigned directory only).
+    Two disposable Windows DBs and a simulated central service resumed
+    at 100 of 125 rows, verified both sets, a single new upload and zero
+    idle transfers. No physical disconnect or installed live verification.
+  - First PR run failed only history-scope-legacy-readiness at line 161.
+    Reproduced locally. Audit priority affected the restricted startup
+    order before any push. Corrected in `e8f9f5a67` and added a test for
+    both routes. Existing startup assertion unchanged. All 78 focused tests
+    and 1,986 in the expanded run passed. All 10 opt-in cases passed
+    separately (40 tests in 8 files with the optional checks enabled).
+    Included three end-to-end synthetic shift protocol tests through the
+    native writer, sync API and embedded PostgreSQL. TypeScript, the full
+    registry and rebuilt two-till package passed again. All 14 changed
+    Electron files matched the local test archive byte for byte.
+  - All 12 applicable PR checks passed, including the label recheck.
+    Intentional iOS and CodeRabbit skips. No outstanding review threads.
+    Merged into Beta as `8d669d27f` with an identical tree to `e8f9f5a67`.
+    All nine merged Beta checks passed, including Cloudflare. No installer,
+    Production deployment or branch repair. The next step, after separate
+    approval, is an installed branch recheck on a verified release with
+    these changes. Compare pending ownership, accepted operations and the
+    remaining table and field hints before considering any action. Preserve
+    branch work. A targeted revert on Beta is the code rollback. No queue
+    clearing, checkpoint resets, automatic conflict choice or publication.
+
+- [x] **Approved #718 release, 27 December 2026.** Owner message after
+  the draft review explicitly approves #718 at Beta `0e4b03860` into main
+  `e7dcd7bb3` and v1.4.116 for Production web, Windows and Android.
+  Supersedes preparation-only status. Recheck CI and both revisions, verify
+  deployed web and SQL file readiness, publish the matching Cloudflare pair
+  with iOS excluded and verify public downloads. No existing database or
+  PC changes. Keep the other branch PC acceptance separate after release.
+
+- [x] **[Production #718](https://github.com/amirosesingh/retail-pos/pull/718) merged.**
+  Recorded the owner decision and rechecked both heads. 21 results passed
+  including the second label run, CodeRabbit skipped. Zero unresolved
+  threads. Merged `f9604ad22` matched the reviewed tree exactly.
+  [Main security checks](https://github.com/amirosesingh/retail-pos/actions/runs/52060441281)
+  and [release version creation](https://github.com/amirosesingh/retail-pos/actions/runs/52060714618)
+  passed. Tag v1.4.116 and main matched `da584a203`. Cloudflare Production
+  Worker `b81e270f-ab10-4092-9167-647155757d51` passed. Seven signed-out
+  routes returned HTTP 200 with `external-client-C1udLupP.js` identifying
+  1.4.116 and `pos-db-C134NEvl.js`. No authenticated Production writes.
+- [x] **v1.4.116 SQL and pending uploads.** The release diff consists of
+  version labels only. Both Windows SQL files are identical to v1.4.106
+  after normalizing those labels. All 70 registry tables verified. No
+  migration required for the v1.4.106 schema. No SQL applied to any till.
+  81 installer, updater, shutdown and SQL tests passed. On the tag, reran
+  test-registry-expiry-sqlserver and test-daily-sync-two-tills with --run.
+  56 expired positions recovered. Each disposable till matched all 125
+  records. The next upload was accepted once. Unknown or pending records
+  stayed on hold. A dropped tool connection interrupted earlier observation,
+  so the final evidence is the completed rerun on the release tag.
+  Local-only fixture adapters in `work/qa-release-116/scripts`
+  (`qa-718-handoff.cjs --run` and `qa-718-checkout.cjs --installed-sender`)
+  ran v1.4.106 workers against disposable LocalDBs, then reopened the
+  databases with v1.4.116 workers. Both pending uploads survived. The five
+  pending entries for one cash checkout replayed with the original identity
+  and one acceptance. Simulated central replies only. This is a worker
+  transition test, not an in-place installation or the real branch queue.
+- [x] **[Windows and Android release](https://github.com/amirosesingh/retail-pos/actions/runs/52065279612).**
+  Confirmed web-first mode and dispatched on v1.4.116 with
+  `windows_android_only=true` and `web_and_sql_verified=true`.
+  Android signing and certificate verification passed. Windows ran 9,908
+  tests successfully with 11 opt-in skips. On the same v1.4.116 tag,
+  enabled all 11 locally on Windows and reran their nine suites with one
+  worker. All 42 passed, none skipped. Isolated LocalDB, in-process PGlite,
+  simulated identities and local CPU test. Flags were CODEX_SHIFT36_LOCALDB,
+  RETAIL_POS_RECOVERY_EVIDENCE_SQLSERVER_TEST, RUN_LOCAL54_SQLSERVER,
+  POS_RUN_ISOLATED_SQLSERVER and POS_SYNC_CPU_BENCH, all set to 1 in that
+  test process. Packaged startup and secure IPC passed. Windows signing
+  was unconfigured and the installer is unsigned.
+  iOS build, upload and attachment skipped. Workflow completed successfully
+  at 06:06 UTC. [GitHub v1.4.116](https://github.com/amirosesingh/retail-pos/releases/tag/v1.4.116)
+  is the latest stable release. The pre-existing web-first gate is unchanged.
+  Verified both Cloudflare shared manifests for build 8716, the Windows
+  latest.yml and release history plus both Android latest.json feeds for
+  `v1.4.116-da584a2`. Read back both files and the Windows blockmap.
+  Their SHA-256 values matched GitHub. The installer also matched the
+  SHA-512 in latest.yml. Range requests, sizes and headers matched the
+  normal and compatibility URLs. Seven Windows versions retained. No
+  installer executed on a working PC.
+  - [Windows](https://updatecms.luckycharmsdnbhd.com/pos-app/latest/Retail%20Setup%201.4.116.exe)
+    SHA-256 `d5e720a5eda0e047abd9f9361522dd1c1d05fff27f125b3fb0b0cef066fa41ae`.
+  - [Android](https://updatecms.luckycharmsdnbhd.com/pos-app/releases/v1.4.116-da584a2/android/Retail-1.4.116.apk)
+    SHA-256 `4d4d059e352b80e63386940d3eaab8c98a45abe1487eecfd1d6cdec4ca03bf25`.
+- [x] **[Production draft #718](https://github.com/amirosesingh/retail-pos/pull/718), 27 December 2026.**
+  For the proposed v1.4.116, Beta `0e4b03860` to main `e7dcd7bb3`
+  (v1.4.115). Includes #713, #714, #715, #716 and test-only #717.
+  All nine Beta merge results passed, including the
+  [security run](https://github.com/amirosesingh/retail-pos/actions/runs/52059458765)
+  and the separate Cloudflare build. GitHub and local merge
+  preview match at `a22c4c49a0cd05168df0d0d918e5b48fbc6bf484`, 18 files.
+  Production SQL scripts and schema, version, dependencies and workflows
+  unchanged in the preview. No database update proposed. Draft with
+  `production` and `awaiting-owner-approval`, auto-merge off.
+  All 20 reported checks passed, including the [PR security and permission suite](https://github.com/amirosesingh/retail-pos/actions/runs/52059756997),
+  [Android compile and Windows renderer](https://github.com/amirosesingh/retail-pos/actions/runs/52059756719)
+  and the Beta push results above. Zero unresolved threads at the check.
+  Rechecked both heads, labels and the GitHub merge tree after CI.
+  Recheck before changing status. Preparation only.
+- **Other branch PC after v1.4.116.** Follow [WIN-LIVE](#pending-work). Verify the
+  actual installed version, restorable
+  backup, registration, branch and pending operations before any update.
+  Compare original operation IDs, receipts, payments, stock and conflicts
+  on ordinary reconnect. Check central acceptance once and no upload echo.
+  This is a deferred live check. Never force a disconnect, post test money,
+  reset checkpoints, switch profiles or clear pending records on a working till.
+
+- [x] **Packaged Windows test correction, 27 December 2026.** Owner approved
+  a separate Beta PR for the packaged test only. On `3052e5b5f`, the retry
+  controller in the source tree was separate from the packaged worker,
+  giving three unexpected snapshot calls instead of zero. [#717](https://github.com/amirosesingh/retail-pos/pull/717)
+  aligned all three worker imports with no assertion or application changes.
+  All 12 applicable results passed at `485f3ed7a`. The two excluded checks
+  were iOS and CodeRabbit. Merged `0e4b03860` has the same tree.
+  See [packaged verification](#windows-package-checks-27-december-2026).
+
+- **Packaged Windows Beta acceptance, 27 December 2026, superseded as a release gate.** The owner
+  requested two isolated registered tills on live Retail POS Beta. Confirm
+  the application and branch, durable offline pending work across restart,
+  central acceptance once after reconnect and second-till read-back with no
+  echo, loss or duplicate. Check the approval and access boundaries before
+  posting. Keep existing PC profiles and queues intact. Prepare a Production
+  PR only after acceptance. No Production deployment, schema update or
+  installer publication.
+  **Owner clarification:** no registered QA databases or branch setup on
+  this PC. The owner later explicitly deferred registered verification to
+  the other operating branch PC after release. This supersedes the two live
+  Beta registrations as a precondition for a **draft only**. Prepare a
+  draft from Beta to main after the isolated checks and Beta PR pass.
+  No authority to merge, publish, change the till, switch its database
+  or interrupt trade. Record live recovery as unverified.
+
+- [x] **Windows recovery implementation, 27 December 2026.** Owner superseded
+  the review-only decision for the [four findings](#windows-recovery-audit-27-december-2026).
+  Implemented in four separate PRs from Beta `ee0648311` and verified on merged `3052e5b5f`.
+  1. Prove expired protected history safely, preserving unmatched and pending
+     records and verifying branch identity before checkpoint advancement.
+  2. Bound unchanged conflict rechecks while retaining proof requirements.
+  3. Detect failed and unassigned owners anywhere in the relevant queue.
+  4. Explain dependencies in progress without disclosing protected records.
+  Tested two isolated Windows tills, interruptions, retry, branch denials
+  and duplicate prevention. Reviewed final diffs and CI before Beta merges.
+  No live repair, Production change, installer or hosted schema approval.
+  See [combined verification](#windows-recovery-beta-verification-27-december-2026).
+
+### Shop price verification
+
+- [x] **PRICE-710 · Beta web checkout verified on 27 December 2026.** The owner
+  superseded the deferral. Reproduce and fix the scoped price save locally,
+  test shop isolation, unchanged shared and online prices, denial, retry,
+  refresh and register behavior. Recheck Windows sync with disposable tills
+  and profile slow sales reads without changing Production. Complete local
+  verification before creating the Beta PR. Use labelled Beta test products
+  and test transactions only through the authorized POS. Track live checks
+  separately. No Production, schema, PC or installer changes.
+
+- [x] **[Production PR #712](https://github.com/amirosesingh/retail-pos/pull/712).**
+  Prepared `beta` → `main` for #711 only after the hosted checkout passed.
+  Head `ee0648311`, base `7c3cc2644`. Owner approval on 27 December
+  in the QA711 checkout conversation supersedes preparation-only status
+  for this exact promotion. Verify web release, no installer or live SQL
+  change. Second-register testing remains deferred.
+  All 20 applicable results passed including [security and permissions](https://github.com/amirosesingh/retail-pos/actions/runs/52044863784)
+  and [Android and Windows renderer builds](https://github.com/amirosesingh/retail-pos/actions/runs/52044863853).
+  The [label recheck after the PR notes](https://github.com/amirosesingh/retail-pos/actions/runs/52045247259)
+  also passed, for 21 successful results including that repeat. CodeRabbit
+  skipped. No review threads. GitHub's merge preview matched
+  the local five-file tree `2de08fad0`. Rechecked clean heads, passing
+  results, no review threads and RETAIL_PRODUCTION_WEB_FIRST=true.
+  Merged as [d5b76db29](https://github.com/amirosesingh/retail-pos/commit/d5b76db2980747d61a453c9fe327b27ad778c229)
+  with the exact reviewed tree. All eight
+  [main checks](https://github.com/amirosesingh/retail-pos/actions/runs/52048576024)
+  and [version preparation](https://github.com/amirosesingh/retail-pos/actions/runs/52048935345)
+  passed. Platform dispatch skipped as configured.
+- [x] **Production web [v1.4.115](https://github.com/amirosesingh/retail-pos/tree/v1.4.115) live on 27 December.**
+  Tag and main both at `e7dcd7bb3`. Release-only changes were version
+  metadata, including version strings in the two generated SQL files.
+  Cloudflare Workers build `e6fdf151-f919-4442-98af-046dc299c4dd` succeeded.
+  The initial public response was still 1.4.114. After deployment, signed-out
+  GETs for Home, Inventory, Selling, Daily Sales and Sales (same-origin
+  redirect) all returned 200 with `external-client-UablCSsh.js` (1.4.115)
+  and `pos-db-LDlaBpvl.js` (composite key and session/shop-change guard).
+  Hosted business acceptance was on Beta. No Production transaction, live
+  database change, installer dispatch or branch PC action. If rollback is
+  needed, revert #711 through reviewed Beta and a new approved promotion.
+  Preserve existing overrides, local queues and immutable release tags.
+- [x] **LOCAL-115.** Fast-forwarded original main from `7c3cc2644`.
+  Backed up nine documents, initial patch, status and hashes at
+  `work/local-handoff-115-20261227-111349/`. Only the tracker overlapped.
+  Verified the local content plus the historical GitHub entry and exact
+  source match to the release. Consult the original copies individually
+  if needed. Local handoff notes stay out of released code.
+- [x] **Windows synchronization review, 27 December.** [Results and recommendations](#windows-recovery-audit-27-december-2026).
+  Reviewed expired history, branch restrictions, pending uploads,
+  checkpoints, retries, conflict handling and duplicate prevention in
+  isolation. No implementation, live repair or PC changes until the owner
+  selects the work.
+- [x] **Beta deployment.** Merge `ee0648311` and reviewed head `5e0ab0fdb`
+  have identical trees (`3d56b3a92`). All nine applicable post-merge checks
+  passed, including [the push checks](https://github.com/amirosesingh/retail-pos/actions/runs/52029361375)
+  and Cloudflare. The hosted Inventory page returned HTTP 200 and the new
+  `pos-db-Bk7dpenu.js` contained the composite key and read guard. No schema
+  change or installer. Roll back through a reviewed revert of #711 on Beta
+  if necessary. Never clear queued work or edit saved prices as a rollback.
+- [x] **Isolated register.** The local Vitest probe in
+  `work/local-handoff-114-20261227-001333/price-check/register.test.ts`
+  exercised selling search, cart, totals and sale request construction.
+  The same barcode produced B$93.25 in Shop A and B$100 in Shop B with
+  matching payment amounts and one unit deducted in each request. This
+  did not post a sale or verify a hosted register.
+- [x] **Single-register acceptance, 27 December.** Owner requested price, live sync,
+  checkout and readiness checks. Verified the Beta system ID and open Beta
+  Demo Shop shift. Created exactly one `QA711 Shop price test` product via
+  Inventory, barcode `2712270007111`. Read-back showed shared B$3, online
+  B$4, cost B$0.50 and zero units (archived) before the test. Opening a
+  new tab in the same profile coincided with sign-out. Beta logged it 14s
+  after last activity, with a configured 30-minute session idle limit.
+  See `src/lib/auto-lock.ts` and `src/lib/pos-auth.tsx` lines 451–465 for
+  the existing new-window guard. Avoid sharing a profile for this test.
+  After the owner signed back in, posted QA711 only via Stock Operations
+  (opening adjustment from 0 to 1, B$0.50 impact). The Inventory
+  shop-only switch saved B$2 on the B$3 product. Reload, Selling search,
+  cart and cash preview all showed B$2 with no discount, tax or change.
+  Read-only Beta evidence showed one shop override, shared B$3, online
+  B$4, no other shop override, one branch change and one private settings
+  notification around 02:13:17 UTC. No 42703 seen during this write.
+  Owner confirmed the second register was unavailable. The notification
+  proves server dispatch only. Independent pickup without refresh and
+  a different authorized shop's live display still need observation.
+  The owner approved one B$2 simulated cash sale and deferred the second
+  register. Verified the target Beta project before posting.
+  Preflight found one QA711 unit, no sale line and no payment. Completed
+  checkout once, printing disabled. The empty cart and Bill Search & History
+  confirmed the QA711 test sale at Beta Demo Shop.
+  Read-only reconciliation found one bill, one unit at B$2, one completed
+  B$2 cash payment for the same branch and shift, zero change and exactly
+  one sale movement matching the receipt reference, product and shop.
+  Opening adjustment +1 and sale −1 left zero units, automatically archived.
+  Shared B$3 and online B$4 remained intact. Do not repeat this test bill.
+  Git simulated `7c3cc2644` plus `ee0648311` without conflict (tree
+  `2de08fad0`, five PR files only, no migration). No promotion performed.
+  Re-ran 37 Vitest price and session checks, the isolated register test
+  and 17 notification and realtime checks (price-hint, sync-wake-channels
+  and sales-realtime). All passed. No Production changes.
+- [x] **Local PRICE-710 verification.** [#711](https://github.com/amirosesingh/retail-pos/pull/711)
+  was opened only after edits in `work/price-save-710` on Beta `86da2380d`.
+  The isolated pre-fix save and replay reproduced the missing id. Verified
+  the existing Beta composite key read-only. All 553 Vitest checks (63 files,
+  nine new tests), 13 startup checks, scoped lint, TypeScript and web build
+  passed. GitHub checked `5e0ab0fdb` with 12 successes, iOS and CodeRabbit
+  skipped as configured and no review threads. Existing bundler notices and
+  eight informational input findings remain. No generated report in the PR.
+- [x] **Sales read profile, 27 December 2026.** Read-only Production edge
+  aggregates, rolling 24 hours across releases. Of 172 GETs to the sales
+  endpoint, 88 requested 500 recent bills with items, payments and store
+  filter. Median 3,141 ms, p95 4,449 ms, 59 over 2 seconds, no HTTP errors.
+  Within this group 75 ordered by date and 13 by date plus ID. The 64 dated
+  reads had p95 625 ms. In a separate 12-hour sample just five recent-window
+  reads were observed, three over 2 seconds. These are origin times and cannot
+  isolate client version or establish the exact cause. Compare the workspace
+  window in `src/core/api/pos-db.ts` against lighter reads on disposable data
+  with the same scope, rows, totals and fallback behavior before changing it.
+- [x] **Isolated load.** `POS_DEMAND_PROBE=1` passed both tests. The 50,000
+  product fixture used 102 reads, with the first barcode lookup including
+  index construction in about 25 ms. 728 shops used 23 groups, peak two.
+  All repeated notifications for each of 128 receipts coalesced at each
+  tested concurrency. These times do not measure hosted latency.
+- [x] **Sync source.** Two disposable Windows SQL Server tills and simulated
+  central service passed `scripts/test-daily-sync-two-tills.cjs --run`.
+  Both reached 125 matching records after restart. One later upload, no
+  echo, six idle checks without data transfers. Pending and conflicting
+  records remained protected. 123 Node sync and recovery checks passed,
+  with the opt-in SQL shift case verified separately including rollback
+  and restart. `test-registry-expiry-sqlserver.cjs --run` recovered 56
+  expired positions with protected entries retained. The held-bill test
+  `test-held-status-recovery-sqlserver.cjs --run` passed 30 groups.
+  This is independent of acceptance on the affected branch PC.
+
+**27 December 2026 · Previous web release [v1.4.114](https://github.com/amirosesingh/retail-pos/tree/v1.4.114).**
+The original checkout was on `main` at `7c3cc2644`. The original review preceded #711. See [pending work](#pending-work), [report findings](#report-findings)
+and [changes included in this release](#web-v14114-changes).
+
+- [x] **LOCAL-114.** The owner requested a current local Production checkout,
+  preserved local edits and an updated agent handoff. Fast-forwarded from
+  `f4c119243` and reconciled the incoming tracker and memory entries with
+  local work. Compared the application with `origin/main` and the release tag.
+  Local backup `work/local-handoff-114-20261227-001333/` includes the original
+  nine documents, hashes, prior status and tracked patch. Compare individual
+  files with `original/` before recovering any text. Never reset the checkout.
+- [x] **Local checks on the released application.** TypeScript `tsc --noEmit --pretty false`,
+  `node --test scripts/test-startup-cloud.cjs` (13 passed)
+  and `vitest run --maxWorkers=2` (391 passed in 51 files, list in the
+  backup's `tested-files.txt`). These overlap the earlier Beta checks.
+  No signed-in Production transaction, workbook upload, schema change,
+  installer, publication or push was performed for this review.
+
+**26 December 2026 · [Web #710](https://github.com/amirosesingh/retail-pos/pull/710).**
+- [x] **PRICE-710 · Original finding, fixed on web in v1.4.115.** Saving a shop-only price in
+  Beta Demo Shop returned SQLSTATE 42703 twice. The current price stayed B$2.
+  The v1.4.114 writer in `src/core/api/pos-db.ts` omitted the conflict key.
+  `src/lib/sync-engine.ts` defaulted to `id` for a table actually keyed by
+  `scope,scope_id,key`. See [current verification](#current-handoff-and-release-evidence).
+- [x] **Beta Demo Shop.** One labelled opening count changed QA710 from zero to one.
+  A second Chrome session refreshed automatically and reopened connected at B$2.
+  The operator confirmed completing the test sale manually. One new bill,
+  one B$2 cash payment, one item and one deduction left zero units. No repeat,
+  reversal, forced network failure or installed-device test.
+- [x] **Checks.** At `86da2380d`, the combined targeted Vitest run passed
+  888 tests in 96 files. `node --test scripts/test-startup-cloud.cjs` passed
+  13 tests with Node's experimental type-stripping warning. All 22 applicable
+  GitHub check entries passed. CodeRabbit skipped automatic review for this
+  repository. No unresolved review threads. The owner confirmed the exact PR
+  for web only, with PRICE-710 deferred. See the
+  [scope decision](PROJECT_MEMORY.md#decisions-to-check-first).
+- [x] Merged the unchanged head as `b209845de`. GitHub's 79-file merge
+  matches the tested tree `d279c6071`. No schema changes or native releases.
+- [x] **Publication verified 27 December.** All eight [main jobs](https://github.com/amirosesingh/retail-pos/actions/runs/51914939342)
+  passed. The [tag workflow](https://github.com/amirosesingh/retail-pos/actions/runs/51915314181)
+  succeeded with native publication skipped. [Production Cloudflare](https://github.com/amirosesingh/retail-pos/runs/160511030090)
+  succeeded. The live public client `external-client-DrGecW4B.js` carried
+  1.4.114. Signed-out requests to `/reports/daily`, `/reports/sales`,
+  `/reports/inventory` and `/reports/analytics` returned HTTP 200 with this
+  client. This proves web delivery only. The Beta comparison showed only
+  version metadata and version labels in the generated SQL Server scripts.
+
+### Windows package checks, 27 December 2026
+
+- Local package from Beta `3052e5b5f` in `work/tills-live-716`. Test
+  build `1.4.116-beta.9000716`, Electron 44.9.1. A directory-only package
+  lacked the updater manifest. Closed both unregistered test windows and
+  rebuilt with NSIS and publication disabled. Verified the Beta channel,
+  unchanged app.asar hash, installer size, SHA-512 and blockmap. Local build
+  unsigned. No install, publication, real accounts or real till changes.
+  No local registered databases were created. Local QA artifacts remain.
+- Windows package smoke, electron-runtime-smoke (unassigned profile,
+  EDATABASE_NOT_READY, zero rows, no console/page errors), and 16
+  builder, update installation and updater checks passed. Startup alone does
+  not exercise an installed, authorized till.
+- In `work/qa716-harness` ran `node scripts/test-daily-sync-two-tills.cjs --run`
+  plus `--run --packaged` under the archived Electron executable with
+  ELECTRON_RUN_AS_NODE. Two disposable Windows LocalDBs with simulated
+  central data. Both modes passed. Resume at 100 of 125, records matched
+  on both, next upload once, no idle transfers across six checks. Unchanged
+  background retry made zero snapshot calls. Manual and changed checks
+  refreshed. Verified the 102nd entry and branch refusal.
+- Local-only fixture adapters loaded the packaged driver and workers for
+  test-history-upload-proof-sqlserver and test-pos-sale-outbox-sqlserver
+  (--run and --installed-sender). Verified 23 retained records per till,
+  held mismatches, restart after lost response, original operation replay
+  and rollback of sale, journal and stock on injected failure. These used
+  isolated SQL and simulated central responses. No live registration,
+  physical network disconnection or branch upload was exercised.
+- On the exact merged Beta tree, ran Vitest for recovery IPC, native,
+  runtime, service, scope, progress and queue handling with
+  POS_RUN_ISOLATED_SQLSERVER=1. 163 passed in 11 files, including the
+  legacy recovery SQL fixture skipped in the earlier default run.
+
+### Windows recovery Beta verification, 27 December 2026
+
+The [original four findings](#windows-recovery-audit-27-december-2026) apply
+to the pre-fix revision. The owner approved separate changes and two isolated
+Windows tills. Tested from `ee0648311` with no live changes to devices or data.
+
+- [x] [#713](https://github.com/amirosesingh/retail-pos/pull/713) at
+  `cb22d3c50`, merged `7cebef80c`. After the authorized index download,
+  a registered Operations till can resume verification of expired
+  `change_history` in pages. Only exact values, scope, range, journal and
+  locked local checks permit advancing the position. Mismatches, unknown
+  deletions and unconfirmed work remain held. Management and Membership
+  use their existing policies.
+- [x] [#714](https://github.com/amirosesingh/retail-pos/pull/714) at
+  `e67ab1afd`, merged `bf5806118`. Automatic comparison of an unchanged
+  conflict waits up to five minutes. An immediate retry went from 252
+  snapshot rows to zero. Local changes and manual checks re-read both copies.
+  A delay gives no authority to write or declare the problem resolved.
+- [x] [#715](https://github.com/amirosesingh/retail-pos/pull/715) at
+  `9d683361e`, merged `3052e5b5f` after #716. Check the entire
+  relevant journal for failure and missing operation IDs. Keep the displayed
+  entries scoped and limited to 100 with problems first. Two outdated SQL
+  fixtures initially broke application shard 1 and its dependent check.
+  Reproduced locally, modeled SQL's empty aggregate result in both fixtures
+  and kept the missing-result guard. 79 focused tests passed on rerun.
+- [x] [#716](https://github.com/amirosesingh/retail-pos/pull/716) at
+  `419217f7b`, merged `3d3db6c4d` while #715 was being checked.
+  The panel now names the six tables held by a Products problem in the
+  eight-table case. One independent table verified. All seven held positions
+  recovered together on retry. The isolated component rendered at 320, 768
+  and 1366 px in headless Edge with keyboard and click interaction and no
+  horizontal overflow.
+
+**Combined checks.** Each PR passed all 12 applicable checks. iOS and
+CodeRabbit showed as skipped. All nine checks on each merge passed, including
+Cloudflare and the [final security run](https://github.com/amirosesingh/retail-pos/actions/runs/52057394476).
+Beta `3052e5b5f` contains all four reviewed commits and exactly matches
+detached integration `270d5c8ee`, Git tree
+`dae281cd34f1e11421a43132378fa13623aaffa4`. On Windows, ran
+`node scripts/<name>.cjs --run` with owned SQL Server LocalDB fixtures
+and disposable or simulated central responses.
+
+| Test | Result |
+| --- | --- |
+| `test-history-upload-proof-sqlserver` | 23 exact facts on each till. Restart, interrupted commit and reconnect retained all data. Denied changed authority, foreign scope and mismatched revision. A racing deletion remained pending. |
+| `test-daily-sync-two-tills` | 125 matching records per till, resume at row 100, lost acknowledgement and retry, one later upload exactly once, six idle checks with zero data transfers. An unassigned or failed upload in position 102 was detected on both tills and foreign entry 103 was withheld. |
+| `test-registry-expiry-sqlserver` | 56 eligible positions, 10 download-only, three separate Membership paths and protected history. Missing parents, payment failures and transaction rollback held positions until verified. |
+| `test-shift-gap-recovery-sqlserver`, `test-held-status-recovery-sqlserver`, `test-history-shift-close` | 18, 30 and 16 groups passed respectively, including offline sale, refund, shift close and reconnect with no repeated sale or close. |
+
+`vitest run --maxWorkers=2 history- sync- mirror-retry sqlserver-checkpoints-7-12 bootstrap-download-diagnostics recovery-ipc recovery-native recovery-runtime recovery-service shift-gap held-status native-sync`
+passed 1,644 tests in 120 files. Repeated the four files with optional checks
+using `POS_RUN_ISOLATED_SQLSERVER=1` and `POS_SYNC_CPU_BENCH=1` and one
+worker. All 18 tests there passed including the four skipped by default.
+Another focused run of IPC, permissions, scope and recovery reporting passed
+71 tests in seven files with some overlap. Focused ESLint and TypeScript passed.
+A headless Edge test of the Windows Database errors dialog at the same
+three widths switched from failed upload to missing operation ID at a
+constant 100+ count. One message appeared with the updated reference and
+no horizontal overflow. This used a synthetic bridge and isolated unrelated
+components after the standalone browser harness pulled in server imports.
+The normal application renderer passed separately in CI.
+`node scripts/test-history-index-recovery.mjs` also passed 26 isolated
+PGlite groups covering the readers, guards and rollback.
+
+The test databases were disposable. Operator profiles, hosted records, live
+credentials and existing PC queues were outside this test. No Windows installer
+was published. A real registered PC, network disconnection, packaged app IPC,
+cloud read-back and update acceptance remain separate checks. If needed,
+revert affected PRs through reviewed Beta changes in reverse merge order.
+Preserve the local journal, saved checkpoints, registration and both copies of
+disputed records. Never force a reset or manually acknowledge held uploads.
+
+## Windows recovery audit, 27 December 2026
+
+**Scope.** Review only. Windows source at `5e0ab0fdb` matches `e7dcd7bb3`
+for the audited runtime and fixtures. Simulated central services and disposable
+Windows LocalDB only. No finding below establishes the cause on a particular
+installed till. No sync fix, live repair or terminal update was requested here.
+
+1. **High operational impact, deliberate safety hold.** In
+   `electron/sync/push-worker.cjs:960–965` an expired `change_history` upload
+   is retained independently. `electron/sync/history-index-recovery.cjs:155–198`
+   checks IDs and downloads missing authorized rows. Matching IDs cannot prove
+   identical contents or that the server accepted a local edit.
+   `electron/sync/coordinator.cjs:233` returns `EHISTORY_UPLOAD_REVIEW` on final
+   upload even with zero pending journal rows. The isolated closing survived
+   retry with exactly one saved count. Keep this guard. Add a branch-bound
+   comparison of the retained facts, pending owners and server acknowledgements.
+   Use the original operation ID for eligible retries. Advance only under a
+   locked, unchanged checkpoint after every fact is accounted for. Route
+   missing evidence, expired deletion evidence and genuine differences to an
+   authorized review. Never choose a shift amount by timestamp alone.
+2. **Repeated reads on an unchanged conflict.** In
+   `electron/sync/mirror-recovery.cjs:95–102,170,187–202` the final page
+   clears the continuation before a separate full verification. In the
+   two-till fixture after its same-count/different-content assertion, wrapped
+   the simulated page reader to count returned rows and ran
+   `pushWithGapRecovery` twice with one differing unit name among 126 rows.
+   Each pass read 252 rows in three snapshot calls. Both returned
+   `ESYNC_GAP_REVIEW`, left the local value and checkpoint 1 intact and sent
+   zero uploads. This is recovery traffic, not normal idle behavior. Suggest
+   an explicit verified-page phase and a bounded hold for unchanged conflicts.
+   Revalidate branch, pending writes, local change bounds and trusted server
+   revision before reuse. Recheck after new evidence, a manual request or a
+   bounded delay. Fall back to full verification if proof is unavailable.
+3. **Misleading upload status.** `electron/sync/mirror-recovery.cjs:61–71,222–234`
+   classifies only the first 101 entries. A disposable SQL journal with 101
+   queued authorization logs and one missing operation ID last showed 100+,
+   review false and automatic retry. Once the first 101 fixture rows were
+   acknowledged the same last row correctly required review. The group
+   reason in `electron/sync/expiry-plan.cjs:114–118` still said waiting for
+   saved uploads. Keep the count capped but check for any unassigned or failed
+   owner separately across the authorized queue and show the most actionable
+   reason consistently. No acknowledgement or reassignment based on a sample.
+4. **Progress lacks dependency reasons.** In a synthetic scheduling probe with
+   eight real registry tables, a products hold left one verified and seven
+   remaining, with only products listed. Approval history completed. See
+   `electron/sync/expiry-plan.cjs:154–156,178–191` and
+   `src/platforms/windows/components/RecoveryProgress.tsx:40–55`. Show the
+   blocking table and the number waiting on it, with detail on demand. Keep
+   related sale, payment and stock checkpoints together. Foreign incoming
+   rows must still stop recovery for scope verification.
+
+**Checks repeated.** Ran `node scripts/<name>.cjs --run` for
+`test-daily-sync-two-tills` (lost acknowledgement, restart at row 100,
+125 matching rows per till, no repeat upload, six idle feed checks with
+zero data transfers, approval and audit recovery), `test-registry-expiry-sqlserver`
+(56 eligible out of 70, ten download-only, three separate Membership paths
+and protected history), `test-held-status-recovery-sqlserver` (30 groups),
+`test-shift-gap-recovery-sqlserver` (18 groups) and `test-history-shift-close`
+(16 runtime groups). Fixture creation needed the Windows LocalDB user
+context after sandbox registry and named-pipe failures. All finished successfully.
+`node scripts/test-history-index-recovery.mjs` passed 26 isolated SQL groups.
+Final release `vitest run --maxWorkers=2` passed 184 tests in 12 files for
+shop-price-save.integration, history-feed, history-index, history-upload-hold,
+log-history-recovery, sync-daily-progress and sync-expired-tables.
+The deployed branch PC, its actual pending rows, fully offline installed
+behavior and second live register remain unverified. Recheck those separately
+without resetting registration, local SQL tracking or checkpoints.
+
+## Pending work
+
+| Priority and status | Next check or decision |
+| --- | --- |
+| 1 · WIN-LIVE · Other branch PC | [Recovery shipped](#release-index). Verify installed version, backup, original branch, registration, SQL profile, startup time and fresh latency. Record pending IDs before and after normal reconnect. Verify each receipt, payment and stock change once, cloud downloads without echoes, and held conflicts without forced changes. Confirm the November closing and resolve any open versus closed discrepancy before trading on that shift. The previous live comparison was inconclusive. |
+| 1a · WIN-CI · Release test failure | [Investigate the Windows connection reset and masked exit code](#windows-test-failure-propagation). A workflow correction requires separate scope approval. Test that an early failure stops publication. |
+| 1b · Deferred second register | [PRICE-710](#shop-price-verification) shipped in #712 after hosted Beta verification. Verify automatic pickup in an independent register and unchanged pricing at another authorized shop. Do not repeat the completed test sale. |
+| 2 · Report and speed measurements | Follow up on the 500-bill read above and time the first usable Inventory search, register and Home total on real devices. [An earlier sample](#25-december-2026--web-startup-and-catalogue-latency) saw 59 of 164 sales reads exceed two seconds. It predates this release. Measure fresh sessions before drawing conclusions. |
+| 3 · Installed device checks | [Windows package checks](#windows-package-checks-27-december-2026) used isolated storage. Physical scanner, Android camera, installed offline restart and live cross-device read-back still need their own evidence. The owner deferred two registered Beta tills. Do not set up a working PC for tests. Local SQL tills cannot post separate intake. Automated backup and restore work is deferred. |
+| 4 · Phone login, deferred | #709 addressed reduced-motion transitions. Forcing the browser root to 20 px at 390 px width still produced a one-frame panel height change on Beta. The local follow-up is outside #710. Retest before proposing it. |
+| 5 · Reporting decisions | More filtered management views and retirement of zero-stock intake products are deferred. Keep all source evidence. QA684 is an active Beta-only test rule. Restore only on a new instruction. See [findings](#report-findings). |
+| 6 · Security and capacity assessment | Recheck deployed session and cookie settings, rate limits, compression and permission coverage. Baseline real workloads before proposing more paging, caching or queue capacity. Session measurements do not establish fleet p95, end-to-end tracing, 728-branch capacity or a million concurrent users. |
+| 7 · Separate decisions and controls | [16 business recommendations](POS_FEATURE_CHECKLIST.md#highest-priority) still lack full acceptance, including several with existing partial workflows. Membership remains **on hold**. The [first stocktake](pos-workflow-rules.md#stock-report-integrity-and-the-first-beta-stocktake) has independent controls. |
+
+Use existing free Beta services only. No new charges or external sharing.
+Redis, managed export queues, hosted tracing and new edge controls have
+no rollout approval here. Keep the [v1.4.113 assessment](audit/pos-loading-and-reliability-v1.4.113.md)
+as a baseline. Consult [the shipped changes](#web-v14114-changes) before
+acting on an old finding. For older tasks, check the [register](#current-work-register),
+[decisions](#decision-and-instruction-log) and later evidence for the same ID.
+
+## Report findings
+
+- **Coverage checked at `7c3cc2644`.** The [report map](pos-workflow-rules.md#report-coverage)
+  lists all 14 Reports Centre destinations plus Home. Daily Sales, Sales Report
+  → Filtered sales and the labelled Home views support saved preferences.
+  Standard statements retain the full authorized data. This was a source and
+  regression review. No claim of a fresh signed-in run of every Production page.
+- **Earlier hosted Beta evidence.** [Daily Sales](#25-december-2026--daily-sales-visibility)
+  showed B$5 for All sales, B$0 for Exclude hidden and B$5 for Hidden only
+  on the test day before the second sale. The later [mixed bill](#25-december-2026--separate-stock-intake-in-report-management)
+  kept three B$10 units on one receipt, split two regular and one separate.
+  The full day came to B$35. All four remaining separate units were removed
+  with a reason. Returns, exchanges, transfer limits and recounts were isolated.
+- **Cost and margin evidence.** [#646](https://github.com/amirosesingh/retail-pos/pull/646)
+  matched the independent Home profit calculation for a test shop and the
+  combined scope. [#651 on Beta](#22-december-2026--catalogue-updates-from-excel)
+  subsequently verified the three cost date choices. A creation date fallback
+  was labelled when no verified receipt was available. Historical total unit
+  cost calculated with current charges is an estimate. A known historical
+  purchase cost and original receipt must remain protected.
+- **Rule persistence.** [QA684](#25-december-2026--beta-report-visibility)
+  still applies in Beta Demo Shop. Switching back to All sales changes the
+  current view only. The read-only check did not restore the rule.
+- **Excel.** Daily Sales downloads for each mode were reopened in isolation.
+  The [worker tests](#load-exports--keep-large-web-workbook-exports-off-the-ui-thread)
+  covered 12, 10,000 and 50,000 rows. The 16 export callers share cancellation
+  safeguards. Product filter coverage is specific to each report.
+- **Additional stock row 87.** The barcode matched. The supplied name differed,
+  then the price also failed [validation](../src/lib/fixed-report-quantity.ts#L163-L172).
+  The in-memory review passed with the barcode and three additional units,
+  leaving name and price blank. Verify the product before retrying. No
+  corrected import or stock change was made. This is separate from PRICE-710.
+  See [quantity fields](pos-workflow-rules.md#separate-intake-transfers-and-recounts).
+
+## Earlier release context
+
+**25 December 2026.** The baseline before #710 was web
+[v1.4.113](https://github.com/amirosesingh/retail-pos/tree/v1.4.113)
+at `f4c119243`. Check the actual checkout and live target before further work.
+See [LOAD-113](#load-113--data-loading-review) for the review and isolated pricing work. Prior approvals applied
+only to the named revisions, environments and actions. Do not repeat migrations
+or test transactions from this history.
+
+See the [stock intake checks](#25-december-2026--retry-a-stock-intake-after-losing-confirmation)
+and [v1.4.113 web evidence](#production-web-v14113). The current status of
+the open and deferred items is in [pending work](#pending-work). Follow the
+[maintenance rules](#how-to-maintain-this-file) and
+[documentation map](../AGENTS.md#where-to-read-and-record-changes).
+
+## Documentation handoff
+
+- [x] **DOC-113 · 25 December 2026 · Verified locally.** The owner requested
+  a single starting point and separate homes for rules, decisions, work status
+  and recommended features. Compared with `f4c119243`, all 944 nonblank lines
+  of the original agent instructions remain in the root or the two linked
+  rule guides. Checked local links, five migration hashes, release references,
+  open recommendations and `git diff --check`. Reconciled recent release
+  entries against the recorded evidence. Documentation only. No runtime,
+  live database, installed-device or publication checks were repeated.
+
+## How to maintain this file
+
+Keep the current handoff at the top. Add dated evidence under
+[Dated work and checks](#dated-work-and-checks) or update the matching task.
+Record the task ID, scope, last verified revision, result and next action.
+Link related releases and recommendations to that evidence.
+
+- Capture each new instruction/correction before dependent implementation; add or
+  update an ID, source/decision reference, affected scope, acceptance and next step.
+  Use the decision log below when it supersedes earlier wording. Update memory for
+  an approved lasting rule, not every experiment or suspected defect.
+- Preserve unfinished tasks through new requests, pauses and handoffs. Record
+  cancellation/supersession explicitly; never remove an unresolved row to tidy up.
+- Keep a single editor per file during agent work. Delegate bounded investigation
+  or implementation with explicit authority, then independently reconcile evidence.
+- A defect record needs expected/actual behavior, reproduction, roles/branch/
+  warehouse scope, files/API/DB objects, confirmed cause or remaining uncertainty,
+  business impact, proposed correction and regression acceptance. Use IDs in PRs
+  and verification notes. Link a detailed artifact instead of duplicating it.
+- Completion requires evidence for the stated acceptance at the stated revision/
+  environment. Separate code implemented, isolated tests, runtime/device checks,
+  SQL applied, PR merged, website deployed and installers/OTA published.
+- Source-confirmed means a traced implementation path, not an executed production
+  exploit. Never run financial/stock mutations against real data to demonstrate it.
+  The same distinction applies to imported security findings and static test checks.
+
+| Status | Meaning |
+| --- | --- |
+| Pending | Unfinished, awaiting investigation/approval/verification; next step recorded. |
+| Active | Work currently in progress within its approved scope. |
+| Blocked | A named prerequisite prevents the next step; preserve the task and blocker. |
+| Implemented | Source exists or prior execution is recorded, but stated acceptance is not fully verified. |
+| Verified | Stated scope passed recorded checks at a specified revision/environment. Never implies all platforms or future changes. |
+| On hold | Owner explicitly deferred work; no activation/redesign/change without approval. |
+| Superseded / Cancelled | Owner explicitly replaced/cancelled it; keep reason and successor. |
+
+Severity follows the owner's business-impact scheme: **Critical** = security/data
+isolation/financial or inventory integrity; **High** = important broken workflow;
+**Medium** = inconsistent/confusing behavior; **Low** = minor cosmetic/usability.
+This is not a CVSS assessment or a completed formal security scan.
+
+## Dated work and checks
+
+Read dates and revisions before acting. Older sections headed “current” or
+“active” record the state on their own date. Older unresolved findings stay
+open until a linked decision or verified outcome closes them.
+
+### LOAD-113 — Data loading review
+
+- [x] **Local assessment.** Reviewed web v1.4.113 at `f4c119243`, public
+  signed-out assets, shared Android/web readers, Windows snapshot and
+  selected backend paths. See [implementation register, evidence and priorities](audit/pos-loading-and-reliability-v1.4.113.md).
+  Three focused Vitest runs passed 503 tests across 39 files. Synthetic
+  6, 2,303, 10,000 and 50,000 row reads returned all IDs in order.
+- [x] **PRICE-113.** Reproduced a B$95 shop price changing to B$100 on a
+  stock-only refresh. The owner approved a separate local Beta fix and
+  synthetic tests only. Branch `codex/branch-price-refresh-local` in
+  `work/price-refresh-113` has commit `26bf262d4` on `de25db87c`. Its 516 checks in 41 files,
+  type check and targeted lint passed. No shared branch or live data changes.
+- **Original review limits.** Keep infrastructure changes at recommendation stage.
+  Check the full-load price limit, price-only notifications and concurrent edits
+  separately. Signed-in timings, deployed settings, installed clients, load
+  capacity and release verification remain open. No push, merge or deployment
+  authorized by this review.
+
+### Web v1.4.114 changes
+
+[Production #710](https://github.com/amirosesingh/retail-pos/pull/710)
+included the 17 Beta changes below. The original scopes and results that
+follow are dated development evidence. The [current handoff](#current-handoff-and-release-evidence)
+records what was subsequently verified, and [pending work](#pending-work)
+lists the outstanding checks. Earlier local-only instructions applied to
+the initial assessment. Later approvals covered these specific changes.
+
+| Included PRs | What changed | Limit |
+| --- | --- | --- |
+| #693, #694, #697, #699 | Keep authorized prices during stock, delivery and price notifications. Read the full price set and check page boundaries. | Saving a new shop-only price remains open. |
+| #695, #696, #700 | Reuse catalogue reads, group stock report requests and refresh a changed receipt where possible. | Ambiguous events still require a broader authorized refresh. |
+| #698, #703, #704 | Local session p95, controlled failure codes and screen readiness measurements. | No central trace collection or external telemetry. |
+| #701, #709 | Defer the staff editor and stabilize reduced-motion sign-in. | The forced root-font case remains separate. |
+| #702, #706, #707 | Put deadlines on eligible reads and group approval and ownership lookups. | Preserve write uncertainty checks and all authorization gates. |
+| #705, #708 | Repeatable isolated workloads and a bounded local worker for large web Excel exports. | Native exports keep their existing implementation. Synthetic results cannot certify live capacity. |
+
+The isolated load checks covered 50,000 synthetic products, 728 shops in
+23 initial stock-report reads and 728 synthetic bills with 10 refunds.
+The remaining 718 bills reconciled to the worksheet. A prior signed-out
+Chrome pair on Beta after #704 measured the login form at 2.806 s cold and
+1.742 s repeat. A single 390 px visit took 3.537 s. These numbers describe
+form readiness, not the time to reach a signed-in workspace or a live p95.
+
+### Historical Beta checklist for #711
+
+The release and deferred checks above supersede this pre-merge plan.
 
 ### PRICE-710 — Save a price for just one shop
 
@@ -506,7 +2011,7 @@
 
 - [x] Reproduced the idle deadline ignoring completed price pages after a larger catalogue finished. Track validated rows separately and extend the deadline only for forward progress. Duplicate, overlapping and invalid rows do not earn time.
 
-- [ ] Owner requested separate Beta fixes to keep stock and selling prices correct. Replace the one-shot startup limit with ordered, complete price pages. Require full coverage before using prices and keep existing authorization. Test service caps below 1,000 rows, large data, concurrent changes, cancellation and failures on synthetic data. This change has no writes or schema changes.
+- **Original scope.** Owner requested separate Beta fixes to keep stock and selling prices correct. Replace the one-shot startup limit with ordered, complete price pages. Require full coverage before using prices and keep existing authorization. Test service caps below 1,000 rows, large data, concurrent changes, cancellation and failures on synthetic data. This change has no writes or schema changes.
 - [x] Synthetic 5,501-price run with a 241-row provider cap returned the final shop price after 23 reads. A missing count, count drift, duplicates, a gap and a denial failed closed. Vitest passed 546 checks in 43 files, TypeScript and targeted ESLint passed. Hosted timing remains unmeasured.
 - [x] Review #694 reproduced an unchanged total with shifted prices skipping a retained rule. The reader now verifies an overlapping boundary row on each page and rejects gaps or non-advancing responses. A fresh stable retry returned all four expected prices.
 - [x] The preceding live refresh fix #693 passed all 12 applicable checks and merged to Beta at `3858668a6`. Hosted device verification is still open.
@@ -517,24 +2022,8 @@
 - [x] Reproduced on the original reader at `src/core/api/pos-db.ts:1654` and `src/lib/pos-store.tsx:1529`. Updating stock from 3 to 2 reverted the B$95 shop price to B$100 shared. Six of the first seven regression cases failed. Baseline TypeScript, focused lint, branch isolation and realtime tests passed.
 - [x] Resolve authorized price keys in groups for the returned IDs, apply the usual precedence and ignore superseded reads. Failed lookups leave the previous row in place. Verified 2 at B$95, shop and online prices, restricted terminals, changed and removed rules, denied access, session changes, retries, large batches and paging. The two new suites use synthetic responses, including simulated native and hosted adapters.
 - [x] `vitest run --maxWorkers=3` passed 516 checks in 41 files, including 13 new tests. `tsc --noEmit --pretty false` and ESLint on the five affected source and test files passed. The focused set includes catalogue, SQL fixture, login, route/branch guards, checkout, realtime, reporting, paging and session tests.
-- [ ] Owner now requests separate tested Beta PRs, superseding the local-only and report-only limits. First verify live pricing, complete override reads, price-only changes and concurrency. Keep checkout permission and branch boundaries and compare live prices with an authorized full load. Verify each PR and check the exact head before Beta integration.
-- [ ] Then reduce loading work, add scoped paging, reduce duplicate reads, measure latency, improve logging, timeouts and protection, evaluate background exports and caching, and run isolated capacity tests. Measure correctness alongside performance. No new paid services, third-party data export, live data edits, installer release or Production deployment. Record each result separately. Rollback is scoped to each PR.
-
-### 25 December 2026 — Retry a stock intake after losing confirmation
-
-- [x] #690 deployed at db5ab4262. The approved Beta Demo Shop test received two regular units through the hub, added five separate, sold three at B$10 and removed the remaining four with a reason. Inventory returned to 40 units. One B$30 receipt and payment, B$20 regular and B$10 separate. Both migrations installed on Beta only. See [#690](https://github.com/amirosesingh/retail-pos/pull/690).
-- [x] [#691 review](https://github.com/amirosesingh/retail-pos/pull/691#discussion_r5055202669) reproduced on db5ab4262. A rules failure unmounted SizeStockEditor.tsx:294 after the database committed. The retry was missing on reconnect and re-entry could duplicate stock. Keep the reviewed request in the same signed-in tab and recheck access before offering an explicit retry.
-- [x] Isolated Chrome and disposable PostgreSQL at 390, 820 and 1366 px. In-flight disconnect, revoked access, failed background read, checking History, ending a retry and reopening after a partial workbook passed. Retrying added five once to two, leaving seven with one movement. Only the unconfirmed workbook request repeated. TypeScript, focused ESLint and 43 Vitest tests in 11 files passed. The two bundle warnings in the isolated harness also occurred before the fix.
-- [ ] Verify checks and deployment on the separate Beta PR. No new live transactions. A full reload or sign-in change requires checking History. Keep Production and its migrations on hold pending verification and approval of the updated revision.
-
-### 25 December 2026 — Separate stock intake in report management
-
-- [x] Production #687 at d7e11b3b7 is separate. Authorized web-only release. Verified scheduled physical backup 24 Dec 19:10 UTC and four exact migrations in order, then all 16 business table fingerprints, eight private tables, four deferred triggers and function privileges. Production merge 3b7a9691e. [Checks](https://github.com/amirosesingh/retail-pos/actions/runs/51778267297) and [release tag](https://github.com/amirosesingh/retail-pos/actions/runs/51778648829) passed. Other management reports are deferred.
-- [x] Draft from d7e11b3b7. The owner clarified that an intake adds physical units without a purchase order. Enter two regular plus five new units, sell three, purchase two normally and remove the four remaining separate units with a reason. The branch keeps its two regular units. Every movement, original bill and full report stays available. Use History to see the dates, added, sold, returned and remaining quantities.
-- [x] 193 focused tests passed. Disposable PostgreSQL tested the schema rollback, authorization, duplicate requests, stale counts, sale allocation, returns, exchanges, negative stock, additions to a new product and removal. Isolated Chrome at 390, 820 and 1366 px tested manual intake, lost response, second-session History, confirmed removal and mixed Excel intake with a new product.
-- [x] Reproduced failure with the deployed zero-stock trigger. A newly created row briefly starts archived. Only the creating operation can finish that intake and must verify a positive active product. Existing archived products remain blocked. Isolated tests also verify rollback when a registered till has reserved units.
-- [x] 317 focused tests passed. A disputed count of six was resolved as two regular and four separate, with the original stock preserved. The authorized web and registered-till dispatch routines denied three when only two were transferable, dispatched two once and preserved the five separate units. The sub-warehouse test skipped protected units and picked the rest from the parent. Chrome tested recount, intake, removal and completed History at three widths in isolation.
-- [ ] #690 is approved for Beta after checks. Apply 20261225114500_fixed_report_quantities.sql SHA-256 9df1f0dfba11ce4205124e2fbf887be6af091f0d2bb77704a1fd229c3a150938 then 20261225123500_regular_stock_transfers.sql SHA-256 43e8862994a7a1587cfc90ea154d06cf8899d6bb9bc474c1296713ee780411ee. These supersede the unapplied drafts. Verify the installation, branch permissions, stock, original receipt and filtered totals using one synthetic Beta Demo Shop workflow. Keep separate intake off on local SQL tills. Record hosted results on the PR before proposing Production. Production, installers and installed-device acceptance are separate.
+- **Original scope.** Owner now requests separate tested Beta PRs, superseding the local-only and report-only limits. First verify live pricing, complete override reads, price-only changes and concurrency. Keep checkout permission and branch boundaries and compare live prices with an authorized full load. Verify each PR and check the exact head before Beta integration.
+- **Original scope.** Then reduce loading work, add scoped paging, reduce duplicate reads, measure latency, improve logging, timeouts and protection, evaluate background exports and caching, and run isolated capacity tests. Measure correctness alongside performance. No new paid services, third-party data export, live data edits, installer release or Production deployment. Record each result separately. Rollback is scoped to each PR.
 
 ### LOAD-METRICS — Session-local API latency
 
@@ -542,14 +2031,7 @@
 
 - [x] Local tests passed for p95, privacy, sign-in changes, cancelled requests, timeouts, a simulated Windows bridge and SSR. Verified the collapsed panel, results and session reset in isolated Chrome at 360, 768 and 1,440 pixels. 589 tests in 49 files, scoped lint and TypeScript passed. Real till and hosted performance baselines remain pending.
 
-- [ ] Owner allows existing free Beta services only, no new charges and no third-party sharing. Measure the direct API path in memory and make p95 and failure counts visible to admins in System status. Bound memory, exclude identifiers and request details, clear on sign-in changes and preserve response and abort semantics. Separate workspace readiness from secondary read completion.
-
-### 25 December 2026 — Excel price choices in Inventory report visibility
-
-- [x] Owner approved implementing the compact local preview on Beta from 0c090ff14 (#688). This supersedes the preview-only instruction. Previously the import rejected changed prices. Leave the ordinary catalogue import unchanged.
-- [x] Show only different prices on existing products. Keep the saved price by default. Preserve individual and filtered choices across search, scroll and back. Review before confirmation, including branch or shared scope and effective overrides. Keep new products at zero stock with one selling price.
-- [x] 160 focused Vitest checks passed. Isolated Chrome at 320, 390, 820 and 1366 px used the Excel worker and disposable PostgreSQL. The 243-row sheet showed 240 differences. Cancel made no writes. The three-batch save with a lost first reply confirmed 239 branch prices once, retained the other prices and created one zero-stock product. Tested shared pricing, stale decisions, denied writes and rollback in PostgreSQL. An ambiguous padded test code was correctly blocked and a test-only role declaration was moved back into the SQL tests after a route guard flagged the shared fixture. The guard passed on rerun.
-- [ ] Verify all Beta checks, application of approved 20261225104255_visibility_import_prices.sql (SHA-256 88b941fd11a668ac10fc951fed7ab46a64b6141139f4c1438bb65d98d576feab), merge, deployment and hosted read-only review separately. Transactions stay disposable. No Production or installers.
+- **Original scope.** Owner allows existing free Beta services only, no new charges and no third-party sharing. Measure the direct API path in memory and make p95 and failure counts visible to admins in System status. Bound memory, exclude identifiers and request details, clear on sign-in changes and preserve response and abort semantics. Separate workspace readiness from secondary read completion.
 
 ### PRICE-RECEIVE — Post-receiving product refresh
 
@@ -557,25 +2039,136 @@
 
 - [x] The previous receiving refresh read unrelated settings and substituted shared prices on denial. Three new tests failed before the change. Verified online and simulated SQL routing, restricted price fields and branch changes. TypeScript, scoped ESLint, 583 focused tests and 43 purchasing checks passed. No hosted transaction or installed till test.
 
-- [ ] Owner authorized the pricing correction and faster reads in separate Beta PRs. Test the remaining receiving refresh against denied settings, shop and terminal overrides, context changes, late responses and existing stock workflows. Reuse the verified router without changing any writers.
+- **Original scope.** Owner authorized the pricing correction and faster reads in separate Beta PRs. Test the remaining receiving refresh against denied settings, shop and terminal overrides, context changes, late responses and existing stock workflows. Reuse the verified router without changing any writers.
+
+### LOAD-CATCHUP — Reuse the optimized web catalogue reader
+
+- **Original scope.** Owner requested staged Beta performance improvements. Background reads currently omit the workspace attempt and skip the batched RPC. Supply a bounded and cancelable attempt for the authenticated online route. Preserve local SQL selection, readiness and permissions. Test coalescing, timeouts, stale identity, offline behavior and cursor reads.
+- [x] 558 Vitest checks in 45 files, TypeScript and scoped ESLint passed. Five new cases exercise the background path. No installed devices or hosted transactions used. Compare network cost on a signed-in Beta session after integration.
+
+### LOAD-STOCK — Group selected stock adjustment reads
+
+- **Original scope.** Batch selected branches through the existing authorized web reader. Preserve one-store matching for local SQL and legacy identifiers. Keep store-day boundaries, cursor handling and exact row scope. Check cancellation, denied data and 728 synthetic shops.
+- [x] Two cases failed on the original loop. Verified 728 shops with 23 initial reads and peak concurrency of two. Local and legacy filters, pagination, denial and cancellation passed. 528 tests across 43 files, type check and focused lint passed. No hosted load test.
+
+### PRICE-HINTS — Refresh after price-only edits
+
+- [x] After integrating #697, invalidate stale receiving lookups on a newer pricing notification and ignore public messages before reconciliation. 625 focused checks, TypeScript and affected ESLint passed. Table-only private hints lack product keys and use the existing shared workspace refresh for the burst.
+
+- [x] Confirmed that existing generic settings events did not refresh product prices. A private database change, completed authenticated pull or committed SQL change can now invalidate a stale price read. Public broadcasts cannot trigger a new broad snapshot. 584 checks, TypeScript and scoped lint passed before the receiving integration. Actual hosted event timing is still unverified.
+
+- **Original scope.** Owner requested consistent branch prices and efficient loading. Reproduce changes without a corresponding product event. Keep the public broadcast free of identifiers, ignore unverified price data, coalesce authenticated refresh and preserve session boundaries.
+
+### RELAY-READS — Bound stalls without retrying writes
+
+- [x] Three initial failures reproduced on a synthetic stalled transport. GET, HEAD and identity checks now have a 30-second budget. Existing shorter cancellations, identity denials, desktop availability classification and write semantics are preserved. 733 focused tests in 57 files, affected ESLint and TypeScript passed. No live transport failure injected.
+
+- **Original scope.** Owner authorized separate Beta performance, timeout and reliability fixes. Prove bounded read-only Data API and identity calls with synthetic transport failures. Preserve existing denial, strict authentication, operation and write behavior. Do not alter operator settings or send operational data elsewhere.
+
+### LOAD-SALES — Refresh recent bills without restarting the workspace
+
+- [x] 50 same-bill notifications use one exact read in isolation. Mixed, missing and moved receipts reconcile the branch. 602 focused tests across 50 files, scoped lint and TypeScript passed. Synthetic tests cover unauthorized and changed scopes, canonical line-item selection, a PIN-only terminal and an authorized all-shop reader. Live and installed-till measurements remain open.
+
+- **Original scope.** Owner requested separate Beta performance improvements. Verify branch and session fences, burst coalescing, no implicit whole workspace for a sales event, pending sale protection and the native SQL path using synthetic records. Keep the normal independent workspace reconciliation.
+
+### DIAGNOSTICS — Private request failure codes
+
+- [x] Reproduced raw details and missing request isolation in local tests. After correction, 646 checks in 51 files, focused lint and the local web build passed. The comparison build had the same bundler and Wrangler notices. No new logs service or exported trace data. End-to-end hosted failure injection is excluded.
+
+- **Original scope.** Owner authorized structured logging without new destinations or fees. Replace raw server failure details and shared last-error state with bounded classifications in the existing logs. Verify request isolation, secret redaction, existing security middleware and error responses using synthetic tests only.
+
+### LOAD-STAFF — Defer staff administration code
+
+- [x] The isolated production-format builds with only this edit differed by 106,479 bytes of static JavaScript. With local synthetic service responses, fresh Chrome visits reached the sign-in form with no uncaught errors and requested 217 vs 212 scripts (2,640,865 vs 2,555,541 uncompressed bytes). This does not measure hosted login time. Staff tab rendering and authorization checks passed in isolation with 606 focused tests, lint and a web build. Revert the staff route and its test to restore eager imports.
+
+- **Original scope.** Owner authorized separate Beta loading improvements. The local production-format Beta browser entry statically imports Staff Manager before sign-in. Preserve direct routes and all permission gates, test the lazy editor with isolated staff roles and measure the built entry and its dependencies before and after.
+
+### LOAD-SCREENS — Measure usable screens locally
+
+- [x] The password-submit tests directly construct the form using its existing hook adapters. Reproduced both invalid-hook failures and initialized the sign-in timer once per form with the same lifecycle as its login state. All 655 focused tests including both password retries, 35 real-browser fixture scenarios, TypeScript and lint passed again. No test or access checks changed.
+
+- [x] Added one browser timeline mark for the login form and scoped timings in the admin panel. No requests, identifiers or persisted measurements. Passed 618 focused tests, scoped lint, local web build with existing warnings, 35 isolated browser login checks and panel checks at 360, 768 and 1440 px. A synthetic Worker with local fixtures reached the login form and recorded the mark. Live device and hosted timings remain separate. Revert these timing hooks and panel additions together.
+
+- **Original scope.** Measure the first ready login, register lookup, Inventory results and verified Home summary in the current client only. Keep user activity and sales data out of diagnostics. Validate access and session changes in isolation.
+
+### LOAD-DEMAND — Repeatable isolated workload
+
+- [x] Added an integration fixture for exact page coverage, discounted approvals, repeated receipt notifications, denied reads, refund replay and worksheet totals. To include the large catalogue, set POS_DEMAND_PROBE=1 and run Vitest on src/lib/__tests__/isolated-demand.integration.test.ts with --silent=false. The 50,000-item sequential fixture used 102 reads. 728 shops used 23 groups with two in flight. Ten refunds and duplicate notifications left 718 receipts totaling 7,359.50. This is a client simulation, with no live service or device claims. Remove the fixture to roll back.
+
+- **Original scope.** Exercise the production catalogue, barcode, receipt, approval and report helpers with synthetic data. Check exact outcomes before reporting timings. Never call the network, persist fixtures or infer live capacity from these measurements.
+
+### LOAD-RULES — Bounded reads for pending approval lists
+
+- [x] Compare grouped results with the single-scope rule set. Verified 728 simple branch keys used 46 synthetic rule reads, global and branch precedence, capped and malformed responses, and legacy keys. All 26 focused approval tests passed in isolation. No live decisions. Revert the list reader, helper and tests together if needed.
+
+- **Original scope.** Batch repeated rule lookups for distinct pending branches within one authorized list read only. Preserve all recipient, branch, expiry, decision and permission checks. Verify incomplete responses are rejected and compare the results with individual reads using disposable fixtures.
+
+### LOAD-OWNERSHIP — Group related ownership reads
+
+- [x] Eleven regression failures reproduced in the old per-row path. For 64 distinct synthetic lines and parents, verified four bounded reads with the same ownership requirements. Checked shared parents, existing foreign links, multiple branches, incomplete and malformed results and remained fail-closed. Passed 777 focused tests, type check and lint. Restore the prior checks and test together if needed. No live operations.
+
+- **Original scope.** Keep every old and requested parent check for relay child writes. Use bounded, complete results for repeated UUID checks, with no shared cache or changes to writers, supervisor access or legacy ID lookup. Verify denied, incomplete and mixed-scope batches using mock services only.
+
+### LOAD-EXPORTS — Keep large web workbook exports off the UI thread
+
+- [x] Verified the actual compiled web worker with isolated Chrome downloads of 10,000 and 50,000 synthetic rows and the original small export with 12. All identifiers, filters and totals checked after reopening. Chrome processed 69 timer ticks while creating 50,000 rows. Confirmed queue bounds, failure cleanup, timeout recovery and stale access cancellation. Scoped lint, TypeScript, 631 tests and local web build passed with the existing bundler warnings. Native downloads use their current writer. Roll back the workbook queue and caller together.
+
+- [x] Reproduced a cancelled export still running before the fix. All 16 Excel report views now cancel on a new report, branch, filter, time zone, permission, source revision or unmount. Tested return to an earlier scope, stale handlers, failed and timed-out workers, and queued cancellation. 1,251 tests passed in 119 files. Reopened the compiled Chrome exports for 12, 10,000 and 50,000 rows with correct totals. No live data used.
+- [x] The synthetic 50,000-row workbook occupied the JS thread for 766 ms. Use a bounded local browser worker for large web reports with session and export eligibility rechecks. Preserve typed cells, current column selection and platform-specific behavior. Verify the output and cancellation in isolation.
+
+### LOAD-ENTRY — Keep enlarged login text stable with reduced motion
+
+- [x] Disable layout transitions only inside reduced-motion sign-in. New assertion failed on unchanged CSS. Two isolated browser runs passed all 35 scenarios each with zero external requests. The concurrent run timed out before the first fixture loaded. Standalone tests passed again with the original deadline. 336 login and related tests and 13 startup tests passed. Roll back the scoped CSS and test together.
+- [x] A 390 × 844 browser with enlarged text sometimes showed the sign-in panel at 388.8 px before expanding to 525 px on submit. In src/styles.css near line 1146, a universal 0.01 ms transition created real transitions for padding and minimum height during text resizing. Verify stable sign-in and loading without changing motion elsewhere, authentication or saved appearance.
+
+### 25 December 2026 — Retry a stock intake after losing confirmation
+
+- [x] #690 deployed at db5ab4262. The approved Beta Demo Shop test received two regular units through the hub, added five separate, sold three at B$10 and removed the remaining four with a reason. Inventory returned to 40 units. One B$30 receipt and payment, B$20 regular and B$10 separate. Both migrations were verified on Beta at this stage. See [#690](https://github.com/amirosesingh/retail-pos/pull/690).
+- [x] [#691 review](https://github.com/amirosesingh/retail-pos/pull/691#discussion_r5055202669) reproduced on db5ab4262. A rules failure unmounted SizeStockEditor.tsx:294 after the database committed. The retry was missing on reconnect and re-entry could duplicate stock. Keep the reviewed request in the same signed-in tab and recheck access before offering an explicit retry.
+- [x] Isolated Chrome and disposable PostgreSQL at 390, 820 and 1366 px. In-flight disconnect, revoked access, failed background read, checking History, ending a retry and reopening after a partial workbook passed. Retrying added five once to two, leaving seven with one movement. Only the unconfirmed workbook request repeated. TypeScript, focused ESLint and 43 Vitest tests in 11 files passed. The two bundle warnings in the isolated harness also occurred before the fix.
+- [x] [Beta #692](https://github.com/amirosesingh/retail-pos/pull/692) passed 12 applicable checks at `d429d1782`. The [merged Beta build](https://github.com/amirosesingh/retail-pos/actions/runs/51801169671) at `de25db87c` matched the tested tree. Verified the deployed Inventory retry controls without another hosted write. A full reload or sign-in change requires checking History.
+
+### Production web v1.4.113
+
+- [x] The owner separately approved both exact migrations and revised [#691](https://github.com/amirosesingh/retail-pos/pull/691). The Production project and system identity matched. The 24 December 2026 scheduled physical backup at 19:10:40 UTC had Restore available. No restore was run.
+- [x] Installed the [two reviewed files](#25-december-2026--separate-stock-intake-in-report-management) in order. Production ledger versions `20261225145030` and `20261225145116` matched the respective Git file hashes. Verified function definitions, grants, the protected empty entries table, four new column defaults and five enabled deferred triggers. Counts and fingerprints of the original fields across 53 tables and 15,578 rows matched after each migration and after release.
+- [x] All 21 applicable checks passed for `de25db87c`. Merged as `ed0d610c0`. [Main checks](https://github.com/amirosesingh/retail-pos/actions/runs/51802621585) and [release preparation](https://github.com/amirosesingh/retail-pos/actions/runs/51802933160) passed. Verified the web version asset, Inventory, register, Receipts and Daily Sales responses and the sign-in screen. No signed-in Production workflow or test sale. No native publication.
+- If a correction is needed, check History and the original operation first. Preserve every movement, receipt and pending request. Review a targeted forward correction separately. Reverting the web client alone does not undo installed SQL.
+
+### 25 December 2026 — Separate stock intake in report management
+
+- [x] Production #687 promoted `d7e11b3b7` as web v1.4.112 at `42713380c`. Verified scheduled physical backup 24 Dec 19:10 UTC and four exact migrations in order, then all 16 business table fingerprints, eight private tables, four deferred triggers and function privileges. Production merge 3b7a9691e. [Checks](https://github.com/amirosesingh/retail-pos/actions/runs/51778267297) and [release tag](https://github.com/amirosesingh/retail-pos/actions/runs/51778648829) passed. Other management reports are deferred.
+- [x] Draft from d7e11b3b7. The owner clarified that an intake adds physical units without a purchase order. Enter two regular plus five new units, sell three, purchase two normally and remove the four remaining separate units with a reason. The branch keeps its two regular units. Every movement, original bill and full report stays available. Use History to see the dates, added, sold, returned and remaining quantities.
+- [x] 193 focused tests passed. Disposable PostgreSQL tested the schema rollback, authorization, duplicate requests, stale counts, sale allocation, returns, exchanges, negative stock, additions to a new product and removal. Isolated Chrome at 390, 820 and 1366 px tested manual intake, lost response, second-session History, confirmed removal and mixed Excel intake with a new product.
+- [x] Reproduced failure with the deployed zero-stock trigger. A newly created row briefly starts archived. Only the creating operation can finish that intake and must verify a positive active product. Existing archived products remain blocked. Isolated tests also verify rollback when a registered till has reserved units.
+- [x] 317 focused tests passed. A disputed count of six was resolved as two regular and four separate, with the original stock preserved. The authorized web and registered-till dispatch routines denied three when only two were transferable, dispatched two once and preserved the five separate units. The sub-warehouse test skipped protected units and picked the rest from the parent. Chrome tested recount, intake, removal and completed History at three widths in isolation.
+- [x] [Beta #690](https://github.com/amirosesingh/retail-pos/pull/690) installed the two approved files below in order. These replaced unapplied drafts. All nine [merged checks](https://github.com/amirosesingh/retail-pos/actions/runs/51786443085) passed. The one authorized Beta Demo Shop workflow is complete. The owner allowed moving only the two regular test pairs from the hub. History ended with five added, one sold, four removed and zero left. The original three-unit receipt remained complete. The day reconciled to B$35 including the earlier B$5 test sale. Returns, exchanges, transfer limits and recounts were tested in isolation.
+
+| Applied file | Reviewed Git SHA-256 |
+| --- | --- |
+| [20261225114500_fixed_report_quantities.sql](../supabase/migrations/20261225114500_fixed_report_quantities.sql) | `9df1f0dfba11ce4205124e2fbf887be6af091f0d2bb77704a1fd229c3a150938` |
+| [20261225123500_regular_stock_transfers.sql](../supabase/migrations/20261225123500_regular_stock_transfers.sql) | `43e8862994a7a1587cfc90ea154d06cf8899d6bb9bc474c1296713ee780411ee` |
+
+### 25 December 2026 — Excel price choices in Inventory report visibility
+
+- [x] Owner approved implementing the compact local preview on Beta from 0c090ff14 (#688). This supersedes the preview-only instruction. Previously the import rejected changed prices. Leave the ordinary catalogue import unchanged.
+- [x] Show only different prices on existing products. Keep the saved price by default. Preserve individual and filtered choices across search, scroll and back. Review before confirmation, including branch or shared scope and effective overrides. Keep new products at zero stock with one selling price.
+- [x] 160 focused Vitest checks passed. Isolated Chrome at 320, 390, 820 and 1366 px used the Excel worker and disposable PostgreSQL. The 243-row sheet showed 240 differences. Cancel made no writes. The three-batch save with a lost first reply confirmed 239 branch prices once, retained the other prices and created one zero-stock product. Tested shared pricing, stale decisions, denied writes and rollback in PostgreSQL. An ambiguous padded test code was correctly blocked and a test-only role declaration was moved back into the SQL tests after a route guard flagged the shared fixture. The guard passed on rerun.
+- [x] [Beta #689](https://github.com/amirosesingh/retail-pos/pull/689) deployed at `d7e11b3b7`. All 20 reported checks passed. Beta ledger `20261225105830` matches `20261225104255_visibility_import_prices.sql` (SHA-256 `88b941fd11a668ac10fc951fed7ab46a64b6141139f4c1438bb65d98d576feab`). Hosted review of three rows showed one different selling price. Save, denial and rollback were exercised in isolation. Web promotion was separately reviewed in [#687](https://github.com/amirosesingh/retail-pos/pull/687).
 
 ### 25 December 2026 — Daily Sales visibility
 
 - [x] From Beta d9845c6f3, an authorized admin can apply saved product rules to Daily Sales, daily bills and Excel. One selection controls all sales, excluding hidden products or only hidden products. Show the original amount, matching totals and item quantities and values. Preserve original receipts, ordinary totals, access and export restrictions.
 - [x] 235 tests passed across 31 files, plus focused lint and TypeScript. Isolated Chrome at 390, 820 and 1366 px used disposable PostgreSQL for rules and synthetic mixed, refunded and hidden bills. Verified all three Excel downloads by reading them back, rule restoration, changes inside the dialog, empty results, date changes, denied access and offline handling.
-- [ ] Verify GitHub checks and the hosted Daily Sales views against the existing Beta test bill. No Production, native publication or schema changes.
+- [x] [#685](https://github.com/amirosesingh/retail-pos/pull/685) merged at `99d553830`. [Combined Beta review](https://github.com/amirosesingh/retail-pos/pull/687) covered 14 report destinations and reconciled the existing test day at B$5 full, B$0 excluding and B$5 hidden only. The three workbook downloads were read back in isolation. The later #690 workflow checked a mixed receipt. No new financial entries for #685.
 
 ### 25 December 2026 — Beta report visibility
 
 - [x] From Beta 03df1cb60, implemented admin rules per branch or all current cluster locations, dedicated Excel review, zero-stock creation and restoration. Updated AGENTS.md. 417 tests passed in 47 Vitest files including report-visibility, filtered-sales, checkout-e2e, receiving, authorization and export. Web build, type check, targeted lint and migration ordering passed. Chrome at 390, 820 and 1366 px exercised the real dialog, worksheet worker and report in two isolated sessions using disposable PostgreSQL and synthetic records. A lost confirmation and retry created one product. Receiving and checkout tests verified operation payloads with mocked persistence.
 - [x] #684 head 5ac28a778 passed all applicable GitHub and Cloudflare checks. The first full local run caught the missing migration registry entry and two native checkbox controls. After correction the full Vitest run passed 9,765 with 11 skipped. Rechecked the real Excel worker and two browser sessions at three widths, targeted lint, TypeScript and the Beta web build. Applied 20261225075047 to the verified Beta project only, recorded as 20261225081709. The SQL SHA-256 matched 0b2e8cd5a4d24b37ed37c212c7804187ec8a09b2bc1c45078673412de94e3048. The grants and private function matched. All eight business table checksums were unchanged. No hidden products or batch records at application. The owner confirmed merging before the live transaction test because the PR build has no hosted preview. Beta merge d9845c6f3 has the same file tree.
 - [x] All nine post-merge jobs passed. In hosted Beta Demo Shop the Excel import saved one QA684-251226 and a shop-only rule. Purchased and put away two units, sold one on BETADEMO-WEB01-20261225-0001. Read-only Beta verification found one B$5 payment, one unit in the shop, zero at the hub and one rule. Do not repeat these transactions.
-- [ ] Both tabs returned to sign-in during the fresh report check. Compare full and filtered reports, then restore the test rule and verify. No Production or installer approval.
-
-### LOAD-CATCHUP — Reuse the optimized web catalogue reader
-
-- [ ] Owner requested staged Beta performance improvements. Background reads currently omit the workspace attempt and skip the batched RPC. Supply a bounded and cancelable attempt for the authenticated online route. Preserve local SQL selection, readiness and permissions. Test coalescing, timeouts, stale identity, offline behavior and cursor reads.
-- [x] 558 Vitest checks in 45 files, TypeScript and scoped ESLint passed. Five new cases exercise the background path. No installed devices or hosted transactions used. Compare network cost on a signed-in Beta session after integration.
+- [x] The original two tabs returned to sign-in. The later [#687 report comparison](https://github.com/amirosesingh/retail-pos/pull/687) verified the existing bill. Restoring the displayed All sales view does not remove a saved product rule.
+- [x] **27 December 2026, read-only.** Verified the target Beta project. The QA684 bill in Beta Demo Shop had one product, one active legacy undated rule and no dated periods. The rule remains active. No repeat sale, migration or rule change is authorized by this entry.
 
 ### 25 December 2026 — Web startup and catalogue latency
 
@@ -584,17 +2177,12 @@
 - [x] #681 at 0cc84bc8f passed all applicable PR checks and deployed at 50e73f4f2. All nine push checks passed. Beta sign-in form took 2.07, 1.93 and 1.94 seconds before. The first observed updated load took 3.38 seconds, then 1.80, 1.78 and 1.78 seconds with one progress design. Fresh live credential entry and installed clients remain unverified.
 - [x] The owner requested a separate Production performance comparison. Read-only checks at approximately 04:29 UTC on 25 December showed 2,303 Production products, 1,919 cost periods and 1,500 verified receipt memberships versus 32, three and zero in Beta. Supabase edge origin time for eight upstream Production catalogue reads averaged 2.33 seconds and peaked at 3.86 seconds. Beta averaged 0.25 seconds for 18 upstream reads. Production sign-in form took 2.26, 2.44 and 2.15 seconds. Keep these observations separate from full sign-in or checkout timing.
 - [x] A synthetic 2,303-product reproduction with 1,919 cost windows and 1,500 purchase lines reduced the receipt CTE scans from 1,150 to one per visibility function evaluation. Three paired sequential local catalogue runs returned equal rows for both product-policy variants. Median times fell from 1,959 to 1,055 ms without the optional feature policy and 2,018 to 1,141 ms with it. These are isolated measurements. The 10,000-product comparison and one-scan plan assertion passed. Broader regression run passed 1,545 tests with two opt-in skips. The final five focused suites passed 36 tests. TypeScript and scoped lint passed.
-- [ ] The owner approved the dedicated Beta PR and application of 20261225043233_catalogue_receipt_scope.sql (SHA-256 92236991d567585e5484e21e2bea7b89b5d6bfee669f48620e6f24e1b288cf46) after checks, only on Retail POS Beta irjkmhgrjgcaoixcixut. Confirm the function, privileges, ledger and existing data before and after. Verify active and archived searches and the register in the authenticated hosted app. No Production schema or release approval.
+- [x] [Beta #682](https://github.com/amirosesingh/retail-pos/pull/682) passed 12 applicable checks on `02ef92c04` and merged at `03df1cb60`. Beta ledger `20261225044202` matched the approved file. Counts and fingerprints matched on 15 sampled tables. Active and archived searches, restored filters and register lookup passed in the hosted shop. The large receipt sample was isolated. [Production #683](https://github.com/amirosesingh/retail-pos/pull/683) separately verified `20261225043233_catalogue_receipt_scope.sql` (SHA-256 `92236991d567585e5484e21e2bea7b89b5d6bfee669f48620e6f24e1b288cf46`), privileges and unchanged fingerprints for 15 sampled tables. Web v1.4.111 shipped at `2913d6faa`.
 - [ ] Production sales reads also deserve separate profiling. 59 of 164 took over two seconds in the 24-hour window. Only four sales reads followed the first batched catalogue request in that sample. Do not change sales authorization or extrapolate earlier timings to the new release.
-
-### LOAD-STOCK — Group selected stock adjustment reads
-
-- [ ] Batch selected branches through the existing authorized web reader. Preserve one-store matching for local SQL and legacy identifiers. Keep store-day boundaries, cursor handling and exact row scope. Check cancellation, denied data and 728 synthetic shops.
-- [x] Two cases failed on the original loop. Verified 728 shops with 23 initial reads and peak concurrency of two. Local and legacy filters, pagination, denial and cancellation passed. 528 tests across 43 files, type check and focused lint passed. No hosted load test.
 
 ### 25 December 2026 — Beta verification
 
-- [ ] Check all open PRs. Verify the revised #674 reader, repair the migration list and recheck the previous application and aggregate failures. Review #675–679 separately and verify the combined lockfile, SQL adapter, interface and test runner. Retry #677's failed Android dependency download. Merge passing heads to Beta and verify the deployed result before preparing a draft Production comparison. No Production database, release or installer changes.
+- [x] #674 and #675–679 merged into Beta. [#680 verification](https://github.com/amirosesingh/retail-pos/pull/680) records the combined dependency and catalogue checks at `a197015c7`, including 9,739 Vitest passes, 11 opt-in skips, 105 Node checks, registry checks and two isolated Windows LocalDB tills with a cloud test double. All 22 applicable pre-merge checks passed. Web v1.4.110 shipped at `75be8ef9c`. This closes the release check for that batch. It does not certify installed apps.
 
 ### 24 December 2026 — Beta performance follow-up
 
@@ -603,16 +2191,8 @@
 - [x] Merged #673 at dc03e9921. Shared overlapping staff reads only in the same authorized context. 1,116 focused tests passed with one opt-in skip. All nine push checks passed on both merges. Live Beta startup with an existing Admin session issued two current_app_user reads versus four in the 06:07 UTC baseline. The 06:33 UTC sample reached six bills in 3.92 seconds. Fresh credential entry and physical device timing remain unmeasured.
 - [x] Web catalogue page batches preserve existing receipt, product and cost access. Revised focused Vitest run passed 856 tests including the canonical schema list. Full local Vitest passed 9,739 with 11 skipped. Scoped ESLint and TypeScript passed. Live Beta fingerprints for all 15 sampled business tables were unchanged after #672 and #673. Disposable PostgreSQL compared all fields for 10,000 visible rows including negative, archived, missing-cost and dated-cost cases. Tested 50,000 simulated rows across both cursor ranges and rejected stale sessions and forbidden reads.
 - [x] Held the original #674 migration before application. The generic receipt plan slowed later pages after the fifth call. Planning per invocation inside the receipt helper preserved the session setting. At 10,000 visible products and 22 pages the previous reader took 2.18 seconds and the revised batch reader took 1.59 seconds. A denser mix with 3,000 receipts took 8.22 and 6.50 seconds respectively. These are local samples.
-- [ ] Revised 20261224062801_batched_catalogue_page.sql (SHA-256 62b8b7a989936a30b628c66f9319de097180f219b4d6d6b3d0adc53e7ac2f443) has exact-file approval for #674 and Retail POS Beta only after checks. Verify migration and business fingerprints, deployment, startup, archived inventory, searches and register through live Beta. Keep the original reader for older databases and native clients.
-- [ ] Use separate reviewed PRs against Beta. Confirm each applicable check and deployed workflow. Revert by scoped PR if needed. No Production change, business data edits or installer release.
-
-### PRICE-HINTS — Refresh after price-only edits
-
-- [x] After integrating #697, invalidate stale receiving lookups on a newer pricing notification and ignore public messages before reconciliation. 625 focused checks, TypeScript and affected ESLint passed. Table-only private hints lack product keys and use the existing shared workspace refresh for the burst.
-
-- [x] Confirmed that existing generic settings events did not refresh product prices. A private database change, completed authenticated pull or committed SQL change can now invalidate a stale price read. Public broadcasts cannot trigger a new broad snapshot. 584 checks, TypeScript and scoped lint passed before the receiving integration. Actual hosted event timing is still unverified.
-
-- [ ] Owner requested consistent branch prices and efficient loading. Reproduce changes without a corresponding product event. Keep the public broadcast free of identifiers, ignore unverified price data, coalesce authenticated refresh and preserve session boundaries.
+- [x] Revised `20261224062801_batched_catalogue_page.sql` (SHA-256 `62b8b7a989936a30b628c66f9319de097180f219b4d6d6b3d0adc53e7ac2f443`) verified in Beta ledger `20261225013928`. All 15 sampled table fingerprints matched. Hosted startup, active and archived searches and register checks passed. Keep the original reader for older databases and native clients.
+- [x] #671–674 merged as separate Beta PRs. [#680](https://github.com/amirosesingh/retail-pos/pull/680) records subsequent Production approval and verification separately. Keep the additive reader available to deployed clients during any reviewed rollback.
 
 ### 24 December 2026 — Catalogue startup and retry
 
@@ -622,23 +2202,11 @@
 - [x] 877 focused tests passed across 88 files. Web build and approval checks passed. Offline Chrome exercised progress for 66 simulated seconds, idle expiry, denial, retry and separate connection recovery at 360, 820 and 1440 px. Live Beta baseline had one catalogue read and reached All Shops in 3.4 s.
 - [x] Confirmed final checks and deployed Beta register, Inventory, navigation and Supabase requests in #671. Rollback by scoped revert. No live data edits, schema changes, installers or Production release.
 
-### RELAY-READS — Bound stalls without retrying writes
-
-- [x] Three initial failures reproduced on a synthetic stalled transport. GET, HEAD and identity checks now have a 30-second budget. Existing shorter cancellations, identity denials, desktop availability classification and write semantics are preserved. 733 focused tests in 57 files, affected ESLint and TypeScript passed. No live transport failure injected.
-
-- [ ] Owner authorized separate Beta performance, timeout and reliability fixes. Prove bounded read-only Data API and identity calls with synthetic transport failures. Preserve existing denial, strict authentication, operation and write behavior. Do not alter operator settings or send operational data elsewhere.
-
 ### 24 December 2026 — Fixed clearance across selling client versions
 
 - [x] Reproduced #667 review 5042187089 in isolation. At $20.15 and 50% fixed clearance, the previous $10.08 unit price was rejected by the new $10.07 maximum. Production is on hold. No live schema or sale change.
 - [x] Passed 609 focused tests, lint, types and web build. Disposable PostgreSQL accepted both prices once across retries and required approval for a further cent. The mixed approval regression passed. Compared 130,000 price and rate pairs per version against v1.4.106 and v1.4.108. The 966 divergent cases and 1,300 controls passed each checkout comparison. No installed device or live offer was changed.
 - [x] #670 passed Beta checks and signed-in preview. Following renewed approval, [#667](https://github.com/amirosesingh/retail-pos/pull/667) released web [v1.4.109](https://github.com/amirosesingh/retail-pos/tree/v1.4.109). Verified the exact cost migration and unchanged totals and fingerprints across 114 application tables. No installers published. The new loading follow-up is tracked separately.
-
-### LOAD-SALES — Refresh recent bills without restarting the workspace
-
-- [x] 50 same-bill notifications use one exact read in isolation. Mixed, missing and moved receipts reconcile the branch. 602 focused tests across 50 files, scoped lint and TypeScript passed. Synthetic tests cover unauthorized and changed scopes, canonical line-item selection, a PIN-only terminal and an authorized all-shop reader. Live and installed-till measurements remain open.
-
-- [ ] Owner requested separate Beta performance improvements. Verify branch and session fences, burst coalescing, no implicit whole workspace for a sales event, pending sale protection and the native SQL path using synthetic records. Keep the normal independent workspace reconciliation.
 
 ### 24 December 2026 — Hosted catalogue timeouts
 
@@ -646,23 +2214,11 @@
 - [x] Request 250 opening rows and up to 500 later rows. Retry timeouts at the same ID with reduced limits. Reject partial results and stop across staff changes. Passed 548 focused Vitest cases including 2,300 protected PostgreSQL rows and 348 costs, a separate simulated 2,292-item read with short pages, timeouts, denials and session changes. Scoped lint, TypeScript, web build and the approval boundary passed.
 - [x] Verified #669 on Beta. Both new page limits appeared in successful hosted reads and all 15 monitored tables matched. Updated #667. Roll back through a scoped revert of the reader if needed. No Production deployment until all gates pass.
 
-### DIAGNOSTICS — Private request failure codes
-
-- [x] Reproduced raw details and missing request isolation in local tests. After correction, 646 checks in 51 files, focused lint and the local web build passed. The comparison build had the same bundler and Wrangler notices. No new logs service or exported trace data. End-to-end hosted failure injection is excluded.
-
-- [ ] Owner authorized structured logging without new destinations or fees. Replace raw server failure details and shared last-error state with bounded classifications in the existing logs. Verify request isolation, secret redaction, existing security middleware and error responses using synthetic tests only.
-
 ### 24 December 2026 — Exchange preview
 
 - [x] Reproduced on Beta 44008c310. A $5 item with 20% off plus a $0.80 bill discount displayed $4 in the exchange dialog. The receipt and cart both gave $3.20. Removed the preview without posting a transaction.
 - [x] Use the cart’s saved receipt credit for both the unit and selected amount. Passed 307 focused tests and 15 rendered checks at 360, 820 and 1440 px covering combined discounts, cent rounding, partial quantities, excluded lines and refunded bills. Isolated PostgreSQL checkout and replay, TypeScript, lint and web build passed.
 - [x] Merged #668 after all 12 applicable checks. On Beta 633fd5230 the receipt, dialog, selected item and unsaved cart agreed on $3.20. Removed the credit, confirmed zero due and unchanged receipt fingerprints, payment count and saved cost periods. No transaction was posted. Roll back only this preview change if needed.
-
-### LOAD-STAFF — Defer staff administration code
-
-- [x] The isolated production-format builds with only this edit differed by 106,479 bytes of static JavaScript. With local synthetic service responses, fresh Chrome visits reached the sign-in form with no uncaught errors and requested 217 vs 212 scripts (2,640,865 vs 2,555,541 uncompressed bytes). This does not measure hosted login time. Staff tab rendering and authorization checks passed in isolation with 606 focused tests, lint and a web build. Revert the staff route and its test to restore eager imports.
-
-- [ ] Owner authorized separate Beta loading improvements. The local production-format Beta browser entry statically imports Staff Manager before sign-in. Preserve direct routes and all permission gates, test the lazy editor with isolated staff roles and measure the built entry and its dependencies before and after.
 
 ### 24 December 2026 — Horizontal workspace loading and retry
 
@@ -670,36 +2226,16 @@
 - [x] Verified 35 isolated browser scenarios with the compiled stylesheet, including reduced motion and repeated delays. All 13 branch-switch groups passed. The full suite passed 9,689 tests with 11 opt-in skips. TypeScript, scoped lint, the web build and approval bundle check passed.
 - [ ] Check the Beta build and hosted sign-in before Production. Revert the scoped PR to restore the previous presentation.
 
-### LOAD-SCREENS — Measure usable screens locally
-
-- [x] The password-submit tests directly construct the form using its existing hook adapters. Reproduced both invalid-hook failures and initialized the sign-in timer once per form with the same lifecycle as its login state. All 655 focused tests including both password retries, 35 real-browser fixture scenarios, TypeScript and lint passed again. No test or access checks changed.
-
-- [x] Added one browser timeline mark for the login form and scoped timings in the admin panel. No requests, identifiers or persisted measurements. Passed 618 focused tests, scoped lint, local web build with existing warnings, 35 isolated browser login checks and panel checks at 360, 768 and 1440 px. A synthetic Worker with local fixtures reached the login form and recorded the mark. Live device and hosted timings remain separate. Revert these timing hooks and panel additions together.
-
-- [ ] Measure the first ready login, register lookup, Inventory results and verified Home summary in the current client only. Keep user activity and sales data out of diagnostics. Validate access and session changes in isolation.
-
 ### 24 December 2026 — Responsive sign-in and loading
 
 - [x] Reproduced the post-password collapse on Beta 0f6c684c3. At 390 px wide the panel dropped from 349 px to 79 px. The revised panel held at 385 px through both loading stages. All 18 tested transitions held their height, including small windows and enlarged text. All 32 synthetic Chrome scenarios passed, including keyboard insets, offline recovery and retry. No live credentials or business records were used.
 - [x] Verified 444 focused tests, TypeScript, scoped lint, the web build and the web approval bundle boundary. The existing Nitro notice about the Wrangler entry remains.
 - [x] PR #665 passed its applicable checks and the deployed signed-out Beta login fit all three tested widths. Installed-device and operator-session acceptance are separate. Roll back only this presentation change if needed.
 
-### LOAD-DEMAND — Repeatable isolated workload
-
-- [x] Added an integration fixture for exact page coverage, discounted approvals, repeated receipt notifications, denied reads, refund replay and worksheet totals. To include the large catalogue, set POS_DEMAND_PROBE=1 and run Vitest on src/lib/__tests__/isolated-demand.integration.test.ts with --silent=false. The 50,000-item sequential fixture used 102 reads. 728 shops used 23 groups with two in flight. Ten refunds and duplicate notifications left 718 receipts totaling 7,359.50. This is a client simulation, with no live service or device claims. Remove the fixture to roll back.
-
-- [ ] Exercise the production catalogue, barcode, receipt, approval and report helpers with synthetic data. Check exact outcomes before reporting timings. Never call the network, persist fixtures or infer live capacity from these measurements.
-
 ### 23 December 2026 — Clean checkout SQL Server regression
 
 - [x] Reproduced ENOENT on the first isolated fourth-shift fixture because a debug dump depended on a pre-existing .tmp folder. Removed the unused write. All four cases passed without the directory, including the SQL Server rollback and retry checks. Scoped lint passed.
 - [x] All 42 opt-in tests passed on the combined Beta tree at 0f6c684c3. Revert only the test change if needed. The application's recovery logic, SQL files, live records and connection settings are unchanged.
-
-### LOAD-RULES — Bounded reads for pending approval lists
-
-- [x] Compare grouped results with the single-scope rule set. Verified 728 simple branch keys used 46 synthetic rule reads, global and branch precedence, capped and malformed responses, and legacy keys. All 26 focused approval tests passed in isolation. No live decisions. Revert the list reader, helper and tests together if needed.
-
-- [ ] Batch repeated rule lookups for distinct pending branches within one authorized list read only. Preserve all recipient, branch, expiry, decision and permission checks. Verify incomplete responses are rejected and compare the results with individual reads using disposable fixtures.
 
 ### 23 December 2026 — Preserve receipt discount rounding
 
@@ -707,24 +2243,11 @@
 - [x] Verified synthetic old and new discounts across 10,000 prices, reprints, message previews, exchanges, multiple items and bill coupons. 1,915 focused tests, lint and TypeScript passed. Two optional cases run separately.
 - [ ] Verify hosted Beta before any promotion. No correction to financial records, payment, authorization or database configuration. Revert the saved-receipt compatibility change as one unit if needed.
 
-### LOAD-OWNERSHIP — Group related ownership reads
-
-- [x] Eleven regression failures reproduced in the old per-row path. For 64 distinct synthetic lines and parents, verified four bounded reads with the same ownership requirements. Checked shared parents, existing foreign links, multiple branches, incomplete and malformed results and remained fail-closed. Passed 777 focused tests, type check and lint. Restore the prior checks and test together if needed. No live operations.
-
-- [ ] Keep every old and requested parent check for relay child writes. Use bounded, complete results for repeated UUID checks, with no shared cache or changes to writers, supervisor access or legacy ID lookup. Verify denied, incomplete and mixed-scope batches using mock services only.
-
 ### 23 December 2026 — Web startup and Stock Report
 
 - [x] Split Stock Report at the existing route boundary. Local web entry fell from 950 to 404 kB. The compressed static import graph fell from 913,306 to 757,557 bytes without import cycles. These are build sizes, not device timing. Verified the compiled route loads its own chunk and the start page omits it with an isolated Worker and outbound requests blocked. No authenticated session was used.
 - [x] Checked the preview and four report tabs at 390, 820 and 1440 px, 638 focused tests, five browser suites and the web authorization boundary. Roll back the route and its preview together.
 - [ ] Verify hosted and installed workflows before any promotion. No release is part of the audit.
-
-### LOAD-EXPORTS — Keep large web workbook exports off the UI thread
-
-- [x] Verified the actual compiled web worker with isolated Chrome downloads of 10,000 and 50,000 synthetic rows and the original small export with 12. All identifiers, filters and totals checked after reopening. Chrome processed 69 timer ticks while creating 50,000 rows. Confirmed queue bounds, failure cleanup, timeout recovery and stale access cancellation. Scoped lint, TypeScript, 631 tests and local web build passed with the existing bundler warnings. Native downloads use their current writer. Roll back the workbook queue and caller together.
-
-- [x] Reproduced a cancelled export still running before the fix. All 16 Excel report views now cancel on a new report, branch, filter, time zone, permission, source revision or unmount. Tested return to an earlier scope, stale handlers, failed and timed-out workers, and queued cancellation. 1,251 tests passed in 119 files. Reopened the compiled Chrome exports for 12, 10,000 and 50,000 rows with correct totals. No live data used.
-- [x] The synthetic 50,000-row workbook occupied the JS thread for 766 ms. Use a bounded local browser worker for large web reports with session and export eligibility rechecks. Preserve typed cells, current column selection and platform-specific behavior. Verify the output and cancellation in isolation.
 
 ### 23 December 2026 — Audit follow-up for synchronization
 
@@ -735,11 +2258,6 @@
 
 - [x] Define how to investigate warnings, prioritize confirmed POS defects, verify scoped fixes and record gaps. Keep existing approval, data and release boundaries. This documents the workflow only. No application audit or fixes are included.
 - [x] Verified the new review section fits in the first 32 KiB. Compared the original text of all three files with Beta e6c3afdee, checked section names and the tracker link, and ran git diff --check. Record CI and Beta results on the PR.
-
-### LOAD-ENTRY — Keep enlarged login text stable with reduced motion
-
-- [x] Disable layout transitions only inside reduced-motion sign-in. New assertion failed on unchanged CSS. Two isolated browser runs passed all 35 scenarios each with zero external requests. The concurrent run timed out before the first fixture loaded. Standalone tests passed again with the original deadline. 336 login and related tests and 13 startup tests passed. Roll back the scoped CSS and test together.
-- [x] A 390 × 844 browser with enlarged text sometimes showed the sign-in panel at 388.8 px before expanding to 525 px on submit. In src/styles.css near line 1146, a universal 0.01 ms transition created real transitions for padding and minimum height during text resizing. Verify stable sign-in and loading without changing motion elsewhere, authentication or saved appearance.
 
 ### 23 December 2026 — Restore standalone browser coverage
 
@@ -762,8 +2280,10 @@
 - [x] Beta from 68f3874ff. Add a downloadable update workbook for existing catalogue items, matching by barcode or unique current name. Support rename, prices and editable details with row-level change review. Skip blanks, never create or adjust stock. Verify ambiguous, duplicate, stale, denied and out-of-scope rows in isolation. Preserve normal import.
 - [x] Offer shared or current-branch selling prices on each upload. Send purchase costs through the independent dated review. Show shared edits explicitly and test protected overrides, preview, replay and partial save.
 - [x] Local verification passed 424 tests in 53 files, scoped ESLint, TypeScript and a Chrome workbook round trip at 320, 768 and 1280 px with a disposable database, both price scopes, a lost response and separate cost confirmations.
-- [ ] Check CI, Beta migration ledger and deployment. Hosted update saves remain separate. Roll back by reverting the feature and retaining audit records.
-- [ ] Keep #648 hosted QA645 cost verification pending by owner request. #648 and #649 merged with successful Beta checks and approved Beta migrations. No live catalogue edits or Production promotion for this work.
+- [ ] Retain or locate separate Beta migration ledger evidence if required for audit. CI and the hosted workflow were verified below. Never replay a migration to fill a documentation gap. Roll back through the feature review while retaining audit records.
+- **Original pause.** The owner initially held #648 hosted QA645 cost verification. #648 and #649 merged with successful Beta checks and approved Beta migrations. The later authorized checks are recorded below.
+- [x] [#651 acceptance](https://github.com/amirosesingh/retail-pos/pull/651) at Beta `400201cde` superseded that pause. Nine Beta checks passed. A barcode and price workbook updated and restored two archived zero-stock QA products. The two shared-price batches preserved purchase costs, other fields, stock, original sales and payments. No shop override was created.
+- [x] First stock received used the labelled creation fallback. The test bill's margin moved from 70% to 75%. A bulk custom date included the exact cutoff and returned it to 70%. Now onwards changed the catalogue margin from 60% to 59% and back. The old bill stayed at 70% after reload. Actual receipt dates and branch-specific workbook prices had isolated coverage. The Production PR was merged at `77612b5ac`. These checks give no authority to repeat those writes.
 
 ### 23 December 2026 — Protect later known historical costs
 
@@ -774,7 +2294,7 @@
 
 - [x] Add individual and bulk purchase cost periods on Beta from 30e78ffd3. Existing prices default to now. Missing prices should fill earlier gaps unless the administrator chooses now. Support first verified stock received with labelled creation fallback and custom branch date/time. Protect later changes, shared catalogue scope and original records.
 - [x] Local verification included 370 tests in 49 Vitest files covering products, inventory, effective costs, report sales, profit, permissions and related stock paths. TypeScript and scoped lint passed. Isolated Chrome with synthetic responses exercised the editor at 320, 390, 768 and 1280 pixels. An isolated Chrome session with PGlite also confirmed all three timing choices, replay after lost responses and unchanged receipt costs.
-- [ ] Verify CI and the exact schema on Beta, then compare individual and bulk saves on the two authorized QA645 products. No Production or installer release. Revert the feature PR if needed, preserving the append-only evidence and original receipts. No installed or offline acceptance claimed.
+- [x] The [later #651 checks](#22-december-2026--catalogue-updates-from-excel) covered individual and bulk saves on the two QA products. Retain the original receipts and cost history. No installed or offline acceptance claimed.
 
 ### 23 December 2026 — Audit warning cleanup
 
@@ -875,7 +2395,7 @@ Production 57014 at 13:22:21 Brunei traced to the full product list inside first
   passed. Focused Vitest run passed 976 tests, the opt-in cursor test
   passed separately in disposable Windows LocalDB. Rechecked 32 focused
   tests after moving the profit card beside sales for phone visibility.
-- [ ] Pending review of preview, export read-back and hosted Beta acceptance.
+- [ ] [Later hosted profit checks](#report-findings) covered the test shop and combined Home views. Verify the corresponding profit export separately before closing this broader task.
   Lifetime aggregates and restricted summary-only views lack bill cost
   evidence and keep a separately labelled legacy summary. Historical
   cost confirmation remains a proposal. Limit any later correction to the
@@ -5413,9 +6933,9 @@ Owner approved these exact local repairs and confirmed Electron closed, no unsav
 Owner approved fixing both exact local differences and sync recovery, then confirmed Electron closed, no unsaved checkout/cart work and no concurrent database/schema maintenance. Root verified no Electron processes. Fresh four cloud graph texts exactly match reviewed source. PR382 passed all required CI and merged beta at e6af19de01c7abb20b9306fdae7ba9b94e84afa6; no main promotion or installers.
 
 Three-shift exact D5A11AC4C5152677100276EAEFF7412F53579B164834E1A0FF9A48EFEFFBCE90 repair applied to verified POS_Local. Independent readback: three complete targets and one maintenance receipt. Fourth exact 9201D1168853154DBCBC008CAF6DCD3383E6ADA8210ECC93770C69C98F4F6837 independently passed all 20 native groups; application/readback and complete Electron recovery remain pending. No manual checkpoint reset, queue clear or permission change. Membership remains ON HOLD.
-# POS task tracker
+## Tracker snapshot from 4 November 2026
 
-Last reconciled: **2026-11-04, Asia/Brunei**.
+Historical reconciliation on **2026-11-04, Asia/Brunei**.
 
 4 November integration status: STARTUP51 (PR379) and verified cloud-repair documentation (PR381) are merged into beta. RECOVERY53 has 4,977 passing full-suite tests plus 16 real SQL Server recovery groups; both real SQL Server/API/isolated-PostgreSQL closing workflows pass, including OPEN acknowledged before offline closing. The owner-requested local restart loaded the integrated source at port8084 with saved STR1 registration and cashier list. Hosted RECOVERY53 deployment and historical local repairs are not yet complete. LOCAL54 now has three closed-summary repair preparations and a separately approved fourth stale-OPEN adoption plan; no live local repair has run. The historical preparation/status paragraphs below remain evidence for their recorded stage, not current completion claims.
 
@@ -7513,42 +9033,6 @@ passed unchanged outside the sandbox: the first run's two failures were Git Bash
 MSYS namespace permission failures before assertions. The build-generated
 logic-health report is excluded after private preservation; its same two
 informational notification numeric-input notes remain separate/unverified.
-
-## How to maintain this file
-
-- Capture each new instruction/correction before dependent implementation; add or
-  update an ID, source/decision reference, affected scope, acceptance and next step.
-  Use the decision log below when it supersedes earlier wording. Update memory for
-  an approved lasting rule, not every experiment or suspected defect.
-- Preserve unfinished tasks through new requests, pauses and handoffs. Record
-  cancellation/supersession explicitly; never remove an unresolved row to tidy up.
-- Keep a single editor per file during agent work. Delegate bounded investigation
-  or implementation with explicit authority, then independently reconcile evidence.
-- A defect record needs expected/actual behavior, reproduction, roles/branch/
-  warehouse scope, files/API/DB objects, confirmed cause or remaining uncertainty,
-  business impact, proposed correction and regression acceptance. Use IDs in PRs
-  and verification notes. Link a detailed artifact instead of duplicating it.
-- Completion requires evidence for the stated acceptance at the stated revision/
-  environment. Separate code implemented, isolated tests, runtime/device checks,
-  SQL applied, PR merged, website deployed and installers/OTA published.
-- Source-confirmed means a traced implementation path, not an executed production
-  exploit. Never run financial/stock mutations against real data to demonstrate it.
-  The same distinction applies to imported security findings and static test checks.
-
-| Status | Meaning |
-| --- | --- |
-| Pending | Unfinished, awaiting investigation/approval/verification; next step recorded. |
-| Active | Work currently in progress within its approved scope. |
-| Blocked | A named prerequisite prevents the next step; preserve the task and blocker. |
-| Implemented | Source exists or prior execution is recorded, but stated acceptance is not fully verified. |
-| Verified | Stated scope passed recorded checks at a specified revision/environment. Never implies all platforms or future changes. |
-| On hold | Owner explicitly deferred work; no activation/redesign/change without approval. |
-| Superseded / Cancelled | Owner explicitly replaced/cancelled it; keep reason and successor. |
-
-Severity follows the owner's business-impact scheme: **Critical** = security/data
-isolation/financial or inventory integrity; **High** = important broken workflow;
-**Medium** = inconsistent/confusing behavior; **Low** = minor cosmetic/usability.
-This is not a CVSS assessment or a completed formal security scan.
 
 ## Decision and instruction log
 
@@ -11016,7 +12500,7 @@ business-row backfill, activation, grant, connection change or live application.
 The principal writer retains Store/capture, key/server, outbox and sync wiring.
 Draft031 remains excluded from the existing installer/update; no live stock SQL,
 baseline, registration, permissions, queues, checkpoints or business rows changed.
-# DEV76 — complete shared protocol loading in local previews, 6 November
+## DEV76 — complete shared protocol loading in local previews, 6 November
 
 The owner requested latest Electron and web previews side by side, then reported
 that the local environments did not load. The web checkout had no environment
@@ -11036,7 +12520,7 @@ actual Vite SSR failure/recovery and native/ESM signed-message/invalid-input
 parity for all four modules. TypeScript, scoped ESLint and diff checks pass.
 Independent agent source review found no blocker. Required CI and actual
 configured preview reload remain pending; no beta/main merge or publication.
-# VIEW77 — retain the shell during authorized branch changes, 6 November
+## VIEW77 — retain the shell during authorized branch changes, 6 November
 
 Owner reports full-page loading when selecting another branch/cluster and asks
 that only affected content refresh. Source confirms dataSnapshotReady correctly
@@ -11279,7 +12763,7 @@ publication, Main activation or installed acceptance.031 is still draft, not the
 consolidated upgrade. Focused author/stock/sync regression:366 tests/11 suites pass.
 
 Further current-source checks:60 actual disposable LocalDB groups pass, including a ten-product original operation's full signed cohort, gap-free sequence after rollback and existing eight-row upload boundary. TypeScript and scoped lint pass. Original author/stock/sync focused suites pass366/366. This is a prepared-source checkpoint only; accepted nonfinancial source admission, cohort transport/ACK, full coverage publication and activation remain pending.
-# SYNC78 — automatic guarded reconciliation, 6 November
+## SYNC78 — automatic guarded reconciliation, 6 November
 
 Owner requests that sync handle a count difference automatically before asking
 for intervention. Baseline beta2c51e338; scope: local comparison predicates,
@@ -11489,7 +12973,7 @@ transparent light/dark tooltips, font-scale arrows, mouse/touch/keyboard. This
 latest source still requires its own final CI/independent QA after integration;
 88f2a47b's6200passed/10skipped full-suite result is pre-polish evidence only.
 
-# SYNC79 — three retained product projections, 6 November
+## SYNC79 — three retained product projections, 6 November
 
 Owner approves using the existing event/acknowledgement/baseline approach,
 agent investigation, repair preparation and resumed Electron verification.
@@ -11582,7 +13066,7 @@ warnings at10:43/11:13 match the tool plus explicit file wrappers; desired sourc
 ACL/OID and both migration ledgers verified. No slot/restart/rollback action ran.
 Future migration payloads need one tested transaction owner and new exact approval
 when protected bytes change; do not reapply already committed files to clear logs.
-# 6 November — PR428 exact future history and mixed-client rollout refinement
+## 6 November — PR428 exact future history and mixed-client rollout refinement
 
 - Controlling owner-approved recovery refinement: preserve exact history evidence
   in ordinary native feed pages through the existing 15-string history read
