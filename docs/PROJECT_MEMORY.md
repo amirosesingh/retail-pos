@@ -25,6 +25,12 @@ promotion, publication or live test.
 
 ## Decisions to check first
 
+- **29 December 2026 · Windows release checks.** Any failed Windows
+  release test must stop the release. Preserve all suites and prevent
+  a later passing command from masking a failure. Apply this correction
+  to the local Production checkout first, then through a separate Beta
+  PR. See [WIN-CI](TASK_TRACKER.md#windows-test-failure-propagation).
+
 - **29 December 2026 · Project handoff.** Keep the original local project
   aligned with the requested Production tag while preserving local edits.
   Send documentation updates through a separate Beta PR. Record releases

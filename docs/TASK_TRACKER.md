@@ -95,6 +95,23 @@ evidence before repeating a test or acting on an old approval.
 
 ### Windows test failure propagation
 
+- [x] **29 December 2026 · WIN-CI implementation and isolated tests.**
+  The owner approved a separate Beta PR and merge after testing. Updated
+  the original local v1.4.121 checkout first and copied the same workflow
+  and test to Beta from `f0e22eba4`. The release now runs the package
+  preflight, application tests and updater tests as three mandatory steps.
+  The packaged startup check still precedes upload. Both publication
+  workflows depend on the Windows job. No new tag, installer or remote
+  Production change. Existing tags keep their original workflow.
+  - Reproduced the old passing exit after a failed npm test with disposable
+    scripts in PowerShell. The new test in `scripts/test-update-history.cjs`
+    failed on the old YAML. With the new YAML, injected failures in each
+    pre-build suite stopped before packaging. Startup failure stopped before
+    upload. Only the passing case reached simulated staging. Both local
+    and Beta copies passed all five cases and 75 Node tests. The original
+    checkout also passed 32 focused Vitest checks. No failure was injected
+    into a live GitHub release. See the Beta PR for merge and CI evidence.
+
 - [ ] **29 December 2026 · Windows test failure propagation.** The
   [Windows release job](https://github.com/amirosesingh/retail-pos/actions/runs/52449159825/job/162250756617)
   reported success even though the Vitest step recorded 10,004 passed,
@@ -105,10 +122,9 @@ evidence before repeating a test or acting on an old approval.
   focused Vitest test and four direct repeats of the same workerd script
   passed during the release run. Confirmed scripts, src/lib
   and electron match the release tag. No failed financial assertion was
-  observed. The reset cause is unconfirmed. In a separate approved Beta
-  change, split the three commands into individual steps or check each
-  exit code immediately, prove an early failure blocks publication, and
-  investigate the runner reset without weakening test assertions.
+  observed. WIN-CI above addresses the hidden failure. The cause of
+  the loopback reset remains unconfirmed. Keep normal assertions in
+  force and capture the failing request phase if it recurs.
 
 - [x] **29 December 2026 · node-forge in the build toolchain.** The
   owner approved changing only the node-forge override and its locked
@@ -1812,7 +1828,7 @@ without resetting registration, local SQL tracking or checkpoints.
 | Priority and status | Next check or decision |
 | --- | --- |
 | 1 · WIN-LIVE · Other branch PC | [Recovery shipped](#release-index). Verify installed version, backup, original branch, registration, SQL profile, startup time and fresh latency. Record pending IDs before and after normal reconnect. Verify each receipt, payment and stock change once, cloud downloads without echoes, and held conflicts without forced changes. Confirm the November closing and resolve any open versus closed discrepancy before trading on that shift. The previous live comparison was inconclusive. |
-| 1a · WIN-CI · Release test failure | [Investigate the Windows connection reset and masked exit code](#windows-test-failure-propagation). A workflow correction requires separate scope approval. Test that an early failure stops publication. |
+| 1a · WIN-CI · Release follow-up | [Windows test steps](#windows-test-failure-propagation) now fail independently. Keep the original loopback reset investigation separate. Hosted Production adoption requires a later approved promotion. |
 | 1b · Deferred second register | [PRICE-710](#shop-price-verification) shipped in #712 after hosted Beta verification. Verify automatic pickup in an independent register and unchanged pricing at another authorized shop. Do not repeat the completed test sale. |
 | 2 · Report and speed measurements | Follow up on the 500-bill read above and time the first usable Inventory search, register and Home total on real devices. [An earlier sample](#25-december-2026--web-startup-and-catalogue-latency) saw 59 of 164 sales reads exceed two seconds. It predates this release. Measure fresh sessions before drawing conclusions. |
 | 3 · Installed device checks | [Windows package checks](#windows-package-checks-27-december-2026) used isolated storage. Physical scanner, Android camera, installed offline restart and live cross-device read-back still need their own evidence. The owner deferred two registered Beta tills. Do not set up a working PC for tests. Local SQL tills cannot post separate intake. Automated backup and restore work is deferred. |
