@@ -1,10 +1,8 @@
 # POS workflow rules
 
-Approved terminal, staff permission and Settings requirements, with page-specific
-operational requirements requested by the owner on 13 November 2026. These rules
-are mandatory through [AGENTS.md](../AGENTS.md). They describe required behavior;
-they do not certify that the current application implements or passes every rule.
-The [task tracker](TASK_TRACKER.md) records implementation and verification status.
+These owner-approved rules are mandatory through [AGENTS.md](../AGENTS.md).
+Use the [task tracker](TASK_TRACKER.md) for actual implementation, acceptance
+and release status. A rule describes the required behavior.
 
 Preserve the existing approved business decisions in
 [project memory](PROJECT_MEMORY.md), the
@@ -12,6 +10,17 @@ Preserve the existing approved business decisions in
 database/production/release approval boundaries. This rulebook introduces no new
 financial formula, branch entitlement or automatic migration. Resolve an actual
 policy conflict with the owner rather than silently broadening authority.
+
+## Workflow index
+
+| Task | Sections to read together |
+| --- | --- |
+| Login, access and branch changes | [Terminal and staff](#terminal-login-and-staff-permissions), [page entry](#staff-page-entry-and-receipt-actions), [activation](#terminal-activation-and-staff-login-lifecycle), [cluster and branch rules](#cluster-and-branch-rules) |
+| Settings and terminal behavior | [Settings](#settings-rules), [offline closing](#electron-offline-operation-and-closing), [synchronization rules](database/pos-sync-rules.md) |
+| Home, selling, receipts, purchasing, reports and other pages | [Common workflow](#common-operational-workflow), [pages](#home-selling-inventory-and-related-pages), [notifications](#feature-correctness-and-operator-notifications) |
+| Inventory, Excel and stock history | [Inventory controls](#inventory-controls-on-desktop-tablet-and-phone), [workbooks and exports](#spreadsheet-imports-and-historical-exports), [report visibility](#filtered-sales-and-saved-product-visibility), [stocktake](#stock-report-integrity-and-the-first-beta-stocktake) |
+| Promotion eligibility and checkout | [Selected items](#selected-item-sales-and-stock-history), [clearance](#clearance-campaigns), [gifts](#marketing-gifts) |
+| Checking changes | [Verification](#implementation-and-verification-discipline) and [mandatory terminal cases](PROJECT_MEMORY.md#mandatory-terminal-acceptance-matrix) |
 
 ## Terminal login and staff permissions
 
@@ -89,6 +98,69 @@ The home is `/staff`, with `tab=accounts`, `tab=roles`, `tab=policies` and
 | Operational policies | Configure permitted business limits and workflow requirements without silently granting user permissions. Keep a policies-only entry for authorized operators without staff-management access. |
 | Sign-in/password/approval credential dialogs | Preserve credential purposes and current administrator-only credential-management restrictions unless separately changed by the owner. Never reveal an existing secret. Account edits must not reset unrelated credentials. |
 | Idle/session limits | Preserve branch/global server limits and per-user limits. Explain when a saved limit takes effect; personal limits may be shorter, not longer than the applicable maximum. |
+
+## Staff page entry and receipt actions
+
+- Show effective entry as a checkbox. Before granting a shared prerequisite,
+  identify its permission and any page whose saved actions will become effective.
+  Turning off one page preserves separately granted actions on other pages.
+  Render receipt and shift-report printing only for the matching grant.
+
+### Effective permissions and page actions
+
+- Automatically synchronize every eligible PIN user's authorized account,
+  active status, branch scope, effective permissions and protected sign-in
+  verification data to connected local SQL when the online source is reachable.
+  Use verified registered-device authority independently of the current staff
+  session. A prior login on that PC is not required. Preserve scope, offline
+  validity and credential-purpose checks; never copy readable PINs/passwords.
+- Once signed in, a person may perform every granted action within their
+  authority without an additional approval PIN. Sign-in PINs, approval
+  credentials, selected approvers and financial limits remain separate. Existing
+  rules requiring approval beyond direct authority remain in force; no broad
+  permission or administrator label bypasses terminal/branch binding.
+- Preserve explicit user grants/denials on ordinary account edits. Explain the
+  effect of an intentional role change before saving. Show page/action entry
+  dependencies in the editor; never silently widen access or save an unusable
+  grant as fully effective. Delegatable grants must work across navigation,
+  direct routes, server/native writers and offline paths within their scope.
+- Enforce each page's workflow on its subpages, dialogs, imports/exports,
+  shortcuts, direct APIs/RPCs and IPC. Preserve existing financial calculations,
+  durable operation identities, exact-once business effects and audit history.
+  Membership remains ON HOLD. Keep unverified or ambiguous business behavior
+  tracked rather than inventing a policy while implementing a page.
+- When an approved change adds or changes a page/action, update its workflow
+  mapping and shared permission registry as applicable. Keep required scope,
+  prerequisites, save/commit result and recovery behavior explicit.
+- Record rule compliance separately from implementation, focused tests, installed
+  acceptance and release. A documentation approval is not permission for live
+  database changes, production promotion or another installer publication.
+
+## Terminal activation and staff login lifecycle
+
+- Restore saved connection and registration state before selecting setup,
+  activation or login. Determine verified-fresh versus recovery-required from
+  native historical provisioning evidence before any hosted claim. Missing or
+  unreadable renderer/native configuration must not classify a used device as
+  fresh. Genuine first activation has no previous-SQL prerequisite.
+- Manual codes and QR pairing follow the same project, device-family, physical
+  proof and canonical-registration checks. Report success only after native
+  persistence and strict read-back. A hosted claim alone is not confirmation
+  that Windows saved registration, and activation grants no staff-session rights.
+- Normal reopening, application updates, lock and logout preserve terminal
+  registration, operator connection settings and durable pending work. End the
+  person session independently; never require reactivation for a network failure.
+- Verify staff credentials, active status, device eligibility and authorized
+  branch scope through the authoritative login/session path. Use supported
+  offline verification only when the service cannot judge the request; explicit
+  wrong credentials, inactive/locked accounts, revocation and permission denial
+  must not become offline login. Renderer roles/caches grant no native authority.
+- Preserve the existing Operations branch lock and distinct Management scope.
+  Emergency Access grants only its native-verified, allowlisted repair session;
+  it does not grant cashier access, financial approval or cross-branch authority.
+
+For local SQL connection states, protected startup and application exit,
+follow [Electron startup and local SQL readiness](database/pos-sync-rules.md#electron-startup-and-local-sql-readiness).
 
 ## Electron offline operation and closing
 
@@ -214,6 +286,53 @@ These rules apply while loading initial data, working online or locally, retryin
 synchronizing and recovering history. They extend the existing owner decisions;
 they do not authorize a catalogue merge, data repair, new warehouse ACL, broader
 Management assignment or automatic rewrite of existing records.
+
+### Explicit cluster and branch workflow rules
+
+- Follow the C1–C18 and B1–B18 rules and scope matrix in
+  [POS workflow rules](#cluster-and-branch-rules)
+  on every affected page, dialog, direct endpoint, native operation, replica and
+  recovery path. Catalogue membership, stock location, user authority, device
+  binding and a selected report filter are different scopes.
+- Branches in the same configured cluster share the eligible catalogue; stock,
+  sales, tenders and shifts retain their branch/location ownership. Global SKU
+  allocation does not merge cluster catalogues. Cross-cluster product visibility
+  requires approved catalogue membership or verified posted purchase/transfer
+  receipt evidence; zero stock-map keys or draft documents do not prove receipt.
+- All newly created distinct products use one global running SKU allocation
+  across every branch/cluster in the same POS database. Use the existing atomic
+  allocator and non-overlapping reserved ranges; never restart counters per
+  branch, cluster, PC or display format. Imports/manual codes obey global
+  uniqueness too. Retrying/replicating the same canonical product retains its
+  SKU. Offline creation uses only valid reserved numbers; no local MAX+1 fallback.
+  Reserved ranges can leave gaps or reorder creation-time display; do not claim
+  gapless offline numbering or renumber existing products to conceal that.
+- A verified posted purchase receipt or completed incoming transfer adopts the
+  same canonical product/SKU into the receiving cluster's normal catalogue.
+  Persist that membership independently of current quantity and recent history
+  windows. At zero stock keep the product available to the receiving catalogue,
+  marked Out of stock; never automatically demote it to reference-only, unshare
+  it or archive it globally. Ordinary explicit product restrictions, staff rights
+  and branch stock policies still apply. Keep origin and branch quantities clear.
+- Optional manual cross-cluster reference viewing remains separate from manual
+  sellability for products not yet adopted there. View alone grants no sale,
+  stock or financial rights. A separate manual reference grant is not required
+  after legitimate receipt. Manual unsharing cannot erase received membership,
+  actual stock or history; explicit archive/restriction is a separate audited
+  action. These are requirements to implement/verify, not current pass results.
+- Preserve the normal-terminal branch lock and the positive, active-location
+  same-cluster availability exception. Management may use only its authorized
+  branch set. Neither a shared cluster, NULL assignment nor a physical local
+  replica grants additional staff permissions or branch access.
+- Apply the exact declared scope and ownership on initial download, ordinary
+  upload/download, reconnect and expired-history recovery. Pause controls retain
+  pending work; they do not acknowledge it. Never relabel old work after a branch,
+  cluster, registration or connection change.
+- Scope changes need authorized save/read-back, appropriate locks and deliberate
+  recovery of retained work. A report filter or settings selector is not branch
+  reassignment. Preserve separate branch financial history and warehouse ownership.
+  Do not claim a saved private-stock preference, arbitrary Management subset or
+  warehouse ACL is enforced without verifying the actual runtime boundaries.
 
 ### Cluster rules
 
@@ -495,9 +614,46 @@ own permission. Do not add extra financial/history reads for presentation alone.
 
 ### Selling checkout receipts and shifts
 
+Use [the register address](../src/lib/register/location.ts) for Sell now.
+The overview and register share the same shop, permission and ticket guards.
+Keep the following controls consistent across phone, tablet and desktop.
+
+- **Navigation.** Use one shared navbar with the read-only shift stopwatch.
+  Show opening time and duration on demand. Default to a collapsed sidebar
+  until the user saves a preference. Allow horizontal swiping of overview
+  cards on narrow screens. Keep Selling tools available from the overview.
+- **Checkout.** Keep Back to workspace and Bill History together. Keep the
+  ticket reference and shift in the header. Show the Clear icon only when
+  the cart has content. Notifications must leave it accessible. Keep Add
+  inside the barcode field. Search beside it opens product lookup without
+  losing the partially entered code. Preserve Enter, scanner and supported
+  camera input. Booking and Exchange move from the compact member row to
+  More actions at narrow widths. Keep Receipt, Customer Display and permitted
+  price correction available there.
+- **Prices and offers.** A shop price changes only its intended scope.
+  Recheck the active branch and session before persisting a change.
+  A clearance limit is plain text. Keep it distinct from the applied
+  discount. Show the original amount crossed out beside the reduced total.
+  Presets apply on selection. Custom input needs explicit application.
+  Apply the saved bill rounding after discounts and tax, retain the saved
+  round-down label and respect customer receipt settings.
+- **Bill actions.** Use the selected Appearance palette, blue by default.
+  Show the breakdown and balance on the left and actions on the right,
+  stacking on narrow screens. Place voucher and discount above Print and
+  Hold / reopen, followed by Charge with currency and amount. Keep one
+  held-bill popup on the register. Cancelling a different hold leaves the
+  active bill intact. After confirmed cancellation or an authorized clear
+  or void of a reopened hold, remove only that ticket from active holds.
+  Keep its audit history. A failed read cannot establish an empty queue.
+- **Shift access.** The Shift Management shortcut follows the same
+  `can_close_shift` gate as `/shifts`. F9 uses the Close shift path,
+  including its permission and approval checks. Preserve the configured
+  handover policy and require a reason for every close. The selected
+  shop's shift indicator cannot grant access to another till.
+
 | Workflow and route | Required workflow |
 | --- | --- |
-| Selling/register `/` | Verify branch/session/shift and sale permission. Scan/search only the permitted catalogue; validate quantities, price, tax, discounts and stock under saved policies. Preserve cart and stable checkout identity through retry. |
+| Selling overview `/` and register `/selling/register` | Verify branch, session, shift and sale permission. Search only the permitted catalogue. Validate quantities, price, tax, discounts and stock under saved policies. Preserve the cart and stable checkout identity through retry. |
 | Line/cart actions within Selling | Enforce distinct price override, quantity reduction, removal, discount and void rights. Use applicable reasons, limits and approval rules. A direct grant within authority requires no redundant approval PIN. |
 | Cash/card/transfer/wallet/split tenders within checkout | Validate exact amounts, change, selected payment account and tender conditions. Commit linked sale/items/payments/stock/shift evidence together. An uncertain provider/commit response must not trigger a second charge. |
 | Refund/exchange actions reached from Selling/history | Verify original permitted sale, remaining refundable quantities/value, configured time/receipt rules and direct/approval authority. Link the refund/exchange, tenders and stock effects once; preserve original sale evidence and prevent duplicate/concurrent refunds. |
@@ -593,6 +749,82 @@ permitted data, with safe formatting and no extra hidden sensitive fields.
   calling page. A public route, redirect or renderer field establishes no broader
   authority. Do not alter generated routing files to document these rules.
 
+## Feature correctness and operator notifications
+
+- Verify every affected feature through its normal workflow on each affected
+  platform. Check successful completion, expected validation and permission
+  denials, connectivity interruptions, conflicts, and retry after an uncertain
+  response as applicable. Treat unexpected errors on a supported path as defects.
+- Confirm a shift is open or closed only after its own authoritative save and
+  verification. Retain authorized pending work and show what the operator can do
+  when an opening, closing, upload, or review is still pending.
+- Bind each message to the action, current user and branch, and verified result
+  that produced it. Distinguish success, local save awaiting upload, business
+  conflict, permission denial, retryable failure, and review required. Keep
+  unrelated feature results separate, ignore late results from an earlier
+  context, and coalesce duplicate notices for the same unchanged condition.
+  Preserve the underlying diagnostic in the appropriate log or status view.
+
+## Selected-item sales and stock history
+
+- Authorized Marketing users can schedule percentage offers for selected
+  catalogue products. Show the same active offer in Inventory and at the
+  register for the applicable cluster, product and POS trading date.
+  Apply one eligible offer per line. Preserve manual approval limits,
+  return values, booked charges and authorized price overrides.
+- Creating or ending an offer changes pricing configuration. Stock moves
+  through the completed sale or return and its existing transaction journal.
+  Preserve the sale-time unit price and rule reference on the receipt line.
+  Test mixed baskets, overlap, expiry, offline/restart and older clients.
+  Before creating the first rule, confirm all selling clients support it.
+
+## Clearance campaigns
+
+- Keep the campaign identity, selected catalogue items, percentage, enabled switch
+  and business-time schedule together. Apply a branch campaign only to that
+  branch and a cluster campaign only to its member branches. Recheck the scope,
+  permission, item membership and previous revision on save.
+- Apply the campaign terms from the inclusive start until the exclusive end.
+  An offline till follows the most recent synchronized schedule and receives
+  manual pauses on reconnect. Keep existing item-sale rules and receipt prices.
+  Configuration changes create no financial or stock movement. Checkout records
+  the actual net sale and its ordinary stock movement once.
+- Resolve clearance workbook rows against the authorized branch or cluster catalogue
+  in bounded batches. The single Items sheet uses Barcode, Product name and Discount.
+  Preserve leading zeros and Excel percent formats. Review missing, ambiguous,
+  mismatched and conflicting rows before updating the draft. Treat each imported
+  percentage as that item's up-to limit in the register and both sale writers.
+  Show a shared discount field only for fixed and uniform up-to campaigns. In per-item
+  mode require an explicit limit for each selected item and display that limit on scan.
+  Ask which worksheet to import when the file has multiple tabs. Preserve exact prices,
+  padded identifiers and source cell addresses through preview. Join wrapped words in names,
+  headers and descriptive fields on one line. Flag split identifiers or digits at their source cell.
+  Keep older templates readable and require compatible tills before enabling item limits.
+- Import clearance item lists into the campaign draft. Match exact SKUs or
+  barcodes in the selected location, preserve identifier text and existing
+  selections, and show invalid or ambiguous workbook cells before adding items.
+  Save the reviewed selection through the existing authorized campaign writer.
+- Apply fixed discounts on scan and preserve the advertised price ceiling.
+  For an up-to campaign, start at zero and show both the limit and the cashier’s
+  selected percentage. Count item discounts and each item's share of bill
+  discounts, including coupons, against its ordinary pre-tax price. Require
+  approval for the exact bill above the limit. Exclude payment rounding.
+- Require the authoritative web and Windows sale writers to evaluate the bill
+  against current scoped campaigns and catalogue prices. Bind manager approval
+  to the cashier, branch, reserved bill, campaign revisions, discounts, coupons
+  and selected rates. Keep variants and coupons in parked clearance requests.
+  Recheck authority and expiry at the first commit and record the manager.
+  An exact retry must preserve the original receipt, payment and stock effects.
+  Apply automatic payment rounding at settlement.
+
+## Marketing gifts
+
+- Count paid qualifying quantities only. Apply the configured free quantity once
+  per bill or per complete set as chosen. Keep the gift separate from paid scans,
+  including when both products are the same. Recompute or remove it when the
+  qualifying purchase changes. Preserve the selected products, quantities and
+  repeat rule on reload. The cashier preview never posts a sale or stock movement.
+
 ## Implementation and verification discipline
 
 Use the existing tracker for each confirmed rule mismatch: baseline/revision,
@@ -611,6 +843,8 @@ Use isolated data for financial/security/stock tests. Track source, database
 application, deployment, installed acceptance and release separately. Publication
 and production promotion retain their explicit owner-approval requirements.
 
+## Inventory and reporting
+
 ### Inventory controls on desktop, tablet and phone
 
 For stock saves under Manage report visibility, keep the reviewed operation IDs,
@@ -620,8 +854,233 @@ the first unconfirmed product through the same save function. Ending a retry
 after checking History must never reverse stock or send the remaining rows.
 After a page reload or sign-in change, check History before re-entering stock.
 
-In Inventory → Actions → Manage report visibility → Import Excel, show one price choice per matched product only when its supplied selling price differs. Keep the current price by default. Require the online web catalogue administrator and price-edit grants to choose Excel. Bulk choices follow filtered results. Show the reviewed branch or shared change, effective shop override and report locations before confirmation. Save each reviewed batch atomically and retry the same request on uncertain results. Keep normal price and visibility controls independent. New products use their supplied price and start at zero stock.
+In Inventory → Actions → Manage report visibility → Import Excel, on the product preference sheet, show one price choice per matched product only when its supplied selling price differs. Keep the current price by default. Require the online web catalogue administrator and price-edit grants to choose Excel. Bulk choices follow filtered results. Show the reviewed branch or shared change, effective shop override and report locations before confirmation. Save each reviewed batch atomically and retry the same request on uncertain results. Keep normal price and visibility controls independent. New products use their supplied price and start at zero stock.
 
 Column searches narrow the eligible branch catalogue before pagination. Search and export use the same permitted data columns. Hide inaccessible controls and ignore stale filters after scope changes. Viewing totals, changing layout, filtering or opening a stock report never changes stock. Use the existing independently granted editors, purchasing, transfer, correction and import workflows for changes.
 
 Search all permitted fields or one specific column, combining independent criteria with Match all by default. Match any only affects search conditions. Category, stock, promotion and other advanced filters stay in force. Apply branch, role and display restrictions before searching, sorting, exporting or restoring a visit-only preset. Keep barcode text intact. A search or scan changes the view only. Never create a product or a stock movement from a search.
+
+### Spreadsheet imports and historical exports
+
+- Spreadsheet imports must preserve valid numeric amounts, decimals and identifier
+  text; workbook styling alone must not change their meaning. Do not silently
+  strip arbitrary characters into valid numbers, round/truncate amounts, shift
+  columns when cells are blank, or discard leading zeros in identifiers. Report
+  ambiguous/invalid values by original row and column before saving. Use preview,
+  bounded batches and regression tests with real synthetic workbooks; never
+  rewrite the operator's source workbook merely to clear formatting.
+- Historical reports must use the requested branch/location and exact date/time
+  cutoff with an explicit timezone. A shift-closing shortcut uses the saved actual
+  closing instant. Prove opening balances and complete, deduplicated movements;
+  report incomplete coverage rather than inventing historical stock or valuation
+  from today's quantities/prices. Resolve effective-time versus recorded-time
+  semantics before implementing historical reconstruction.
+- Bind every historical export page, including a single-page export, to the
+  report's location, displayed cutoff, timezone, period and source revision.
+  Cancel pending exports when the report closes or its session or scope
+  changes. Do not release files from an earlier authorized view after that
+  change.
+
+### Report coverage
+
+The [Reports Centre](../src/platforms/web/components/pos/ReportsCentre.tsx) groups
+14 permission-dependent destinations. The table describes the product visibility
+filter. Existing date, location, staff, column and export permissions still apply.
+
+| Where | What the saved preference affects |
+| --- | --- |
+| Sales & payments → Daily Sales | All sales, Exclude hidden or Hidden only. Apply the selection to the day, shifts, bills, item lines and matching Excel export. |
+| Sales & payments → Sales Report | The authorized Filtered sales tab and its export support all three modes. Bills, Items, Payments and Breakdowns keep complete figures within ordinary report filters. Item Sales History and Payments by Cashier open their corresponding tabs. |
+| Sales & payments → Voids & Refunds, Coupon Usage | Original records within the authorized scope. |
+| Stock & catalogue → Stock report, Stock Adjustments, Catalog Changes | Stock and change history retain all recorded units, including separate units. |
+| Business performance → Retail Performance, Business Analytics | Full authorized figures. Slow movers belongs in Retail Performance. Business Analytics is distinct from the Home business board. |
+| Activity & audit → Register Activity, Edit History, Activity & Notifications, Alerts History, Audit History | Original activity and audit evidence remain available according to permission. |
+| Home → Live Dashboard, All Shops, Live Business Board | Only the labelled management figures and matching exports follow the selected mode. Preserve original receipts, payment totals and stock. |
+
+In a fresh session, Daily Sales and Home start on **All sales**. The Filtered
+sales tab starts on **Exclude hidden** if no mode was selected. The
+[session selection](../src/platforms/web/components/pos/use-sales-view.ts)
+can follow the same operator between these views. Each destination checks
+its own authorized locations. Choosing **All sales** changes the view only.
+Restoring a saved product rule is a separate authorized action in Inventory.
+
+When verifying a mixed bill, compare the two filtered quantities and amounts
+with the complete receipt, including allocated discounts, tax, rounding and
+returns. Check the exported workbook against the selected view. See
+[report findings](TASK_TRACKER.md#report-findings) for tested examples and limits.
+
+### Filtered sales and saved product visibility
+
+Use the action and the reviewed quantity to distinguish the three operations.
+
+| Action | Effect on stock |
+| --- | --- |
+| Save a report preference or a price choice | No movement. A new catalogue product starts at zero. |
+| Count a size or confirm a disputed split | Divide the branch balance. Keep the physical total unchanged. |
+| Confirm additional units or remove remaining separate units | Record a physical receipt or a confirmed stock-out with a reason. |
+
+For a lost confirmation, follow the [retry steps](#inventory-controls-on-desktop-tablet-and-phone)
+before sending another request.
+
+- Keep the admin visibility manager in Inventory. Default to the current
+  branch. A cluster action lists its current active locations and requires
+  access to every location at save. Store independent branch and product
+  choices, and use the branch of each bill in combined reports. Recheck
+  online authority and refresh the rules on other devices. An unavailable
+  rule set must never be interpreted as an empty one.
+- In the dedicated hidden list workbook, a barcode identifies an existing
+  product. Require a name and selling price for a new product. Show a review
+  before saving, retain leading zeros, allocate the normal global SKU and
+  start at zero stock. Keep product creation and the saved rule in one
+  authorized, auditable batch. Retry the same operation after a lost reply.
+  Preserve the registered till's write route and the regular import workflow.
+- In this workbook, compare only a supplied, different regular selling price
+  for an existing product. Keep the current price by default. Let authorized
+  web catalogue administrators review explicit choices and the price scope
+  independently of report locations. Confirm each batch with its visibility
+  settings in one transaction. A reporting group never owns a separate price.
+  Keep unchanged prices, shop overrides, unrelated fields and past bills intact.
+- Keep management under Inventory → Actions. Default non-admin accounts to
+  no access. Separate viewing filtered sales from managing product rules
+  through the existing Staff permissions and recheck both at the server.
+  Keep Inventory, report, product creation, price, branch and export gates.
+  Keep legacy undated rules effective until restored. For dated rules match
+  the sale instant against the branch's start-inclusive, end-exclusive
+  period. Restoring ends the period. Audit admin date corrections separately.
+
+#### Size counts and management views
+
+- Count sizes against the existing branch quantity. Do not add stock or
+  infer a size split from a combined balance. Keep the scanned variant on
+  receipts, goods received and exchange credits. Allocate counted stock first
+  per barcode and branch in central acceptance order. Reverse newer units
+  first on a mixed receipt. Never classify a missing or ambiguous allocation
+  as a verified split. Keep complete sales available through the original
+  views. Reconcile both filtered views to the signed quantities and cents.
+- Apply preferences only to clearly labelled management views of Home,
+  Filtered sales and Daily Sales and to their matching exports. Default
+  Daily Sales and Home to all sales in a fresh session. Keep the original
+  total available. Apply the selection to
+  day, shift, item and bill totals together. Never treat partial item
+  selections as tender amounts. Keep the original receipt link explicit.
+  Leave Inventory quantities, receiving, checkout, stock movements, original
+  receipts, official reports, payment totals, ledger and audit records intact.
+  Keep whole-bill exclusions and Show all temporary. Allocate discounts,
+  tax and rounding before filtering. Reconcile full, included and excluded
+  amounts and withhold unsupported figures if bill detail is incomplete.
+
+#### Separate intake, transfers and recounts
+
+The Additional stock workbook records a physical intake. Its
+[quantity review](../src/lib/fixed-report-quantity.ts) uses these fields.
+
+| Field | Existing product | New product |
+| --- | --- | --- |
+| Barcode | Use the exact stock barcode, keeping any leading zeros. Verify the item and size before confirming. | Use a unique barcode and the normal product creation permission. |
+| Product name and Selling price | Leave both blank to keep the catalogue values. A supplied name must match. A different price requires the authorized price editor. | Supply both fields. The new product uses this price. |
+| Counted quantity | Existing units before intake. Leave blank for a single barcode or a known split. For an initial split of nonzero multi-size stock, list every barcode, enter counts including zeros and reconcile to the branch total. | Leave blank or use zero. |
+| Hidden quantity | Additional physical units for that barcode. Use whole units and zero for any unselected size in a required split. | Enter the actual additional units. |
+
+For example, two regular units plus five additional units give seven on hand.
+Selling three leaves four separate units. The bill contains all three. The
+two filtered views show two and one respectively at the same unit price.
+A mismatched name stops validation before price comparison. Confirm identity
+before omitting optional fields. Never retry an uncertain submission as a
+new intake without checking History.
+
+- Treat the quantity worksheet as an explicit stock intake. Review the shop,
+  barcode, current balance and additional units before confirmation. A new
+  product starts at zero and receives the approved units in the same transaction.
+  Record the standard received-without-PO adjustment and its operation proof.
+  Ordinary deliveries stay regular. Allocate regular units first and restore
+  linked returns without exceeding the original separate quantity. Keep older
+  rules readable. Require a reason and current unsold balance at confirmation
+  for a physical stock-out. Never delete the intake, sale or audit record.
+  Keep whole-product report preferences independent of stock movements.
+- Separate intake units can be sold but cannot transfer. Limit dispatch to
+  regular stock per source and sub-warehouse, including registered tills.
+  Preserve earlier receipt allocations. When an adjustment or a corrected
+  delivery makes a split uncertain, require an administrator to confirm the
+  physical count and remaining separate units per barcode with a reason.
+  This updates the split only. Never move stock or infer missing sale splits
+  from a recount. A confirmed physical stock-out remains a separate action.
+
+### Stock Report integrity and the first Beta stocktake
+
+- A catalogue-only creation starts at zero. For an existing branch, display its
+  saved opening quantities at the recorded cutoff. Recording or verifying an
+  opening must never post a receipt or apply those quantities again. Mark an
+  opening as physically verified only from the published, independently
+  reviewed physical count for that same branch and cutoff.
+
+- Extend the existing Inventory Reports route and use the current authorized
+  inventory, stock-history and movement sources. Report queries, refresh,
+  filters and tab changes must leave inventory, sync cursors, terminal setup
+  and saved transactions intact. Use the local authorized SQL reader for a
+  configured Electron reporting session, including offline. Show missing local
+  history support explicitly. Keep warehouse and branch authorization on every
+  query, page, export, print and aggregate.
+- Use product or stocked-variant identity and location to count quantities.
+  Keep alternate barcodes as search aliases. Treat current data separately from
+  dated evidence. Show partial coverage and use only dated evidence for
+  historical cost and selling prices. Keep unsupported valuations unavailable.
+- Verify movement totals from the first selected business-day boundary through
+  the final inclusive cutoff, up to 31 local calendar days. Pin a supported
+  opening and complete movement coverage to the same source revision. Keep
+  recorded activity available independently, with page totals labeled by scope.
+- Management Electron reports must read its verified local SQL replica through
+  dedicated Main admission. Recheck the active operator, terminal, physical
+  database and authorized location. A previously verified session can read its
+  ready replica during a disconnect. Keep cold offline sign-in and unverified
+  locations gated under existing authority rules. Download proven history via
+  the existing Management coordinator and retain the scoped source proof.
+- Use reporting-only baselines and existing authorized application workflows.
+  Bind any baseline to a consistent inventory cutoff and correlate committed
+  effects with existing durable identities and original effective timestamps.
+  A reconciled or nonphysical snapshot does not imply a physical count. Keep
+  source reconciliation read-only and route any inventory correction through
+  the existing authorized stock adjustment workflow.
+- Show Stock As of Date in one product, barcode and quantity table. Read
+  authorized, revision-pinned pages. Use supported activity balances internally
+  when coverage is incomplete and leave unknown quantities unavailable.
+  Record a rollout snapshot once at its actual observation time. Certify
+  subsequent history only when opening and writer coverage evidence supports it.
+
+- Use the owner-approved brief pause only for the first stocktake on the isolated
+  Retail POS Beta test branch. Verify the project, branch, terminal registrations
+  and physical SQL databases. Stop scoped stock changes through the local and
+  cloud write paths, and prove that every stock writer is accounted for and its
+  outbound work has drained through the cutoff. An offline, retired, missing or
+  unverified writer with unresolved work keeps publication on hold. Scope and
+  time-limit the pause, verify its release or expiry, and preserve pending work.
+  Obtain separate approval for any other hosted or production stocktake pause.
+- Freeze the branch's eligible product roster and record an explicit physical
+  quantity for every product, including zero stock. Require a different
+  authorized Administrator to review the sealed count and its exact cutoff.
+  Publish only the coverage supported by that evidence. Keep the dates before
+  the first opening and the exact time of unproved movements unavailable.
+- Bind an Electron stock-history download to the verified project, branch, till,
+  opening, movement cursor and source revision. Check every scoped page, count
+  and digest and revalidate the revision before one SQL Server transaction
+  installs the evidence and advances the report head. Preserve local pending
+  work, its original payloads, and its acknowledgement path. A report download
+  grants no authority to clear a business upload or rewrite current stock.
+- Keep one stock ledger per branch. Tills in the same branch retain their
+  own original upload evidence and synchronize to that branch's opening,
+  movement ledger and cursor. An authorized Management PC may receive several
+  separate branch ledgers for reporting. Web Management may inspect one
+  authorized branch per report or verification request. A native device with
+  neither an assigned branch nor Management PC authority cannot read historical
+  branch ledgers. A downloaded ledger must match the reader's registered
+  recipient and configured project even on shared or repurposed SQL storage.
+  A report read or a branch change never copies, acknowledges or reroutes
+  another branch's pending movements.
+- Conserve each branch's stock in a product merge. In the same authoritative
+  operation, credit the surviving product only with quantities from products
+  actually accepted for removal. Held products retain their stock and audit
+  references. Preserve the surviving canonical SKU, branch rights and exact
+  retry receipt. Verify the matching local and central accepted effects.
+- Catalogue-only bulk imports create no stock movement. Posting receiving,
+  transfer or adjustment work applies the approved stock change through its
+  own authorized writer and durable acknowledgement. Keep zero-stock catalogue
+  membership distinct from quantity and stock movement.

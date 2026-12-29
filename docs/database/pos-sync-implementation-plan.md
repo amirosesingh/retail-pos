@@ -1,6 +1,30 @@
 # POS Sync Implementation Plan
 
-The full POS sync replacement is pending. Implement **two-way synchronization between SQL Server 2025 Express and Supabase Postgres**. The POS uploads sales and other business actions from one durable local journal. SQL Server **Change Tracking (CT)** detects changes on selected legacy tables where the latest row state is sufficient. The POS downloads approved cloud changes from a durable Supabase feed. Realtime wakes connected clients to fetch changes immediately, and checkpoints resume delivery after missed signals or outages.
+Read the [mandatory synchronization rules](pos-sync-rules.md) before changing
+a sync path. Use the [task tracker](../TASK_TRACKER.md) to check which stages
+have been verified and where.
+
+## Delivery status
+
+This plan describes the target system. The [release index](../TASK_TRACKER.md#release-index)
+records the shipped recovery, update and startup improvements. The
+[two-till checks](../TASK_TRACKER.md#windows-recovery-beta-verification-27-december-2026)
+used disposable storage. Verify live reconciliation separately. Neither
+the all-site cutover nor retirement of legacy writers is established by
+that test. Follow the [pending device checks](../TASK_TRACKER.md#pending-work)
+and the [roadmap](pos-sync-implementation-roadmap.md) before planning a pilot.
+
+## Target data flow
+
+For **two-way synchronization between SQL Server 2025 Express and Supabase
+Postgres**, use one durable journal for business actions such as sales.
+SQL Server **Change Tracking (CT)** detects changes on selected legacy
+tables where the latest row state is sufficient. A durable Supabase feed
+delivers authorized cloud changes. Realtime signals wake connected clients
+and checkpoints resume delivery after missed signals or outages. Follow
+the registered direction and access policy of each table. A download-only
+staff table does not allow offline credential creation. Management uses
+the authorized online staff service.
 
 For each authorized sync scope, SQL Server and Supabase must converge on the same synced records and business field values after they process the same committed changes. Verify that match after recovery and during routine reconciliation. Pending operations and device-specific fields have separate local state.
 
