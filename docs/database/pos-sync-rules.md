@@ -305,7 +305,14 @@ A planned step or a historical test does not establish current deployment.
   next attempt at full scoped verification. Recheck the branch, registration,
   local database, valid history floor, previous checkpoint and pending
   journal owners before advancing. A saved cursor alone proves no equality.
-  On mismatch run the normal missing-key recovery and verify again.
+  Compare audit keys in scoped pages during proof. Only restore verified
+  missing keys through the locked snapshot writer and recheck the full
+  scope after any restore. Never replay an entire application pass merely
+  to compare a retained same-key difference. The audit review delay can
+  survive an unrelated write only with retained tracking and no changed
+  audit keys. Manual verification always performs fresh checks.
+  Refresh saved upload counts from the same journal summary as Pending.
+  An empty queue still requires content verification.
 - A held shift permits independent drawer recovery only when both the
   completed scoped response and the locked local drawer are empty and
   no pending owner exists. A failed read is never proof of zero. Keep

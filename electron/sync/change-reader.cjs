@@ -787,12 +787,14 @@ class ChangeReader {
       entity_type,
       SUM(CASE WHEN last_error IS NULL THEN 1 ELSE 0 END) pending,
       SUM(CASE WHEN last_error IS NOT NULL THEN 1 ELSE 0 END) failed,
+      MAX(CASE WHEN aggregate_id IS NULL THEN 1 ELSE 0 END) unassigned,
       MAX(last_error) last_error
       FROM dbo.sync_change_journal
       WHERE branch_id IN (@branch,'global') AND acknowledged_at IS NULL
       GROUP BY entity_type;`);
     const queuedTables = (result.recordset ?? []).map(row => ({
       table: row.entity_type, pending:Number(row.pending ?? 0), failed:Number(row.failed ?? 0), error:row.last_error ?? null,
+      ...(Number(row.unassigned)===1?{unassigned:true}:{}),
     }));
     return { pending:queuedTables.reduce((sum,row)=>sum+row.pending,0), failed:queuedTables.reduce((sum,row)=>sum+row.failed,0), queuedTables };
   }

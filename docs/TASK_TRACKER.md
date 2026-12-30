@@ -7,6 +7,34 @@ separates release history from acceptance on a particular PC. A dated
 entry records the scope at that time. Follow its later decision and
 evidence before repeating a test or acting on an old approval.
 
+### Branch recovery after v1.4.122
+
+- [ ] **29 December 2026 · Windows synchronization.** The owner authorized
+  six linked Beta fixes after the branch review. Start with automatic
+  recovery. Preserve verified progress, isolate independent tables, retry
+  eligible uploads with the original identity, compare individual records,
+  protect held bills and shift sessions, and align pending counters.
+  Verify retries, restart, branch restrictions, true conflicts and
+  exactly-once effects on two disposable Windows tills before merging.
+  No changes to live tills, Membership business logic or Production.
+  The branch showed an expired membership_tiers position during audit
+  checks, unconfirmed uploads, ESYNC_GAP_REVIEW and earlier held-order
+  51020 and session warnings. Actual device acceptance stays with WIN-LIVE.
+  - **30 December · Recovery and counters.** From Beta `1a4598a23`
+    reproduced two scheduling failures before the fix. Two disposable
+    Windows LocalDBs and PGlite passed test-daily-sync-two-tills.cjs --run,
+    including late cloud keys, conflicts, restart, lost acknowledgements,
+    unassigned work, duplicate protection and unrelated activity. During
+    development a block-scoped variable lost the differing field hint.
+    Fixed its scope and repeated the drill. Registry expiry passed with
+    56 grouped tables and separate routes for the remaining 14. The
+    isolated database error screen passed at 320, 360, 768 and 1280 px.
+    Local TypeScript and focused lint passed. A wider run found a changed
+    SQL parameter on standalone queue reads. Restored the original scoped
+    parameter for those tables and added a linked payment case. Both
+    affected suites passed (17 tests). Held bills and sign-in follow
+    separately. No migration or live data change.
+
 ### Release index
 
 | Production | Delivered | Evidence boundary |
@@ -18,6 +46,20 @@ evidence before repeating a test or acting on an old approval.
 | [v1.4.117](https://github.com/amirosesingh/retail-pos/tree/v1.4.117) · #721 · `33a0f30fd` | Protected closing recovery and controlled update handoff. | Verify previous-client behavior at each upgrade. |
 | [v1.4.116](https://github.com/amirosesingh/retail-pos/tree/v1.4.116) · #718 · `da584a203` | Expired history, retries, queue checks and dependency progress. | [Packaged verification](#windows-package-checks-27-december-2026) used disposable tills. |
 | [v1.4.115](https://github.com/amirosesingh/retail-pos/tree/v1.4.115) · #712 · `e7dcd7bb3` | Shop-specific price save and reload. | [QA711](#shop-price-verification) reconciled one register. Cross-register pickup remains deferred. |
+
+### Windows packaging dependency check
+
+- [ ] **30 December 2026 · Owner authorized the separate Beta tar patch.**
+  #749 failed its high severity audit on the existing tar 8.0.2 pin.
+  Update only that override and its lock entry, verify the audit and
+  Windows packaging, and require passing Beta checks before integration.
+  No production release or installer publication.
+  On Beta base `1a4598a23` with tar 8.2.3, `npm ci` and
+  `npm audit --audit-level=high` passed. The unrelated moderate minimatch
+  advisory remains. Node 24.21 used npm 11.19 instead of the pinned 11.4.2.
+  Desktop Vite build and unsigned Windows directory packaging passed.
+  Electron 44.9.1 ran `test-daily-sync-two-tills.cjs --run --packaged`
+  successfully against disposable LocalDB and Postgres fixtures.
 
 ### Documentation handoff for v1.4.121
 

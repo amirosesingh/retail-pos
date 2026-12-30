@@ -292,7 +292,13 @@ class LocalDataLifecycle {
         let result;
         try {
           result=await this.syncCoordinator.runPush({branchId,batchSize:500,onProgress:progress=>reportActivity(onActivity,{phase:"uploading",table:progress.table})});
-        } finally { retrySource?.(); }
+        } finally {
+          retrySource?.();
+          if(retrySource){
+            await this.syncCoordinator.refresh?.(branchId);
+            check();
+          }
+        }
         if(this.jobRepository?.recovery&&this.cloud.terminalId?.())await historyRecovery.cleanup(this,branchId,historyDays);
         return{result,recovered:[...recovered]};
       }catch(error){
@@ -311,7 +317,22 @@ class LocalDataLifecycle {
         }
         try{
           if(tables.length){
-            await expiry.recoverGroup(this,branchId,historyDays,tables,onActivity,check);
+            // A separately routed root can trigger discovery without being
+            // part of this sweep. Finish its existing handler first so an
+            // unrelated audit review cannot indefinitely starve it.
+            const trigger=this.registry.tables.find(t=>t.sqlServerTable===tableName);
+            if(expiry.route(trigger)==="membership" && !expiry.parents(trigger).length){
+              check();
+              if(this.syncCoordinator.paused || this.jobManager?.paused)
+                throw Object.assign(Error("Recovery paused. Saved work is retained."),{code:"ESYNC_PAUSED",table:tableName});
+              const done=await this.recoverChangeTrackingGap(branchId,historyDays,tableName,onActivity);
+              check();
+              if(done?.table===tableName && Number.isSafeInteger(done.currentVersion) && done.currentVersion>0){
+                recovered.add(tableName);
+                this.syncCoordinator.reportMirrorRecovery?.({branchId,table:tableName,state:"restored"});
+              }
+            }
+            await expiry.recoverGroup(this,branchId,historyDays,tables,onActivity,check,{retryAvailable:!retrySource});
             for(const table of tables)recovered.add(table.sqlServerTable);
             if(recovered.has(tableName))continue;
           }
