@@ -52,6 +52,57 @@ const closedShift = Object.assign(new Error("This shift is closing or closed. Th
 
 const parkedTicket = { id: "saved", storeId: "a", ...cart(3), billNo: "SAVED", status: "held" };
 
+it.each([
+  {code: "ESQLSERVER_WRITE", sqlNumber: 51020},
+  {code: "EHELD_SHIFT_CLOSED"},
+  {code: "EHELD_NOT_AVAILABLE"},
+  {code: "EHELD_TERMINAL"},
+])("preserves a refused Windows cart and stops repeating $code until an explicit save", async failure => {
+  vi.useFakeTimers();
+  const updates = setters();
+  h.add.mockRejectedValueOnce(Object.assign(new Error("Draft refused"), failure, {table:"held_orders"}));
+  render("a", updates, cart(1));
+  await vi.advanceTimersByTimeAsync(1000);
+  render("a", updates, cart(2));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(h.add).toHaveBeenCalledOnce();
+  expect(toast.error).toHaveBeenCalledOnce();
+  expect(updates.resetCart).not.toHaveBeenCalled();
+  await h.draft!("save");
+  expect(h.add).toHaveBeenCalledTimes(2);
+  expect(h.add).toHaveBeenLastCalledWith(expect.objectContaining({ total: 2 }));
+});
+
+it("rechecks the sign-in before writing a queued background draft", async () => {
+  vi.useFakeTimers();
+  const updates = setters();
+  let finish!: () => void;
+  h.add.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+  render("a", updates, cart(1));
+  await vi.advanceTimersByTimeAsync(1000);
+  render("a", updates, cart(2));
+  await vi.advanceTimersByTimeAsync(1000);
+  bumpSessionEpoch();
+  finish();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.add).toHaveBeenCalledOnce();
+  expect(updates.resetCart).not.toHaveBeenCalled();
+});
+
+it("does not park a ticket with a number that arrived after a branch switch", async () => {
+  const updates = setters();
+  let finish!: (bill: string) => void;
+  const register = render("a", updates, {...cart(1),billNo:null,
+    ensureBillNumber: () => new Promise(resolve => { finish = resolve; })});
+  const holding = register.holdOrder();
+  await Promise.resolve();
+  render("b", updates, cart(3));
+  finish("FIRST-BRANCH");
+  await expect(holding).resolves.toBeNull();
+  expect(h.add).not.toHaveBeenCalled();
+  expect(updates.resetCart).not.toHaveBeenCalled();
+});
+
 it("cancels the reopened ticket by saved ID after draft writes and retains it on failure", async () => {
   vi.useFakeTimers();
   const updates = setters();

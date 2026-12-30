@@ -138,4 +138,29 @@ function createOfflineStaffRefresh({ cloud, manager, coordinator, registry, read
   };
 }
 
-module.exports = { createOfflineStaffRefresh, matchesHostedStaffSession };
+// The short-lived staff proof must not sit behind a long catalogue recovery.
+// Only the ordinary authenticated feed can take over after it expires.
+async function refreshAfterPreparation(scope, pin, preparing, refresh, defer) {
+  let timer;
+  try {
+    if (preparing) {
+      const ready = await Promise.race([
+        preparing.then(() => true, () => false),
+        new Promise(resolve => { timer = setTimeout(() => resolve(false), Math.max(0, scope.expiresAt - Date.now())); }),
+      ]);
+      clearTimeout(timer);
+      if (!ready) { defer("EOFFLINE_STAFF_PREPARATION"); return false; }
+    }
+    scope.assertCurrent();
+    return await refresh(scope, pin);
+  } catch (error) {
+    if (!["EOFFLINE_STAFF_CONTEXT", "ESYNC_REQUEST_CONTEXT_CHANGED"].includes(error?.code)) throw error;
+    defer(error.code);
+    return false;
+  } finally {
+    clearTimeout(timer);
+    scope.release();
+  }
+}
+
+module.exports = { createOfflineStaffRefresh, matchesHostedStaffSession, refreshAfterPreparation };

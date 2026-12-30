@@ -329,6 +329,13 @@ A planned step or a historical test does not establish current deployment.
   Approvals for a new decision and Shifts for corrections of final amounts.
   Reject sign-ins on a known closed shift, including an unconfirmed local
   opening that has since closed centrally. Keep verified offline operation.
+- For a rejected Windows draft, keep the cart open. Verify the original
+  ticket, branch, shift and paid state in the local transaction. An
+  unchanged rejected ticket must not loop on autosave. Preserve explicit
+  retries and surface unrelated failures. A confirmed shift-join rollback
+  invalidates only that provisional session and its dependent sign-out.
+  Re-read the current registered scope. Never replay a failed write under
+  a new account or extend a staff login proof while waiting for recovery.
 
 - On an Operations till, treat expired `change_history` upload verification
   separately from the completed index download. Compare the exact retained

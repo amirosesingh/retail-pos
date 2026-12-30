@@ -40,6 +40,25 @@ evidence before repeating a test or acting on an old approval.
     investigation open. See the associated Beta documentation PR for
     its exact revision, check results and merge status.
 
+### Windows draft and shift recovery
+
+- [ ] **30 December 2026 · Follow-up to the six authorized Beta fixes.**
+  Keep the shift and draft guards separate from #749. Verify the original
+  branch, shift and held record under lock. Preserve an unsaved cart on a
+  rejected save and refresh the verified session without writing to a
+  different shift. Keep the sign-in and PIN validity checks. Require two
+  disposable Windows tills and applicable checks. No live repairs.
+  #749's dependency audit failed on the existing tar override. See #750
+  for the separately authorized dependency fix.
+  - Six new regression cases initially failed. The first correction also
+    delayed an immediate sign-out. After preserving its original ordering,
+    229 focused tests, TypeScript and targeted lint passed. Repeated
+    `node scripts/test-daily-sync-two-tills.cjs --run` on isolated Windows
+    LocalDB and PGlite with a prior payment, closed shift, wrong branch,
+    stale draft, missing ticket and successful same-operation replay.
+    Checked the saved amount, original pending journal and receipt counts.
+    No actual installed branch PC or live hosted acceptance in this test.
+
 ### Windows startup release
 
 - [x] **29 December 2026 · Release v1.4.121.** Owner approved revised
