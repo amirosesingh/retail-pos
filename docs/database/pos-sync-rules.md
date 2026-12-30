@@ -343,6 +343,8 @@ A planned step or a historical test does not establish current deployment.
   invalidates only that provisional session and its dependent sign-out.
   Re-read the current registered scope. Never replay a failed write under
   a new account or extend a staff login proof while waiting for recovery.
+  Keep unnumbered receipt correction holds unbound until they reopen.
+  An earlier correction retry cannot remove a later bill or shift binding.
 
 - On an Operations till, treat expired `change_history` upload verification
   separately from the completed index download. Compare the exact retained

@@ -116,6 +116,14 @@ evidence before repeating a test or acting on an old approval.
     GitHub application shard 4 failed at the old source assertion for
     sign-out waiting. Require the same per-session wait plus the refusal
     check before both sign-out writers. See #751 for final CI evidence.
+  - The local rerun of shard 4 passed 2,319 tests. Its three opt-in
+    checks also passed separately. Review of `23744d11c` found an
+    unnumbered receipt correction could not be parked. Reproduced
+    EHELD_SHIFT_CLOSED with the aggregate writer before the correction.
+    Afterward both disposable tills created, retried, reopened and
+    numbered the same correction. Neither a different branch nor a stale
+    retry could replace a bound ticket. All 176 relevant application
+    cases passed. No live cancellation, price change or migration.
 
 ### Windows startup release
 
