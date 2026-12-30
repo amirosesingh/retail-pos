@@ -25,6 +25,11 @@ promotion, publication or live test.
 
 ## Decisions to check first
 
+- **30 December 2026 · [Register printing](TASK_TRACKER.md#last-bill-printing-in-more-actions).**
+  Keep the checkout footer steady after a sale. The last bill's print
+  actions belong in the existing More actions menu. Keep Receipt for
+  the current preview distinct from copies of the completed bill.
+
 - **30 December 2026 · [Web startup](TASK_TRACKER.md#progressive-web-sign-in-and-sign-out).**
   Show login without a cosmetic connection delay. Verify the user, access
   and location before protected reads. Let the requested page open without

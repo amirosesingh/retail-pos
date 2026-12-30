@@ -2673,88 +2673,23 @@ function Register() {
     </div>
   );
 
-  /** Always on the right panel, cart empty or not. */
-  const atom_reprintDeck = lastSale ? (
-    <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-      {can("can_reprint_bill") && (
-        <ActionButton
-          layout="inline"
-          variant="outline"
-          size="sm"
-          label="Reprint"
-          icon={<Printer className="size-4" />}
-          disabled={tillLocked}
-          disabledReason={tillLocked ? lockedReason : undefined}
-          onClick={() => {
-            printSaleReceipt(
-              lastSale,
-              state.members.find((m) => m.id === lastSale.memberId) ?? null,
-              "duplicate",
-            );
-            logTicketEvent(TICKET_ACTIONS.reprinted, {
-              saleId: lastSale.id,
-              receiptNo: lastSale.receiptNo,
-              template: "duplicate",
-              storeId: currentStore.id,
-            });
-          }}
-        />
-      )}
-      {can("can_reprint_bill") && (
-        <>
-          <ActionButton
-            layout="inline"
-            variant="outline"
-            size="sm"
-            label="Gift"
-            icon={<Gift className="size-4" />}
-            disabled={tillLocked}
-            disabledReason={tillLocked ? lockedReason : undefined}
-            onClick={() => {
-              printSaleReceipt(lastSale, null, "gift");
-              logger.log("print", "Gift receipt printed", "register", {
-                saleId: lastSale.id,
-                receiptNo: lastSale.receiptNo,
-              });
-            }}
-          />
-          <ActionButton
-            layout="inline"
-            variant="outline"
-            size="sm"
-            label="Kitchen"
-            icon={<ChefHat className="size-4" />}
-            disabled={tillLocked}
-            disabledReason={tillLocked ? lockedReason : undefined}
-            onClick={() => {
-              printSaleReceipt(lastSale, null, "kitchen");
-              logger.log("print", "Kitchen receipt printed", "register", {
-                saleId: lastSale.id,
-                receiptNo: lastSale.receiptNo,
-              });
-            }}
-          />
-        </>
-      )}
-      {state.settings.whatsapp.enabled && can("can_send_whatsapp_bill") && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            value={waNumber}
-            onChange={(e) => setWaNumber(e.target.value)}
-            placeholder="WhatsApp number"
-            className="numeric h-9 w-44"
-          />
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={waSending || !waNumber.trim()}
-            onClick={() => void sendSaleOnWhatsApp(lastSale, waNumber)}
-          >
-            <MessageCircle className="size-4" />
-            {waSending ? "Sending…" : "Send bill"}
-          </Button>
-        </div>
-      )}
+  const lastBillMessage = lastSale && state.settings.whatsapp.enabled && can("can_send_whatsapp_bill") ? (
+    <div className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2">
+      <Input
+        value={waNumber}
+        onChange={(e) => setWaNumber(e.target.value)}
+        placeholder="WhatsApp number"
+        className="numeric h-9 w-44"
+      />
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={waSending || !waNumber.trim()}
+        onClick={() => void sendSaleOnWhatsApp(lastSale, waNumber)}
+      >
+        <MessageCircle className="size-4" />
+        {waSending ? "Sending…" : "Send bill"}
+      </Button>
     </div>
   ) : null;
 
@@ -2923,6 +2858,47 @@ function Register() {
                                   <Vault /> Open cash drawer
                                 </DropdownMenuItem>
                                 <SellingShortcuts placement="actions" />
+                                {lastSale && lastSale.storeId === currentStore.id && can("can_reprint_bill") && (
+                                  <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuLabel className="break-words text-muted-foreground">
+                                      Last bill · {lastSale.receiptNo}
+                                    </DropdownMenuLabel>
+                                    <DropdownMenuItem disabled={tillLocked} onSelect={() => {
+                                      printSaleReceipt(
+                                        lastSale,
+                                        state.members.find((m) => m.id === lastSale.memberId) ?? null,
+                                        "duplicate",
+                                      );
+                                      logTicketEvent(TICKET_ACTIONS.reprinted, {
+                                        saleId: lastSale.id,
+                                        receiptNo: lastSale.receiptNo,
+                                        template: "duplicate",
+                                        storeId: currentStore.id,
+                                      });
+                                    }}>
+                                      <Printer /> Reprint
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem disabled={tillLocked} onSelect={() => {
+                                      printSaleReceipt(lastSale, null, "gift");
+                                      logger.log("print", "Gift receipt printed", "register", {
+                                        saleId: lastSale.id,
+                                        receiptNo: lastSale.receiptNo,
+                                      });
+                                    }}>
+                                      <Gift /> Gift
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem disabled={tillLocked} onSelect={() => {
+                                      printSaleReceipt(lastSale, null, "kitchen");
+                                      logger.log("print", "Kitchen receipt printed", "register", {
+                                        saleId: lastSale.id,
+                                        receiptNo: lastSale.receiptNo,
+                                      });
+                                    }}>
+                                      <ChefHat /> Kitchen
+                                    </DropdownMenuItem>
+                                  </>
+                                )}
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem className="text-destructive focus:text-destructive"
                                   disabled={!lines.length || tillLocked} onSelect={() => void clearCart()}>
@@ -2938,7 +2914,7 @@ function Register() {
                       {slot_cartLines}
 
                       {slot_billFooter}
-                      {lastSale && <div className="border-t border-border">{atom_reprintDeck}</div>}
+                      {lastBillMessage}
                     </section>
                   </div>
                 </div>

@@ -7,6 +7,21 @@ separates release history from acceptance on a particular PC. A dated
 entry records the scope at that time. Follow its later decision and
 evidence before repeating a test or acting on an old approval.
 
+### Last bill printing in More actions
+
+- [ ] **30 December 2026 · Checkout register.** The owner requested
+  [the last bill controls](pos-workflow-rules.md#selling-checkout-receipts-and-shifts)
+  in More actions beside Manage Booking. Start at Beta `f3fede4c5`.
+  Check an empty register, the last completed bill, another cart, denied
+  access, a locked till, print templates, keyboard and touch layouts.
+  Keep the separate stock preview out of this change. Verify Beta before
+  a separately approved promotion. No schema or installer work.
+- **Local checks.** The new standard-pos regression failed on the
+  previous layout. After moving the entries to the menu, 104 focused
+  tests in 12 suites passed, along with TypeScript and changed-file
+  ESLint. Track the isolated register checks and deployment separately
+  in the Beta PR before marking this work complete.
+
 ### Progressive web sign-in and sign-out
 
 - [ ] **30 December 2026 · Beta web.** Owner requests earlier login,
