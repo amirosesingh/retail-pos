@@ -47,6 +47,20 @@ evidence before repeating a test or acting on an old approval.
 | [v1.4.116](https://github.com/amirosesingh/retail-pos/tree/v1.4.116) · #718 · `da584a203` | Expired history, retries, queue checks and dependency progress. | [Packaged verification](#windows-package-checks-27-december-2026) used disposable tills. |
 | [v1.4.115](https://github.com/amirosesingh/retail-pos/tree/v1.4.115) · #712 · `e7dcd7bb3` | Shop-specific price save and reload. | [QA711](#shop-price-verification) reconciled one register. Cross-register pickup remains deferred. |
 
+### Windows packaging dependency check
+
+- [ ] **30 December 2026 · Owner authorized the separate Beta tar patch.**
+  #749 failed its high severity audit on the existing tar 8.0.2 pin.
+  Update only that override and its lock entry, verify the audit and
+  Windows packaging, and require passing Beta checks before integration.
+  No production release or installer publication.
+  On Beta base `1a4598a23` with tar 8.2.3, `npm ci` and
+  `npm audit --audit-level=high` passed. The unrelated moderate minimatch
+  advisory remains. Node 24.21 used npm 11.19 instead of the pinned 11.4.2.
+  Desktop Vite build and unsigned Windows directory packaging passed.
+  Electron 44.9.1 ran `test-daily-sync-two-tills.cjs --run --packaged`
+  successfully against disposable LocalDB and Postgres fixtures.
+
 ### Documentation handoff for v1.4.121
 
 - [x] **29 December 2026 · Reconcile the original project and Beta guides.**
