@@ -207,7 +207,7 @@
   "overrides": {
     "cross-spawn": "7.1.1",
     "node-forge": "1.5.0",
-    "tar": "8.0.2",
+    "tar": "8.2.3",
     "ws": "8.23.0",
     "@xmldom/xmldom": "0.8.15",
     "plist": {

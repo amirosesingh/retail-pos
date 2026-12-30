@@ -103,12 +103,14 @@ export function nativeSyncSummary(
     if(["waiting","paused"].includes(recovery.phase))
       return {state:"checking",label:"Recovery pending",detail:"Waiting to continue from saved progress.",pending};
   }
-  const mirror = snapshot.mirrorRecovery as { state?: string; message?: string; code?: string; uploads?: {failed?: boolean;review?:boolean} } | undefined;
+  const mirror = snapshot.mirrorRecovery as { state?: string; message?: string; code?: string; uploads?: {failed?: boolean;review?:boolean;count?:number} } | undefined;
   if (!disabled && database.connected === true && !snapshot.paused && !snapshot.pendingUnavailable &&
       !failed && !conflicts && mirror?.message && (!error || error === mirror.message)) {
     if (mirror.state==="review") return {state:"degraded",label:"Sync needs review",detail:mirror.message,pending};
     if (mirror.uploads?.review) return {state:"degraded",label:"Upload needs verification",detail:mirror.message,pending};
     if (mirror.uploads?.failed) return {state:"degraded",label:"Upload failed",detail:mirror.message,pending};
+    if (mirror.state==="waiting" && mirror.code==="ELOCAL_UPLOAD_PENDING" && mirror.uploads?.count===0)
+      return {state:"checking",label:"Verification pending",detail:mirror.message,pending};
     if (mirror.state==="waiting" && mirror.code==="ELOCAL_UPLOAD_PENDING")
       return {state:"checking",label:"Waiting for upload confirmation",detail:mirror.message,pending};
   }

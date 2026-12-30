@@ -7,6 +7,34 @@ separates release history from acceptance on a particular PC. A dated
 entry records the scope at that time. Follow its later decision and
 evidence before repeating a test or acting on an old approval.
 
+### Branch recovery after v1.4.122
+
+- [ ] **29 December 2026 · Windows synchronization.** The owner authorized
+  six linked Beta fixes after the branch review. Start with automatic
+  recovery. Preserve verified progress, isolate independent tables, retry
+  eligible uploads with the original identity, compare individual records,
+  protect held bills and shift sessions, and align pending counters.
+  Verify retries, restart, branch restrictions, true conflicts and
+  exactly-once effects on two disposable Windows tills before merging.
+  No changes to live tills, Membership business logic or Production.
+  The branch showed an expired membership_tiers position during audit
+  checks, unconfirmed uploads, ESYNC_GAP_REVIEW and earlier held-order
+  51020 and session warnings. Actual device acceptance stays with WIN-LIVE.
+  - **30 December · Recovery and counters.** From Beta `1a4598a23`
+    reproduced two scheduling failures before the fix. Two disposable
+    Windows LocalDBs and PGlite passed test-daily-sync-two-tills.cjs --run,
+    including late cloud keys, conflicts, restart, lost acknowledgements,
+    unassigned work, duplicate protection and unrelated activity. During
+    development a block-scoped variable lost the differing field hint.
+    Fixed its scope and repeated the drill. Registry expiry passed with
+    56 grouped tables and separate routes for the remaining 14. The
+    isolated database error screen passed at 320, 360, 768 and 1280 px.
+    Local TypeScript and focused lint passed. A wider run found a changed
+    SQL parameter on standalone queue reads. Restored the original scoped
+    parameter for those tables and added a linked payment case. Both
+    affected suites passed (17 tests). Held bills and sign-in follow
+    separately. No migration or live data change.
+
 ### Release index
 
 | Production | Delivered | Evidence boundary |
@@ -18,6 +46,20 @@ evidence before repeating a test or acting on an old approval.
 | [v1.4.117](https://github.com/amirosesingh/retail-pos/tree/v1.4.117) · #721 · `33a0f30fd` | Protected closing recovery and controlled update handoff. | Verify previous-client behavior at each upgrade. |
 | [v1.4.116](https://github.com/amirosesingh/retail-pos/tree/v1.4.116) · #718 · `da584a203` | Expired history, retries, queue checks and dependency progress. | [Packaged verification](#windows-package-checks-27-december-2026) used disposable tills. |
 | [v1.4.115](https://github.com/amirosesingh/retail-pos/tree/v1.4.115) · #712 · `e7dcd7bb3` | Shop-specific price save and reload. | [QA711](#shop-price-verification) reconciled one register. Cross-register pickup remains deferred. |
+
+### Windows packaging dependency check
+
+- [ ] **30 December 2026 · Owner authorized the separate Beta tar patch.**
+  #749 failed its high severity audit on the existing tar 8.0.2 pin.
+  Update only that override and its lock entry, verify the audit and
+  Windows packaging, and require passing Beta checks before integration.
+  No production release or installer publication.
+  On Beta base `1a4598a23` with tar 8.2.3, `npm ci` and
+  `npm audit --audit-level=high` passed. The unrelated moderate minimatch
+  advisory remains. Node 24.21 used npm 11.19 instead of the pinned 11.4.2.
+  Desktop Vite build and unsigned Windows directory packaging passed.
+  Electron 44.9.1 ran `test-daily-sync-two-tills.cjs --run --packaged`
+  successfully against disposable LocalDB and Postgres fixtures.
 
 ### Documentation handoff for v1.4.121
 
@@ -39,6 +81,49 @@ evidence before repeating a test or acting on an old approval.
     Keep the branch acceptance, second register and Windows workflow
     investigation open. See the associated Beta documentation PR for
     its exact revision, check results and merge status.
+
+### Windows draft and shift recovery
+
+- [ ] **30 December 2026 · Follow-up to the six authorized Beta fixes.**
+  Keep the shift and draft guards separate from #749. Verify the original
+  branch, shift and held record under lock. Preserve an unsaved cart on a
+  rejected save and refresh the verified session without writing to a
+  different shift. Keep the sign-in and PIN validity checks. Require two
+  disposable Windows tills and applicable checks. No live repairs.
+  #750 resolved the dependency audit blocker. Verified the Beta merge
+  trees for #750 (`f88d502d4`) and #749 (`d4137c0e9`) against the tested
+  heads. No installer published. Keep WIN-LIVE pending.
+  - Six new regression cases initially failed. The first correction also
+    delayed an immediate sign-out. After preserving its original ordering,
+    229 focused tests, TypeScript and targeted lint passed. Repeated
+    `node scripts/test-daily-sync-two-tills.cjs --run` on isolated Windows
+    LocalDB and PGlite with a prior payment, closed shift, wrong branch,
+    stale draft, missing ticket and successful same-operation replay.
+    Checked the saved amount, original pending journal and receipt counts.
+    No actual installed branch PC or live hosted acceptance in this test.
+  - Combined application tree `6cb3f012e` passed desktop build, unsigned
+    Windows packaging, the packaged two-till drill, 3,742 focused Vitest
+    cases (10 opt-in), TypeScript and focused lint. SQL Server suites
+    test-held-status-recovery and test-shift-gap-recovery passed 30 and
+    21 isolated groups respectively. #749 also passed the comparison
+    test with 51,102 PC and 51,074 simulated central records, Electron
+    IPC, and error screens at 320, 360, 768 and 1280 px. One mismatch
+    and 30 one-sided records were identified without a checkpoint write.
+    Keep the protected originals for review. If the guard regresses,
+    revert only the affected Beta change and preserve the original journal.
+  - #751 `d8bb64adb` passed the packaged rerun, 230 targeted tests and
+    all 40 tests in the opt-in rerun, including the 10 omitted above.
+    GitHub application shard 4 failed at the old source assertion for
+    sign-out waiting. Require the same per-session wait plus the refusal
+    check before both sign-out writers. See #751 for final CI evidence.
+  - The local rerun of shard 4 passed 2,319 tests. Its three opt-in
+    checks also passed separately. Review of `23744d11c` found an
+    unnumbered receipt correction could not be parked. Reproduced
+    EHELD_SHIFT_CLOSED with the aggregate writer before the correction.
+    Afterward both disposable tills created, retried, reopened and
+    numbered the same correction. Neither a different branch nor a stale
+    retry could replace a bound ticket. All 176 relevant application
+    cases passed. No live cancellation, price change or migration.
 
 ### Windows startup release
 

@@ -6,6 +6,21 @@ vi.mock("../business-storage", () => ({readBusinessValue: (key: string) => saved
 import {beginShiftSession,endShiftSessions,localShiftSessions} from "../shift-sessions";
 beforeEach(() => {saved.clear();vi.clearAllMocks();writes.soft.mockResolvedValue(undefined);writes.commit.mockResolvedValue("cloud");vi.stubGlobal("window",{});});
 describe("sign-out session persistence", () => {
+  it("drops only a refused provisional join and prevents a dependent sign-out", async () => {
+    const refresh = vi.fn();
+    let refuse!: () => void;
+    writes.soft.mockImplementationOnce((_row, rejected) => new Promise<void>(resolve => {
+      refuse = () => { rejected(); resolve(); };
+    }));
+    beginShiftSession({shiftId:"shift",storeId:"branch",staffId:"cashier",staffName:"Cashier"}, refresh);
+    beginShiftSession({shiftId:"shift",storeId:"branch",staffId:"other",staffName:"Other"});
+    const leaving = endShiftSessions({staffId:"cashier",awaitWrites:true});
+    refuse();
+    await leaving;
+    expect(writes.commit).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(localShiftSessions().map(row => row.staffId)).toEqual(["other"]);
+  });
   it("keeps sign-out behind its own pending sign-in without delaying another staff member", async () => {
     let savedOpening!: () => void;
     writes.soft.mockImplementationOnce(() => new Promise<void>(resolve => {savedOpening = resolve;}));

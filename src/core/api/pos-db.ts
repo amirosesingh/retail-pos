@@ -2395,9 +2395,14 @@ const queue = (context: string, op: SyncOp) => {
  * records — the sign-in log, drawer openings — which must never stop trading
  * on a till whose database has not had the latest script applied.
  */
-const queueSoft = (context: string, op: SyncOp) => {
+const queueSoft = (context: string, op: SyncOp, onRefused?: () => void) => {
   const note = (e: unknown) => {
     recordDiagnostic({ kind: "soft_write_failed", entity: op.table, code: reasonCode(e) });
+    // Only these typed local refusals prove the join transaction rolled back.
+    // A lost response is ambiguous and must keep its original identity.
+    const failure = e as {table?: string; code?: string} | null;
+    if (op.table === "shift_sessions" && failure?.table === op.table &&
+        ["ESHIFT_SESSION_CLOSED", "ESYNC_REQUEST_CONTEXT_CHANGED", "EACTIVATION_BINDING"].includes(failure.code ?? "")) onRefused?.();
   };
   return commitOps(context, [op]).then(() => undefined, note);
 };
@@ -2833,12 +2838,12 @@ export const db = {
     queue("Saving shift", { kind: "upsert", table: "shifts", rows: [shiftToRow(s)] }),
 
   // Sign-in visibility only: a till on an older database must keep trading.
-  upsertShiftSession: (s: ShiftSession) =>
+  upsertShiftSession: (s: ShiftSession, onRefused?: () => void) =>
     queueSoft("Saving shift sign-in", {
       kind: "upsert",
       table: "shift_sessions",
       rows: [shiftSessionToRow(s)],
-    }),
+    }, onRefused),
 
   saveSettings: (s: AppSettings) =>
     queue("Saving settings", {

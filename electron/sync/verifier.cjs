@@ -128,7 +128,7 @@ async function localSignature({ connectionManager, registry, table, branchId, hi
   return finish(state);
 }
 
-async function cloudSignature({ cloud, table, branchId, historyDays, assertSource = () => {}, maxRows = Infinity, maxPages = Infinity, onPage,
+async function cloudSignature({ cloud, table, branchId, historyDays, assertSource = () => {}, maxRows = Infinity, maxPages = Infinity, onPage, inspectRows,
   projectRow = (_table, row) => row }) {
   const state = accumulator();
   let cursor = null;
@@ -153,6 +153,12 @@ async function cloudSignature({ cloud, table, branchId, historyDays, assertSourc
     const rows = batch.rows ?? [];
     assertSource();
     if (Number(state.count) + rows.length > maxRows) throw new Error("The inventory source verification reached its row limit.");
+    if(inspectRows){
+      if(rows.length>limit || batch?.error || batch?.ok===false || (batch.cursor==null && batch.continuation))
+        throw new Error("The verification response was incomplete.");
+      await inspectRows(table,rows);
+      assertSource();
+    }
     for (const row of rows) add(state, table, projectRow(table, row, branchId));
     onPage?.(Number(state.count),pages);
     cursor = batch.cursor ?? null;
@@ -161,7 +167,7 @@ async function cloudSignature({ cloud, table, branchId, historyDays, assertSourc
 }
 
 async function verifyTables({ connectionManager, registry, cloud, branchId, historyDays = 90, tableNames = null, onTable = null,
-  assertSource, maxRows, maxPages, projectRow, onPage }) {
+  assertSource, maxRows, maxPages, projectRow, onPage, inspectRows }) {
   const wanted = tableNames?.length ? new Set(tableNames.map(String)) : null;
   const tables = [];
   for (const table of registry.tables) {
@@ -169,7 +175,7 @@ async function verifyTables({ connectionManager, registry, cloud, branchId, hist
     const [localSignatureValue, cloudSignatureValue] = await Promise.all([
       localSignature({ connectionManager, registry, table, branchId, historyDays, assertSource, maxRows, maxPages, projectRow, terminalId: cloud.terminalId?.() ?? "",
         historyScope:table.cloudTable==='change_history'?require('./history-read-scope.cjs').captureHistoryScope(cloud,connectionManager,branchId):null }),
-      cloudSignature({ cloud, table, branchId, historyDays, assertSource, maxRows, maxPages, projectRow, onPage }),
+      cloudSignature({ cloud, table, branchId, historyDays, assertSource, maxRows, maxPages, projectRow, onPage, inspectRows }),
     ]);
     const result = {
       table: table.cloudTable,

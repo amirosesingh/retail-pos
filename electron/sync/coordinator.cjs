@@ -32,6 +32,12 @@ class SyncCoordinator {
   snapshot() { return { ...this.status, running:this.running, paused:this.paused }; }
   unresolved() { return this.unresolvedFailures??=new Map(); }
   reportMirrorRecovery({branchId,table,state,message}) {
+    if(state==="waiting" && this.status.mirrorRecovery?.code==="ELOCAL_UPLOAD_PENDING"){
+      // A journal write may have arrived during verification. Invalidate
+      // an older zero (and any older in-flight read) until the next read.
+      this.refreshSequence=(this.refreshSequence??0)+1;
+      this.status.pendingUnavailable=true;
+    }
     // Replace the original gap only for the corresponding upload. Keep
     // unrelated denials, download failures and deferred scopes visible.
     for(const [key,failure] of this.unresolved()){
@@ -228,14 +234,45 @@ class SyncCoordinator {
     try {
       if (pool) {
         const summary=await reader.pendingSummary(branchId);
-        if (sequence===this.refreshSequence && reader.connectionManager.pool===pool)
+        if (sequence===this.refreshSequence && reader.connectionManager.pool===pool){
           Object.assign(this.status,summary,{pendingUnavailable:false});
+          this.refreshRecoveryUploads(branchId,summary);
+        }
       }
     } catch {
       if(sequence===this.refreshSequence && reader?.connectionManager?.pool===pool)
         this.status.pendingUnavailable=true;
     }
     return this.snapshot();
+  }
+  refreshRecoveryUploads(branchId,summary){
+    const mirror=this.status.mirrorRecovery;
+    if(!branchId || mirror?.branchId!==branchId || mirror.code!=="ELOCAL_UPLOAD_PENDING")return;
+    // Never explain away a record with unknown ownership using the
+    // branch-only queue. Counts remain unconfirmed until the guarded retry.
+    if(mirror.uploads?.unscoped || !Array.isArray(summary.queuedTables)){
+      this.status.pendingUnavailable=true;
+      return;
+    }
+    const owners=require("./expiry-plan.cjs").groupFor(mirror.table)??[mirror.table];
+    const rows=summary.queuedTables.filter(row=>owners.includes(row.table));
+    const count=rows.reduce((total,row)=>total+Number(row.pending)+Number(row.failed),0);
+    if(!Number.isSafeInteger(count) || count<0){this.status.pendingUnavailable=true;return;}
+    const review=rows.some(row=>row.unassigned),failed=rows.some(row=>row.failed>0);
+    const reason=review?"Missing operation ID. Verify the upload.":failed?"A saved upload failed":
+      count?"Waiting for saved uploads":"Uploads cleared. Verification pending";
+    const message=mirror.table.replaceAll("_"," ")+" · "+reason;
+    const uploads={count:Math.min(count,100),more:count>100,review,failed};
+    if(mirror.message===message && mirror.uploads?.count===uploads.count && mirror.uploads?.more===uploads.more &&
+      mirror.uploads?.failed===failed && mirror.uploads?.review===review)return;
+    this.status.mirrorRecovery={...mirror,uploads,message};
+    const run=this.status.recoveryRun;
+    if(run?.branchId===branchId)this.status.recoveryRun={...run,holds:run.holds.map(h=>
+      h.table===mirror.table && h.code===mirror.code?{...h,reason}:h)};
+    for(const failure of this.unresolved().values()){
+      if(failure.branchId===String(branchId) && failure.table===mirror.table && failure.mirrorMessage)failure.error=message;
+    }
+    this.publishFailureStatus(branchId);
   }
   async runNow(options = {}) {
     // Startup restore, the periodic timer and a manual click can converge on

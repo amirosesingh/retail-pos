@@ -209,7 +209,7 @@ const refreshPinApprovalActivity = require("./sync/approval-activity-wake.cjs").
   publish: publishBusinessChange, runApply: work => closeWriteBarrier.run(work),
   capture: capturePinApprovalActivity,
 });
-const { createOfflineStaffRefresh, matchesHostedStaffSession } = require("./sync/offline-staff-refresh.cjs");
+const { createOfflineStaffRefresh, matchesHostedStaffSession, refreshAfterPreparation } = require("./sync/offline-staff-refresh.cjs");
 const refreshOfflineStaff = createOfflineStaffRefresh({
   cloud: syncCloud, manager: databaseManager, coordinator: syncCoordinator, registry: syncRegistry,
   reader: changeReader, runApply: work => closeWriteBarrier.run(() =>
@@ -503,7 +503,7 @@ function captureOfflineStaffReplica(cashier, backendUrl, proof, level) {
       typeof cashier.username !== "string" || !cashier.username) return null;
   const expiresAt = Date.now() + 45_000;
   offlineStaffLoginWitness = expected;
-  return Object.freeze({ pool: source.pool, branchId, id, username: cashier.username,
+  return Object.freeze({ pool: source.pool, branchId, id, expiresAt, username: cashier.username,
     role: cashier.role, roleSlug: cashier.role_slug, permissions: cashier.permissions,
     assertCurrent() {
       if (!ready() || Date.now() >= expiresAt || offlineStaffLoginWitness !== expected || !sameSession())
@@ -762,6 +762,13 @@ const historyCadence = new (require('./sync/history-cadence.cjs').HistoryCadence
 let automaticSyncQueued = false;
 let lastAutomaticVerification = 0;
 let terminalIdentityPausedSync = false;
+function requestRegisteredRefresh() {
+  if (!safeMode && !quitting && !terminalIdentityPausedSync && !syncCoordinator.paused &&
+      !syncCoordinator.installingUpdate && !closeWriteBarrier.sealed && databaseManager.isConnected() &&
+      terminalStore.read()?.tokenId && localBranchId() && adminSession.hasPosAuthority()) {
+    scheduleAutomaticSync(250);
+  }
+}
 let lastActivityFlush = 0;
 function scheduleLocalChanges(operations) {
   scheduleAutomaticSync(activityOnly(operations) ? ACTIVITY_INTERVAL_MS : 250);
@@ -2874,6 +2881,12 @@ function registerIpc() {
       return result;
     } catch(error) {
       recordFault("business.commit-aggregate", error);
+      if ((error?.table === "held_orders" && (["EHELD_NOT_AVAILABLE", "EHELD_SHIFT_CLOSED", "EHELD_TERMINAL"].includes(error.code) ||
+          error.sqlNumber === 51020)) || (error?.table === "shift_sessions" &&
+          ["ESHIFT_SESSION_CLOSED", "ESYNC_REQUEST_CONTEXT_CHANGED"].includes(error.code))) {
+        // Re-read through the current registration. Never replay the rejected write.
+        try { requestRegisteredRefresh(); } catch (refreshError) { recordFault("sync.request-refresh",refreshError); }
+      }
       return {ok:false,code:error?.code??"ESQLSERVER_WRITE",error:error?.message??"The local SQL Server transaction failed.",stage:error?.stage??null,table:error?.table??null,sqlNumber:error?.sqlNumber??null,sqlDetail:error?.sqlDetail??null};
     }
   }));
@@ -3371,10 +3384,11 @@ function registerIpc() {
         void (async () => {
           const scope = captureOfflineStaffReplica(cashier, authorizationUrl, proof, level);
           if (!scope) return false;
-          try {
-            if (localDataPreparePromise) await localDataPreparePromise.catch(() => undefined);
-            return await refreshOfflineStaff(scope, pin);
-          } finally { scope.release(); }
+          return refreshAfterPreparation(scope, pin, localDataPreparePromise, refreshOfflineStaff, code => {
+            diagnostics.logConnection("staff.offline-replica-refresh.deferred",
+              {category:"synchronization", table:"app_users", stage:"refresh", code});
+            requestRegisteredRefresh();
+          });
         })()
           .then(refreshed => {
             if (refreshed) diagnostics.logConnection("staff.offline-replica-refresh.succeeded",

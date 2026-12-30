@@ -305,7 +305,14 @@ A planned step or a historical test does not establish current deployment.
   next attempt at full scoped verification. Recheck the branch, registration,
   local database, valid history floor, previous checkpoint and pending
   journal owners before advancing. A saved cursor alone proves no equality.
-  On mismatch run the normal missing-key recovery and verify again.
+  Compare audit keys in scoped pages during proof. Only restore verified
+  missing keys through the locked snapshot writer and recheck the full
+  scope after any restore. Never replay an entire application pass merely
+  to compare a retained same-key difference. The audit review delay can
+  survive an unrelated write only with retained tracking and no changed
+  audit keys. Manual verification always performs fresh checks.
+  Refresh saved upload counts from the same journal summary as Pending.
+  An empty queue still requires content verification.
 - A held shift permits independent drawer recovery only when both the
   completed scoped response and the locked local drawer are empty and
   no pending owner exists. A failed read is never proof of zero. Keep
@@ -329,6 +336,15 @@ A planned step or a historical test does not establish current deployment.
   Approvals for a new decision and Shifts for corrections of final amounts.
   Reject sign-ins on a known closed shift, including an unconfirmed local
   opening that has since closed centrally. Keep verified offline operation.
+- For a rejected Windows draft, keep the cart open. Verify the original
+  ticket, branch, shift and paid state in the local transaction. An
+  unchanged rejected ticket must not loop on autosave. Preserve explicit
+  retries and surface unrelated failures. A confirmed shift-join rollback
+  invalidates only that provisional session and its dependent sign-out.
+  Re-read the current registered scope. Never replay a failed write under
+  a new account or extend a staff login proof while waiting for recovery.
+  Keep unnumbered receipt correction holds unbound until they reopen.
+  An earlier correction retry cannot remove a later bill or shift binding.
 
 - On an Operations till, treat expired `change_history` upload verification
   separately from the completed index download. Compare the exact retained

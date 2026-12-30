@@ -25,6 +25,12 @@ promotion, publication or live test.
 
 ## Decisions to check first
 
+- **29 December 2026 · Branch recovery.** The owner authorized the
+  [six Windows synchronization changes](TASK_TRACKER.md#branch-recovery-after-v14122)
+  in Beta. Require isolated two-till verification before merging. An
+  independent table hold must not authorize a new baseline or rewrite
+  financial records. Keep live verification separate.
+
 - **29 December 2026 · Windows release checks.** Any failed Windows
   release test must stop the release. Preserve all suites and prevent
   a later passing command from masking a failure. Apply this correction
