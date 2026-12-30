@@ -111,6 +111,11 @@ evidence before repeating a test or acting on an old approval.
     and 30 one-sided records were identified without a checkpoint write.
     Keep the protected originals for review. If the guard regresses,
     revert only the affected Beta change and preserve the original journal.
+  - #751 `d8bb64adb` passed the packaged rerun, 230 targeted tests and
+    all 40 tests in the opt-in rerun, including the 10 omitted above.
+    GitHub application shard 4 failed at the old source assertion for
+    sign-out waiting. Require the same per-session wait plus the refusal
+    check before both sign-out writers. See #751 for final CI evidence.
 
 ### Windows startup release
 
