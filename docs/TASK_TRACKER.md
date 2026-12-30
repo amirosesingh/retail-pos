@@ -7,6 +7,34 @@ separates release history from acceptance on a particular PC. A dated
 entry records the scope at that time. Follow its later decision and
 evidence before repeating a test or acting on an old approval.
 
+### Branch recovery after v1.4.122
+
+- [ ] **29 December 2026 · Windows synchronization.** The owner authorized
+  six linked Beta fixes after the branch review. Start with automatic
+  recovery. Preserve verified progress, isolate independent tables, retry
+  eligible uploads with the original identity, compare individual records,
+  protect held bills and shift sessions, and align pending counters.
+  Verify retries, restart, branch restrictions, true conflicts and
+  exactly-once effects on two disposable Windows tills before merging.
+  No changes to live tills, Membership business logic or Production.
+  The branch showed an expired membership_tiers position during audit
+  checks, unconfirmed uploads, ESYNC_GAP_REVIEW and earlier held-order
+  51020 and session warnings. Actual device acceptance stays with WIN-LIVE.
+  - **30 December · Recovery and counters.** From Beta `1a4598a23`
+    reproduced two scheduling failures before the fix. Two disposable
+    Windows LocalDBs and PGlite passed test-daily-sync-two-tills.cjs --run,
+    including late cloud keys, conflicts, restart, lost acknowledgements,
+    unassigned work, duplicate protection and unrelated activity. During
+    development a block-scoped variable lost the differing field hint.
+    Fixed its scope and repeated the drill. Registry expiry passed with
+    56 grouped tables and separate routes for the remaining 14. The
+    isolated database error screen passed at 320, 360, 768 and 1280 px.
+    Local TypeScript and focused lint passed. A wider run found a changed
+    SQL parameter on standalone queue reads. Restored the original scoped
+    parameter for those tables and added a linked payment case. Both
+    affected suites passed (17 tests). Held bills and sign-in follow
+    separately. No migration or live data change.
+
 ### Release index
 
 | Production | Delivered | Evidence boundary |

@@ -154,4 +154,4 @@ async function runBootstrap({registry,cloud,connectionManager,checkpoints,branch
   }
   return{completed};
 }
-module.exports={runBootstrap,keyFor,refreshTable};
+module.exports={runBootstrap,keyFor,refreshTable,applySnapshot};

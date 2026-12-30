@@ -1,6 +1,8 @@
 "use strict";
 const {createHash}=require("node:crypto");
-const {refreshTable}=require("../jobs/bootstrap.cjs");
+const {refreshTable,applySnapshot}=require("../jobs/bootstrap.cjs");
+const {inspectAuditPage}=require("./audit-proof.cjs");
+const {MAX_PAGE_BYTES}=require("./page-policy.cjs");
 const {reportActivity}=require("../db/startup-activity.cjs");
 const {verifyTables}=require("./verifier.cjs");
 const {assertLegacyApply}=require("./grouped-settings-handoff.cjs");
@@ -41,6 +43,7 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
   const name=table.sqlServerTable;
   const owners=JSON.stringify(require("./expiry-plan.cjs").groupFor(name)??[name]);
   const log=isBranchLog(name) && table.cloudTable===name;
+  const audit=log && name==="audit_logs";
   // The hosted reader uses 7300 for all retained history. An older profile's
   // rolling cutoff cannot prove an expired position for older sales or stock.
   const snapshotDays=table.retentionClass==="historical" ? 7300 : historyDays;
@@ -59,6 +62,7 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
   const inspectUploads=async()=>{
     const {recordset}=await connectionManager.pool.request().input("owners",owners).input("branch",branchId)
       .query(`SELECT COUNT_BIG(*) AS total,
+          MAX(CASE WHEN NULLIF(LTRIM(RTRIM(branch_id)),N'') IS NULL THEN 1 ELSE 0 END) AS unscoped,
           MAX(CASE WHEN aggregate_id IS NULL THEN 1 ELSE 0 END) AS needs_review,
           MAX(CASE WHEN last_error IS NOT NULL THEN 1 ELSE 0 END) AS has_failure
         FROM dbo.sync_change_journal
@@ -71,6 +75,7 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
     if(count===0)return null;
     if(!Number.isSafeInteger(count)||count<0)hold(table,"ESYNC_CURSOR","The pending upload count could not be verified.");
     return {count:Math.min(100,count),more:count>100,
+      ...(Number(summary.unscoped)===1?{unscoped:true}:{}),
       review:Number(summary.needs_review)===1,failed:Number(summary.has_failure)===1};
   };
   const version=await connectionManager.pool.request().query("SELECT CHANGE_TRACKING_CURRENT_VERSION() current_version;");
@@ -217,18 +222,35 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
     return {table:name,completed:0,currentVersion:floor,verified:true};
   }
   if(preflight)hold(table,"ELOCAL_UPLOAD_PENDING","Recovery is waiting for pending local changes to be confirmed.");
-  const retry = require("./mirror-retry.cjs").reviewDelay(lifecycle,name,key,previous,baseline);
+  const delay=require("./mirror-retry.cjs");
+  const retry=audit ? await delay.auditDelay(lifecycle,key,previous,baseline,check) :
+    delay.reviewDelay(lifecycle,name,key,previous,baseline);
   if (retry.defer) {
     for (const field of retry.fields) activityFields.add(field);
     hold(table,"ESYNC_GAP_REVIEW","The unresolved comparison is waiting for recheck.");
   }
   publish("recovering",0);
+  // Reuse the authorized proof pages to locate late arrivals by ID. Keep
+  // at most one ordinary apply page. Larger gaps use resumable bootstrap.
+  let late=[], retainedBytes=0;
   const compare=async()=>{
     counters("checking");
     let active=true;
+    let proofPages=0;
+    if(audit)activityFields.clear();
     try {
       const result=await verifyTables({connectionManager,registry,cloud,branchId,historyDays:snapshotDays,
         tableNames:[table.cloudTable],assertSource:check,maxPages:10000,maxRows:5000000,
+        inspectRows:audit ? async (registered,rows)=>{
+          if(!active)return;
+          if(++proofPages%5===0 && await inspectUploads())
+            hold(table,"ELOCAL_UPLOAD_PENDING","Waiting for audit upload confirmation.");
+          const absent=await inspectAuditPage(identity.pool,branchId,registered,rows,check,activityFields);
+          if(!active || !late || !absent.length)return;
+          retainedBytes+=Buffer.byteLength(JSON.stringify(absent));
+          if(late.length+absent.length>100 || retainedBytes>MAX_PAGE_BYTES)late=null;
+          else late.push(...absent);
+        } : undefined,
         onPage:name==="audit_logs" ? (rows,pages)=>{
           if(!active)return;
           check();
@@ -242,13 +264,32 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
   // Unlike a partial download this proof starts at the beginning of both
   // histories. Use the version sampled before this new read, so a journal
   // upload verified in between passes is not sent again by change tracking.
-  if(finalAuditPage && validStart)report=await compare();
-  if(!report?.verified || report.tables.length!==1){
-    // The cloud may have received another till's work since the last page.
-    // Install missing keys only and verify the entire scope again.
+  const download=async()=>{
     refreshed=await refreshTable({registry,reader,cloud,connectionManager,branchId,historyDays:snapshotDays,
       tableName:table.cloudTable,diagnosticOrigin:"gap_recovery",onActivity,progress,coordinator:lifecycle.syncCoordinator});
     check();
+  };
+  if(!finalAuditPage || !validStart)await download();
+  report=await compare();
+  if(audit && !report.verified && (!late || late.length)){
+    if(late){
+      const result=await reader.serializableTransaction(async transaction=>{
+        await guard(transaction);
+        const applied=await applySnapshot(cloud,transaction,table,late,reader,branchId,progress.selectMissing,connectionManager);
+        check();
+        return applied;
+      });
+      check();
+      missing+=result.applied;
+      refreshed.completed+=result.applied;
+    }else{
+      // A second complete pass must start at the first page, even if
+      // the original pass resumed from a cursor.
+      progress.cursor=null;
+      seen.clear();
+      await download();
+    }
+    late=null;
     report=await compare();
   }
   const requireMatch=()=>{
@@ -307,7 +348,7 @@ async function recoverMirror(lifecycle,branchId,historyDays,table,onActivity,ass
             publish("paused",missing,{code:error.code});
           }else if(error.code==="ESYNC_GAP_REVIEW"){
             if(!pageScope.isRetainedHold(error)){
-              const fields=activityFields.size?" Check "+[...activityFields].slice(0,5).join(", ")+".":"";
+              const fields=activityFields.size?" Check "+[...activityFields].slice(0,5).map(field=>audit?field.replaceAll("_"," "):field).join(", ")+".":"";
               if(fields)require("./recovery-reason.cjs").note(error,fields.trim());
               error.message=name.replaceAll("_"," ")+" · Local and central records differ after recovery."+fields+" Both versions are retained for review.";
             }

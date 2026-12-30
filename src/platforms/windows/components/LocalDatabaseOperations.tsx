@@ -433,7 +433,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
     (row.pending > 0 || row.failed > 0) && row.table !== activeTable);
   const dailyRead = shell().sync?.getDailyProgress;
   const history = branchId && sameBranchId(sync.historyRecovery?.branchId,branchId) ? sync.historyRecovery : null;
-  const waiting = mirror?.code==="ELOCAL_UPLOAD_PENDING" && failures.waiting?.table===mirror.table &&
+  const waiting = mirror?.code==="ELOCAL_UPLOAD_PENDING" && mirror.uploads?.count!==0 && failures.waiting?.table===mirror.table &&
     sameBranchId(mirror.branchId,failures.waiting.branchId) ? failures.waiting.entries : [];
   const uploadIssue=mirror?.uploads?.failed || mirror?.uploads?.review || waiting.some(row=>row.kind!=="queued");
   const retrying = mirror?.state==="waiting" && mirror.code==="ELOCAL_UPLOAD_PENDING" &&
@@ -649,7 +649,7 @@ export function LocalDatabaseOperations({ branchId, reviewOperator, connectionEr
             <DialogDescription className="sr-only">Check what happened and what you can do next on this till.</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 min-w-0 space-y-3 overflow-y-auto overscroll-contain pr-1 [overflow-wrap:anywhere]">
-            {mirror?.code==="ELOCAL_UPLOAD_PENDING" && <section className={"space-y-1.5 rounded-xl border p-3 text-sm "+(uploadIssue?"border-amber-500/40 bg-amber-500/5":"border-primary/20 bg-primary/5")}>
+            {mirror?.code==="ELOCAL_UPLOAD_PENDING" && mirror.uploads?.count!==0 && <section className={"space-y-1.5 rounded-xl border p-3 text-sm "+(uploadIssue?"border-amber-500/40 bg-amber-500/5":"border-primary/20 bg-primary/5")}>
               <h4 className="font-semibold">{subject(mirror.table)} · {uploadIssue?"Check saved uploads":"Cloud upload pending"}</h4>
               <p role="status" className="text-xs">{uploadIssue?"Check the flagged entries below. Keep the saved changes on this PC.":
                 sync.paused?"Sync is paused. Resume sync to send saved changes. No approval is required.":

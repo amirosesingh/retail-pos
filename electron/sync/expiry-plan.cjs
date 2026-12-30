@@ -87,7 +87,7 @@ function takeRetry(hold){
   retryUploads.delete(hold);
   return retry??hold;
 }
-async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
+async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check,{retryAvailable=false}={}){
   if(!tables.length)return;
   const coordinator=lifecycle.syncCoordinator;
   // Only allowlisted metadata crosses IPC. The scope guard and row payloads
@@ -137,7 +137,7 @@ async function recoverGroup(lifecycle,branchId,days,tables,onActivity,check){
   };
   try{
     check();
-    await sweep(lifecycle,branchId,days,tables,activity,check,{start,verified,hold,guard,dependencies});
+    await sweep(lifecycle,branchId,days,tables,activity,check,{start,verified,hold,guard,dependencies,retryAvailable});
     check();
     update({phase:"complete",running:false});
   }catch(error){
@@ -212,6 +212,11 @@ async function sweep(lifecycle,branchId,days,tables,onActivity,check,report){
          ["ELOCAL_PENDING_UNVERIFIED","ELOCAL_UPLOAD_PENDING"].includes(error.code))
         tagBootstrapDiagnostic(error,{table:error.table,origin:"gap_recovery",phase:"local_apply"});
       report.hold(error.table,error);
+      // The first audit page can race an ordinary write. Hand back to the
+      // normal uploader now, outside the rolled-back transaction. A second
+      // hold always continues through independent tables in this sweep.
+      if(index===0 && report.retryAvailable && name==="audit_logs" &&
+        error.code==="ELOCAL_UPLOAD_PENDING" && typeof error.recheckMirror==="function")throw error;
       if(error.code==="ELOCAL_UPLOAD_PENDING" && typeof error.recheckMirror==="function")
         uploadRace??=error;
       if(shift)for(const member of shifts)block(member,error.table);
