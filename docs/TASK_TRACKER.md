@@ -90,8 +90,9 @@ evidence before repeating a test or acting on an old approval.
   rejected save and refresh the verified session without writing to a
   different shift. Keep the sign-in and PIN validity checks. Require two
   disposable Windows tills and applicable checks. No live repairs.
-  #749's dependency audit failed on the existing tar override. See #750
-  for the separately authorized dependency fix.
+  #750 resolved the dependency audit blocker. Verified the Beta merge
+  trees for #750 (`f88d502d4`) and #749 (`d4137c0e9`) against the tested
+  heads. No installer published. Keep WIN-LIVE pending.
   - Six new regression cases initially failed. The first correction also
     delayed an immediate sign-out. After preserving its original ordering,
     229 focused tests, TypeScript and targeted lint passed. Repeated
@@ -100,6 +101,16 @@ evidence before repeating a test or acting on an old approval.
     stale draft, missing ticket and successful same-operation replay.
     Checked the saved amount, original pending journal and receipt counts.
     No actual installed branch PC or live hosted acceptance in this test.
+  - Combined application tree `6cb3f012e` passed desktop build, unsigned
+    Windows packaging, the packaged two-till drill, 3,742 focused Vitest
+    cases (10 opt-in), TypeScript and focused lint. SQL Server suites
+    test-held-status-recovery and test-shift-gap-recovery passed 30 and
+    21 isolated groups respectively. #749 also passed the comparison
+    test with 51,102 PC and 51,074 simulated central records, Electron
+    IPC, and error screens at 320, 360, 768 and 1280 px. One mismatch
+    and 30 one-sided records were identified without a checkpoint write.
+    Keep the protected originals for review. If the guard regresses,
+    revert only the affected Beta change and preserve the original journal.
 
 ### Windows startup release
 
