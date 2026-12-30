@@ -317,6 +317,14 @@
   }
 }
 
+/* Keep the report dialog steady when its content switches to a table. */
+.pos-dialog-content.visibility-panel,
+.pos-dialog-content.visibility-panel:has(table) {
+  width: min(1070px, calc(100vw - 1rem));
+  max-width: min(1070px, calc(100vw - 1rem));
+  height: min(720px, calc(100dvh - 1rem));
+}
+
 /* Size tables against the current pane, including in dialogs and split views. */
 .responsive-table-region {
   container-type: inline-size;

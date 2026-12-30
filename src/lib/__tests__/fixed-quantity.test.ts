@@ -6,6 +6,9 @@ import { formatImportTemplate } from "../import-template-format";
 import { importWorksheetRows } from "../import-worksheet-rows";
 import {
   fixedProgress,
+  stageQuantity,
+  verifyQuantityList,
+  scanQuantityBarcode,
   quantityHeaders,
   quantitySheet,
   reviewQuantities,
@@ -31,7 +34,7 @@ const branch = {
   sizePeriods: [],
   stockIntake: true,
 };
-const rules = readVisibility([branch], ["A"], true);
+const rules = readVisibility([{ ...branch, restoreIntake: true }], ["A"], true);
 function file(data: unknown[][], products = [product], create = true) {
   const wb = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([quantityHeaders, ...data]);
@@ -123,4 +126,117 @@ it("requires a verified first split when sizes share stock, then tracks returned
       true,
     ),
   ).toThrow(/verify/);
+});
+
+it("reviews an exact archived zero-stock barcode on the original row without creating another item", () => {
+  const empty = { ...product, archived: true, stockByStore: { A: 0, B: 0 } };
+  const plan = file([[], ["0021", 1]], [empty], false);
+  expect(plan).toHaveLength(1);
+  expect(plan[0]!.change).toMatchObject({
+    sizeAction: "intake",
+    product: "shoe",
+    barcode: "0021",
+    restoreArchived: true,
+    counts: [{ code: "", qty: 0, units: 1 }],
+  });
+  expect(plan[0]!.change).not.toHaveProperty("price");
+  expect(empty.archived).toBe(true);
+  expect(() => file([[], ["0021", 1]], [{ ...product, archived: true }])).toThrow(
+    /Row 3.*zero stock/,
+  );
+  expect(() => file([["0021", 1]], [{ ...empty, stockByStore: { A: 0, B: 1 } }])).toThrow(
+    /zero stock/,
+  );
+  expect(() =>
+    reviewQuantities(
+      [{ Barcode: "0021", "Hidden quantity": "1" }],
+      [empty],
+      "A",
+      readVisibility([branch], ["A"], true),
+      true,
+    ),
+  ).toThrow(/restore/i);
+  expect(() => file([["0021", 1, "", "", 2]], [empty])).toThrow(/add up/);
+  const active = file([["0021", 1]], [product]);
+  expect(active[0]!.change).not.toHaveProperty("restoreArchived");
+  expect(active[0]!.change.counts).toEqual([{ code: "", qty: 2, units: 1 }]);
+  const sized = { ...empty, variants: [{ code: "0038", label: "38" }] };
+  expect(file([["0038", 1]], [sized])[0]!.change.counts).toEqual([
+    { code: "", qty: 0, units: 0 },
+    { code: "0038", qty: 0, units: 1 },
+  ]);
+});
+
+it("targets only an exact and unique stock barcode, including a scanned size", () => {
+  const one = { ...product, variants: [{ code: "0038", label: "38" }] };
+  expect(scanQuantityBarcode([one], " 0038 ")).toEqual({ product: one, index: 1 });
+  expect(scanQuantityBarcode([one], "0021").index).toBe(0);
+  expect(() => scanQuantityBarcode([one], "38")).toThrow(/exact/);
+  expect(() =>
+    scanQuantityBarcode([one, { ...product, id: "other", barcode: "0038" }], "0038"),
+  ).toThrow(/Ambiguous/);
+  expect(() =>
+    scanQuantityBarcode(
+      [one, { ...product, id: "other", barcode: "404", barcodes: ["0038"] }],
+      "0038",
+    ),
+  ).toThrow(/Ambiguous/);
+});
+
+it("keeps ten products in scan order and replaces a rescan without duplicating stock", () => {
+  const items = Array.from({ length: 10 }, (_, i) => ({
+    ...product,
+    id: "p" + i,
+    barcode: "00" + i,
+    name: "Shoe " + i,
+  }));
+  let list = file(
+    items.map((p, i) => [p.barcode, i + 1]),
+    items,
+  );
+  const replacement = file([["003", 8]], items)[0]!;
+  list = stageQuantity(list, replacement);
+  expect(list).toHaveLength(10);
+  expect(list[3]).toBe(replacement);
+  expect(verifyQuantityList(list, items, "A", rules, false)).toBe(list);
+  const changed = items.map((p) => (p.id === "p8" ? { ...p, stockByStore: { A: 1, B: 15 } } : p));
+  expect(() => verifyQuantityList(list, changed, "A", rules, false)).toThrow(/Shoe 8/);
+  expect(() => verifyQuantityList(list, items.slice(1), "A", rules, false)).toThrow(/Shoe 0/);
+  expect(() =>
+    stageQuantity(list, { ...replacement, change: { ...replacement.change, product: "other" } }),
+  ).toThrow(/barcode/i);
+});
+
+it("keeps both sizes on the same intake and checks new products again before confirmation", () => {
+  const products = [
+    { ...product, stockByStore: { A: 0, B: 0 }, variants: [{ code: "0038", label: "38" }] },
+  ];
+  const initial = file(
+    [
+      ["0021", 2],
+      ["0039", 1, "New shoe", 18],
+    ],
+    products,
+  );
+  const edited = file(
+    [
+      ["0021", 2],
+      ["0038", 3],
+    ],
+    products,
+  )[0]!;
+  const combined = stageQuantity(initial, edited);
+  expect(combined).toHaveLength(2);
+  expect(combined[0]!.change.counts?.map((c) => c.units)).toEqual([2, 3]);
+  expect(verifyQuantityList(combined, products, "A", rules, true)).toBe(combined);
+  expect(() => verifyQuantityList(combined, products, "A", rules, false)).toThrow(/New shoe/);
+  expect(() =>
+    verifyQuantityList(
+      combined,
+      [...products, { ...product, id: "late", barcode: "0039" }],
+      "A",
+      rules,
+      true,
+    ),
+  ).toThrow(/New shoe/);
 });
