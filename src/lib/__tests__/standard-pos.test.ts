@@ -81,6 +81,24 @@ describe("Standard POS presentation", () => {
     }
   });
 
+  it("keeps last-bill print actions in More actions and out of the payment footer", () => {
+    const source = readFileSync("src/routes/index.tsx", "utf8");
+    const menu = source.slice(source.indexOf('className="selling-actions-menu'), source.indexOf("{slot_cartLines}"));
+    const copies = menu.slice(menu.indexOf("Last bill"), menu.indexOf("Void cart"));
+    expect(menu).toContain('lastSale && lastSale.storeId === currentStore.id && can("can_reprint_bill")');
+    expect(copies).toContain("lastSale.receiptNo");
+    for (const label of ["Reprint", "Gift", "Kitchen"]) {
+      expect(copies).toContain("/> " + label);
+      expect(source).not.toContain('label="' + label + '"');
+    }
+    expect(copies.match(/disabled=\{tillLocked\}/g)).toHaveLength(3);
+    expect(copies).toContain("TICKET_ACTIONS.reprinted");
+    expect(copies).toContain('printSaleReceipt(lastSale, null, "gift")');
+    expect(copies).toContain('printSaleReceipt(lastSale, null, "kitchen")');
+    expect(source).not.toContain("atom_reprintDeck");
+    expect(source).toContain('can("can_send_whatsapp_bill")');
+  });
+
   it("keeps one hold dialog, coupon and payment controls together, with receipt in More actions", () => {
     const register = readFileSync("src/routes/index.tsx", "utf8");
     const toolbar = register.slice(register.indexOf('className="selling-bill-tools'), register.indexOf("{slot_cartLines}"));
