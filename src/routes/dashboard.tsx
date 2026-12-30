@@ -87,10 +87,10 @@ export const Route = createFileRoute("/dashboard")({
 
 function Dashboard() {
   const totalsTimer = useScreenStart("Home totals");
-  const { state, currentStore, ready: inventoryReady, loadPhase } = usePos();
+  const { state, currentStore, ready: inventoryReady, navigationReady, loadPhase } = usePos();
   const { ready: authReady, can, canSwitchStores, terminalStoreId, user } = useAuth();
   const { visible } = useVisibility();
-  const showCostMargin = can("can_view_cost_margin");
+  const showCostMargin = inventoryReady && can("can_view_cost_margin");
   const showStockValue = showCostMargin && visible("inventory.stockValue");
   const drawer = useDrawerEvents();
   const thresholds = defaultReviewThresholds;
@@ -226,7 +226,7 @@ function Dashboard() {
     !reportLoading && !reportError && (!includeSponsorship || (!sponsorship.loading && !sponsorship.error)));
   const confirmedCards = useConfirmedPresentation(
     authReady && user && storeIds.length > 0 ? JSON.stringify([pageDataScope(user), storeIds, today, effectiveTimeZone(), showCostMargin, pricing.basis, includeSponsorship]) : null,
-    summaryCards, inventoryReady && !reportLoading && !reportError &&
+    summaryCards, (inventoryReady || (cloudHome && navigationReady && view.mode === "all")) && !reportLoading && !reportError &&
       (!includeSponsorship || (!sponsorship.loading && !sponsorship.error)));
 
   return (
@@ -237,10 +237,11 @@ function Dashboard() {
         <div className="home-panel">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="home-page-name">Live dashboard · {scopeLabel}</h1>
-          {view.staff && <SalesView {...view}/>}
+          {inventoryReady && view.staff && <SalesView {...view}/>}
         </div>
 
 
+        {!inventoryReady && view.mode !== "all" ? <HomePending label="Preparing filtered sales…" refreshing={false} /> :
         <HomeSalesView view={view} period={period} locations={reportStores} history={salesHistory} pricing={pricing}>
         {reportError && <p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">Report incomplete: {reportError}</p>}
         {reportError && confirmedActivity && (confirmedActivity.cashiers.length > 0 || confirmedActivity.splitSales.length > 0) && <p role="status" className="text-xs text-muted-foreground">Showing last confirmed activity; the sales refresh did not complete.</p>}
@@ -394,7 +395,7 @@ function Dashboard() {
         )}
 
 
-        </HomeSalesView>
+        </HomeSalesView>}
         </div>
         </div>
       </div>

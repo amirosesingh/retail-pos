@@ -15,7 +15,7 @@ const sources = Object.fromEntries(["src/platforms/web/components/pos/AppShell.t
 
 /** Actual shell/guard/hooks, with unrelated network and device services inert. */
 function fixture() {
-  const state = { ready: true, settingsPending: false, phase: "ready", error: "", branch: "A",
+  const state = { ready: true, storesLoaded: true, navigationReady: false, matchedRoute: "/dashboard", settingsPending: false, phase: "ready", error: "", branch: "A",
     actor: "one", tenant: "one", mode: "online", epoch: 1, permitted: true, authenticated: true,
     activeShift: null as null | { state: string }, checked: true, path: "/reports/sales", flags: null as null | Record<string,boolean> };
   const user = () => state.authenticated ? { staffId: state.actor, email: "fixture@example.invalid", name: "Fixture", role: "admin", permissions: { report: state.permitted } } : null;
@@ -33,7 +33,7 @@ function fixture() {
   const catalogue = () => jsx("section", {});
   Object.assign(modules, {
     react, "react/jsx-runtime": { jsx, jsxs: jsx },
-    "@/lib/pos-store": { money: String, usePos: () => ({ ready: state.ready, settingsScopeLoading: state.settingsPending,
+    "@/lib/pos-store": { money: String, usePos: () => ({ ready: state.ready, storesLoaded: state.storesLoaded, navigationReady: state.navigationReady, settingsScopeLoading: state.settingsPending,
       settingsScopeError: state.error || null, locationLoadError: state.error || null, retryLoad: retry, retrySettingsScope: retry,
       loadPhase: state.phase, currentStore: { id: state.branch, name: `Shop ${state.branch}` },
       stores: [{ id: "A", name: "Shop A", code: "A" }, { id: "B", name: "Shop B", code: "B" }], state: { stores: [], transfers: [], settings: { receipt: {}, tax: {}, integrations: { receiptPrinter: {}, rounding: {} } } },
@@ -53,7 +53,8 @@ function fixture() {
     "@/platforms/web/components/pos/settings/use-settings-nav": { useSettingsNav: () => ({ cards: [] }) },
     "@/platforms/web/components/pos/SidebarNav": { useSidebarCollapsed: () => [false, noop] },
     "@/lib/ui-visibility": { useVisibility: () => ({ visibleRoute: () => true }) },
-    "@tanstack/react-router": { useLocation: () => ({ pathname: state.path }), useNavigate: () => noop },
+    "@tanstack/react-router": { useLocation: () => ({ pathname: state.path }), useNavigate: () => noop,
+      useRouterState: () => state.matchedRoute },
     "@/lib/locations": { activeLocations: (rows: unknown[]) => rows },
     "@/lib/inventory-catalogue-locations": { catalogueCountLocations },
     "./InventoryDatabaseCatalogue": { InventoryDatabaseCatalogue: catalogue },
@@ -88,6 +89,47 @@ function fixture() {
 }
 
 describe("authorized branch-view presentation", () => {
+  it("does not offer a previous web operator's locations before directory verification", () => {
+    const f = fixture();
+    Object.assign(f.state, { ready: false, storesLoaded: false, path: "/inventory" });
+    expect(f.find(f.shell(), node => node.type === f.catalogue)).toBeUndefined();
+    f.state.storesLoaded = true;
+    expect(f.find(f.shell(), node => node.type === f.catalogue)).toBeDefined();
+  });
+  it("keeps the profile trigger in the same tree when background data updates", () => {
+    const f = fixture();
+    const trigger = () => f.find(f.shell(), n => n.props["aria-label"] === "Open profile for Fixture");
+    const before = trigger();
+    expect(before).toBeDefined();
+    f.state.activeShift = { state: "open" };
+    expect(trigger()?.type).toBe(before?.type);
+  });
+  it("opens verified navigation and only the authorized dashboard before the full read", () => {
+    const f = fixture();
+    Object.assign(f.state, { ready: false, phase: "loading", settingsPending: true, path: "/dashboard" });
+    const content = () => f.find(f.shell(), n => n === f.child);
+    expect(content()).toBeUndefined();
+    f.state.navigationReady = true;
+    expect(content()).toBe(f.child);
+    f.state.matchedRoute = "/selling";
+    expect(content()).toBeUndefined();
+    f.state.matchedRoute = "/dashboard";
+    f.state.flags = { can_view_dashboard: true };
+    expect(content()).toBeUndefined();
+    f.state.flags = { can_bypass_shift_lock: true };
+    expect(content()).toBeUndefined();
+    f.state.flags = null;
+    for (const path of ["/selling", "/reports/sales", "/settings", "/pos"]) {
+      f.state.path = path;
+      f.state.matchedRoute = path;
+      const shell = f.shell();
+      expect(f.find(shell, n => n.type === "aside")).toBeDefined();
+      expect(f.find(shell, n => n === f.child)).toBeUndefined();
+    }
+    f.state.error = "settings refused";
+    f.state.path = f.state.matchedRoute = "/dashboard";
+    expect(content()).toBeUndefined();
+  });
   it("allows inventory-only Reports hub and historical route without granting Sales/Audit pages", () => {
     const f=fixture();f.state.flags={can_view_inventory:true};
     for(const path of ["/reports","/reports/","/reports/inventory"]){f.state.path=path;expect(f.find(f.shell(),node=>node===f.child)).toBe(f.child);}

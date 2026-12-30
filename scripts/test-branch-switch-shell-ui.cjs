@@ -21,6 +21,7 @@ export const setManagementDevice=()=>{throw new Error('Unexpected device change'
 export const awaitProfileHydrated=async()=>{};
 export const isMobileShell=()=>false;
 export const isWindowsShell=()=>read().native;
+export const isWebShell=()=>!read().native;
 export const isIOS=()=>false;
 export const isAndroid=()=>false;
 export const localConfigurationBridge=()=>null;
@@ -38,17 +39,18 @@ const stores=[{id:'A',code:'A',name:'Shop A',active:true},{id:'B',code:'B',name:
 const settings={receipt:{companyName:'Synthetic Retail'},tax:{},integrations:{receiptPrinter:{},rounding:{}}};
 const retryLoad=()=>{window.fixture.retries.data++;window.fixture.patch({ready:false,phase:'loading',error:''})};
 const retrySettingsScope=()=>{window.fixture.retries.settings++;window.fixture.patch({settingsPending:true,error:''})};
-export const usePos=()=>{const s=useStateSource();return{ready:s.ready,loadPhase:s.phase,locationLoadError:s.error,settingsScopeLoading:s.settingsPending,settingsScopeError:s.error,
+export const usePos=()=>{const s=useStateSource();return{ready:s.ready,navigationReady:s.navigationReady,loadPhase:s.phase,locationLoadError:s.error,settingsScopeLoading:s.settingsPending,settingsScopeError:s.error,
 retryLoad,retrySettingsScope,stores,currentStore:stores.find(x=>x.id===s.branch),setCurrentStore:id=>window.fixture.switch(id),state:{stores,settings,transfers:[]},
 activeShift:s.shift,shiftChecked:s.shiftChecked,shiftReadError:null,openShift:async()=>{window.fixture.business.openShift++;return'local'}}};
 export const useAuth=()=>{const s=useStateSource();return{ready:s.authReady,user:s.signedIn?{staffId:s.actor,name:'Fixture Operator',email:'fixture@example.invalid',role:'cashier',permissions:{can_view_sales_reports:s.permitted}}:null,
 authUserId:s.signedIn?s.actor:null,terminalUser:null,isAdmin:false,canSwitchStores:!s.terminalStoreId,terminalStoreId:s.terminalStoreId,terminalStoreName:s.terminalStoreId?'Shop '+s.terminalStoreId:null,
-can:flag=>flag==='can_view_sales_reports'?s.permitted:flag==='can_bypass_shift_lock'?s.bypass:flag==='can_open_shift'?s.mayOpen:true,logout:noop,lock:noop}};
+can:flag=>flag==='can_view_sales_reports'?s.permitted:flag==='can_bypass_shift_lock'?s.bypass:flag==='can_open_shift'?s.mayOpen:true,logout:()=>{window.fixture.logouts=(window.fixture.logouts||0)+1},lock:noop}};
 export const isCurrentEpoch=epoch=>epoch===read().epoch;
 export const resetExternalClient=()=>{};
 export const subscribeExternalClientReset=()=>()=>{};
 export const sessionEpoch=()=>read().epoch;export const effectiveDatabaseMode=()=>read().mode;export const supabaseConfig=()=>({url:'https://'+read().profile+'.example.invalid'});
 export const useLocation=()=>{const s=useStateSource();return{pathname:s.pathname}};
+export const useRouterState=({select})=>select({matches:[{routeId:useStateSource().pathname}]});
 export const useNavigate=()=>()=>undefined;export const Link=({to,children,...props})=><a {...props} href={to} onClick={event=>event.preventDefault()}>{children}</a>;
 export const useBranding=()=>({company:'Synthetic Retail',terminal:'Fixture terminal'});export const isDesktop=()=>read().native;
 export const isNative=()=>false;export const isTerminalApp=()=>read().native;export const isManagementDevice=()=>read().management;
@@ -142,6 +144,22 @@ createRoot(document.getElementById('root')).render(<AppShell><Page/></AppShell>)
       assert.equal(await page.getByRole("button", { name: /^(Open shift|Finish closing|Page action)/ }).count(), 0);
       await assertShell(page);
     };
+    for (const width of [1440, 820, 390]) {
+      const menu = await open("normal", width);
+      await expectPage(menu, "A");
+      await patch(menu, { ready: false, navigationReady: true, settingsPending: true, phase: "loading" });
+      await menu.locator('[data-workspace-shell="navigation"]').waitFor();
+      assert.equal(await menu.locator("[data-protected-page]").count(), 0);
+      await menu.getByRole("button", { name: "Open profile for Fixture Operator" }).click();
+      const action = menu.getByRole("menuitem", { name: "Sign out" });
+      await action.waitFor();
+      await patch(menu, { ready: true, navigationReady: false, settingsPending: false, phase: "ready" });
+      await expectPage(menu, "A");
+      // Background completion must not dismiss the open menu or lose focus.
+      await action.click({ timeout: 2500 });
+      assert.equal(await menu.evaluate(() => window.fixture.logouts), 1);
+      await menu.close();
+    }
     for (const width of [1440, 390]) {
       const page = await open("normal", width); await expectPage(page, "A"); await captureShell(page);
       await page.getByRole("button", { name: "Page action A", exact: true }).click();

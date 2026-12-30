@@ -7,6 +7,38 @@ separates release history from acceptance on a particular PC. A dated
 entry records the scope at that time. Follow its later decision and
 evidence before repeating a test or acting on an old approval.
 
+### Progressive web sign-in and sign-out
+
+- [ ] **30 December 2026 · Beta web.** Owner requests earlier login,
+  progressive page readiness and a reliable sign-out. Compare the hosted
+  baseline and candidate, test live Beta reads, slow/error paths, stale
+  sessions, operator changes, role and branch restrictions, checkout safety
+  and unsaved carts. Start from Beta `da8b5b9e0`. Retain the approved
+  terminal flows and all current grants. Merge into Beta only after checks.
+  No Production, installer, live business write or schema work.
+- **Local verification on the Beta branch.** Removed the web splash delay.
+  The signed-in session can use a single verified profile and directory
+  handoff. Confirmed branch settings unlock navigation first. Only a
+  permitted Dashboard with shift bypass can read its sales early. Stock,
+  costing, checkout and writes still require their full inputs. The
+  profile menu keeps its identity during refresh. Sign-out protects the
+  draft before revoking the old session and blocks a second login until
+  cleanup completes.
+- Hosted baseline with fresh Chrome sessions measured 3,254 / 2,340 /
+  2,968 ms to usable password and 1,788 ms on reload. One Admin submit
+  reached Home at 4,018 ms. The original observer missed sign-out.
+  Local focused Vitest passed 885 cases in 86 suites, including failure,
+  denial, changing branch and stale session cases. After adding the new
+  router/feature mocks, `node scripts/test-branch-switch-shell-ui.cjs --run`
+  passed including a menu open through refresh at 390, 820 and 1440 px.
+  `node scripts/test-terminal-login-view.cjs` passed 35 scenarios. A
+  directory test caught a rewritten guard. Restored the original
+  positive condition and reran without changing that assertion.
+- The owner chose live acceptance after isolated checks, CI and Beta
+  merge because the worker has no interactive PR preview. Record the
+  exact revision, deployment, live comparison and remaining gaps on the
+  Beta PR. Revert that PR on Beta if required. No data rollback needed.
+
 ### Branch recovery after v1.4.122
 
 - [ ] **29 December 2026 · Windows synchronization.** The owner authorized

@@ -32,6 +32,7 @@ import {
 import { type MetaRole } from "@/lib/pos-users";
 import { clearStoredCredentials, readCredentials, saveCashierToken } from "@/lib/pos-credentials";
 import { createStaffStartupRead } from "./staff-startup-read";
+import { createStartupHandoff } from "./startup-handoff";
 import { issueCashierSession } from "@/lib/pos-session.functions";
 import { startDeviceSession, endDeviceSession } from "@/lib/user-sessions-client";
 import { loadSessionToken, saveSessionToken } from "@/lib/pos-credentials";
@@ -301,6 +302,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authEnabled, setAuthEnabled] = useState(() => !isTerminalApp());
   const [authClientGeneration, setAuthClientGeneration] = useState(0);
   const [initialProfile] = useState(() => createStaffStartupRead(() => supabase.rpc("current_app_user")));
+  const [loginProfile] = useState(() => createStartupHandoff<AppUserProfile>());
+  const [signingOut, setSigningOut] = useState(false);
   const [sessionTransition] = useState(createSessionTransition);
   const [terminalUser, setTerminalUser] = useState<TerminalUser | null>(null);
   const [appUser, setAppUser] = useState<AppUserProfile | null>(null);
@@ -543,6 +546,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setProfileReady(false);
     const profileEpoch = sessionEpoch();
+    const verified = loginProfile.take([userId, authClientGeneration]);
+    if (verified) {
+      setAppUser(verified);
+      setProfileReady(true);
+      markStartupStage("profile");
+      return;
+    }
     void initialProfile(userId, authClientGeneration).then(
       ({ data, error }) => {
         if (cancelled || !isCurrentEpoch(profileEpoch)) return;
@@ -567,7 +577,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [userId, centralAuthVerified, terminalUser, initialProfile, authClientGeneration]);
+  }, [userId, centralAuthVerified, terminalUser, initialProfile, authClientGeneration, loginProfile]);
 
   const persist = useCallback((next: StaffMember[]) => {
     setStaff(next);
@@ -676,9 +686,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       markStartupStage("authentication");
       // The account must resolve to a profile with a role before it is let in.
+      let verifiedProfile: AppUserProfile;
+      const profileEpoch = sessionEpoch();
       try {
         const { data: profileRows, error: profileError } = await supabase.rpc("current_app_user")
           .abortSignal(AbortSignal.timeout(15_000));
+        if (!isCurrentEpoch(profileEpoch)) {
+          return { ok: false, code: "permission-denied" as const, error: loginFailureMessage("permission-denied") };
+        }
         const profile = (Array.isArray(profileRows) ? profileRows[0] : null) as Record<
           string,
           unknown
@@ -700,8 +715,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             error: loginFailureMessage("account-inactive"),
           };
         }
+        verifiedProfile = normalizeUuidFields(profile as unknown as AppUserProfile);
       } catch (failure) {
-        await supabase.auth.signOut({ scope: "local" });
+        if (isCurrentEpoch(profileEpoch)) await supabase.auth.signOut({ scope: "local" });
         const code = failureFromLoginProfileError(failure as Error);
         return {
           ok: false,
@@ -714,7 +730,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await supabase.auth.signOut({ scope: "local" });
         return { ok: false, code: "permission-denied" as const, error: loginFailureMessage("permission-denied") };
       }
-      bumpSessionEpoch();
+      const loginEpoch = bumpSessionEpoch();
+      if (!isTerminalApp()) loginProfile.offer([data.session.user.id, authClientGeneration], verifiedProfile);
       saveOperatorIdentity(data.session.user);
       operatorAuthId.current = data.session.user.id;
       centralIdentityRef.current = data.session.user.id;
@@ -740,8 +757,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             },
           });
           if (started.ok) {
+            if (!isCurrentEpoch(loginEpoch)) {
+              // Registration can finish after the user has already signed out.
+              await endDeviceSession({ data: { sessionToken: started.token } });
+              return { ok: false, code: "permission-denied" as const, error: loginFailureMessage("permission-denied") };
+            }
             await saveSessionToken(started.token);
-            setSessionIdleMinutes(started.idleMinutes);
+            if (isCurrentEpoch(loginEpoch)) setSessionIdleMinutes(started.idleMinutes);
           }
         }
       } catch {
@@ -749,7 +771,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return { ok: true };
     },
-    [setCentralSessionVerified, sessionTransition],
+    [setCentralSessionVerified, sessionTransition, loginProfile, authClientGeneration],
   );
 
   const cashierLogin = useCallback(
@@ -1094,7 +1116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Quiesce the UI and every cloud background job before revoking tokens.
       // Otherwise timers can send authenticated work at the same instant the
       // logout request invalidates that session, producing a burst of 401/403s.
-      if(reason !== "locked") {
+      if(reason !== "locked" && isTerminalApp()) {
         const {removePhonePushBinding}=await import("./android-push-device");
         await removePhonePushBinding().catch(()=>{});
       }
@@ -1132,24 +1154,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       clearAutoLockActivity();
       clearStoredCredentials();
-      // End the session record so the token stops working everywhere at once.
-      try {
-        if (sessionToken) await endDeviceSession({ data: { sessionToken } });
-      } catch {
-        /* offline — the local purge below still applies */
-      }
+      // This endpoint revokes only the captured POS token. On web it does
+      // not need the Auth bearer. Keep both operations inside the barrier.
+      const revoke = async () => {
+        try {
+          if (sessionToken) await endDeviceSession({ data: { sessionToken },
+            ...(!isTerminalApp() ? { signal: AbortSignal.timeout(8_000) } : {}) });
+        } catch {
+          /* offline — the local purge still applies */
+        }
+      };
+      const revoking = revoke();
+      if (isTerminalApp()) await revoking;
       if (!isCurrentEpoch(startedAt)) return;
       // POS revocation is independent of Auth token expiry. A disabled
       // operator may still have a valid refresh session on this device.
-      if (reason === "expired" && source === "auth") {
-        await discardRejectedExternalAuthSession();
-      } else {
-        try {
-          const result = await supabase.auth.signOut({ scope: "local" });
-          if (result.error && isCurrentEpoch(startedAt)) await discardRejectedExternalAuthSession();
-        } catch {
-          if (isCurrentEpoch(startedAt)) await discardRejectedExternalAuthSession();
+      try {
+        if (reason === "expired" && source === "auth") {
+          await discardRejectedExternalAuthSession();
+        } else {
+          try {
+            const result = await supabase.auth.signOut({ scope: "local" });
+            if (result.error && isCurrentEpoch(startedAt)) await discardRejectedExternalAuthSession();
+          } catch {
+            if (isCurrentEpoch(startedAt)) await discardRejectedExternalAuthSession();
+          }
         }
+      } finally {
+        await revoking;
       }
     },
     [setCentralSessionVerified, terminalUser?.userCode, appUser?.user_id],
@@ -1164,7 +1196,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [finishSession, sessionTransition],
   );
   const logout = useCallback(async () => {
-    await endSession("logged-out");
+    if (isTerminalApp()) return endSession("logged-out");
+    setSigningOut(true);
+    try {
+      await endSession("logged-out");
+    } catch {
+      const { toast } = await import("sonner");
+      toast.error("Sign-out could not finish. Check your connection and try again.");
+    } finally {
+      setSigningOut(false);
+    }
   }, [endSession]);
 
   /** Idle lock / switch user: the person goes, the till stays registered. */
@@ -1438,7 +1479,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         /* advisory only — the row rules still guard every write */
       }
     };
-    void check(true);
+    // Staff activation was just checked by the profile effect above. Keep
+    // independent terminal checks and every subsequent revalidation fresh.
+    if (terminalUserCode || isTerminalApp()) void check(true);
     const recheck = () => void check();
     const timer = window.setInterval(recheck, 60_000);
     document.addEventListener("visibilitychange", recheck);
@@ -1633,7 +1676,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={value}>
+    {children}
+    {signingOut && <SignOutProgress />}
+  </AuthContext.Provider>;
+}
+
+// Keep the register mounted while its draft is being secured. A native modal
+// blocks keyboard, pointer and portal interactions, including a second login.
+function SignOutProgress() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current;
+    node?.showModal();
+    return () => node?.close();
+  }, []);
+  return <dialog ref={dialog} aria-label="Signing out" onCancel={event => event.preventDefault()}
+    className="m-auto rounded-xl bg-background px-6 py-5 text-foreground shadow-lg backdrop:bg-background/95">
+    <p role="status" className="text-sm font-medium">Signing out…</p>
+    <div aria-hidden className="mt-3 h-1 rounded-full bg-primary motion-safe:animate-pulse" />
+  </dialog>;
 }
 
 export function useAuth() {
