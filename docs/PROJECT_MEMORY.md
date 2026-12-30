@@ -25,6 +25,20 @@ promotion, publication or live test.
 
 ## Decisions to check first
 
+- **30 December 2026 · [Additional stock](TASK_TRACKER.md#zero-stock-intake-and-barcode-entry).**
+  The owner wants an existing archived barcode with zero stock to accept
+  additional units in the same reviewed intake. This replaces the blanket
+  archive rejection for that case. Scanning in Manage report visibility
+  focuses the exact barcode's quantity entry. Keep checkout unchanged.
+  Regular units sell first and only labelled filtered views split a bill.
+  For several products, collect quantities together for one review. Keep
+  each product’s confirmed movement and original retry identity.
+  Start by choosing whole products or additional quantity. Keep the same
+  wide dialog for both. Place the reporting calendar by product search.
+  Only the quantity workflow should start stock intake on a barcode scan.
+  The owner chose this preview for Beta. Require explicit restoration of
+  an archived zero-stock record as part of confirming its intake.
+
 - **30 December 2026 · [Item discount](TASK_TRACKER.md#item-discount-heading).**
   Name the selected cart item below the discount heading so cashiers
   can check which product they are discounting. Keep the bill-level

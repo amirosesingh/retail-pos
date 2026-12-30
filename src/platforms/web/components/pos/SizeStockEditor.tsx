@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { Pencil, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Product, Store } from "@/core/types/pos-types";
 import { Button } from "@/components/ui/button";
@@ -11,9 +12,14 @@ import type { QuantityAttempt } from "@/lib/quantity-retry";
 import { formatDateTime } from "@/lib/time-zone";
 import type { SizePeriod } from "@/lib/size-stock";
 import {
+  archiveIntakeError,
+  scanQuantityBarcode,
   reviewQuantities,
   barcodes,
   fixedProgress,
+  intakeUnits,
+  stageQuantity,
+  verifyQuantityList,
   onHand,
   reviewQuantity,
   type QuantityReview,
@@ -270,14 +276,21 @@ type Props = {
   products: Product[];
   rules: VisibilityRules;
   back: () => void;
+  importExcel?: () => void;
   close: () => void;
   setBusy: (message: string) => void;
-  initial: { product?: Product; plan?: QuantityReview[]; done?: number };
+  initial: {
+    product?: Product;
+    plan?: QuantityReview[];
+    done?: number;
+  };
   onAttempt: (plan: QuantityReview[], done: number) => QuantityAttempt;
   onConfirmed: (attempt: QuantityAttempt) => boolean;
   checkHistory: () => void;
   create: boolean;
 };
+const emptyEntries = (p: Product) => barcodes(p).map(() => ({ count: "", hidden: "" }));
+
 export default function SizeStockEditor({
   admin,
   staff,
@@ -285,6 +298,7 @@ export default function SizeStockEditor({
   products,
   rules,
   initial,
+  importExcel,
   back,
   close,
   setBusy,
@@ -295,7 +309,8 @@ export default function SizeStockEditor({
 }: Props) {
   const [search, setSearch] = useState("");
   const [id, setId] = useState(initial.product?.id ?? "");
-  const [entries, setEntries] = useState<{ count: string; hidden: string }[]>([]);
+  const [focusIndex, setFocusIndex] = useState(0);
+  const [entries, setEntries] = useState<ReturnType<typeof emptyEntries>>([]);
   const [plan, setPlan] = useState<QuantityReview[]>(initial.plan ?? []);
   const review = usePagination(plan, 10);
   const [error, setError] = useState(initial.done === undefined ? "" : "Confirmation interrupted.");
@@ -331,6 +346,97 @@ export default function SizeStockEditor({
     units: string;
   }>();
   const [ending, setEnding] = useState(!!initial.product);
+
+  const [basket, setBasket] = useState<QuantityReview[]>([]);
+  const [editingNew, setEditingNew] = useState<string>();
+  const inList = basket.some(({ change }) => change.product === recordId(id));
+  const totalUnits = basket.reduce((sum, row) => sum + intakeUnits(row), 0);
+
+  function choose(p: Product, index = 0) {
+    const previous = basket.find(({ change }) => change.product === recordId(p.id));
+    setId(p.id);
+    setEnding(false);
+    setEntries(
+      barcodes(p).map(({ code }) => {
+        const c = previous?.change.counts?.find((c) => c.code === code);
+        return { count: c ? String(c.qty) : "", hidden: c?.units ? String(c.units) : "" };
+      }),
+    );
+    setFocusIndex(index);
+    setError("");
+  }
+
+  function editRow(row: QuantityReview) {
+    if (row.change.price !== undefined) {
+      if (!create) return setError("Check product creation permission.");
+      setEditingNew(row.change.product);
+      setDraft({
+        barcode: row.change.barcode!,
+        name: row.name,
+        price: row.change.price,
+        units: String(intakeUnits(row)),
+      });
+      setError("");
+      return;
+    }
+    const p = products.find((p) => recordId(p.id) === row.change.product);
+    if (!p) return setError("Product unavailable. Remove it from the list and refresh Inventory.");
+    choose(
+      p,
+      Math.max(
+        0,
+        barcodes(p).findIndex((b) => row.change.counts?.some((c) => c.code === b.code && c.units)),
+      ),
+    );
+  }
+
+  function showList() {
+    setId("");
+    setDraft(undefined);
+    setEditingNew(undefined);
+    setSearch("");
+    list.setPage(1);
+    setError("");
+  }
+
+  function reviewList(rows: QuantityReview[]) {
+    setError("");
+    review.setPage(1);
+    setPlan(verifyQuantityList(rows, products, branch, rules, create));
+  }
+
+  function stage(row: QuantityReview, more: boolean) {
+    const rows = stageQuantity(basket, row);
+    if (!more) reviewList(rows);
+    setBasket(rows);
+    showList();
+  }
+
+  function prepareNew(more: boolean) {
+    if (!draft || !create) return;
+    try {
+      const [row] = reviewQuantities(
+        [
+          {
+            Barcode: draft.barcode,
+            "Product name": draft.name,
+            "Selling price": draft.price,
+            "Hidden quantity": draft.units,
+          },
+        ],
+        products,
+        branch,
+        rules,
+        create,
+      );
+      if (!row?.change.price)
+        throw Error("Barcode already exists. Choose the product from the list.");
+      if (editingNew) row.change.product = editingNew;
+      stage(row, more);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
 
   async function save() {
     if (!plan.length || request.current || !rule?.stockIntake || sessionEpoch() !== epoch) return;
@@ -378,6 +484,7 @@ export default function SizeStockEditor({
         </Button>
       </div>
     );
+  const restores = plan.filter(({ change }) => change.restoreArchived).length;
   if (plan.length)
     return (
       <section className="space-y-3 text-sm">
@@ -401,11 +508,27 @@ export default function SizeStockEditor({
                   plan[0]!.change.reason
                 : "These are extra units. Confirm all tills have synced and these units have not already been received. Regular units sell first."}
         </p>
+        {plan.length > 1 && (
+          <p className="font-medium">
+            {plan.length} products · {plan.reduce((sum, row) => sum + intakeUnits(row), 0)} units
+            <span className="block text-xs font-normal text-muted-foreground">
+              One confirmation saves each product in order. Retry continues from the first
+              unconfirmed product.
+            </span>
+          </p>
+        )}
+        {restores > 0 && (
+          <p className="rounded-lg bg-muted p-2 font-medium">
+            {restores} archived {restores === 1 ? "product" : "products"} will return to the active
+            catalogue. Existing prices stay the same.
+          </p>
+        )}
         <div className="max-h-[38dvh] divide-y overflow-y-auto rounded-xl border">
           {review.pageItems.map(({ name, change }, i) => (
             <div key={change.operation} className="p-3 [overflow-wrap:anywhere]">
               <strong>{name}</strong>
               {i + review.from <= done && " · Saved"}
+              {change.restoreArchived && <p>Restore archived product · {change.barcode}</p>}
               {change.price && <p>New product · Selling price {change.price}</p>}
               {change.counts
                 ?.filter((c) => recounting || c.units > 0)
@@ -435,8 +558,8 @@ export default function SizeStockEditor({
         )}
         {error && (
           <p className="text-destructive" role="alert">
-            {done} of {plan.length} confirmed. {error} Retry uses the original request.
-            Check History before entering stock again.
+            {done} of {plan.length} confirmed. {error} Retry uses the original request. Check
+            History before entering stock again.
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">
@@ -459,7 +582,9 @@ export default function SizeStockEditor({
                   ? "Confirm stock-out"
                   : stop
                     ? "Confirm end"
-                    : "Confirm intake"}
+                    : restores
+                      ? "Restore and confirm intake"
+                      : "Confirm intake"}
           </Button>
         </div>
       </section>
@@ -473,6 +598,16 @@ export default function SizeStockEditor({
             {["Barcode", "Product name", "Selling price", "Hidden quantity"][i]}
             <Input
               value={draft[field]}
+              autoFocus={editingNew ? field === "units" : field === "barcode"}
+              onFocus={(e) => {
+                if (field === "units") e.currentTarget.select();
+              }}
+              onKeyDown={(e) => {
+                if (field === "units" && e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  prepareNew(true);
+                }
+              }}
               inputMode={field === "units" ? "numeric" : field === "price" ? "decimal" : "text"}
               onChange={(e) => {
                 setDraft({ ...draft, [field]: e.target.value });
@@ -483,42 +618,13 @@ export default function SizeStockEditor({
         ))}
         {error && <p role="alert">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button
-            variant="outline"
-            onClick={() => {
-              setDraft(undefined);
-              setError("");
-            }}
-          >
+          <Button variant="ghost" onClick={showList}>
             Back
           </Button>
-          <Button
-            onClick={() => {
-              try {
-                const result = reviewQuantities(
-                  [
-                    {
-                      Barcode: draft.barcode,
-                      "Product name": draft.name,
-                      "Selling price": draft.price,
-                      "Hidden quantity": draft.units,
-                    },
-                  ],
-                  products,
-                  branch,
-                  rules,
-                  create,
-                );
-                if (!result[0]?.change.price)
-                  throw Error("Barcode already exists. Choose the product from the list.");
-                setPlan(result);
-              } catch (e) {
-                setError((e as Error).message);
-              }
-            }}
-          >
-            Review intake
+          <Button variant="outline" onClick={() => prepareNew(true)}>
+            {editingNew ? "Update list" : "Add & scan next"}
           </Button>
+          <Button onClick={() => prepareNew(false)}>Review intake</Button>
         </div>
       </section>
     );
@@ -527,22 +633,145 @@ export default function SizeStockEditor({
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong>Hidden quantity</strong>
-          <Button variant="outline" size="sm" onClick={back}>
-            Back
-          </Button>
+          {!basket.length && (
+            <div className="flex gap-2">
+              {importExcel && (
+                <Button variant="outline" size="sm" onClick={importExcel}>
+                  Import Excel
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={back}>
+                Back
+              </Button>
+            </div>
+          )}
         </div>
         <p className="text-sm">
-          Add extra units without a purchase order. Use History to review or remove unsold units.
+          {basket.length
+            ? "Scan another barcode or edit the list. Nothing is saved until confirmation."
+            : "Scan, enter a quantity and press Enter for the next item. Regular units sell first."}
         </p>
         <Input
           aria-label="Find product or size"
-          placeholder="Name or barcode"
+          autoFocus
+          placeholder="Scan barcode or search by name"
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing || !e.currentTarget.value.trim())
+              return;
+            e.preventDefault();
+            try {
+              const added = basket.find(
+                ({ change }) =>
+                  change.price !== undefined &&
+                  change.barcode?.trim().toLowerCase() ===
+                    e.currentTarget.value.trim().toLowerCase(),
+              );
+              if (added) return editRow(added);
+              const match = scanQuantityBarcode(products, e.currentTarget.value);
+              choose(match.product, match.index);
+            } catch (err) {
+              setError((err as Error).message);
+            }
+          }}
           value={search}
           onChange={(e) => {
+            setError("");
             setSearch(e.target.value);
             list.setPage(1);
           }}
         />
+        {error && <p role="alert">{error}</p>}
+        {basket.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-sm" role="status">
+                {basket.length} {basket.length === 1 ? "product" : "products"} · {totalUnits}{" "}
+                {totalUnits === 1 ? "unit" : "units"}
+              </strong>
+              <Button
+                size="sm"
+                onClick={() => {
+                  try {
+                    reviewList(basket);
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+              >
+                Review intake
+              </Button>
+            </div>
+            <div className="max-h-[31dvh] overflow-y-auto rounded-xl border">
+              <table
+                className="w-full table-fixed text-left text-sm"
+                aria-label="Additional stock list"
+              >
+                <thead className="sticky top-0 bg-muted text-xs text-muted-foreground">
+                  <tr>
+                    <th className="p-2 font-medium">Product / barcode</th>
+                    <th className="w-12 text-center font-medium">Qty</th>
+                    <th className="w-20">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {basket.map((row) => (
+                    <tr key={row.change.product}>
+                      <td className="p-2 [overflow-wrap:anywhere]">
+                        <span className="font-medium">{row.name}</span>
+                        {row.change.restoreArchived && (
+                          <span className="text-xs text-muted-foreground"> · Restore</span>
+                        )}
+                        {row.change.price !== undefined && (
+                          <span className="text-xs text-muted-foreground"> · New</span>
+                        )}
+                        {row.change.counts
+                          ?.filter((c) => c.units)
+                          .map((c) => (
+                            <span className="block text-xs text-muted-foreground" key={c.code}>
+                              {c.code || row.change.barcode}
+                              {row.change.counts!.length > 1 && " × " + c.units}
+                            </span>
+                          ))}
+                      </td>
+                      <td className="text-center font-medium tabular-nums [overflow-wrap:anywhere]">
+                        {intakeUnits(row)}
+                      </td>
+                      <td>
+                        <div className="flex justify-end">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-9"
+                            aria-label={"Edit " + row.name}
+                            title="Edit quantity"
+                            onClick={() => editRow(row)}
+                          >
+                            <Pencil className="size-4" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-9"
+                            aria-label={"Remove " + row.name + " from list"}
+                            title="Remove from list"
+                            onClick={() => {
+                              setBasket(basket.filter((item) => item !== row));
+                              setError("");
+                            }}
+                          >
+                            <X className="size-4" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
         {create && (
           <Button
             size="sm"
@@ -552,33 +781,40 @@ export default function SizeStockEditor({
             New product
           </Button>
         )}
-        <div className="max-h-[38dvh] divide-y overflow-y-auto rounded-xl border">
-          {list.pageItems.map((p) => (
-            <button
-              key={p.id}
-              className="block w-full p-3 text-left hover:bg-muted [overflow-wrap:anywhere]"
-              onClick={() => {
-                setId(p.id);
-                setEnding(false);
-                setEntries(barcodes(p).map(() => ({ count: "", hidden: "" })));
-                setError("");
-              }}
-            >
-              <strong>{p.name}</strong>
-              <span className="block text-sm text-muted-foreground">
-                {p.barcode} · {onHand(p, branch)} on hand
-              </span>
-            </button>
-          ))}
-          {!matches.length && <p className="p-3 text-sm">No matching products</p>}
-        </div>
-        {list.total > 10 && (
-          <TablePagination
-            {...list}
-            label="products"
-            onPage={list.setPage}
-            onPageSize={list.setPageSize}
-          />
+        {(!basket.length || term) && (
+          <>
+            <div className="max-h-[32dvh] divide-y overflow-y-auto rounded-xl border">
+              {list.pageItems.map((p) => (
+                <button
+                  key={p.id}
+                  className="block w-full p-3 text-left hover:bg-muted [overflow-wrap:anywhere]"
+                  onClick={() =>
+                    choose(
+                      p,
+                      Math.max(
+                        0,
+                        barcodes(p).findIndex((b) => b.barcode?.toLowerCase() === term),
+                      ),
+                    )
+                  }
+                >
+                  <strong>{p.name}</strong>
+                  <span className="block text-sm text-muted-foreground">
+                    {p.barcode} · {onHand(p, branch)} on hand
+                  </span>
+                </button>
+              ))}
+              {!matches.length && <p className="p-3 text-sm">No matching products</p>}
+            </div>
+            {list.total > 10 && (
+              <TablePagination
+                {...list}
+                label="products"
+                onPage={list.setPage}
+                onPageSize={list.setPageSize}
+              />
+            )}
+          </>
         )}
       </section>
     );
@@ -590,7 +826,11 @@ export default function SizeStockEditor({
     !!run &&
     (run.review || !balances?.length || balances.reduce((n, b) => n + b.onHand, 0) !== stock);
   const needsSplit = codes.length > 1 && !run && stock !== 0;
-  const blocked = rule.has(recordId(product.id)) || product.archived;
+  const blocked = rule.has(recordId(product.id))
+    ? "Restore the whole-product rule before entering a quantity."
+    : ending && product.archived
+      ? "Check the archived product in Inventory."
+      : archiveIntakeError(product, rule.restoreIntake);
   const unitsLeft = balances?.reduce((n, b) => n + (b.left ?? 0), 0) ?? 0;
   const unavailable = !legacy && (mismatch || blocked || (ending && !run));
   const goBack = () => {
@@ -598,11 +838,10 @@ export default function SizeStockEditor({
       back();
       return;
     }
-    setId("");
-    setError("");
+    showList();
   };
   const amount = entries.reduce((n, e) => n + Number(e.hidden), 0);
-  function prepare() {
+  function prepare(more = false) {
     if (!product || unavailable) return;
     try {
       setError("");
@@ -627,15 +866,15 @@ export default function SizeStockEditor({
               },
             },
           ]);
-      } else
-        setPlan([
-          reviewQuantity(
-            product,
-            branch,
-            rules,
-            entries.map((e) => ({ ...e, hidden: e.hidden || "0" })),
-          ),
-        ]);
+      } else {
+        const row = reviewQuantity(
+          product,
+          branch,
+          rules,
+          entries.map((e) => ({ ...e, hidden: e.hidden || "0" })),
+        );
+        stage(row, more);
+      }
     } catch (e) {
       setError((e as Error).message);
     }
@@ -658,9 +897,7 @@ export default function SizeStockEditor({
         )
       ) : unavailable ? (
         <p role="alert">
-          {blocked
-            ? "Check the active product and restore any whole-product rule first."
-            : "Quantity changed or needs review. Reopen History to check."}
+          {blocked || "Quantity changed or needs review. Reopen History to check."}
         </p>
       ) : legacy ? (
         <p>
@@ -691,6 +928,14 @@ export default function SizeStockEditor({
         </>
       ) : (
         <>
+          {basket.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {basket.length} in list · {totalUnits} units{inList && " · Editing this product"}
+            </p>
+          )}
+          {product.archived && (
+            <p>Archived · Confirming these units will restore this product at its current price.</p>
+          )}
           {needsSplit && (
             <p>
               Enter the current units for each barcode once. Together they must equal {stock}. Enter
@@ -726,6 +971,14 @@ export default function SizeStockEditor({
                       codes.length === 1 ? "Hidden quantity" : "Hidden quantity " + barcode
                     }
                     inputMode="numeric"
+                    autoFocus={i === focusIndex}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing && amount > 0) {
+                        e.preventDefault();
+                        prepare(true);
+                      }
+                    }}
                     placeholder="0"
                     value={entries[i]?.hidden ?? ""}
                     onChange={(e) => {
@@ -752,10 +1005,15 @@ export default function SizeStockEditor({
         </p>
       )}
       {!unavailable && (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap justify-end gap-2">
+          {!ending && !legacy && (
+            <Button variant="outline" disabled={!amount} onClick={() => prepare(true)}>
+              {inList ? "Update list" : "Add & scan next"}
+            </Button>
+          )}
           <Button
             disabled={!legacy && (ending ? !unitsLeft || !reason.trim() : !amount)}
-            onClick={prepare}
+            onClick={() => prepare()}
           >
             {legacy ? "End earlier rule" : ending ? "Review stock-out" : "Review intake"}
           </Button>

@@ -976,6 +976,23 @@ before sending another request.
 
 #### Separate intake, transfers and recounts
 
+Open Inventory → Actions → Manage report visibility. Choose **Hide whole
+products** for a dated management view. Open the calendar beside search
+to review the start and end. Choose **Add hidden quantity** to record
+additional physical units now. Keep both paths in the same responsive
+dialog. Show a review only after there are items to check.
+
+In the quantity path, scan an exact product or size barcode and press
+Enter to focus its quantity. Add several products before confirming.
+Scanning the same barcode again edits the draft. Review all the lines
+together. Each product has a separate confirmation and retry identity.
+An active zero balance needs no restoration. For an archived product,
+require restore permission, zero stock across all locations and explicit
+confirmation before restoring the same product at its existing price.
+Check current stock and permissions again on the server. Use the existing
+[retry instructions](#inventory-controls-on-desktop-tablet-and-phone)
+after an interrupted confirmation.
+
 The Additional stock workbook records a physical intake. Its
 [quantity review](../src/lib/fixed-report-quantity.ts) uses these fields.
 

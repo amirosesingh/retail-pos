@@ -232,7 +232,7 @@ export default function VisibilityPriceReview({
         if (!open && !busy) close();
       }}
     >
-      <DialogContent className="flex max-h-[96dvh] w-[calc(100vw-1rem)] max-w-[1070px]! flex-col gap-0 overflow-y-auto p-0! [&>*]:shrink-0">
+      <DialogContent className="visibility-panel flex flex-col gap-0 overflow-y-auto p-0! [&>*]:shrink-0">
         <div className="flex min-w-0 items-center justify-between gap-2 p-3 pr-12 sm:px-5 sm:py-4 sm:pr-14">
           <div className="min-w-0">
             <DialogTitle className="text-xl sm:text-2xl">

@@ -23,6 +23,7 @@ export type SizeBalance = {
 export type SizeChange = {
   product: string;
   operation: string;
+  restoreArchived?: true;
   sizeAction: "intake" | "stockOut" | "close" | "recount";
   stockVersion?: string;
   name?: string;
@@ -54,6 +55,7 @@ export type SizeAllocation = {
 };
 export type SizeRules = {
   stockIntake?: boolean;
+  restoreIntake?: boolean;
   sizes: Map<string, SizePeriod[]>;
   allocations: Map<string, SizeAllocation[]>;
 };
