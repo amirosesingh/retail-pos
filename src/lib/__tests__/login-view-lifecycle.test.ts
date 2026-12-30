@@ -60,7 +60,7 @@ function fixture(platform: "android" | "ios" | "electron" | "web" = "android") {
     "@/platforms/web/components/pos/settings/use-settings-nav": { useSettingsNav: () => ({ cards: [] }) },
     "@/platforms/web/components/pos/SidebarNav": { useSidebarCollapsed: () => [false, () => {}] },
     "@/platform-config/features": { hasFeature: () => false }, "@/lib/management-device": { isManagementDevice: () => false },
-    "@tanstack/react-router": { useLocation: () => ({ pathname: "/" }), useNavigate: () => () => {}, Link: () => undefined },
+    "@tanstack/react-router": { useLocation: () => ({ pathname: "/" }), useRouterState: () => "/", useNavigate: () => () => {}, Link: () => undefined },
     "@/lib/whatsapp": { flushWhatsAppQueue: async () => {} },
     "@/core/types/pos-types": { bookingRulesOf: () => ({}) },
   };

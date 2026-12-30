@@ -1462,7 +1462,7 @@ export async function loadCloudState(
   locationTask?: Promise<LocationDirectoryResult>,
   onCompanyName?: (name: string) => void,
   showProgress = false,
-  attempt?: WorkspaceRead,
+  attempt?: WorkspaceRead & { onSettings?: (settings: AppSettings) => void },
 ): Promise<CloudSlice> {
   const slice = workspaceReader(attempt);
   const pages = workspacePageProgress(rows => attempt?.progress(rows));
@@ -1490,6 +1490,40 @@ export async function loadCloudState(
   if (!authenticatedClient) {
     throw new Error("The verified cloud staff session is still being restored.");
   }
+  // The first two slots belong to the verified workspace identity and
+  // global settings. Other slices continue in parallel within the web budget.
+  const workspaceSettings = Promise.all([
+    // Publish the small identity row as soon as it answers; the catalogue can
+    // take many pages, and the shell should not show a placeholder meanwhile.
+    slice(() => authenticatedClient
+      .from("pos_settings")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle())
+      .then((result) => {
+        if ((!attempt || attempt.current()) && !result.error && result.data)
+          onCompanyName?.(settingsText((result.data as Row).company_name));
+        return result;
+      }),
+    // A cloud snapshot must not route part of its settings through an
+    // unconfigured/unpaired SQL replica during admin recovery.
+    slice(() => authenticatedClient
+      .from("settings_scoped")
+      .select("scope, scope_id, key, value, updated_at")
+      .like("key", "pos_field:%")
+      .eq("scope", "GLOBAL")
+      .eq("scope_id", "")
+      .order("scope")
+      .order("scope_id")
+      .order("key")
+      .limit(5000)),
+  ]).then(([base, fields]) => {
+    if (attempt?.onSettings && attempt.current() && !attempt.signal.aborted &&
+        !base.error && base.data && !fields.error && fields.data) {
+      attempt.onSettings(rowToSettings(applySettingsFields(base.data as Row, fields.data)));
+    }
+    return [base, fields] as const;
+  });
   // These reads are independent. Start membership tiers alongside the other
   // slices so a full network round trip is not added to every sign-in.
   const [
@@ -1500,8 +1534,7 @@ export async function loadCloudState(
     sales,
     promotions,
     clearanceBuckets,
-    settings,
-    settingFields,
+    [settings, settingFields],
     stores,
     shifts,
   ] = await Promise.all([
@@ -1531,30 +1564,7 @@ export async function loadCloudState(
     readAllPages<Row>((from,to,count) => slice(() => authenticatedClient.from("settings_scoped")
       .select("scope,scope_id,key,value", count ? {count:"exact"} : {}).in("key",CLEARANCE_BUCKETS)
       .order("scope").order("scope_id").range(from,to))),
-    // Publish the small identity row as soon as it answers; the catalogue can
-    // take many pages, and the shell should not show a placeholder meanwhile.
-    slice(() => authenticatedClient
-      .from("pos_settings")
-      .select("*")
-      .eq("id", 1)
-      .maybeSingle())
-      .then((result) => {
-        if ((!attempt || attempt.current()) && !result.error && result.data)
-          onCompanyName?.(settingsText((result.data as Row).company_name));
-        return result;
-      }),
-    // A cloud snapshot must not route part of its settings through an
-    // unconfigured/unpaired SQL replica during admin recovery.
-    slice(() => authenticatedClient
-      .from("settings_scoped")
-      .select("scope, scope_id, key, value, updated_at")
-      .like("key", "pos_field:%")
-      .eq("scope", "GLOBAL")
-      .eq("scope_id", "")
-      .order("scope")
-      .order("scope_id")
-      .order("key")
-      .limit(5000)),
+    workspaceSettings,
     locationTask ?? loadLocationDirectory(),
     (async (): Promise<{ data: Row[] | null }> => {
       try {
@@ -1629,7 +1639,7 @@ export async function loadPrimaryState(
   locationTask?: Promise<LocationDirectoryResult>,
   onCompanyName?: (name: string) => void,
   showProgress = false,
-  attempt?: WorkspaceRead,
+  attempt?: WorkspaceRead & { onSettings?: (settings: AppSettings) => void },
 ): Promise<CloudSlice> {
   const bridge = localDb();
   if (effectiveDatabaseMode() === "local" && bridge?.snapshot) {

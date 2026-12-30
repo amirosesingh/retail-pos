@@ -38,16 +38,23 @@ export type WorkspaceRead = {
   signal: AbortSignal;
   progress: (completed: number) => void;
   retryOnline: boolean;
+  /** Optional web startup budget for parallel table reads, scoped to one attempt. */
+  concurrency?: number;
 };
 
 /** A transient error in one independent slice must not replay the whole catalogue.
  * Return the final response to the existing platform-specific error handler. */
 export function workspaceReader(attempt?: WorkspaceRead) {
   const epoch = sessionEpoch();
+  const limit = Math.max(1, attempt?.concurrency ?? Infinity);
+  let active = 0;
+  const waiting: Array<() => void> = [];
   return async <T extends { error: unknown; status?: number }>(read: () => PromiseLike<T>): Promise<T> => {
     if (!attempt?.retryOnline) return read();
     const current = () => isCurrentEpoch(epoch) && attempt.current() && !attempt.signal.aborted;
     let failed: T | undefined;
+    if (active >= limit) await new Promise<void>(resume => waiting.push(resume));
+    else active++;
     try {
       return await retryDataRead(async () => {
         failed = undefined;
@@ -64,6 +71,12 @@ export function workspaceReader(attempt?: WorkspaceRead) {
     } catch (error) {
       if (failed && failed.error === error && current()) return failed;
       throw error;
+    } finally {
+      // Transfer the occupied slot directly. retryDataRead checks scope again
+      // before starting a queued request or retrying after a network delay.
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
     }
   };
 }

@@ -25,6 +25,14 @@ promotion, publication or live test.
 
 ## Decisions to check first
 
+- **30 December 2026 · [Web startup](TASK_TRACKER.md#progressive-web-sign-in-and-sign-out).**
+  Show login without a cosmetic connection delay. Verify the user, access
+  and location before protected reads. Let the requested page open without
+  waiting for unrelated data. Preserve unfinished bills during sign-out
+  and isolate the next session from earlier work. Keep native setup intact.
+  For this change the owner approved hosted checks after the isolated
+  tests, CI and Beta merge because the worker has no public PR preview.
+
 - **29 December 2026 · Branch recovery.** The owner authorized the
   [six Windows synchronization changes](TASK_TRACKER.md#branch-recovery-after-v14122)
   in Beta. Require isolated two-till verification before merging. An

@@ -15,7 +15,7 @@ import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } 
 import { AppShellContext } from "@/lib/app-shell-context";
 import { usePos } from "@/lib/pos-store";
 import { useAuth, type PermissionFlag } from "@/lib/pos-auth";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useRouterState } from "@tanstack/react-router";
 import { TerminalLogin } from "@/platforms/web/components/pos/TerminalLogin";
 import {
   TerminalActivation,
@@ -128,7 +128,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
   const isMobile = useIsMobile();
   useEffect(() => startSyncEngine(), []);
   useEffect(() => localDb()?.onBeforeClose?.(() => flushTicketDrafts().then(() => undefined)), []);
-  const { stores, currentStore, setCurrentStore, state, activeShift, shiftChecked, ready: dataReady, loadPhase, locationLoadError, retryLoad, settingsScopeLoading, settingsScopeError, retrySettingsScope } = usePos();
+  const { stores, storesLoaded, currentStore, setCurrentStore, state, activeShift, shiftChecked, ready: dataReady, navigationReady, loadPhase, locationLoadError, retryLoad, settingsScopeLoading, settingsScopeError, retrySettingsScope } = usePos();
   useEffect(() => {
     setSharedPrinterPrefs(state.settings.integrations.receiptPrinter);
     return () => setSharedPrinterPrefs(undefined);
@@ -187,9 +187,17 @@ function AppShellFrame({ children }: { children: ReactNode }) {
     ready && dataReady && !settingsScopeLoading) === true;
   const branchContentPending = !dataReady || settingsScopeLoading;
   const location = useLocation();
+  const matchedRoute = useRouterState({ select: s => s.matches.at(-1)?.routeId });
+  const progressive = navigationReady && !isTerminalApp() && !dataReady && !settingsScopeError &&
+    loadPhase !== "failed" && loadPhase !== "stalled";
+  // Check both the target and the resolved outlet. A pending navigation must
+  // never mount the old branch's route or a cashier's register early.
+  const earlyDashboard = progressive && location.pathname === "/dashboard" && matchedRoute === "/dashboard" &&
+    can("can_view_dashboard") && can("can_bypass_shift_lock");
   const { visibleRoute } = useVisibility();
   const inventoryRoute = location.pathname.replace(/\/+$/, "") === "/inventory";
-  const canReadCatalogue = !dataReady && !!user && !isNative() && can("can_view_inventory") && visibleRoute("/inventory");
+  const canReadCatalogue = !dataReady && !!user && !isNative() && (isDesktop() || storesLoaded) &&
+    can("can_view_inventory") && visibleRoute("/inventory");
   const verifiedTerminalLocation = isDesktop() && !isManagementDevice() && startup.registration === "registered"
     ? terminal.config?.locationId : undefined;
   const fixedCatalogueLocation = terminalStoreId || verifiedTerminalLocation || user?.storeId || currentStore.id;
@@ -420,7 +428,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
       <p>Sign in with an account permitted to use this management device. Your page and branch permissions still apply.</p>
       <Button onClick={() => void logout()}>Use another account</Button>
     </div>;
-  if (!dataReady && !confirmedShell) {
+  if (!dataReady && !confirmedShell && !progressive) {
     if (catalogueDuringStartup) return catalogueDuringStartup;
     if (loadPhase === "failed" || loadPhase === "stalled")
       return (
@@ -439,7 +447,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
       );
     return <TillLoader key={isTerminalApp() ? "store-data" : undefined} waitForResult />;
   }
-  if (settingsScopeLoading && !confirmedShell) {
+  if (settingsScopeLoading && !confirmedShell && !progressive) {
     if (settingsScopeError)
       return (
         <WorkspaceRetry title="Could not load store settings" message={settingsScopeError} failed onRetry={retrySettingsScope}>
@@ -538,8 +546,10 @@ function AppShellFrame({ children }: { children: ReactNode }) {
       </div>
     );
 
-  const ProfileMenu = () => (
-    <DropdownMenu>
+  // A component declared inside this render remounts on every POS update,
+  // closing the dropdown before a cashier can select Sign out.
+  const profileMenu = (
+    <DropdownMenu key={loginIdentity}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -579,7 +589,8 @@ function AppShellFrame({ children }: { children: ReactNode }) {
   return (
     <TooltipProvider delayDuration={250} skipDelayDuration={100} disableHoverableContent>
       <SystemIntegrationProvider>
-      <div className="pos-scaled flex h-dvh min-h-dvh flex-col overflow-hidden bg-background text-foreground">
+      <div data-workspace-shell={progressive ? "navigation" : "workspace"}
+        className="pos-scaled flex h-dvh min-h-dvh flex-col overflow-hidden bg-background text-foreground">
         <DbConnectionModal />
         <CloudSetupGate />
         {!branchContentPending && (loadPhase === "failed" || loadPhase === "stalled") && <div role="status" className="flex flex-wrap items-center justify-center gap-2 bg-warning/15 px-3 py-2 text-sm text-warning">
@@ -667,13 +678,13 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                 </span>
                 {isMobile && shiftIndicator}
                 {isMobile && <MobileStatusSheet />}
-                <ApprovalTokenButton compact />
-                {isMobile && <ActivityBell />}
+                {!progressive && <ApprovalTokenButton compact />}
+                {isMobile && !progressive && <ActivityBell />}
                 <NativeUpdateSlot />
                 <span className="hidden sm:inline-flex">
                   <ThemeToggle />
                 </span>
-                <ProfileMenu />
+                {profileMenu}
               </header>
 
               {/* Desktop header: system controls and signed-in operator profile. */}
@@ -684,9 +695,9 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                 </span>
                 {!isMobile && shiftIndicator}
                 {!isMobile && <ConnectionStatusButton />}
-                {!isMobile && <SystemAlertsButton />}
-                <ApprovalTokenButton />
-                {!isMobile && <ActivityBell />}
+                {!isMobile && !progressive && <SystemAlertsButton />}
+                {!progressive && <ApprovalTokenButton />}
+                {!isMobile && !progressive && <ActivityBell />}
                 <NativeUpdateSlot desktop />
 
                 {terminal.config && (
@@ -699,10 +710,11 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                   </Badge>
                 )}
                 <ThemeToggle />
-                <ProfileMenu />
+                {profileMenu}
               </header>
 
               <main
+                data-workspace-ready={branchContentPending ? undefined : "true"}
                 className={cn(
                   "min-h-0 min-w-0 flex-1",
                   ["/inventory", "/analytics"].includes(location.pathname) && "no-scrollbar",
@@ -713,8 +725,17 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                   // The surrounding shell remains stable during a view switch.
                   // Protected routes/popups stay unmounted until both current
                   // data and scoped settings are confirmed by their own readers.
-                  if (branchContentPending) {
+                  if (branchContentPending && !earlyDashboard) {
                     if (!dataReady && catalogueDuringStartup) return catalogueDuringStartup;
+                    if (progressive) return (
+                      <section role="status" aria-label="Preparing this page" aria-busy="true" className="space-y-5 p-4 sm:p-6">
+                        <div aria-hidden className="h-6 w-44 rounded-md bg-muted motion-safe:animate-pulse" />
+                        <div aria-hidden className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                          {[0, 1, 2, 3].map(i => <div key={i} className="h-24 rounded-xl bg-muted motion-safe:animate-pulse" />)}
+                        </div>
+                        <div aria-hidden className="h-52 rounded-xl bg-muted/70 motion-safe:animate-pulse" />
+                      </section>
+                    );
                     const failed = !dataReady
                       ? loadPhase === "failed" || loadPhase === "stalled"
                       : Boolean(settingsScopeError);
