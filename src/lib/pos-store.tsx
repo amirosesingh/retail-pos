@@ -8,7 +8,7 @@ import { effectiveOperatingShiftSharing, operatingShiftAllowed, readShiftSharing
 import { branchReadApplies, latestOpenShiftForBranch, reconcileActiveShiftRows, shiftIsOpenForBranch } from "./branch-shift-state";
 import { BranchOperationGate } from "./branch-operation-gate";
 import { RefundSaveAttempts, observeRefundDatabaseContext } from "./refund-save-attempt";
-import { formatMoney, setPosCurrency } from "./currency";
+import { formatMoney } from "./currency";
 import { subscribeDatabaseMode } from "@/core/local-db/db-mode";
 import { subscribeSettingsRefresh } from "./settings-refresh";
 import { createSettingsStartupRefresh } from "./settings-startup-refresh";
@@ -125,7 +125,7 @@ import { activeLocations, archiveBlockers, canonicalLocations } from "./location
 import { applyCostChanges, purchaseCostOp, type CostChange, type CostProgress } from "./inventory-purchase-cost";
 import { branchOwnsNewCatalogue, branchPolicy, createCatalogueVisibility } from "./branch-policy";
 import { setActiveBranchSyncPolicy } from "./sync-policy";
-import { setPosFormats, setPosTimeZone } from "./time-zone";
+import { useWorkspaceRegion } from "./use-workspace-region";
 import {
   approveTransferInDb,
   dispatchTransferInDb,
@@ -1199,17 +1199,6 @@ export function PosProvider({ children }: { children: ReactNode }) {
       state.settings.integrations.redeemDomain,
     );
   }, [state.settings.integrations.memberDomain, state.settings.integrations.redeemDomain]);
-
-  useEffect(() => {
-    setPosCurrency(state.settings.integrations.currency);
-    setPosTimeZone(state.settings.integrations.timeZone);
-    setPosFormats(state.settings.integrations.dateFormat, state.settings.integrations.timeFormat);
-  }, [
-    state.settings.integrations.currency,
-    state.settings.integrations.timeZone,
-    state.settings.integrations.dateFormat,
-    state.settings.integrations.timeFormat,
-  ]);
 
   // Authoritative open shift for this branch, straight from the database.
   // Falls back to the cached list when the terminal is offline. Purely
@@ -4751,8 +4740,13 @@ export function PosProvider({ children }: { children: ReactNode }) {
   }, [navigation, readsReady, storesLoaded, readIdentity, scopeReadEpoch, confirmedScopeKey, scopeReadKey,
     state.currentStoreId, state.stores, bootstrapBranch, loadPhase, scope]);
   const preview = snapshotIdentity !== readIdentity && navigation?.current() ? navigationState : null;
+  const webRegionScope = platformName() === "web" && readsReady && confirmedScopeKey === scopeReadKey &&
+    (preview || (settingsSnapshotLoaded && snapshotIdentity === readIdentity)) ? scopeReadKey : null;
+  const regionReady = useWorkspaceRegion(
+    webRegionScope ? (preview ?? effectiveState).settings : state.settings, webRegionScope,
+  );
   const value: Ctx = {
-    navigationReady: !!preview,
+    navigationReady: !!preview && regionReady,
     ready: !missingAssignedLocation && dataSnapshotReady(ready, signedIn, readIdentity, snapshotIdentity),
     loadPhase: missingAssignedLocation ? "failed" : loadPhase,
     storesLoaded,
@@ -4762,7 +4756,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
     settingsScope: scope,
     configuredGlobalSettings: preview && navigation ? navigation.settings : state.settings,
     scopeIds,
-    settingsScopeLoading: !settingsSnapshotLoaded || confirmedScopeKey !== scopeReadKey,
+    settingsScopeLoading: !settingsSnapshotLoaded || confirmedScopeKey !== scopeReadKey || !regionReady,
     settingsScopeError: scopeReadStatus?.key === scopeReadKey ? scopeReadStatus.error : null,
     retrySettingsScope,
     settingsTerminalId,

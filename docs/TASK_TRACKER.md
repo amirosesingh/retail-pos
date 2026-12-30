@@ -38,6 +38,16 @@ evidence before repeating a test or acting on an old approval.
   merge because the worker has no interactive PR preview. Record the
   exact revision, deployment, live comparison and remaining gaps on the
   Beta PR. Revert that PR on Beta if required. No data rollback needed.
+- **#753 review.** The first dashboard could read the browser's day
+  and default currency before the confirmed region reached shared
+  formatters. Hold both web entry paths for that scope's regional
+  confirmation. Check the first report bounds across Brunei midnight
+  and a second shop in another zone.
+  The mounted regression passed for BND and GBP, with the same instant
+  falling on 31 December in Brunei and 30 December in London. The expanded
+  rerun passed 889 tests in 88 suites. The second pre-change Chrome
+  window closed before observing a sign-in. No old sign-out duration
+  can be inferred from these runs.
 
 ### Branch recovery after v1.4.122
 
