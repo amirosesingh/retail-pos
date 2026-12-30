@@ -25,6 +25,11 @@ promotion, publication or live test.
 
 ## Decisions to check first
 
+- **31 December 2026 · [Stock confirmation](TASK_TRACKER.md#confirming-shared-stock-movements).**
+  A saved movement alone cannot prove that a quantity changed. Verify
+  the balance before acknowledging the movement. Retain original evidence
+  when a past discrepancy requires an authorized correction.
+
 - **30 December 2026 · [Additional stock](TASK_TRACKER.md#zero-stock-intake-and-barcode-entry).**
   The owner wants an existing archived barcode with zero stock to accept
   additional units in the same reviewed intake. This replaces the blanket
