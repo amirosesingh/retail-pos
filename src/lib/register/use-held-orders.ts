@@ -109,6 +109,13 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
     if (!current.lines.length || !current.shiftId || (current.billNo && released.current.has(current.billNo))) return;
     if (!current.billNo) {
       const bill = await current.ensureBillNumber();
+      const latest = latestDeps.current;
+      if (!isCurrentEpoch(epoch) || latest.shiftId !== current.shiftId ||
+          !sameBranchId(latest.storeId, current.storeId) || latest.cashier !== current.cashier ||
+          !latest.lines.length || (latest.billNo && latest.billNo !== bill)) {
+        if (background) return;
+        throw new Error("The ticket changed. Check the active shift before saving.");
+      }
       current.billNo = bill;
       current.setBillNo(bill);
     }
@@ -134,7 +141,8 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
         sameBranchId(latest.storeId, storeId) && latest.cashier === cashier;
     };
     await enqueue(async () => {
-      if (background && latestDeps.current.shiftClosing) return;
+      if (background && (latestDeps.current.shiftClosing || !isCurrentDraft())) return;
+      if (!background && !isCurrentEpoch(epoch)) throw new Error("The sign-in changed. Check the ticket before saving.");
       if (released.current.has(billNo) || savedDraft.current === signature ||
           (background && refusedDraft.current === draftScope)) return;
       try {
@@ -143,14 +151,19 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
         savedDraft.current = signature;
         if (refusedDraft.current === draftScope) refusedDraft.current = null;
       } catch (error) {
-        if (!(error instanceof Error) || !("code" in error) || error.code !== "P0001" ||
-            error.message !== "This shift is closing or closed. The draft cannot be changed.") throw error;
+        if (!(error instanceof Error)) throw error;
+        const {code, table, sqlNumber} = error as Error & {code?: string; table?: string; sqlNumber?: number};
+        const closed = (code === "P0001" && error.message === "This shift is closing or closed. The draft cannot be changed.") ||
+          (table === "held_orders" && (code === "EHELD_SHIFT_CLOSED" || (code === "ESQLSERVER_WRITE" && sqlNumber === 51020)));
+        const unavailable = table === "held_orders" && (code === "EHELD_NOT_AVAILABLE" || code === "EHELD_TERMINAL");
+        if (!closed && !unavailable) throw error;
         const stillCurrent = isCurrentDraft();
         if (stillCurrent) refusedDraft.current = draftScope;
         if (!background) throw error;
         if (!stillCurrent) return;
-        toast.error("Draft could not be saved because its shift is unavailable", {
-          description: "Verify the shift before trying to save the draft again.",
+        toast.error(closed ? "Draft could not be saved because its shift is unavailable" : "The saved bill is no longer available", {
+          description: closed ? "Your cart is still open. Verify the shift before saving again." :
+            "Your cart is still open. Check Held bills and Bill history before charging.",
         });
       }
     });
@@ -165,9 +178,13 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
   ) {
     const { lines, total, storeId, memberId, memberName } = deps;
     if (!lines.length || holding.current) return null;
+    const epoch = sessionEpoch();
+    const sameOperator = () => isCurrentEpoch(epoch) && sameBranchId(latestDeps.current.storeId, storeId) &&
+      deps.shiftId === latestDeps.current.shiftId && deps.cashier === latestDeps.current.cashier;
     holding.current = true;
     try {
       await writes.current;
+      if (!sameOperator()) throw new Error("The shift or sign-in changed. Verify the cart before holding.");
       const bill = deps.billNo || await deps.ensureBillNumber();
       const originalSignature = ticketSignature(deps);
       const cleaned = deps.activeApproval
@@ -212,7 +229,11 @@ export function useRegisterHeldOrders(deps: HeldOrdersDeps) {
             }
           : {}),
       };
-      await enqueue(() => addHeldOrder(order));
+      await enqueue(() => {
+        if (!sameOperator()) throw new Error("The shift or sign-in changed. Verify the cart before holding.");
+        return addHeldOrder(order);
+      });
+      if (!sameOperator()) return null;
       logTicketEvent(TICKET_ACTIONS.held, {
         holdRef: id,
         lines: snapshot.length,

@@ -17,7 +17,7 @@ import { readBusinessValue, writeBusinessValue } from "./business-storage";
 const KEY = "pos-shift-sessions-v1";
 // The local writer checks the opening under lock. A quick sign-out must
 // wait for that particular write, even when shift sign-in is best effort.
-const openingWrites = new Map<string, Promise<void>>();
+const openingWrites = new Map<string, {pending: Promise<void>; refused: () => boolean}>();
 
 function read(): ShiftSession[] {
   if (typeof window === "undefined") return [];
@@ -51,7 +51,7 @@ export type SessionContext = {
 };
 
 /** Open (or refresh) the current user's session on this shift. Idempotent. */
-export function beginShiftSession(ctx: SessionContext): ShiftSession | null {
+export function beginShiftSession(ctx: SessionContext, onRefused?: () => void): ShiftSession | null {
   ctx = normalizeUuidFields(ctx);
   if (!ctx.shiftId || !ctx.staffName) return null;
   const id = ctx.staffId || ctx.staffName;
@@ -74,8 +74,15 @@ export function beginShiftSession(ctx: SessionContext): ShiftSession | null {
     signedOutAt: null,
   };
   write([...list, session]);
-  const pending = db.upsertShiftSession(session);
-  openingWrites.set(session.id, pending);
+  let refused = false;
+  const pending = db.upsertShiftSession(session, () => {
+    refused = true;
+    const current = read();
+    if (current.some(entry => entry.id === session.id))
+      write(current.filter(entry => entry.id !== session.id));
+    onRefused?.();
+  });
+  openingWrites.set(session.id, { pending, refused: () => refused });
   void pending.finally(() => openingWrites.delete(session.id));
   return session;
 }
@@ -100,7 +107,10 @@ export async function endShiftSessions(opts: { shiftId?: string; staffId?: strin
     if (opts.persist !== false) {
       const save = async () => {
         const opening = openingWrites.get(s.id);
-        if (opening) await opening;
+        if (opening) {
+          await opening.pending;
+          if (opening.refused()) return;
+        }
         if (opts.awaitWrites) await db.commitShiftSession(closed);
         else await db.upsertShiftSession(closed);
       };

@@ -500,6 +500,8 @@ class OperationsRepository {
     await this.assertProductPermissions(transaction, op, scope);
     await this.assertSettingsPermissions(transaction, op, scope);
     await this.assertShiftOpening(transaction, op, scope);
+    if (op.table === "held_orders" && this.sessionGuard && scope.enforcePermissions === true)
+      await require("../held-draft-guard.cjs").assertDraft(this, transaction, op, writeRows(op), scope.branchId);
     if(op.table==="shift_sessions" && this.sessionGuard){
       if(!["insert","upsert"].includes(op.kind))throw Object.assign(new Error("Use the shift session writer."),{code:"ESHIFT_SESSION_CLOSED"});
       for(const row of writeRows(op))await require("../shift-session-guard.cjs").assertLocal(this,transaction,row,scope.branchId);

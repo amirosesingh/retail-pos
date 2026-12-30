@@ -136,7 +136,13 @@ describe("business UI persistence acknowledgements", () => {
     // A failed soft write still has to reach the diagnostics handler.
     expect(db).toContain("return commitOps(context, [op]).then(() => undefined, note)");
     expect(db).toContain('recordDiagnostic({ kind: "soft_write_failed", entity: op.table, code: reasonCode(e) })');
-    expect(source("src/lib/shift-sessions.ts")).toContain("if (opening) await opening;");
+    const sessions = source("src/lib/shift-sessions.ts").replace(/\s+/g, " ");
+    expect(sessions).toContain([
+      "const opening = openingWrites.get(s.id);",
+      "if (opening) { await opening.pending; if (opening.refused()) return; }",
+      "if (opts.awaitWrites) await db.commitShiftSession(closed);",
+      "else await db.upsertShiftSession(closed);",
+    ].join(" "));
     expect(db).not.toContain("void commitOps(context, [op]).catch((e) => dbError");
   });
 

@@ -545,7 +545,52 @@ async function main(){
       const confirmed={...attempt,operationId:randomUUID(),operations:[{table:"shift_sessions",kind:"upsert",
         rows:[{...row,id:randomUUID(),staff_name:"QA",signed_in_at:"2026-11-04T10:00:00Z"}]}]};
       assert.equal((await writer.commit("shift",confirmed)).replayed,false);
+      const ticket={id:randomUUID(),store_id:branchId,shift_id:shift,bill_no:randomUUID(),status:"draft",total:12};
+      const draft={...attempt,operationId:randomUUID(),operations:[{table:"held_orders",kind:"upsert",rows:[ticket]}]};
+      const hold=changes=>writer.commit("held_order",{...draft,operationId:randomUUID(),
+        operations:[{...draft.operations[0],rows:[{...ticket,...changes}]}]});
+      assert.equal((await writer.commit("held_order",draft)).replayed,false);
+      await assert.rejects(hold({shift_id:randomUUID()}),{code:"EHELD_NOT_AVAILABLE"});
+      const foreign=randomUUID();
+      await till.insert("held_orders",{...ticket,id:foreign,store_id:randomUUID()});
+      await assert.rejects(hold({id:foreign}),{code:"EHELD_NOT_AVAILABLE"});
+      const ended=randomUUID();
+      await till.insert("held_orders",{...ticket,id:ended,status:"completed"});
+      await assert.rejects(hold({id:ended}),{code:"EHELD_TERMINAL"});
+      const paid=randomUUID();
+      await till.insert("sales",{id:randomUUID(),store_id:branchId,bill_number:paid,shift_id:shift});
+      await assert.rejects(hold({id:randomUUID(),bill_no:paid}),{code:"EHELD_TERMINAL"});
+      await assert.rejects(hold({id:foreign,status:"waiting"}),{code:"EHELD_NOT_AVAILABLE"});
+      // Receipt corrections start as a separate unnumbered ticket. A new
+      // shift and bill are assigned only after the cashier reopens it.
+      const correction={id:"C-"+randomUUID(),store_id:branchId,status:"held",cancelled_from:paid,
+        shift_id:null,bill_no:null,total:12};
+      const correctionOp={...draft,operationId:randomUUID(),operations:[
+        {table:"held_orders",kind:"upsert",rows:[correction]}]};
+      assert.equal((await writer.commit("held_order",correctionOp)).replayed,false);
+      assert.equal((await writer.commit("held_order",correctionOp)).replayed,true);
+      const reopen=id=>writer.commit("held_order",{...draft,operationId:randomUUID(),operations:[
+        {table:"held_orders",kind:"update",match:{id},values:{status:"draft"}}]});
+      assert.equal((await reopen(correction.id)).replayed,false);
+      await assert.rejects(hold({...correction,id:foreign}),{code:"EHELD_NOT_AVAILABLE"});
+      await assert.rejects(hold({...correction,id:ended}),{code:"EHELD_TERMINAL"});
+      await assert.rejects(hold({...correction,id:ticket.id}),{code:"EHELD_SHIFT_CLOSED"});
+      await assert.rejects(hold({...correction,id:randomUUID(),cancelled_from:null}),{code:"EHELD_SHIFT_CLOSED"});
+      const bound={id:correction.id,bill_no:randomUUID()};
+      assert.equal((await hold(bound)).replayed,false);
+      await assert.rejects(hold(correction),{code:"EHELD_SHIFT_CLOSED"});
+      await assert.rejects(writer.commit("held_order",{...draft,operationId:randomUUID(),operations:[
+        {table:"held_orders",kind:"update",match:{id:randomUUID()},values:{status:"draft"}}
+      ]}),{code:"EHELD_NOT_AVAILABLE"});
       await till.manager.pool.request().input("shift",shift).query("UPDATE dbo.shifts SET status='CLOSED',state='CLOSED',closed_at=SYSDATETIMEOFFSET() WHERE id=@shift");
+      assert.equal((await writer.commit("held_order",draft)).replayed,true);
+      await assert.rejects(hold({total:14}),{code:"EHELD_SHIFT_CLOSED",table:"held_orders"});
+      assert.equal(Number((await till.manager.pool.request().input("ticket",ticket.id)
+        .query("SELECT total FROM dbo.held_orders WHERE id=@ticket")).recordset[0].total),12);
+      const heldPending=await sql(till,"SELECT entity_id FROM dbo.sync_change_journal WHERE entity_type='held_orders' AND acknowledged_at IS NULL");
+      assert.equal(heldPending.filter(entry=>JSON.parse(entry.entity_id).id===ticket.id).length,1);
+      assert.equal(heldPending.filter(entry=>JSON.parse(entry.entity_id).id===correction.id).length,3);
+      assert.equal(heldPending.length,4);
       await assert.rejects(check(),{code:"ESHIFT_SESSION_CLOSED"});
       await assert.rejects(signIn(),{code:"ESHIFT_SESSION_CLOSED"});
       assert.equal((await writer.commit("shift",confirmed)).replayed,true);

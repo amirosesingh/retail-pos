@@ -460,6 +460,8 @@ class AggregateRepository {
       return { ok: true, operationId, replayed: false, affected };
     } catch (error) {
       const rolledBack = await Promise.resolve(transaction.rollback()).then(() => true, () => false);
+      if (rolledBack && error?.table === "held_orders" && ["EHELD_NOT_AVAILABLE", "EHELD_TERMINAL", "EHELD_SHIFT_CLOSED"].includes(error.code))
+        throw error;
       if (rolledBack && error?.code === "ESHIFT_SESSION_CLOSED")
         throw Object.assign(new Error("The shift session could not be verified. Refresh Shifts and check the active shift before signing in again."),
           { code: error.code, stage, table: "shift_sessions" });
@@ -477,7 +479,7 @@ class AggregateRepository {
         throw error;
       const target = tableName ? ` while writing ${tableName}` : "";
       const native = error?.originalError?.info ?? error?.originalError ?? error;
-      const number = (kind === "shift" && require("../sql-error-diagnostic.cjs").sqlErrorDiagnostic(error).sqlNumber)
+      const number = ((kind === "shift" || tableName === "held_orders") && require("../sql-error-diagnostic.cjs").sqlErrorDiagnostic(error).sqlNumber)
         || (error?.number ?? native?.number);
       const sqlNumber = number != null && Number.isFinite(Number(number)) && Number(number) > 0 ? Number(number) : null;
       const suffix = sqlNumber == null ? "" : ` (SQL Server ${sqlNumber})`;

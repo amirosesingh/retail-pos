@@ -3,7 +3,38 @@ import bcrypt from "bcryptjs";
 import { describe, expect, it, vi } from "vitest";
 
 const require = createRequire(import.meta.url);
-const { createOfflineStaffRefresh, matchesHostedStaffSession } = require("../../../electron/sync/offline-staff-refresh.cjs");
+const { createOfflineStaffRefresh, matchesHostedStaffSession, refreshAfterPreparation } = require("../../../electron/sync/offline-staff-refresh.cjs");
+describe("staff refresh during recovery", () => {
+  it("releases the login witness on expiry and never reuses the PIN after preparation", async () => {
+    vi.useFakeTimers();
+    try {
+      const scope = {expiresAt: Date.now()+45000, assertCurrent: vi.fn(), release: vi.fn()};
+      let finish!: () => void;
+      const preparing = new Promise<void>(resolve => { finish = resolve; });
+      const refresh = vi.fn(), defer = vi.fn();
+      const done = refreshAfterPreparation(scope, "synthetic", preparing, refresh, defer);
+      await vi.advanceTimersByTimeAsync(45000);
+      await expect(done).resolves.toBe(false);
+      finish();
+      await preparing;
+      expect(refresh).not.toHaveBeenCalled();
+      expect(scope.release).toHaveBeenCalledOnce();
+      expect(defer).toHaveBeenCalledExactlyOnceWith("EOFFLINE_STAFF_PREPARATION");
+    } finally { vi.useRealTimers(); }
+  });
+  it("defers a stale session to ordinary sync and surfaces real database failures", async () => {
+    const stale = Object.assign(new Error("changed"), {code:"EOFFLINE_STAFF_CONTEXT"});
+    const scope = {expiresAt: Date.now()+45000, assertCurrent: vi.fn().mockImplementationOnce(() => { throw stale; }), release: vi.fn()};
+    const refresh = vi.fn().mockRejectedValueOnce(new Error("database failure")).mockResolvedValueOnce(true), defer = vi.fn();
+    const run = () => refreshAfterPreparation(scope, "synthetic", Promise.resolve(), refresh, defer);
+    await expect(run()).resolves.toBe(false);
+    expect(refresh).not.toHaveBeenCalled();
+    await expect(run()).rejects.toThrow("database failure");
+    await expect(run()).resolves.toBe(true);
+    expect(scope.release).toHaveBeenCalledTimes(3);
+    expect(defer).toHaveBeenCalledExactlyOnceWith("EOFFLINE_STAFF_CONTEXT");
+  });
+});
 const { loadRegistry } = require("../../../electron/db/schema-registry.cjs");
 const registry = loadRegistry();
 const id = "7022f977-83e5-478e-bf78-3a3e3505516b";

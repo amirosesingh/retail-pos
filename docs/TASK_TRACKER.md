@@ -82,6 +82,49 @@ evidence before repeating a test or acting on an old approval.
     investigation open. See the associated Beta documentation PR for
     its exact revision, check results and merge status.
 
+### Windows draft and shift recovery
+
+- [ ] **30 December 2026 · Follow-up to the six authorized Beta fixes.**
+  Keep the shift and draft guards separate from #749. Verify the original
+  branch, shift and held record under lock. Preserve an unsaved cart on a
+  rejected save and refresh the verified session without writing to a
+  different shift. Keep the sign-in and PIN validity checks. Require two
+  disposable Windows tills and applicable checks. No live repairs.
+  #750 resolved the dependency audit blocker. Verified the Beta merge
+  trees for #750 (`f88d502d4`) and #749 (`d4137c0e9`) against the tested
+  heads. No installer published. Keep WIN-LIVE pending.
+  - Six new regression cases initially failed. The first correction also
+    delayed an immediate sign-out. After preserving its original ordering,
+    229 focused tests, TypeScript and targeted lint passed. Repeated
+    `node scripts/test-daily-sync-two-tills.cjs --run` on isolated Windows
+    LocalDB and PGlite with a prior payment, closed shift, wrong branch,
+    stale draft, missing ticket and successful same-operation replay.
+    Checked the saved amount, original pending journal and receipt counts.
+    No actual installed branch PC or live hosted acceptance in this test.
+  - Combined application tree `6cb3f012e` passed desktop build, unsigned
+    Windows packaging, the packaged two-till drill, 3,742 focused Vitest
+    cases (10 opt-in), TypeScript and focused lint. SQL Server suites
+    test-held-status-recovery and test-shift-gap-recovery passed 30 and
+    21 isolated groups respectively. #749 also passed the comparison
+    test with 51,102 PC and 51,074 simulated central records, Electron
+    IPC, and error screens at 320, 360, 768 and 1280 px. One mismatch
+    and 30 one-sided records were identified without a checkpoint write.
+    Keep the protected originals for review. If the guard regresses,
+    revert only the affected Beta change and preserve the original journal.
+  - #751 `d8bb64adb` passed the packaged rerun, 230 targeted tests and
+    all 40 tests in the opt-in rerun, including the 10 omitted above.
+    GitHub application shard 4 failed at the old source assertion for
+    sign-out waiting. Require the same per-session wait plus the refusal
+    check before both sign-out writers. See #751 for final CI evidence.
+  - The local rerun of shard 4 passed 2,319 tests. Its three opt-in
+    checks also passed separately. Review of `23744d11c` found an
+    unnumbered receipt correction could not be parked. Reproduced
+    EHELD_SHIFT_CLOSED with the aggregate writer before the correction.
+    Afterward both disposable tills created, retried, reopened and
+    numbered the same correction. Neither a different branch nor a stale
+    retry could replace a bound ticket. All 176 relevant application
+    cases passed. No live cancellation, price change or migration.
+
 ### Windows startup release
 
 - [x] **29 December 2026 · Release v1.4.121.** Owner approved revised

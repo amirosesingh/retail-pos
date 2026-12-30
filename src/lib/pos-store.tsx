@@ -1828,6 +1828,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
   }, [dbShift, shiftChecked, state.shifts, currentStore.id, branchShiftSharing]);
   const selectedShiftRef = useRef(activeShift);
   selectedShiftRef.current = activeShift;
+  const refusedJoin = useRef<{ identity: typeof shiftReadIdentity.current; shift: string; staff: string } | null>(null);
 
   // Record the exact moment this user joined the open shift. Runs whenever the
   // signed-in account or the open shift changes, and is safe to repeat.
@@ -1835,6 +1836,11 @@ export function PosProvider({ children }: { children: ReactNode }) {
     const name = user?.name ?? terminalUser?.name;
     // Never join a restored header while its current branch read is still in flight.
     if (!signedIn || !shiftChecked || !activeShift || !name) return;
+    const identity = shiftReadIdentity.current;
+    const staff = user?.staffId ?? terminalUser?.userCode ?? name;
+    const last = refusedJoin.current;
+    if (last?.identity === identity && last.shift === activeShift.id && last.staff === staff) return;
+    refusedJoin.current = null;
     const terminal = readTerminalConfig();
     beginShiftSession({
       shiftId: activeShift.id,
@@ -1844,8 +1850,13 @@ export function PosProvider({ children }: { children: ReactNode }) {
       staffId: user?.staffId ?? terminalUser?.userCode ?? null,
       staffName: name,
       role: user?.role ?? terminalUser?.role ?? null,
+    }, () => {
+      if (!identity.enabled || identity !== shiftReadIdentity.current || selectedShiftRef.current?.id !== activeShift.id) return;
+      refusedJoin.current = {identity, shift: activeShift.id, staff};
+      void refreshActiveShift();
     });
   }, [
+    refreshActiveShift,
     activeShift,
     signedIn,
     shiftChecked,
