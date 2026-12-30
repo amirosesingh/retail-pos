@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -20,6 +21,7 @@ export function DiscountPad({
   open,
   onOpenChange,
   title = "Apply discount",
+  itemName,
   value,
   type,
   max,
@@ -30,6 +32,7 @@ export function DiscountPad({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title?: string;
+  itemName?: string;
   value: number;
   type: DiscountType;
   /** Most money this discount may take off, so a total never goes negative. */
@@ -85,6 +88,11 @@ export function DiscountPad({
       >
         <DialogHeader>
           <DialogTitle ref={heading} tabIndex={-1} className="pr-6 outline-none">{title}</DialogTitle>
+          {itemName && (
+            <DialogDescription className="font-medium leading-snug [overflow-wrap:anywhere]">
+              {itemName}
+            </DialogDescription>
+          )}
         </DialogHeader>
 
         {!percentOnly && <div className="flex gap-1 rounded-xl bg-muted p-1">

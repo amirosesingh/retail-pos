@@ -81,6 +81,17 @@ describe("Standard POS presentation", () => {
     }
   });
 
+  it("identifies the selected cart item directly below the discount heading", () => {
+    const register = readFileSync("src/routes/index.tsx", "utf8");
+    const pad = readFileSync("src/platforms/web/components/pos/DiscountPad.tsx", "utf8");
+    const offer = readFileSync("src/platforms/web/components/pos/ClearanceCartOffer.tsx", "utf8");
+    expect(register).toContain('title={padTarget === "bill" ? "Bill discount" : "Discount"}');
+    expect(register).toContain('itemName={typeof padTarget === "number" ? lines[padTarget]?.name : undefined}');
+    expect(offer).toContain("itemName={line.name}");
+    const header = pad.slice(pad.indexOf("<DialogHeader"), pad.indexOf("</DialogHeader>"));
+    expect(header).toMatch(/<DialogTitle[^>]*>\{title\}<\/DialogTitle>[\s\S]*<DialogDescription[^>]*>\s*\{itemName\}/);
+  });
+
   it("keeps last-bill print actions in More actions and out of the payment footer", () => {
     const source = readFileSync("src/routes/index.tsx", "utf8");
     const menu = source.slice(source.indexOf('className="selling-actions-menu'), source.indexOf("{slot_cartLines}"));
