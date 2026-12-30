@@ -629,11 +629,16 @@ Keep the following controls consistent across phone, tablet and desktop.
   losing the partially entered code. Preserve Enter, scanner and supported
   camera input. Booking and Exchange move from the compact member row to
   More actions at narrow widths. Keep Receipt, Customer Display and permitted
-  price correction available there.
+  price correction available there. Group Reprint, Gift and Kitchen
+  under Last bill in More actions after a sale in the current shop.
+  Preserve the reprint permission and till lock. Keep these controls
+  out of the payment footer.
 - **Prices and offers.** A shop price changes only its intended scope.
   Recheck the active branch and session before persisting a change.
   A clearance limit is plain text. Keep it distinct from the applied
   discount. Show the original amount crossed out beside the reduced total.
+  Show the selected line's name below Discount or its campaign limit.
+  Bill discount applies to the bill and has no product subtitle.
   Presets apply on selection. Custom input needs explicit application.
   Apply the saved bill rounding after discounts and tax, retain the saved
   round-down label and respect customer receipt settings.

@@ -7,6 +7,45 @@ separates release history from acceptance on a particular PC. A dated
 entry records the scope at that time. Follow its later decision and
 evidence before repeating a test or acting on an old approval.
 
+### Last bill printing in More actions
+
+- [x] **30 December 2026 · Checkout register.** The owner requested
+  [the last bill controls](pos-workflow-rules.md#selling-checkout-receipts-and-shifts)
+  in More actions beside Manage Booking. Start at Beta `f3fede4c5`.
+  Check an empty register, the last completed bill, another cart, denied
+  access, a locked till, print templates, keyboard and touch layouts.
+  Keep the separate stock preview out of this change. Verify Beta before
+  a separately approved promotion. No schema or installer work.
+- **Local checks.** The new standard-pos regression failed on the
+  previous layout. After moving the entries to the menu, 104 focused
+  tests in 12 suites passed, along with TypeScript and changed-file
+  ESLint. Track the isolated register checks and deployment separately
+  in the Beta PR before marking this work complete.
+
+- **[Beta #755](https://github.com/amirosesingh/retail-pos/pull/755)**
+  merged as `3d6f9763f` with the same tree as `973fd5000`. All applicable
+  checks passed. In isolated Chrome at 320, 390, 820 and 1360 px,
+  the last receipt sent the three expected templates to a test print
+  destination with corresponding audit calls. An open cart stayed
+  unchanged. Confirmed absent, denied, other-shop and locked cases.
+  Hosted acceptance, physical printing and promotion remain separate.
+
+### Item discount heading
+
+- [ ] **30 December 2026 · Register display.** The owner wants Discount
+  with the item name immediately below it in place of Line discount.
+  Check switching between items, long names, the separate bill discount
+  and campaign limits. Keep prices, calculations and approvals unchanged.
+  Include with #755 in one promotion after Beta verification.
+- **Local checks on 3d6f9763f plus the discount display change.** The
+  new standard-pos regression failed against the former heading. After
+  the change, 239 focused tests in 20 suites, TypeScript, scoped lint
+  and diff checks passed. Chrome at 320, 390, 820 and 1360 px confirmed
+  the subtitle changed with the item, an edited 10% discount and the
+  40% limit kept their controls, long names wrapped, and Bill discount
+  had no product subtitle. Used demo carts only. No payment or stock
+  movement. Verify the hosted register before Production.
+
 ### Progressive web sign-in and sign-out
 
 - [ ] **30 December 2026 · Beta web.** Owner requests earlier login,
