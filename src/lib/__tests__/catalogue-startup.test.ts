@@ -16,6 +16,37 @@ const page = (after: string, limit: number, through?: string) =>
 afterEach(() => vi.useRealTimers());
 
 describe("catalogue startup", () => {
+  it("prioritizes the first requests, bounds reads and skips queued work after logout", async () => {
+    const events: number[] = [];
+    const release: Array<() => void> = [];
+    const slice = workspaceReader({ current: active, progress: vi.fn(), retryOnline: true,
+      signal: new AbortController().signal, concurrency: 2 });
+    const requests = [1, 2, 3, 4].map(id => slice(async () => {
+      events.push(id);
+      await new Promise<void>(resume => release.push(resume));
+      return { error: null };
+    }));
+    const results = Promise.allSettled(requests);
+    expect(events).toEqual([1, 2]);
+    release[0]();
+    await requests[0];
+    expect(events).toEqual([1, 2, 3]);
+    bumpSessionEpoch();
+    release[1]();
+    release[2]();
+    expect((await results).map(x => x.status)).toEqual(["fulfilled", "rejected", "rejected", "rejected"]);
+    expect(events).toEqual([1, 2, 3]);
+  });
+  it("releases a slot on errors without retrying a permission refusal", async () => {
+    const slice = workspaceReader({ current: active, progress: vi.fn(), retryOnline: true,
+      signal: new AbortController().signal, concurrency: 1 });
+    const first = vi.fn(async () => { throw Object.assign(Error("Denied"), { status: 403 }); });
+    const denied = slice(first);
+    const allowed = slice(async () => ({ data: "ok", error: null }));
+    await expect(denied).rejects.toThrow("Denied");
+    expect(first).toHaveBeenCalledOnce();
+    await expect(allowed).resolves.toMatchObject({ data: "ok" });
+  });
   it("loads 2,285 rows once in order, with two bounded readers and one exact count", async () => {
     vi.useFakeTimers();
     const timed = async (parallelRanges: boolean) => {

@@ -168,6 +168,8 @@ describe("start-up connection check", () => {
     health.resetConnectivity();
     stopMonitor = health.startConnectivityMonitor();
     await health.heartbeat();
+    // A browser can present the login form as soon as the real probe succeeds.
+    expect(health.connectivity()).toBe("online");
     await vi.advanceTimersByTimeAsync(health.MIN_CONNECTING_MS);
     expect(health.connectivity()).toBe("online");
 

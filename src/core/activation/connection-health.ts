@@ -13,7 +13,7 @@ import { desktopSupabaseFetch } from "@/lib/desktop-supabase-fetch";
 import { hasSupabaseConfig, supabaseConfig } from "@/lib/external-supabase-config";
 import { awaitProfileHydrated } from "@/lib/connection-profile";
 import { clearConnectivityIssue } from "@/lib/session-expiry";
-import { isWindowsShell } from "@/platform-config/features";
+import { isWebShell, isWindowsShell } from "@/platform-config/features";
 
 /**
  * Why the central database is or is not usable right now.
@@ -366,6 +366,12 @@ function settle(next: Exclude<Connectivity, "connecting">) {
 
 function startMinTimer() {
   if (minTimer || minElapsed) return;
+  // Installed terminals retain their startup transition. The web login form
+  // can follow the real heartbeat without an additional splash timer.
+  if (isWebShell()) {
+    minElapsed = true;
+    return;
+  }
   minTimer = setTimeout(() => {
     minTimer = undefined;
     minElapsed = true;

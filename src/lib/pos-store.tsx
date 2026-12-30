@@ -8,7 +8,7 @@ import { effectiveOperatingShiftSharing, operatingShiftAllowed, readShiftSharing
 import { branchReadApplies, latestOpenShiftForBranch, reconcileActiveShiftRows, shiftIsOpenForBranch } from "./branch-shift-state";
 import { BranchOperationGate } from "./branch-operation-gate";
 import { RefundSaveAttempts, observeRefundDatabaseContext } from "./refund-save-attempt";
-import { formatMoney, setPosCurrency } from "./currency";
+import { formatMoney } from "./currency";
 import { subscribeDatabaseMode } from "@/core/local-db/db-mode";
 import { subscribeSettingsRefresh } from "./settings-refresh";
 import { createSettingsStartupRefresh } from "./settings-startup-refresh";
@@ -44,6 +44,7 @@ import {
   type ReactNode,
 } from "react";
 import { defaultSettings, defaultTradingHours, emptyState } from "./pos-seed";
+import { createStartupHandoff } from "./startup-handoff";
 import { describeDeleteBlock, type BlockedDelete } from "./product-delete";
 import type {
   AppSettings,
@@ -124,7 +125,7 @@ import { activeLocations, archiveBlockers, canonicalLocations } from "./location
 import { applyCostChanges, purchaseCostOp, type CostChange, type CostProgress } from "./inventory-purchase-cost";
 import { branchOwnsNewCatalogue, branchPolicy, createCatalogueVisibility } from "./branch-policy";
 import { setActiveBranchSyncPolicy } from "./sync-policy";
-import { setPosFormats, setPosTimeZone } from "./time-zone";
+import { useWorkspaceRegion } from "./use-workspace-region";
 import {
   approveTransferInDb,
   dispatchTransferInDb,
@@ -314,6 +315,8 @@ export type LoadPhase = "loading" | "ready" | "stalled" | "failed";
 
 type Ctx = {
   ready: boolean;
+  /** Verified web navigation only. Never authorizes a sale or a settings write. */
+  navigationReady: boolean;
   /**
    * Honest launch state. `stalled` means the first read is taking longer than
    * expected — it never means the data arrived. `failed` means the read
@@ -630,6 +633,10 @@ export function PosProvider({ children }: { children: ReactNode }) {
   // Loading, ready, stalled or failed — never "the clock ran out, call it ready".
   const [loadPhase, setLoadPhase] = useState<LoadPhase>("loading");
   const [snapshotIdentity, setSnapshotIdentity] = useState<string | null>(null);
+  const [directoryHandoff] = useState(() => createStartupHandoff<Awaited<ReturnType<typeof loadLocationDirectory>>>());
+  const [navigation, setNavigation] = useState<{
+    identity: string; epoch: number; current: () => boolean; settings: AppSettings;
+  } | null>(null);
   const [settingsSnapshotLoaded, setSettingsSnapshotLoaded] = useState(false);
   // Whether the location list has actually been answered for, so an empty list
   // can be told apart from a list that has not arrived yet.
@@ -789,6 +796,9 @@ export function PosProvider({ children }: { children: ReactNode }) {
       if (!signedIn) {
         if (authReady && attempt.current()) {
           setSnapshotIdentity(null);
+          setNavigation(null);
+          setStoresLoaded(false);
+          setSettingsSnapshotLoaded(false);
           setReady(true);
           setLoadPhase("ready");
         }
@@ -830,12 +840,16 @@ export function PosProvider({ children }: { children: ReactNode }) {
         // a second directory read that may fall back to a slow cloud relay.
         const pairedLocalSnapshot = effectiveDatabaseMode() === "local" &&
           !!localDb()?.snapshot && !!readTerminalConfig()?.locationId;
+        const progressive = platformName() === "web" && effectiveDatabaseMode() === "online";
+        const handoffKey = (branch: string) => [personIdentity, assignment, branch, reloadTick];
+        const discovered = progressive ? directoryHandoff.take(handoffKey(bootstrapBranch)) : undefined;
+        const readDirectory = () => retryDataRead(async () => {
+          const directory = await loadLocationDirectory();
+          if (!directory.ok) throw directory.error;
+          return directory;
+        }, () => attempt.current()).catch(error => ({ ok: false as const, error: error instanceof Error ? error : new Error(String(error)) }));
         const locationTask = canLoadCloudDirectory && !pairedLocalSnapshot
-          ? retryDataRead(async () => {
-            const directory = await loadLocationDirectory();
-            if (!directory.ok) throw directory.error;
-            return directory;
-          }, () => attempt.current()).catch(error => ({ ok: false as const, error: error instanceof Error ? error : new Error(String(error)) }))
+          ? (discovered ? Promise.resolve(discovered) : readDirectory())
           : null;
         // An unscoped cold read would be thrown away when directory discovery
         // selects the first authorized branch. Resolve that scope before
@@ -846,6 +860,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
           if (!directory.ok) throw directory.error;
           const resolved = applyLocationDirectory(stateRef.current, directory.stores);
           if (resolved.currentStoreId) {
+            if (progressive) directoryHandoff.offer(handoffKey(resolved.currentStoreId), directory);
             setState(current => attempt.current() ? applyLocationDirectory(current, directory.stores) : current);
             setStoresLoaded(true);
             markStartupStage("location");
@@ -854,6 +869,14 @@ export function PosProvider({ children }: { children: ReactNode }) {
         }
         let fullSnapshotApplied = false;
         const settingsRevision = settingsWrites.current.revision;
+        let verifiedSettings: AppSettings | undefined;
+        let directoryConfirmed = false;
+        const publishNavigation = () => {
+          if (!directoryConfirmed || !verifiedSettings || !readIdentity || fullSnapshotApplied ||
+              !attempt.current() || settingsWrites.current.pending || settingsWrites.current.revision !== settingsRevision) return;
+          setNavigation({ identity: readIdentity, epoch: scopeReadEpoch, current: attempt.current,
+            settings: mergeCloudSettings(verifiedSettings) });
+        };
         const loadSnapshot = () => loadPrimaryState(bootstrapBranch || undefined, locationTask ?? undefined, (name) => {
           if (!attempt.current() || fullSnapshotApplied || settingsWrites.current.pending ||
               settingsWrites.current.revision !== settingsRevision) return;
@@ -864,6 +887,10 @@ export function PosProvider({ children }: { children: ReactNode }) {
         }, true, {
           current: attempt.current, signal: controller.signal, progress,
           retryOnline: effectiveDatabaseMode() === "online",
+          ...(progressive ? { concurrency: 6, onSettings: (settings: AppSettings) => {
+            verifiedSettings = settings;
+            publishNavigation();
+          } } : {}),
         });
         const cloudTask = loadSnapshot();
         // Observe a fast SQL failure immediately while cloud discovery is pending.
@@ -875,6 +902,9 @@ export function PosProvider({ children }: { children: ReactNode }) {
           markStartupStage("location");
           setState((s) => attempt.current() ? applyLocationDirectory(s, directory.stores) : s);
           setStoresLoaded(true);
+          directoryConfirmed = progressive && hasAssignedLocation(directory.stores, assignment) &&
+            activeLocations(directory.stores).some(store => store.id === bootstrapBranch);
+          publishNavigation();
         }
         const loaded = await cloudTask;
         if (!attempt.current()) return;
@@ -904,6 +934,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
           throw error;
         }
         fullSnapshotApplied = true;
+        setNavigation(null);
         setState((s) => attempt.current() ? applyCloud(s, cloud, pendingSalesRef.current) : s);
         setSnapshotIdentity((current) => attempt.current() ? readIdentity ?? null : current);
         setSettingsSnapshotLoaded((current) => attempt.current() ? true : current);
@@ -961,7 +992,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       controller.abort();
       window.clearTimeout(watchdog);
     };
-  }, [signedIn, authReady, readsReady, readIdentity, scopeReadEpoch, bootstrapBranch, assignment, reloadTick, requiresCloudReauthentication]);
+  }, [signedIn, authReady, readsReady, readIdentity, scopeReadEpoch, bootstrapBranch, assignment, reloadTick, requiresCloudReauthentication, directoryHandoff, personIdentity]);
 
   // A brief outage may never change the retained "online" category. A fresh
   // successful heartbeat can therefore recover a transient failed bootstrap
@@ -1168,17 +1199,6 @@ export function PosProvider({ children }: { children: ReactNode }) {
       state.settings.integrations.redeemDomain,
     );
   }, [state.settings.integrations.memberDomain, state.settings.integrations.redeemDomain]);
-
-  useEffect(() => {
-    setPosCurrency(state.settings.integrations.currency);
-    setPosTimeZone(state.settings.integrations.timeZone);
-    setPosFormats(state.settings.integrations.dateFormat, state.settings.integrations.timeFormat);
-  }, [
-    state.settings.integrations.currency,
-    state.settings.integrations.timeZone,
-    state.settings.integrations.dateFormat,
-    state.settings.integrations.timeFormat,
-  ]);
 
   // Authoritative open shift for this branch, straight from the database.
   // Falls back to the cached list when the terminal is offline. Purely
@@ -4710,17 +4730,33 @@ export function PosProvider({ children }: { children: ReactNode }) {
 
   const missingAssignedLocation = loadPhase === "ready" && readIdentity === snapshotIdentity &&
     signedIn && !hasAssignedLocation(state.stores, assignment);
+  const navigationState = useMemo(() => {
+    if (!navigation || !readsReady || !storesLoaded || navigation.identity !== readIdentity ||
+        navigation.epoch !== scopeReadEpoch || !navigation.current() || confirmedScopeKey !== scopeReadKey ||
+        state.currentStoreId !== bootstrapBranch || loadPhase === "failed" || loadPhase === "stalled") return null;
+    const { settings } = resolveScopedSettings(navigation.settings, scope, mergePatch);
+    // A prior operator's snapshot is never the seed for a new operator's page.
+    return { ...emptyState, stores: state.stores, currentStoreId: bootstrapBranch, settings };
+  }, [navigation, readsReady, storesLoaded, readIdentity, scopeReadEpoch, confirmedScopeKey, scopeReadKey,
+    state.currentStoreId, state.stores, bootstrapBranch, loadPhase, scope]);
+  const preview = snapshotIdentity !== readIdentity && navigation?.current() ? navigationState : null;
+  const webRegionScope = platformName() === "web" && readsReady && confirmedScopeKey === scopeReadKey &&
+    (preview || (settingsSnapshotLoaded && snapshotIdentity === readIdentity)) ? scopeReadKey : null;
+  const regionReady = useWorkspaceRegion(
+    webRegionScope ? (preview ?? effectiveState).settings : state.settings, webRegionScope,
+  );
   const value: Ctx = {
+    navigationReady: !!preview && regionReady,
     ready: !missingAssignedLocation && dataSnapshotReady(ready, signedIn, readIdentity, snapshotIdentity),
     loadPhase: missingAssignedLocation ? "failed" : loadPhase,
     storesLoaded,
     locationLoadError: missingAssignedLocation ? ASSIGNED_LOCATION_UNAVAILABLE : locationLoadError,
     retryLoad,
-    state: effectiveState,
+    state: preview ?? effectiveState,
     settingsScope: scope,
-    configuredGlobalSettings: state.settings,
+    configuredGlobalSettings: preview && navigation ? navigation.settings : state.settings,
     scopeIds,
-    settingsScopeLoading: !settingsSnapshotLoaded || confirmedScopeKey !== scopeReadKey,
+    settingsScopeLoading: !settingsSnapshotLoaded || confirmedScopeKey !== scopeReadKey || !regionReady,
     settingsScopeError: scopeReadStatus?.key === scopeReadKey ? scopeReadStatus.error : null,
     retrySettingsScope,
     settingsTerminalId,
