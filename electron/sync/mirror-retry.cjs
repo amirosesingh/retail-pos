@@ -7,6 +7,26 @@ const reviews = new WeakMap();
 const RETRY_MS = 5 * 60_000;
 
 function inBackground(work) { return automatic.run(true, work); }
+// The database-wide version changes even for an unrelated product edit.
+// A short review delay may survive that edit only if audit tracking still
+// covers the entire interval and reports no changed keys. Never reuse a
+// proof, checkpoint or timer for a changed registration, manual retry or gap.
+async function auditDelay(lifecycle,key,previous,baseline,check) {
+  const pool=lifecycle.connectionManager.pool;
+  const entry=reviews.get(pool)?.get("audit_logs");
+  if(automatic.getStore()===true && entry && entry.key===key && entry.previous===previous &&
+    entry.baseline<baseline && performance.now()<entry.until){
+    check();
+    const result=await pool.request().input("since",entry.baseline).query(`
+      SELECT CASE WHEN CHANGE_TRACKING_MIN_VALID_VERSION(OBJECT_ID(N'dbo.audit_logs'))<=@since
+        AND NOT EXISTS (SELECT 1 FROM CHANGETABLE(CHANGES dbo.audit_logs,@since) AS changes)
+        THEN 1 ELSE 0 END AS unchanged;`);
+    check();
+    if(result.recordset?.[0]?.unchanged===1 && reviews.get(pool)?.get("audit_logs")===entry &&
+      performance.now()<entry.until)return {defer:true,fields:entry.fields};
+  }
+  return reviewDelay(lifecycle,"audit_logs",key,previous,baseline);
+}
 function reviewDelay(lifecycle, table, key, previous, baseline, now = () => performance.now()) {
   const pool = lifecycle.connectionManager.pool;
   let tables = reviews.get(pool);
@@ -25,4 +45,4 @@ function reviewDelay(lifecycle, table, key, previous, baseline, now = () => perf
     }
   };
 }
-module.exports = { inBackground, reviewDelay };
+module.exports = { inBackground, reviewDelay, auditDelay };

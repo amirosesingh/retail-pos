@@ -407,6 +407,50 @@ async function main(){
     assert.equal(signatureRows(a.table,(await db.query("SELECT body FROM entries")).rows.map(row=>row.body)),signatureRows(a.table,expected));
     assert.equal(signatureRows(a.table,await sql(a,"SELECT * FROM dbo.audit_logs")),signatureRows(a.table,expected));
     console.log("Late audit verified once through the uploader without restarting the download.");
+    // An independent register commits a new cloud row after the download.
+    // On both PCs keep the durable page, repair only the absent key, and
+    // compare again. A same-ID conflict must never become a replacement.
+    for(const till of tills){
+      bind(till,"audit_logs");resetTraffic(till);
+      await till.checkpoints.save(branchId,"audit_logs","push",{change_tracking_version:1});
+      await till.manager.pool.request().batch("ALTER TABLE dbo.audit_logs DISABLE CHANGE_TRACKING; ALTER TABLE dbo.audit_logs ENABLE CHANGE_TRACKING;");
+      const original=till.cloud.bootstrapPage;
+      till.cloud.bootstrapPage=input=>{
+        if(input.limit===500)throw Object.assign(Error("Reconnect"),{code:"ECONNRESET"});
+        return original(input);
+      };
+      await assert.rejects(till.recover(),/Reconnect/);
+    }
+    const late=entry(125);
+    await put(db,late);expected.push(late);
+    for(const till of tills){
+      await till.restart();bind(till,"audit_logs");
+      const original=till.cloud.bootstrapPage,limits=[];
+      let conflict=true;
+      till.cloud.bootstrapPage=async input=>{
+        limits.push(input.limit);
+        const page=await original(input);
+        if(conflict)page.rows[0].action_name="private changed value";
+        return page;
+      };
+      await assert.rejects(till.recover(),error=>error.code==="ESYNC_GAP_REVIEW" &&
+        error.message.includes("action name") && !error.message.includes("private changed"));
+      assert.deepEqual(limits,[500,500]);
+      assert.equal(Number((await till.checkpoints.get(branchId,"audit_logs","push")).change_tracking_version),1);
+      assert.equal(signatureRows(till.table,await sql(till,"SELECT * FROM dbo.audit_logs")),signatureRows(till.table,expected));
+      limits.length=0;
+      await assert.rejects(till.recover(),{code:"ESYNC_GAP_REVIEW"});
+      assert.deepEqual(limits,[500],"No repeated application pass on unchanged keys");
+      await till.manager.pool.request().query("WITH CHANGE_TRACKING_CONTEXT(0x434C4F5544) UPDATE dbo.uom_units SET sort=sort WHERE id IN (SELECT TOP(1) id FROM dbo.uom_units)");
+      await assert.rejects(native("../electron/sync/mirror-retry.cjs").inBackground(()=>till.recover()),{code:"ESYNC_GAP_REVIEW"});
+      assert.deepEqual(limits,[500],"An unrelated write must not continually restart audit verification");
+      conflict=false;
+      assert.equal((await till.recover()).verified,true);
+      assert.equal((await till.sync({pushOnly:true})).ok,true);
+      assert.equal(till.traffic.uploaded,0);
+      assert.equal(signatureRows(till.table,await sql(till,"SELECT * FROM dbo.audit_logs")),signatureRows(till.table,expected));
+    }
+    console.log("Both tills restored one late key, held the changed field, then verified without duplicates or upload echoes.");
     await db.exec("ALTER TABLE entries RENAME TO audits; ALTER TABLE approvals RENAME TO entries");
     const activity="activity_events",system="system_audit_logs";
     const event={id:randomUUID(),client_event_id:randomUUID(),store_id:branchId,title:"Order",event_type:"transfer_sent",

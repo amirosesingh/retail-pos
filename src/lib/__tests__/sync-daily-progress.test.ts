@@ -139,6 +139,11 @@ describe("daily journal activity", () => {
     expect(query).not.toMatch(/entity_id|SELECT \*|payload/);
     expect((await databaseIssues({...context,branchId:"b"})).waiting).toBeUndefined();
     expect((await databaseIssues({...context,mirror:()=>({...hold})})).waiting).toBeUndefined();
+    const saleHold={...hold,table:"sales"};
+    await databaseIssues({...context,mirror:()=>saleHold});
+    expect(JSON.parse(String(sql.args.get("owners")))).toContain("payment_transactions");
+    expect(sql.query.mock.calls.at(-1)![0]).toContain("branch_id IN (@branch,N'global')");
+    expect(sql.query.mock.calls.at(-1)![0]).toContain("OPENJSON(@owners)");
   });
   it("distinguishes a queued mirror upload from a conflict or failure", () => {
     const db = {connected:true,tradingReady:true};

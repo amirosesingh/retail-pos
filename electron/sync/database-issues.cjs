@@ -34,12 +34,16 @@ async function databaseIssues({ diagnostics, jobs, reader, manager, branchId, cu
   let waiting;
   if(branchId && hold?.branchId===branchId && hold.code==="ELOCAL_UPLOAD_PENDING" && hold.table){
     const entries=await read("saved changes",async()=>{
-      const result=await pool.request().input("branch",branchId).input("entity",hold.table).query(`
+      const owners=require("./expiry-plan.cjs").groupFor(hold.table);
+      const request=pool.request().input("branch",branchId);
+      if(owners)request.input("owners",JSON.stringify(owners));
+      else request.input("entity",hold.table);
+      const result=await request.query(`
         SELECT TOP (100) CONVERT(varchar(20),change_id) AS reference,created_at,
           CASE WHEN aggregate_id IS NULL THEN 'unassigned'
                WHEN last_error IS NOT NULL THEN 'failed' ELSE 'queued' END AS kind
         FROM dbo.sync_change_journal WHERE branch_id IN (@branch,N'global')
-          AND entity_type=@entity AND acknowledged_at IS NULL
+          AND ${owners?"entity_type IN (SELECT [value] FROM OPENJSON(@owners))":"entity_type=@entity"} AND acknowledged_at IS NULL
           ORDER BY CASE WHEN aggregate_id IS NULL THEN 0 WHEN last_error IS NOT NULL THEN 1 ELSE 2 END,change_id;`);
       return result.recordset;
     });
