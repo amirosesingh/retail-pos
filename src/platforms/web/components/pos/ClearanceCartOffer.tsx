@@ -65,6 +65,7 @@ export function ClearanceCartOffer({
           onOpenChange={setOpen}
           type="percent"
           percentOnly
+          itemName={line.name}
           value={chosen}
           title={`Up to ${offer.value}%`}
           onApply={(percent) =>

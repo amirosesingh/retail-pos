@@ -637,6 +637,8 @@ Keep the following controls consistent across phone, tablet and desktop.
   Recheck the active branch and session before persisting a change.
   A clearance limit is plain text. Keep it distinct from the applied
   discount. Show the original amount crossed out beside the reduced total.
+  Show the selected line's name below Discount or its campaign limit.
+  Bill discount applies to the bill and has no product subtitle.
   Presets apply on selection. Custom input needs explicit application.
   Apply the saved bill rounding after discounts and tax, retain the saved
   round-down label and respect customer receipt settings.

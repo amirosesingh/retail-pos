@@ -25,6 +25,11 @@ promotion, publication or live test.
 
 ## Decisions to check first
 
+- **30 December 2026 · [Item discount](TASK_TRACKER.md#item-discount-heading).**
+  Name the selected cart item below the discount heading so cashiers
+  can check which product they are discounting. Keep the bill-level
+  heading separate.
+
 - **30 December 2026 · [Register printing](TASK_TRACKER.md#last-bill-printing-in-more-actions).**
   Keep the checkout footer steady after a sale. The last bill's print
   actions belong in the existing More actions menu. Keep Receipt for

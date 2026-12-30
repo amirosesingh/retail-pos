@@ -4487,7 +4487,8 @@ function Register() {
       <DiscountPad
         open={padTarget !== null}
         onOpenChange={(o) => !o && setPadTarget(null)}
-        title={padTarget === "bill" ? "Bill discount" : "Line discount"}
+        title={padTarget === "bill" ? "Bill discount" : "Discount"}
+        itemName={typeof padTarget === "number" ? lines[padTarget]?.name : undefined}
         value={
           padTarget === "bill"
             ? cartDiscount
