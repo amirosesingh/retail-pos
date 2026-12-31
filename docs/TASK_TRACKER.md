@@ -52,6 +52,22 @@ evidence before repeating a test or acting on an old approval.
   prices and evidence before integration. No sale or change to existing
   products. After Beta verification prepare a separate Production PR only.
 
+- [ ] **31 December 2026 · Dependencies for the stock checks.** The owner
+  approved a separate Beta PR to fix the dependency audit that blocked
+  [#759](https://github.com/amirosesingh/retail-pos/pull/759) on unchanged
+  Beta packages. Verify the audit, application, web build and actual
+  Windows packaging and startup before merging. Keep the existing
+  Cloudflare and Electron tools, grants and CI gates. Recheck the stock
+  PR against the merged Beta branch before applying the approved SQL and
+  verifying QA758. No Production merge or publication.
+  On Node 24.21, clean npm ci, npm ls and npm audit passed (zero findings).
+  All 21 Windows builder/update tests and 58 focused Vitest tests passed.
+  Local WebSocket, YAML and Electron archive round trips passed. The
+  archive glob intentionally skips dot directories, verified by repeating
+  the same sample inside and outside .tmp. npm 11.19 warned about the
+  pinned npm version and the existing node-pty install script. Check the
+  full Windows package and runtime in CI before accepting the overrides.
+
 - [x] **30 December 2026 · Local dialog preview.** Start with a choice
   between whole products and adding a hidden quantity. Keep one wide,
   responsive size through selection and confirmation. Put the period
