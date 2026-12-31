@@ -1123,7 +1123,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
       // query; a UI deadline must not start another overrides/locks batch.
       read: () => scopedSettingsFlights.current.read(
         JSON.stringify([scopeKey, settingsWrites.current.revision]),
-        () => loadBranchSettings(scopeIds, true),
+        () => loadBranchSettings(scopeIds, true, platformName() === "web" && effectiveDatabaseMode() === "online"),
       ),
       writes: settingsWrites.current,
       epoch: scopeReadEpoch,

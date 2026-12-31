@@ -41,6 +41,20 @@ evidence before repeating a test or acting on an old approval.
   intermittent zero-row result switching existing filters to Match any.
   No filter rule changes. Keep monitoring that unconfirmed issue.
   62 focused checks, 17 mounted groups, lint and TypeScript passed.
+- **31 December · Inventory #768** passed 12 applicable checks at
+  `6339ebdcd` and merged as `cb50b27cb`. All three merged Beta builds
+  passed their post-merge checks. Verified the public search assets.
+- **Workspace and startup.** Seven menu tests reproduced the blank outlet
+  while products loaded. Global lock reads previously started after the
+  override round trip. Start them together for strict online web reads,
+  retaining both checks, and open verified link menus, the Selling
+  overview and Home navigation earlier. Keep pending register, wholesale
+  and business forms behind the data gate. The expanded 214 focused tests
+  and 20 mounted browser groups passed, including stale outlets, pending
+  search parameters, branch, role, shift, settings denial and retry.
+  Corrected the browser test's mock Link forwarding a router property to
+  the DOM. TypeScript and changed-file lint passed. Check the hosted site
+  after deployment. Revert the affected PR to restore its previous behavior.
 
 ### Skeleton loading and progressive Inventory
 

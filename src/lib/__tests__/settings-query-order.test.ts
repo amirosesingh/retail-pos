@@ -11,6 +11,30 @@ import { loadBranchSettings } from "../branch-settings";
 describe("scoped settings reads", () => {
   beforeEach(() => query.mockReset().mockResolvedValue([]));
 
+  it("starts web locks with the overrides but never releases an incomplete result", async () => {
+    let finish!: (rows: unknown[]) => void;
+    const waiting = new Promise<unknown[]>(resolve => { finish = resolve; });
+    query.mockImplementation((table: string) => table === "settings_locks"
+      ? Promise.resolve([{section: "tax", locked: true}]) : waiting);
+    const done = vi.fn();
+    const pending = loadBranchSettings({CLUSTER: "group", BRANCH: "shop", TERMINAL: ""}, true, true).then(done);
+    const started = query.mock.calls.map(([table]) => table);
+    await Promise.resolve();
+    expect(done).not.toHaveBeenCalled();
+    finish([]);
+    await pending;
+    expect(started).toEqual(["settings_overrides", "settings_overrides", "settings_locks"]);
+    expect(done).toHaveBeenCalledWith(expect.objectContaining({locks: {tax: true}}));
+  });
+
+  it.each(["settings_locks", "settings_overrides"])("keeps the web gate closed if %s fails", async failed => {
+    query.mockImplementation(async (table: string) => {
+      if (table === failed) throw Error("permission denied");
+      return [];
+    });
+    await expect(loadBranchSettings({CLUSTER: "", BRANCH: "shop", TERMINAL: ""}, true, true)).rejects.toThrow("permission denied");
+  });
+
   it("orders composite-key settings tables by section instead of a missing id column", async () => {
     await loadBranchSettings({ CLUSTER: "361-degree", BRANCH: "branch-1", TERMINAL: "terminal-1" });
 

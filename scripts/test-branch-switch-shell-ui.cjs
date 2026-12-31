@@ -49,10 +49,10 @@ export const isCurrentEpoch=epoch=>epoch===read().epoch;
 export const resetExternalClient=()=>{};
 export const subscribeExternalClientReset=()=>()=>{};
 export const sessionEpoch=()=>read().epoch;export const effectiveDatabaseMode=()=>read().mode;export const supabaseConfig=()=>({url:'https://'+read().profile+'.example.invalid'});
-export const useLocation=()=>{const s=useStateSource();return{pathname:s.pathname}};
-export const useRouterState=({select})=>{const {pathname}=useStateSource();return select({location:{pathname},matches:[{routeId:pathname}]})};
+export const useLocation=()=>{const s=useStateSource();return{pathname:s.pathname,search:s.search||{}}};
+export const useRouterState=({select})=>{const {pathname,resolved,params}=useStateSource();return select({location:{pathname},matches:[{routeId:resolved||pathname,search:params||{}}]})};
 export const useNavigate=()=>()=>undefined;
-export const Link=({to,children,onClick,preload,search,hash,...props})=><a {...props} href={to} onClick={event=>{event.preventDefault();window.fixture.destination=to;onClick?.(event)}}>{children}</a>;
+export const Link=({to,children,onClick,preload,search,hash,viewTransition,...props})=><a {...props} href={to} onClick={event=>{event.preventDefault();window.fixture.destination=to;onClick?.(event)}}>{children}</a>;
 export const useBranding=()=>({company:'Synthetic Retail',terminal:'Fixture terminal'});export const isDesktop=()=>read().native;
 export const isNative=()=>false;export const isTerminalApp=()=>read().native;export const isManagementDevice=()=>read().management;
 export const useRevocationCheck=()=>{const s=useStateSource();return{config:s.native&&s.registered?{tokenId:s.device,locationName:'Shop '+(s.terminalStoreId||s.branch)}:null,verified:s.verified,hydrating:false,revoked:s.revoked,reason:'Fixture revocation'}};
@@ -143,6 +143,42 @@ createRoot(document.getElementById('root')).render(<AppShell><Page/></AppShell>)
       assert.equal(await page.getByRole("button", { name: /^(Open shift|Finish closing|Page action)/ }).count(), 0);
       await assertShell(page);
     };
+    for (const width of [390, 820, 1440]) {
+      const workspace = await open("normal", width);
+      await expectPage(workspace, "A");
+      await captureShell(workspace);
+      await patch(workspace, { ready:false, navigationReady:true, phase:"loading", settingsPending:true });
+      const outlet = workspace.locator("[data-protected-page]");
+      for (const [pathname, params] of [["/", {sell:true}], ["/", {resume:"test"}], ["/inventory-hub", {section:"wholesale"}]]) {
+        // Simulate the browser address changing before the matched outlet.
+        await patch(workspace, {pathname, params, search:{}});
+        assert.equal(await outlet.count(), 0);
+        await patch(workspace, {params:{}, search:params});
+        assert.equal(await outlet.count(), 0);
+        await patch(workspace, {search:{}, resolved:"/reports/sales"});
+        assert.equal(await outlet.count(), 0);
+        await patch(workspace, {resolved:pathname});
+        await expectPage(workspace, "A");
+        await patch(workspace, {bypass:false});
+        assert.equal(await outlet.count(), 0);
+        await patch(workspace, {bypass:true, resolved:null});
+      }
+      for (const pathname of ["/marketing", "/reports", "/dashboard", "/inventory-hub", "/"]) {
+        await patch(workspace, {pathname});
+        await expectPage(workspace, "A");
+        await assertShell(workspace);
+      }
+      await patch(workspace, {pathname:"/reports/sales"});
+      assert.equal(await outlet.count(), 0);
+      await workspace.getByLabel("Preparing this page").waitFor();
+      await patch(workspace, {pathname:"/analytics"});
+      await workspace.getByRole("navigation", {name:"Home pages"}).waitFor();
+      assert.equal(await outlet.count(), 0);
+      await assertShell(workspace);
+      assert.equal(await workspace.evaluate(() => window.fixture.business.actions), 0);
+      groups++;
+      await workspace.close();
+    }
     // Use the original pointer position. A locator click would retarget the
     // link after layout moved, hiding the wrong-page regression.
     for (const width of [1440, 820, 390, 320]) {
