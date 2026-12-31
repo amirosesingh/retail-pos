@@ -3,6 +3,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { catalogueCountLocations } from "../inventory-catalogue-locations";
+import { shiftIsClosing } from "../branch-shift-state";
 
 type Node = { type: unknown; props: Record<string, unknown> };
 type Owner = { slots: unknown[]; cursor: number };
@@ -33,6 +34,7 @@ function fixture() {
   const catalogue = () => jsx("section", {});
   Object.assign(modules, {
     react, "react/jsx-runtime": { jsx, jsxs: jsx },
+    "@/lib/branch-shift-state": { shiftIsClosing },
     "@/lib/pos-store": { money: String, usePos: () => ({ ready: state.ready, storesLoaded: state.storesLoaded, navigationReady: state.navigationReady, settingsScopeLoading: state.settingsPending,
       settingsScopeError: state.error || null, locationLoadError: state.error || null, retryLoad: retry, retrySettingsScope: retry,
       loadPhase: state.phase, currentStore: { id: state.branch, name: `Shop ${state.branch}` },
@@ -209,8 +211,16 @@ describe("authorized branch-view presentation", () => {
     const f = fixture(); f.state.activeShift = { state: "ACTIVE" };
     const pending = f.guard(true), ready = f.guard(false);
     expect(pending.type).toBe(ready.type);
-    expect((pending.props.children as Node[])[1]!.type).toBe((ready.props.children as Node[])[1]!.type);
-    expect((pending.props.children as Node[])[1]!.props.children).toBe(f.child);
-    expect((ready.props.children as Node[])[1]!.props.children).toBe(f.child);
+    // The first child must be the navigation wrapper, with no banner before it.
+    for (const view of [pending, ready]) {
+      const wrapper = (view.props.children as Node[])[0]!;
+      expect(wrapper.type).toBe("div");
+      expect(wrapper.props.children).toBe(f.child);
+      expect(wrapper.props.inert).toBe(false);
+      expect(f.find(view, node => node.props.role === "status")).toBeUndefined();
+    }
+    f.state.activeShift = { state: "CLOSING" };
+    expect((f.guard(true).props.children as Node[])[0]!.props.inert).toBe(false);
+    expect((f.guard(false).props.children as Node[])[0]!.props.inert).toBe(true);
   });
 });

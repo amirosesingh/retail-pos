@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Loader2, Lock, LogOut } from "lucide-react";
+import { Lock, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
@@ -49,11 +49,6 @@ export function ShiftGuard({ children, scopePending = false }: { children: React
     const closing = !scopePending && shiftIsClosing(activeShift);
     return (
       <div className={closing ? "relative flex min-h-0 flex-1" : "flex min-h-0 flex-1 flex-col"}>
-        {scopePending && (
-          <div role="status" className="flex items-center gap-2 border-b border-border bg-muted/40 px-4 py-1.5 text-[11px] text-muted-foreground">
-            <Loader2 className="size-3 animate-spin" /><span>Updating {branchLabel}…</span>
-          </div>
-        )}
         <div
           inert={closing}
           aria-hidden={closing || undefined}

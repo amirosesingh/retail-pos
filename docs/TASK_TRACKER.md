@@ -9,6 +9,74 @@ evidence before repeating a test or acting on an old approval.
 
 ### Skeleton loading and progressive Inventory
 
+- [ ] **31 December · stable sidebar.** The owner approved a separate
+  Beta fix from `a3f4114f0` after the navigation failure below. Put the
+  shop update indicator inside the existing header. Keep the Inventory
+  hit area and mobile menu stationary during loading, branch changes
+  and completion. Preserve protected content, open/closing shift and
+  permission gates. Reproduce the failure, check phone, tablet and
+  desktop layouts, then integrate after checks. Test the deployed
+  workflow with Beta Demo Shop before preparing the combined Production
+  PR. No Production merge, installer, database or Membership changes.
+- **Sidebar verification · local Chrome.** At `a3f4114f0` the pointer
+  regression failed at 1440 px as Inventory moved by 29 px. The header now
+  has the existing loading message in its own available space, using the
+  company label space during phone loading. No new row above navigation.
+  `node scripts/test-branch-switch-shell-ui.cjs --run` passed 17 groups,
+  including a click at the original coordinates at 320, 390, 820 and
+  1440 px, open menu focus, expanded navigation, shop change, retry and
+  access revocation. Vitest passed 1,331 tests in 155 related suites after
+  replacing an undefined closing-state stub with the real predicate.
+  TypeScript, focused ESLint and 16 cached/cloud startup checks passed.
+  `node scripts/test-inventory-workspace.cjs` passed again with 2,293
+  synthetic items at 320, 390, 800 and 1440 px. The separate stale-data
+  warning and its retry action on a failed refresh are unchanged.
+  The login, branch, shift and permission checks retain their prior logic.
+  Revert this UI change alone to restore the previous status banner.
+
+- [ ] **31 December · live acceptance and Production preparation.**
+  The owner asks for signed-in Beta Demo Shop verification of loading,
+  responsiveness during the product read and actual search results. Check
+  the first navigation again, reconcile active and archived counts,
+  confirm the Beta and main comparison and only then open the Production
+  PR if those checks pass. No Production merge, release, installer, live
+  business write or database change is authorized.
+- The owner also requested a comparison with the current Production
+  website. Use normal read-only Inventory navigation and search with
+  existing access. Keep the live branch and all product settings intact.
+  Measure v1.4.126 separately from Beta. No publication authorization.
+- **Live results · 31 December.** Chrome on this PC, signed-in Beta Demo
+  Shop, Beta `a3f4114f0`. Five full reload observations to searchable
+  rows were 1.48, 1.86, 1.52, 2.61 and 1.47 s. On one reload observed
+  placeholders, then 13 distinct read-only products with four permitted
+  columns at 1.34 s, then 5 active and 8 archived at 1.47 s. Keyboard
+  focus changed while loading. Six active/archived barcode, SKU and
+  name searches returned the expected rows in 243–318 ms. Rapid changes,
+  empty results and reset passed. Live Beta is one small catalogue page.
+- Production website `1.4.126`, 361 Degree Sports, two full reads in a
+  separate tab. Summary UI appeared at 2.31/2.22 s but the first editable
+  table and search appeared only at 12.38/11.82 s. No intermediate rows
+  on this build. 2,349 products = 1,342 active + 1,007 archived. Opening
+  Inventory with data already loaded took 716 ms. Six searches confirmed
+  the expected name, SKU and barcode in 249–320 ms. Rapid changes and
+  clear passed. No retry or tab freeze observed. The archived view flagged
+  24 negative-stock products. No corrections attempted. Timings include
+  browser automation overhead and different data volumes. These tests
+  cannot measure a speedup from one environment to the other.
+- **Promotion held · sidebar movement.** Two early Dashboard → Inventory
+  clicks on Beta opened /customers. During a reproduced miss Inventory
+  moved from y=181 to 152 and the neighboring link moved to y=194 when
+  the 29 px Updating shop status disappeared. Confirmed separately with
+  the banner visible. Stable clicks passed. ShiftGuard.tsx:52–56 inserts
+  this status above the shell. This code also ships in Production. The
+  Production sidebar click tested here succeeded. Chrome also logged
+  asynchronous listener disconnects around tab switches and reloads on
+  Beta. Attribution unconfirmed. No catalogue error or retry appeared.
+  See the later approval for the sidebar fix above.
+- The local trial merge against `149a5f6b9` preserved all five main
+  release files and included only the 61 files from #762 and #763.
+  No Production PR opened pending navigation acceptance.
+
 - [x] **31 December 2026 · Beta implementation.** The owner clarified
   that this is skeleton loading throughout the POS. Keep routing, URLs,
   sign-in and permissions intact. Start from Beta `50b034eec`. Replace
@@ -54,7 +122,7 @@ evidence before repeating a test or acting on an old approval.
   and the read completed in 826 ms. Overview median over five runs
   changed from 45 to 19 ms with the same totals. These measurements
   exclude browser paint and live database time.
-- [ ] **31 December · remaining panels.** Continue the same owner request
+- [x] **31 December · remaining panels.** Continue the same owner request
   from `b2c046c60` in a separate Beta change. Cover Inventory summary,
   history and import, notifications, settings, terminal list and issuer
   panels. Retain refresh feedback, errors, cancel actions and permissions.
@@ -70,6 +138,22 @@ evidence before repeating a test or acting on an old approval.
   retry buttons after failed reads. Terminal list and notification feed
   still need signed-in device acceptance. Revert only the panel change
   to restore its previous indicators. Post-merge checks for #762 passed.
+- **Beta closeout · 31 December.** [#763](https://github.com/amirosesingh/retail-pos/pull/763)
+  passed 12 applicable checks at `78e90c5f3` and merged into Beta at
+  `a3f4114f0` with the same tree. [Post-merge checks](https://github.com/amirosesingh/retail-pos/actions/runs/52911322059)
+  and Beta deployment passed. Public root and Inventory used the same
+  entry and the current preview, skeleton, Inventory, dashboard, terminal,
+  issuer, payment and notification files were available. Isolated Chrome
+  also transitioned both terminal list and notification feed from pending
+  to empty at all four widths. No signed-in shop or installed till test.
+- **Responsiveness evidence.** Local Chrome, 390/800/1440 px, synthetic
+  pages 10 ms apart. With 25,000 eligible rows plus one unrelated item,
+  the first frame with preview rows arrived 17–34 ms into the feed.
+  The preview never mounted more than 20 rows. The final 25-row table
+  took a separate 193–226 ms to mount at 25,000 products and 134–158 ms
+  at 2,293. These are isolated UI measurements, excluding real network
+  latency. Check the final transition on a signed-in low-spec till
+  before proposing Production. No Production, installer or data update.
 
 ### Confirming shared stock movements
 

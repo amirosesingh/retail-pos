@@ -10,7 +10,7 @@ import { usePersonalAppearance, usePersonalAppearanceSync } from "@/lib/personal
 import { setPersonalLanguage } from "@/lib/time-zone";
 import { useDisplayProfile } from "@/lib/display-profile";
 import { setSharedPrinterPrefs } from "@/lib/receipt-printer";
-import { LogOut, Menu, MapPin, MonitorCog, ReceiptText, Store } from "lucide-react";
+import { Loader2, LogOut, Menu, MapPin, MonitorCog, ReceiptText, Store } from "lucide-react";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppShellContext } from "@/lib/app-shell-context";
 import { usePos } from "@/lib/pos-store";
@@ -140,6 +140,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
     isAdmin,
     canSwitchStores,
     terminalStoreId,
+    terminalStoreName,
     authUserId,
     terminalUser,
     logout,
@@ -492,6 +493,15 @@ function AppShellFrame({ children }: { children: ReactNode }) {
     ? <BranchShiftIndicator key={`${currentStore.id}:${loginIdentity}`} />
     : null;
 
+  // Keep the update inside the existing header. A temporary row above
+  // the shell shifts navigation targets underneath a stationary pointer.
+  const updatingShop = branchContentPending && (
+    <span role="status" className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      <Loader2 aria-hidden className="size-4 shrink-0 text-primary motion-safe:animate-spin" />
+      <span className="truncate">Updating {terminalStoreName?.trim() || currentStore?.name?.trim() || "this terminal"}…</span>
+    </span>
+  );
+
   const Brand = ({ mini }: { mini?: boolean }) => (
     <div
       className={cn(
@@ -666,8 +676,10 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                   </SheetContent>
                 </Sheet>
                 <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <ReceiptText className="size-4 shrink-0 text-primary" />
-                  <span className="truncate text-sm font-semibold">{companyName}</span>
+                  {updatingShop || <>
+                    <ReceiptText className="size-4 shrink-0 text-primary" />
+                    <span className="truncate text-sm font-semibold">{companyName}</span>
+                  </>}
                 </div>
                 {/* The branch picker lives in the side menu only; the top bar
                   just states which branch is in use. */}
@@ -691,7 +703,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
 
               {/* Desktop header: system controls and signed-in operator profile. */}
               <header className="sticky top-0 z-30 hidden shrink-0 items-center gap-3 border-b border-border/70 bg-background px-4 py-2 md:flex">
-                <div className="ml-auto" />
+                <div className="min-w-0 flex-1">{updatingShop}</div>
                 <span className="hidden xl:inline-flex">
                   <LiveClock />
                 </span>
