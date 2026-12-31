@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronRight, Package, ReceiptText, RotateCcw } from "lucide-react";
@@ -149,7 +150,7 @@ function DailyWorkspace({ branch, zone, times }: { branch: string; zone: string;
     </div>
     {!valid ? <p role="alert">Choose a start and end date in order.</p> : sales.error ?
       <div role="alert">Sales history is incomplete. <Button variant="outline" onClick={sales.refresh}><RotateCcw /> Retry</Button></div>
-      : sales.loading ? <p role="status">Loading sales…</p> : <>
+      : sales.loading ? <LoadingSkeleton label="Loading sales…" /> : <>
         {sales.refreshing && <p role="status">Refreshing sales…</p>}
         {warning}
         {filtered && !selection && <p className="text-sm">Before filter · {money(total.collected)}</p>}
@@ -168,7 +169,7 @@ function DailyWorkspace({ branch, zone, times }: { branch: string; zone: string;
         {filtered && <p className="text-xs text-muted-foreground">Mixed bills include only matching items after discounts, tax and rounding. Original receipts stay complete.</p>}
         {sponsored && !filtered && <p className="text-sm">Sponsorship value, separate from customer payments · {gifts.loading ? "Loading…" : gifts.error ? "Unavailable" : money(gifts.total)}</p>}
         {times && shifts.error && <p role="alert">Shift times unavailable. <Button variant="outline" onClick={() => void shifts.refresh()}>Retry shift history</Button></p>}
-        {times && shifts.loading && <p role="status">Loading shifts…</p>}
+        {times && shifts.loading && <LoadingSkeleton label="Loading shifts…" />}
         <section className="report-panel">
           <div className="report-panel-title rp-inline-head">
             <CalendarDays aria-hidden /><h2>Sales by day{view && " · " + view}</h2>

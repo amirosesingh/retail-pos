@@ -42,6 +42,13 @@ describe("inventory summary cards", () => {
     const html = render({}, { ready: false, loadPhase });
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain(loadPhase === "failed" ? 'role="alert"' : 'role="status"');
+    if (loadPhase === "loading") {
+      expect(html).toContain('aria-label="Loading inventory summary…"');
+      expect(html).toContain("motion-reduce:animate-none");
+    } else {
+      expect(html).not.toContain("animate-pulse");
+      expect(html).toContain(loadPhase === "failed" ? "Reconnect" : "taking longer");
+    }
     expect(html).not.toContain("No active products");
     expect(html).not.toContain('data-animated-value="0"');
   });

@@ -252,7 +252,8 @@ function NotificationsReport() {
           </div>
         </div>
         <div className="rounded-2xl border border-border bg-card">
-          <Table tableId="routes/reports.notifications#1" aria-label="Events" resultCount={filtered.length}>
+          <Table tableId="routes/reports.notifications#1" aria-label="Events" resultCount={filtered.length}
+            loading={busy} loadingLabel="Loading notifications">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-44">When</TableHead>

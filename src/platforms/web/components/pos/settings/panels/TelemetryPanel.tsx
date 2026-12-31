@@ -159,7 +159,8 @@ export function TelemetryPanel() {
         </div>
 
         <div className="mt-4 overflow-x-auto">
-          <Table tableId="platforms/web/components/pos/settings/panels/TelemetryPanel#1">
+          <Table tableId="platforms/web/components/pos/settings/panels/TelemetryPanel#1"
+            loading={loading} loadingLabel="Loading telemetry">
             <TableHeader>
               <TableRow>
                 <TableHead>Device</TableHead>

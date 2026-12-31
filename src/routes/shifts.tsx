@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { ShiftReconciliation } from "@/platforms/web/components/pos/ShiftReconciliation";
 import { mayReconcile } from "@/lib/shift-reconciliation";
 import { effectiveTimeZone, formatDateTime as posDisplayDateTime, posDayKey } from "@/lib/time-zone";
@@ -296,7 +297,7 @@ function Shifts() {
               </ReportFilters>
             </div>
             <p className="mb-3 text-xs text-muted-foreground">{summaryFrom} to {summaryTo}, using the store time zone. Collected is after discounts, tax and rounding. Refunded bills are excluded. Shift history below is filtered by shift opening date.</p>
-            {!validSummaryRange ? <p role="alert" className="text-sm text-destructive">Choose a valid sales date range.</p> : summaryHistory.error ? <p role="alert" className="text-sm text-destructive">Report incomplete: {summaryHistory.error}</p> : summaryHistory.loading ? <p role="status" className="text-sm text-muted-foreground">Loading the complete sales period…</p> : <>
+            {!validSummaryRange ? <p role="alert" className="text-sm text-destructive">Choose a valid sales date range.</p> : summaryHistory.error ? <p role="alert" className="text-sm text-destructive">Report incomplete: {summaryHistory.error}</p> : summaryHistory.loading ? <LoadingSkeleton label="Loading the complete sales period…" rows={2} /> : <>
             {summaryHistory.refreshing && <p role="status" className="mb-2 text-xs text-muted-foreground">Updating sales…</p>}
             <SummaryCardRail label="Shift page shop totals">
               {summaryStores.map((st) => {
@@ -334,7 +335,7 @@ function Shifts() {
                 <Metric label="Expected drawer" value={activeSales.sales ? money(expected) : "—"} highlight info={activeSales.sales && <FinancialBreakdown rows={[["Opening float", money(activeShift.openingFloat)], ["Net cash sales", money(cashTaken)], ["Expected drawer", money(expected)]]}><p>Opening float plus net cash received in this shift. Card and digital payments are excluded; cash change is deducted.</p></FinancialBreakdown>} />
               )}
               </SummaryCardRail>
-              {activeSales.loading && <p role="status" className="text-xs text-muted-foreground">Loading all transactions for this shift…</p>}
+              {activeSales.loading && <LoadingSkeleton label="Loading all transactions for this shift…" rows={2} />}
               {activeSales.error && <p role="alert" className="text-xs text-destructive">Shift totals could not be refreshed: {activeSales.error}</p>}
               {overdueNow && (
                 <p className="md:col-span-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
@@ -458,7 +459,7 @@ function Shifts() {
             {can("can_view_sales_reports") && <Button size="sm" variant="outline" onClick={() => window.location.assign("/reports/sales")}>Sales by date · Reports</Button>}
           </div>
           {!validHistoryRange && <p role="alert" className="text-sm text-destructive">Choose an end date on or after the start date.</p>}
-          {shiftHistory.loading && <p role="status" className="text-sm text-muted-foreground">Loading complete shift history…</p>}
+          {shiftHistory.loading && <LoadingSkeleton label="Loading complete shift history…" rows={2} />}
           {shiftHistory.refreshing && <p role="status" className="text-sm text-muted-foreground">Updating shift history…</p>}
           {shiftHistory.error && <p role="alert" className="text-sm text-destructive">Complete history could not be loaded. Showing available cached shifts. {shiftHistory.error.includes("shift_page_secure") ? "The database needs the prepared shift-history upgrade." : shiftHistory.error}</p>}
           <div className="flex flex-wrap items-end gap-3">

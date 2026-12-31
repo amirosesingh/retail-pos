@@ -8,19 +8,27 @@ const MIDPOINT = "80000000-0000-4000-8000-000000000000";
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Walk immutable product IDs. A count never substitutes for an end probe. */
-export async function readCataloguePages<T extends { id?: unknown }>(
-  read: (afterId: string, limit: number, throughId?: string) => PromiseLike<PageResult<T>>,
-  report: (completed: number, total: number | null) => void,
-  options: { pageSize?: number; maxRows?: number; parallelRanges?: boolean } = {},
+type PageOptions = { pageSize?: number; maxRows?: number; parallelRanges?: boolean };
+type CursorRead<T> = (afterId: string, limit: number, throughId?: string) => PromiseLike<PageResult<T>>;
+type Progress = (completed: number, total: number | null) => void;
+
+export function readCataloguePages<T extends { id?: unknown }>(
+  read: CursorRead<T>, report: Progress, options: PageOptions = {},
 ): Promise<PagedRead<T>> {
+  return collectPages(read, report, options, page => page);
+}
+
+async function collectPages<T extends { id?: unknown }, R>(
+  read: CursorRead<T>, report: Progress, options: PageOptions, project: (page: T[]) => R[],
+): Promise<PagedRead<R>> {
   const size = options.pageSize ?? PAGE;
   const ceiling = options.maxRows ?? MAX_ROWS;
-  const rows: T[] = [];
-  const upper: T[] = [];
-  let failure: PagedRead<T> | undefined;
-  const invalid = (message: string): PagedRead<T> => ({ data: null, error: { message }, total: null, capped: false });
+  const rows: R[] = [];
+  const upper: R[] = [];
+  let failure: PagedRead<R> | undefined;
+  const invalid = (message: string): PagedRead<R> => ({ data: null, error: { message }, total: null, capped: false });
 
-  async function walk(target: T[], afterId: string, throughId?: string): Promise<void> {
+  async function walk(target: R[], afterId: string, throughId?: string): Promise<void> {
     while (!failure) {
       // At capacity, probe one more ID to distinguish an exact fit.
       const limit = Math.min(size, ceiling - rows.length - upper.length || 1);
@@ -55,7 +63,11 @@ export async function readCataloguePages<T extends { id?: unknown }>(
         failure = { data: throughId || target === upper ? null : rows, error: null, total: null, capped: true };
         return;
       }
-      target.push(...page);
+      // Convert a validated window once. The full workspace still waits for
+      // both end probes and keeps the original cursor order across ranges.
+      const converted = project(page);
+      if (converted.length !== page.length) throw new Error("Incomplete product page.");
+      target.push(...converted);
       report(rows.length + upper.length, null);
       if (opening && options.parallelRanges && (result.count ?? 0) >= 1000 &&
           UUID.test(afterId) && afterId < MIDPOINT) {
@@ -82,17 +94,40 @@ export async function readCataloguePages<T extends { id?: unknown }>(
 const OPENING_ROWS = 250;
 const FOLLOWING_ROWS = 500;
 
+/** The SQL bridge supplies one atomic snapshot. Let the renderer handle input
+ * between slices without exposing a half-verified terminal snapshot. */
+export async function convertLocalCatalogue<T, R>(rows: readonly T[], convert: (row: T) => R): Promise<R[]> {
+  const epoch = sessionEpoch();
+  const converted: R[] = [];
+  let start = performance.now();
+  for (let i = 0; i < rows.length; i++) {
+    if (i && i % 64 === 0 && (i % 2048 === 0 || performance.now() - start >= 8)) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      if (!isCurrentEpoch(epoch)) throw new DOMException("Local catalogue superseded.", "AbortError");
+      start = performance.now();
+    }
+    converted.push(convert(rows[i]));
+  }
+  return converted;
+}
+
 type HostedPage<T> = PageResult<T> & { status?: number; error: { message: string; code?: string } | null };
 
+type HostedRead<T> = (afterId: string, limit: number, count: boolean, throughId?: string) => PromiseLike<HostedPage<T>>;
+
 export function readHostedCataloguePages<T extends { id?: unknown }>(
-  read: (afterId: string, limit: number, count: boolean, throughId?: string) => PromiseLike<HostedPage<T>>,
-  report: (completed: number, total: number | null) => void,
-  hasSession: () => boolean,
-  options: { parallelRanges?: boolean } = {},
+  read: HostedRead<T>, report: Progress, hasSession: () => boolean, options: { parallelRanges?: boolean } = {},
 ): Promise<PagedRead<T>> {
+  return projectHostedCataloguePages(read, report, hasSession, page => page, options);
+}
+
+export function projectHostedCataloguePages<T extends { id?: unknown }, R>(
+  read: HostedRead<T>, report: Progress, hasSession: () => boolean,
+  project: (page: T[]) => R[], options: { parallelRanges?: boolean } = {},
+): Promise<PagedRead<R>> {
   const epoch = sessionEpoch();
   let maxPage = FOLLOWING_ROWS;
-  return readCataloguePages<T>(async (afterId, remaining, throughId) => {
+  return collectPages<T, R>(async (afterId, remaining, throughId) => {
     let limit = Math.min(remaining, afterId ? maxPage : OPENING_ROWS);
     let count = !afterId;
     let failure: Error | undefined;
@@ -119,5 +154,8 @@ export function readHostedCataloguePages<T extends { id?: unknown }>(
       if (!failure || failure !== error || !isCurrentEpoch(epoch) || !hasSession()) throw error;
       return { data: null, error: failure };
     }
-  }, report, { pageSize: FOLLOWING_ROWS, parallelRanges: options.parallelRanges });
+  }, report, { pageSize: FOLLOWING_ROWS, parallelRanges: options.parallelRanges }, page => {
+    if (!isCurrentEpoch(epoch) || !hasSession()) throw new DOMException("Catalogue read superseded.", "AbortError");
+    return project(page);
+  });
 }

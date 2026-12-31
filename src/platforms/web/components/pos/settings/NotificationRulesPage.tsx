@@ -1,6 +1,7 @@
 import { formatDateTime as systemTimeStamp } from "@/lib/time-zone";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { toast } from "sonner";
 import { SettingsFrame } from "./SettingsFrame";
 import { Button } from "@/components/ui/button";
@@ -205,7 +206,7 @@ export function NotificationRulesPage() {
           </p>
         )}
         {loading && !data ? (
-          <p>Loading notification rules…</p>
+          <LoadingSkeleton label="Loading notification rules…" />
         ) : !data ? (
           <Button onClick={() => void load()}>Retry</Button>
         ) : (

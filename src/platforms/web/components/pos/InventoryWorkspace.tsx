@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { lazy, Suspense, useContext, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -54,7 +55,7 @@ export function InventoryCentre({ permitted, section }: { permitted: NavItem[]; 
   const enrolled = nativeTill && typeof (window as unknown as {pos:{wholesale?:unknown}}).pos.wholesale === "function";
   const wholesale = isAdmin && can("can_view_inventory") && (preview || !nativeTill || enrolled);
   if (section === "wholesale") return wholesale
-    ? <Suspense fallback={<p role="status" className="p-6">Loading wholesale…</p>}>
+    ? <Suspense fallback={<LoadingSkeleton label="Loading wholesale…" className="p-4" />}>
         {preview ? <WholesaleWorkspace data={preview} /> : enrolled ? <WholesaleTill /> : <WholesaleConnected />}
       </Suspense>
     : <p role="alert" className="p-6">Wholesale is unavailable for this account.</p>;

@@ -589,7 +589,7 @@ function ReceiptVault() {
         </div>
 
         {scope === "range" && !rangeValid && <p role="alert" className="text-sm text-destructive">Choose a valid start and end date.</p>}
-        {scope !== "all" && (rangeHistory.loading || rangeHistory.refreshing) && <p role="status" className="text-sm text-muted-foreground">Loading receipts from this branch's selected period…</p>}
+        {scope !== "all" && rangeHistory.refreshing && <p role="status" className="sr-only">Refreshing receipts from this branch's selected period…</p>}
         {(scope === "all" ? historyError : rangeHistory.error) && <p role="alert" className="text-sm text-destructive">{scope === "all" ? historyError : rangeHistory.error}</p>}
 
         <ReceiptHistoryList

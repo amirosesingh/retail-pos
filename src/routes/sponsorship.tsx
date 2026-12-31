@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { InventoryHeader } from "@/platforms/web/components/pos/InventoryWorkspace";
 import { stockReferencePlan } from "@/lib/stock-ref";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -418,7 +419,7 @@ function SponsorshipPage() {
               </p>
             )}
             {loading ? (
-              <p role="status">Loading sponsorship records…</p>
+              <LoadingSkeleton label="Loading sponsorship records…" />
             ) : (
               <div className="stock-panel">
                 <div className="stock-toolbar">

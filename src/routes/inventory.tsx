@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useScreenStart, useScreenReady } from "@/lib/screen-timing";
 import { useCampaignTime } from "@/lib/use-campaign-time";
 import { itemSaleOffers, itemSalePrice, upToOffer } from "@/lib/item-sales";
@@ -96,7 +97,7 @@ import type { Product } from "@/core/types/pos-types";
 import { nextSku, peekSku, readSkuSettings } from "@/lib/sku";
 import { localTerminalId } from "@/lib/shift-hours";
 import { cn } from "@/lib/utils";
-import { displayedInventoryMargin, inventoryMetrics, inventoryUnitMargin, isLowStock, needsCostReview } from "@/lib/inventory-metrics";
+import { displayedInventoryMargin, inventoryOverviewMetrics, inventoryUnitMargin, isLowStock, needsCostReview } from "@/lib/inventory-metrics";
 import { InventoryOverview } from "@/platforms/web/components/pos/InventoryOverview";
 import { InventorySearchBar, InventorySearchChips, InventoryHeaderSearch } from "@/platforms/web/components/pos/InventorySearch";
 import { InventoryFilterPanel } from "@/platforms/web/components/pos/InventoryFilterPanel";
@@ -132,6 +133,7 @@ function InventoryImportDialog({ onOpenChange }: { onOpenChange: (open: boolean)
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader><DialogTitle>Loading Excel import…</DialogTitle></DialogHeader>
+        <LoadingSkeleton layout="form" label="Preparing import options" rows={2} />
         <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
       </DialogContent>
     </Dialog>
@@ -515,35 +517,22 @@ function InventoryPage() {
     : { costReviewCount: 0, negativeMarginCount: 0 },
   [showMoney, inventoryReady, catalogProducts, saleOffers, costRules, canReviewMargins]);
   const branchCounts = useMemo(() => branchInventoryCounts(catalogProducts, currentStore.id), [catalogProducts, currentStore.id]);
-  const lowStockCount = useMemo(() => catalogProducts.filter(product => isLowStock(stockAt(product, currentStore.id), product.reorderLevel)).length, [catalogProducts, currentStore.id]);
-  const negativeProducts = useMemo(() => negativeStockProducts(catalogProducts, currentStore.id, catalogueVisible), [catalogProducts, currentStore.id, catalogueVisible]);
+  const negativeProducts = useMemo(() => negativeReviewOpen
+    ? negativeStockProducts(catalogProducts, currentStore.id, catalogueVisible) : [],
+    [negativeReviewOpen, catalogProducts, currentStore.id, catalogueVisible]);
   const negativePager = usePagination(negativeProducts, 10);
   const negativeWarningCount = useMemo(() => searchingBothViews || allProducts
     ? rows.filter(product => stockAt(product, currentStore.id) < 0).length
     : (showArchived ? branchCounts.negative : 0),
   [searchingBothViews, allProducts, rows, currentStore.id, showArchived, branchCounts.negative]);
-  const metrics = useMemo(
-    () => inventoryMetrics(catalogProducts, currentStore.id),
-    [catalogProducts, currentStore.id],
+  const { metrics, lowStockCount, totalUnitCostValue } = useMemo(
+    () => inventoryOverviewMetrics(summaryOpen ? catalogProducts : [], currentStore.id, showStockValue, costRules),
+    [summaryOpen, catalogProducts, currentStore.id, showStockValue, costRules],
   );
   const archivedCount = useMemo(
     () => branchCounts.archived,
     [branchCounts.archived],
   );
-
-  const totalUnitCostValue = useMemo(() => {
-    if (!showStockValue) return null;
-    let value = 0;
-    for (const product of catalogProducts) {
-      if (product.archived === true) continue;
-      const quantity = stockAt(product, currentStore.id);
-      if (quantity === 0) continue;
-      const cost = totalUnitCost(product.cost, product.id, state.settings.integrations.totalUnitCost);
-      if (cost === null) return null;
-      value += cost * quantity;
-    }
-    return value;
-  }, [catalogProducts, currentStore.id, state.settings.integrations.totalUnitCost, showStockValue]);
 
   function exportCatalogue(scope: ProductExportScope | "filtered" | "selected") {
     if (!canExport || !inventoryReady || pendingSearch) return;
@@ -639,7 +628,7 @@ function InventoryPage() {
   return (
     <AppShell>
       <div className="pos-page-container inventory-workspace">
-        {visibilityStaff && visibilityOpen && inventoryReady && <Suspense fallback={<p role="status">Opening report visibility…</p>}>
+        {visibilityStaff && visibilityOpen && inventoryReady && <Suspense fallback={<LoadingSkeleton label="Opening report visibility…" rows={2} />}>
           <ReportVisibilityDialog key={JSON.stringify([visibilityStaff,currentStore.id,isAdmin,canStartCount,canCreate,canPrice,sheetAccess.allowed.includes("price"),sheetAdmin,sheetAccess.sku,visibilityLocations.map(s=>s.id)])}
             admin={isAdmin}
             countSizes={canStartCount}
@@ -1371,9 +1360,9 @@ function InventoryPage() {
                 }}><Copy/>Check duplicate codes</DropdownMenuItem>
                 {(isWebShell()||hasFeature("localDb"))&&currentStore.id&&<DropdownMenuItem onSelect={()=>setCatalogueCountOpen(true)}><CheckCheck/>Verify catalogue totals</DropdownMenuItem>}
                 {canReviewAssignments&&<DropdownMenuItem onSelect={()=>setAssignmentOpen(true)}><ListChecks/>Review catalogue assignments</DropdownMenuItem>}
-                {(canReport||canTransfer||negativeProducts.length>0)&&<><DropdownMenuSeparator/><DropdownMenuLabel>Inventory tools</DropdownMenuLabel></>}
+                {(canReport||canTransfer||branchCounts.negative>0)&&<><DropdownMenuSeparator/><DropdownMenuLabel>Inventory tools</DropdownMenuLabel></>}
                 {canReport&&<DropdownMenuItem asChild><Link to="/reports/inventory"><History/>Stock report</Link></DropdownMenuItem>}
-                {negativeProducts.length>0&&<DropdownMenuItem onSelect={()=>setNegativeReviewOpen(true)}><Boxes/>Review negative stock</DropdownMenuItem>}
+                {branchCounts.negative>0&&<DropdownMenuItem onSelect={()=>setNegativeReviewOpen(true)}><Boxes/>Review negative stock</DropdownMenuItem>}
                 {canTransfer&&<DropdownMenuItem asChild><Link to="/transfers"><ArrowLeftRight/>Stock transfers</Link></DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>

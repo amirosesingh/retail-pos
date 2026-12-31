@@ -3,6 +3,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { catalogueCountLocations } from "../inventory-catalogue-locations";
+import { shiftIsClosing } from "../branch-shift-state";
 
 type Node = { type: unknown; props: Record<string, unknown> };
 type Owner = { slots: unknown[]; cursor: number };
@@ -33,6 +34,7 @@ function fixture() {
   const catalogue = () => jsx("section", {});
   Object.assign(modules, {
     react, "react/jsx-runtime": { jsx, jsxs: jsx },
+    "@/lib/branch-shift-state": { shiftIsClosing },
     "@/lib/pos-store": { money: String, usePos: () => ({ ready: state.ready, storesLoaded: state.storesLoaded, navigationReady: state.navigationReady, settingsScopeLoading: state.settingsPending,
       settingsScopeError: state.error || null, locationLoadError: state.error || null, retryLoad: retry, retrySettingsScope: retry,
       loadPhase: state.phase, currentStore: { id: state.branch, name: `Shop ${state.branch}` },
@@ -153,6 +155,23 @@ describe("authorized branch-view presentation", () => {
     expect(f.find(f.shell(), n => n.type === "aside")).toBeUndefined();
     expect(f.find(f.shell(), n => n === f.child)).toBeUndefined();
   });
+  it("only passes the read-only product view to a matching, verified Inventory screen", () => {
+    const f = fixture();
+    Object.assign(f.state, { ready: false, storesLoaded: true, phase: "loading", navigationReady: true,
+      path: "/inventory", matchedRoute: "/inventory", flags: { can_view_inventory: true, can_bypass_shift_lock: true } });
+    const catalogue = () => f.find(f.shell(), node => node.type === f.catalogue);
+    expect(catalogue()?.props.showProducts).toBe(true);
+    f.state.matchedRoute = "/dashboard";
+    expect(catalogue()?.props.showProducts).toBe(false);
+    f.state.matchedRoute = "/inventory";
+    f.state.flags = { can_view_inventory: true };
+    expect(catalogue()?.props.showProducts).toBe(false);
+    f.state.flags = { can_bypass_shift_lock: true };
+    expect(catalogue()).toBeUndefined();
+    f.state.flags = { can_view_inventory: true, can_bypass_shift_lock: true };
+    f.state.phase = "failed";
+    expect(catalogue()?.props.showProducts).toBe(false);
+  });
   it("shows independent catalogue counts with Inventory authority while the workspace is unavailable", () => {
     const f = fixture();
     f.state.path = "/inventory"; f.state.ready = false; f.state.phase = "failed";
@@ -192,8 +211,16 @@ describe("authorized branch-view presentation", () => {
     const f = fixture(); f.state.activeShift = { state: "ACTIVE" };
     const pending = f.guard(true), ready = f.guard(false);
     expect(pending.type).toBe(ready.type);
-    expect((pending.props.children as Node[])[1]!.type).toBe((ready.props.children as Node[])[1]!.type);
-    expect((pending.props.children as Node[])[1]!.props.children).toBe(f.child);
-    expect((ready.props.children as Node[])[1]!.props.children).toBe(f.child);
+    // The first child must be the navigation wrapper, with no banner before it.
+    for (const view of [pending, ready]) {
+      const wrapper = (view.props.children as Node[])[0]!;
+      expect(wrapper.type).toBe("div");
+      expect(wrapper.props.children).toBe(f.child);
+      expect(wrapper.props.inert).toBe(false);
+      expect(f.find(view, node => node.props.role === "status")).toBeUndefined();
+    }
+    f.state.activeShift = { state: "CLOSING" };
+    expect((f.guard(true).props.children as Node[])[0]!.props.inert).toBe(false);
+    expect((f.guard(false).props.children as Node[])[0]!.props.inert).toBe(true);
   });
 });

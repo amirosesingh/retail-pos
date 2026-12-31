@@ -10,7 +10,7 @@ import { usePersonalAppearance, usePersonalAppearanceSync } from "@/lib/personal
 import { setPersonalLanguage } from "@/lib/time-zone";
 import { useDisplayProfile } from "@/lib/display-profile";
 import { setSharedPrinterPrefs } from "@/lib/receipt-printer";
-import { LogOut, Menu, MapPin, MonitorCog, ReceiptText, Store } from "lucide-react";
+import { Loader2, LogOut, Menu, MapPin, MonitorCog, ReceiptText, Store } from "lucide-react";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppShellContext } from "@/lib/app-shell-context";
 import { usePos } from "@/lib/pos-store";
@@ -87,6 +87,7 @@ import { activeLocations } from "@/lib/locations";
 import { catalogueCountLocations } from "@/lib/inventory-catalogue-locations";
 import { sameBranchId } from "@/lib/branch-id";
 import { InventoryDatabaseCatalogue } from "./InventoryDatabaseCatalogue";
+import { WorkspaceSkeleton } from "@/components/shared/LoadingSkeleton";
 import { flushTicketDrafts } from "@/lib/session-draft";
 import { localDb } from "@/core/local-db/local-db";
 import { createLoginView } from "@/lib/login-view";
@@ -139,6 +140,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
     isAdmin,
     canSwitchStores,
     terminalStoreId,
+    terminalStoreName,
     authUserId,
     terminalUser,
     logout,
@@ -210,6 +212,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
   }
   const catalogueDuringStartup = inventoryRoute && catalogueLocations.length > 0
     ? <InventoryDatabaseCatalogue key={shellScope ?? ""} scope={shellScope ?? ""} locations={catalogueLocations}
+        showProducts={progressive && matchedRoute === "/inventory" && can("can_bypass_shift_lock")}
         currentStoreId={currentStore.id} loadPhase={loadPhase} onRetryWorkspace={retryLoad} /> : null;
   const { cards: permittedSettings } = useSettingsNav();
 
@@ -490,6 +493,15 @@ function AppShellFrame({ children }: { children: ReactNode }) {
     ? <BranchShiftIndicator key={`${currentStore.id}:${loginIdentity}`} />
     : null;
 
+  // Keep the update inside the existing header. A temporary row above
+  // the shell shifts navigation targets underneath a stationary pointer.
+  const updatingShop = branchContentPending && (
+    <span role="status" className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      <Loader2 aria-hidden className="size-4 shrink-0 text-primary motion-safe:animate-spin" />
+      <span className="truncate">Updating {terminalStoreName?.trim() || currentStore?.name?.trim() || "this terminal"}…</span>
+    </span>
+  );
+
   const Brand = ({ mini }: { mini?: boolean }) => (
     <div
       className={cn(
@@ -664,8 +676,10 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                   </SheetContent>
                 </Sheet>
                 <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <ReceiptText className="size-4 shrink-0 text-primary" />
-                  <span className="truncate text-sm font-semibold">{companyName}</span>
+                  {updatingShop || <>
+                    <ReceiptText className="size-4 shrink-0 text-primary" />
+                    <span className="truncate text-sm font-semibold">{companyName}</span>
+                  </>}
                 </div>
                 {/* The branch picker lives in the side menu only; the top bar
                   just states which branch is in use. */}
@@ -689,7 +703,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
 
               {/* Desktop header: system controls and signed-in operator profile. */}
               <header className="sticky top-0 z-30 hidden shrink-0 items-center gap-3 border-b border-border/70 bg-background px-4 py-2 md:flex">
-                <div className="ml-auto" />
+                <div className="min-w-0 flex-1">{updatingShop}</div>
                 <span className="hidden xl:inline-flex">
                   <LiveClock />
                 </span>
@@ -727,27 +741,22 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                   // data and scoped settings are confirmed by their own readers.
                   if (branchContentPending && !earlyDashboard) {
                     if (!dataReady && catalogueDuringStartup) return catalogueDuringStartup;
-                    if (progressive) return (
-                      <section role="status" aria-label="Preparing this page" aria-busy="true" className="space-y-5 p-4 sm:p-6">
-                        <div aria-hidden className="h-6 w-44 rounded-md bg-muted motion-safe:animate-pulse" />
-                        <div aria-hidden className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                          {[0, 1, 2, 3].map(i => <div key={i} className="h-24 rounded-xl bg-muted motion-safe:animate-pulse" />)}
-                        </div>
-                        <div aria-hidden className="h-52 rounded-xl bg-muted/70 motion-safe:animate-pulse" />
-                      </section>
-                    );
+                    if (progressive) return <WorkspaceSkeleton path={location.pathname} />;
                     const failed = !dataReady
                       ? loadPhase === "failed" || loadPhase === "stalled"
                       : Boolean(settingsScopeError);
                     const retry = !dataReady ? retryLoad : retrySettingsScope;
-                    return <section aria-label="Selected branch loading" aria-busy={!failed}
+                    if (!failed) return <div aria-label="Selected branch loading" aria-busy="true">
+                      <WorkspaceSkeleton path={location.pathname} />
+                    </div>;
+                    return <section aria-label="Selected branch loading" aria-busy={false}
                       className="flex min-h-64 items-center justify-center p-6">
-                      <div className="max-w-md space-y-3 text-center" role={failed ? "alert" : "status"}>
-                        <h1 className="text-lg font-semibold">{failed ? "Could not update this branch view" : `Loading ${currentStore.name || "selected branch"}…`}</h1>
-                        <p className="text-sm text-muted-foreground">{failed
-                          ? (!dataReady ? locationLoadError : settingsScopeError) || "The current branch data is not confirmed yet. Your saved work is unchanged."
-                          : "Updating the selected branch's data and settings."}</p>
-                        {failed && <Button onClick={retry}>Try again</Button>}
+                      <div className="max-w-md space-y-3 text-center" role="alert">
+                        <h1 className="text-lg font-semibold">Could not update this branch view</h1>
+                        <p className="text-sm text-muted-foreground">
+                          {(!dataReady ? locationLoadError : settingsScopeError) || "The current branch data is not confirmed yet. Your saved work is unchanged."}
+                        </p>
+                        <Button onClick={retry}>Try again</Button>
                       </div>
                     </section>;
                   }

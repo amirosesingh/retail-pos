@@ -852,6 +852,15 @@ and production promotion retain their explicit owner-approval requirements.
 
 ### Inventory controls on desktop, tablet and phone
 
+During initial web loading, use verified settings, the current branch and
+the same role and personal column rules as Inventory. Show incoming rows
+only with Inventory access and a verified shift bypass while the shift
+check is pending. Keep these rows read-only and separate from all POS
+operations. The independent database counts may arrive first. The number
+of rows received is never a final count. Prices, filters, exports and
+edits require the complete scoped workspace. Discard partial results
+on a failed or superseded read. Local SQL snapshots stay atomic.
+
 For stock saves under Manage report visibility, keep the reviewed operation IDs,
 payloads and confirmed progress in the signed-in tab while rules reload or the
 dialog closes. Recheck shop, operator, project and permissions. Retry only from

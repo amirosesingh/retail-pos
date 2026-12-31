@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 /**
  * The story of one record.
@@ -53,7 +54,7 @@ export function StatusHistoryList({
 }) {
   const { entries, error } = useStatusHistory(entity, entityId, active);
   if (entries === null)
-    return <p className="py-6 text-center text-sm text-muted-foreground">Reading history…</p>;
+    return <LoadingSkeleton label="Reading history…" />;
   if (!entries.length)
     return (
       <p className="py-6 text-center text-sm text-muted-foreground">

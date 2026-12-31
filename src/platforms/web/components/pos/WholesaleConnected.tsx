@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { usePos } from "@/lib/pos-store";
@@ -88,7 +89,7 @@ function RegisterView({ source, choices, select }: {
     <Button disabled={locked} onClick={() => post(pending).catch(e => setError(e.message))}>Verify original save</Button>
   </section>;
   if (!record) return error ? <div role="alert" className="space-y-2 p-4"><p>{error}</p>
-    <Button onClick={refresh}>Reload</Button></div> : <p role="status" className="p-4">Loading wholesale…</p>;
+    <Button onClick={refresh}>Reload</Button></div> : <LoadingSkeleton label="Loading wholesale…" className="p-4" />;
   const data: Data = {
     ...record, sources: [record.source],
     page: { ...page, more: record.more, change: (index, search) => {

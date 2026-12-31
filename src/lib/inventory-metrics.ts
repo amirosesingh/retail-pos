@@ -54,6 +54,29 @@ export function onHandUnitCost(
   return value;
 }
 
+/** Share one normalized stock lookup across all three Inventory overview
+ * calculations. Branch low stock includes globally archived products. */
+export function inventoryOverviewMetrics(
+  products: readonly Product[], branchId: string, showValue: boolean,
+  rules: TotalUnitCostSettings = emptyUnitCostSettings,
+) {
+  const id = canonicalBranchId(branchId);
+  const tally = inventoryTally("active");
+  let lowStockCount = 0;
+  let totalUnitCostValue: number | null = showValue ? 0 : null;
+  for (const product of products) {
+    const quantity = canonicalStockMap(product.stockByStore)[id] ?? 0;
+    if (isLowStock(quantity, product.reorderLevel)) lowStockCount++;
+    if (product.archived) continue;
+    tally.add(product, quantity);
+    if (totalUnitCostValue !== null && quantity !== 0) {
+      const cost = totalUnitCost(product.cost, product.id, rules);
+      totalUnitCostValue = cost === null ? null : totalUnitCostValue + quantity * cost;
+    }
+  }
+  return { metrics: tally.finish(), lowStockCount, totalUnitCostValue };
+}
+
 export function inventoryMetrics(
   products: readonly Product[], branchId: string, scope: "active" | "home" = "active",
 ): InventoryMetrics {

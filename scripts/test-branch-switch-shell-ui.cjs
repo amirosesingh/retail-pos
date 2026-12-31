@@ -1,5 +1,5 @@
 "use strict";
-// Actual AppShell, ShiftGuard, confirmed-presentation hook and shared Radix
+// Actual AppShell, SidebarNav, ShiftGuard, confirmed-presentation hook and shared Radix
 // portals. Unrelated device/network services and shell ornaments are inert.
 // Synthetic state only: no POS profile, database, credentials or remote traffic.
 const assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
@@ -50,8 +50,9 @@ export const resetExternalClient=()=>{};
 export const subscribeExternalClientReset=()=>()=>{};
 export const sessionEpoch=()=>read().epoch;export const effectiveDatabaseMode=()=>read().mode;export const supabaseConfig=()=>({url:'https://'+read().profile+'.example.invalid'});
 export const useLocation=()=>{const s=useStateSource();return{pathname:s.pathname}};
-export const useRouterState=({select})=>select({matches:[{routeId:useStateSource().pathname}]});
-export const useNavigate=()=>()=>undefined;export const Link=({to,children,...props})=><a {...props} href={to} onClick={event=>event.preventDefault()}>{children}</a>;
+export const useRouterState=({select})=>{const {pathname}=useStateSource();return select({location:{pathname},matches:[{routeId:pathname}]})};
+export const useNavigate=()=>()=>undefined;
+export const Link=({to,children,onClick,preload,search,hash,...props})=><a {...props} href={to} onClick={event=>{event.preventDefault();window.fixture.destination=to;onClick?.(event)}}>{children}</a>;
 export const useBranding=()=>({company:'Synthetic Retail',terminal:'Fixture terminal'});export const isDesktop=()=>read().native;
 export const isNative=()=>false;export const isTerminalApp=()=>read().native;export const isManagementDevice=()=>read().management;
 export const useRevocationCheck=()=>{const s=useStateSource();return{config:s.native&&s.registered?{tokenId:s.device,locationName:'Shop '+(s.terminalStoreId||s.branch)}:null,verified:s.verified,hydrating:false,revoked:s.revoked,reason:'Fixture revocation'}};
@@ -63,8 +64,6 @@ export const isConnectionProfileHydrated=()=>read().profileHydrated;
 export const hydrateConnectionProfile=()=>read().profileHydrated?Promise.resolve():new Promise(resolve=>window.fixture.profileResolvers.push(resolve));
 export const usePersonalAppearance=()=>({key:'fixture',owner:'fixture',profile:{language:'en'}});export const usePersonalAppearanceSync=noop;export const useDisplayProfile=noop;export const setPersonalLanguage=noop;
 export const useSettingsNav=()=>({cards:[]});export const useVisibility=()=>({visibleRoute:()=>true});
-export const useSidebarCollapsed=()=>useState(false);
-export const SidebarNav=({header,children})=><div data-fixture-sidebar="mounted">{header}<nav aria-label="Fixture sidebar">Reports</nav>{children}</div>;
 export const BranchShiftIndicator=()=>{const s=useStateSource();return<div data-fixture-shift-banner>Shift for {s.branch}</div>};
 export const ShiftCloseDialog=()=> <div data-fixture-closing-dialog>Finish closing shift</div>;
 export const PermissionDenied=()=> <div role="alert">Permission denied by current route guard</div>;export const permissionMessage=()=> 'Permission required';
@@ -103,7 +102,7 @@ createRoot(document.getElementById('root')).render(<AppShell><Page/></AppShell>)
   const names = [
     "@/lib/pos-store", "@/lib/pos-auth", /^@tanstack\/react-router$/, "@tanstack/react-start", "@/lib/branding", "@/platform-config/platform", "@/lib/management-device", "@/lib/use-revocation-check", "@/core/activation/registration-status",
     "@/lib/use-local-startup", "@/platform-config/features", "@/lib/connection-profile", "@/lib/personal-appearance", "@/lib/display-profile", "@/lib/time-zone", "@/platforms/web/components/pos/settings/use-settings-nav", "@/lib/ui-visibility",
-    "@/platforms/web/components/pos/SidebarNav", "@/platforms/web/components/pos/BranchShiftIndicator", "@/platforms/web/components/pos/ShiftCloseDialog", "./BranchShiftIndicator", "@/platforms/web/components/pos/PermissionGate",
+    "@/platforms/web/components/pos/BranchShiftIndicator", "@/platforms/web/components/pos/ShiftCloseDialog", "./BranchShiftIndicator", "@/platforms/web/components/pos/PermissionGate",
     "@/platforms/web/components/pos/TerminalLogin", "@/platforms/web/components/pos/TerminalActivation", "@/platforms/web/components/pos/ConnectDatabaseScreen", "@/platforms/mobile/components/OfflineGate", "@/platforms/web/components/pos/LocationBootGuard", "@/components/shared/TillLoader",
     "@/lib/use-notification-delivery-pump", "@/lib/receipt-printer", "@/lib/auto-lock", "@/lib/use-ui-scale", "@/lib/pos-print", "@/core/types/pos-types", "@/lib/bill-number", "@/lib/activity-journal", "@/lib/active-branch", "@/lib/whatsapp", "@/lib/customer-display", "@/lib/app-health",
     "@/core/local-db/local-db", "@/lib/sync-engine", "@/lib/session-draft", "@/core/api/pos-db", "@/lib/notify", "@/platform-config/approval-token", "@/platforms/web/components/pos/StatusCluster", "@/platforms/web/components/pos/ActivityBell", "@/components/ui/native-update-orb",
@@ -144,12 +143,42 @@ createRoot(document.getElementById('root')).render(<AppShell><Page/></AppShell>)
       assert.equal(await page.getByRole("button", { name: /^(Open shift|Finish closing|Page action)/ }).count(), 0);
       await assertShell(page);
     };
-    for (const width of [1440, 820, 390]) {
+    // Use the original pointer position. A locator click would retarget the
+    // link after layout moved, hiding the wrong-page regression.
+    for (const width of [1440, 820, 390, 320]) {
       const menu = await open("normal", width);
       await expectPage(menu, "A");
+      const phone = width < 768;
+      const target = phone ? menu.getByRole("button", { name: "Open menu", exact: true })
+        : menu.getByRole("link", { name: "Inventory", exact: true });
+      await target.waitFor();
+      const baseline = await target.boundingBox();
       await patch(menu, { ready: false, navigationReady: true, settingsPending: true, phase: "loading" });
       await menu.locator('[data-workspace-shell="navigation"]').waitFor();
       assert.equal(await menu.locator("[data-protected-page]").count(), 0);
+      const loading = await target.boundingBox();
+      assert.deepEqual(loading, baseline, width + "px navigation moved while loading");
+      const updating = menu.getByRole("status").filter({ hasText: "Updating Shop A" });
+      await updating.waitFor({timeout: 2500});
+      assert(await updating.evaluate(el => !!el.closest("header")), "status must be inside the visible header");
+      assert(await menu.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const x = loading.x + loading.width / 2, y = loading.y + loading.height / 2;
+      await menu.mouse.move(x, y);
+      await patch(menu, { ready: true, navigationReady: false, settingsPending: false, phase: "ready" });
+      await expectPage(menu, "A");
+      assert.deepEqual(await target.boundingBox(), loading, width + "px navigation moved after loading");
+      assert.equal(await updating.count(), 0);
+      await menu.mouse.click(x, y);
+      if (phone) {
+        const drawer = menu.getByRole("dialog", { name: "Navigation" });
+        await drawer.waitFor({timeout: 2500});
+        await drawer.getByRole("link", { name: "Inventory", exact: true }).click();
+        await drawer.waitFor({state:"hidden"});
+      }
+      assert.equal(await menu.evaluate(() => window.fixture.destination), "/inventory-hub");
+      groups++; console.log("PASS " + width + "px fixed navigation and Inventory click after loading");
+      await patch(menu, { ready: false, navigationReady: true, settingsPending: true, phase: "loading" });
+      await menu.locator('[data-workspace-shell="navigation"]').waitFor();
       await menu.getByRole("button", { name: "Open profile for Fixture Operator" }).click();
       const action = menu.getByRole("menuitem", { name: "Sign out" });
       await action.waitFor();
@@ -165,16 +194,23 @@ createRoot(document.getElementById('root')).render(<AppShell><Page/></AppShell>)
       await page.getByRole("button", { name: "Page action A", exact: true }).click();
       // Exercise the real shared Select and mobile Sheet from AppShell itself.
       if (width === 390) await page.getByRole("button", { name: "Open menu", exact: true }).click();
+      else await page.getByRole("button", { name: "Expand sidebar", exact: true }).click();
+      const branchTarget = width === 390 ? page.getByRole("button", { name: "Open menu", exact: true })
+        : page.getByRole("link", { name: "Inventory", exact: true });
+      const expanded = width === 390 ? null : await branchTarget.boundingBox();
       await page.getByRole("combobox", { name: "Select store", exact: true }).click();
       await page.getByRole("option", { name: "B · Shop B", exact: true }).click();
       if (width === 390) { await page.keyboard.press("Escape"); await page.getByRole("dialog", { name: "Navigation", exact: true }).waitFor({ state: "hidden" }); }
       await pending(page);
+      if (expanded) assert.deepEqual(await branchTarget.boundingBox(), expanded);
+      await page.getByRole("status").filter({ hasText: "Updating Shop B" }).waitFor({ timeout: 2500 });
       await patch(page, { ready: true }); await pending(page); // data proof alone is insufficient
       await patch(page, { error: "Scoped settings refused" });
       await page.getByRole("alert").filter({ hasText: "Could not update this branch view" }).waitFor();
       await page.getByRole("button", { name: "Try again", exact: true }).click();
       assert.equal(await page.evaluate(() => window.fixture.retries.settings), 1); await pending(page);
       await patch(page, { settingsPending: false, error: "" }); await expectPage(page, "B"); await assertShell(page);
+      if (expanded) assert.deepEqual(await branchTarget.boundingBox(), expanded);
       await page.getByRole("button", { name: "Open protected dialog", exact: true }).click();
       await page.getByRole("dialog", { name: "Branch B details", exact: true }).waitFor();
       await page.getByRole("button", { name: "Open protected menu", exact: true }).click();
@@ -211,7 +247,9 @@ createRoot(document.getElementById('root')).render(<AppShell><Page/></AppShell>)
     await expectPage(profile, "A"); groups++; await profile.close();
     const auth = await open(); await expectPage(auth, "A"); await patch(auth, { authReady: false }); await auth.locator("[data-fixture-startup]").waitFor(); assert.equal(await auth.locator("aside,[data-protected-page]").count(), 0);
     await patch(auth, { authReady: true, signedIn: false }); await auth.locator("[data-fixture-login]").waitFor(); assert.equal(await auth.locator("[data-protected-page]").count(), 0); groups++; await auth.close();
-    const native = await open("native"); await expectPage(native, "A"); assert.equal(await native.getByRole("combobox", { name: "Select store", exact: true }).count(), 0);
+    const native = await open("native"); await expectPage(native, "A");
+    await native.getByRole("button", { name: "Expand sidebar", exact: true }).click();
+    assert.equal(await native.getByRole("combobox", { name: "Select store", exact: true }).count(), 0);
     await native.evaluate(() => window.fixture.switch("B")); await expectPage(native, "A"); assert.equal(await native.evaluate(() => window.fixture.state.branch), "A");
     await patch(native, { bypass: false, shift: null, shiftChecked: true }); await native.getByRole("heading", { name: "Terminal locked", exact: true }).waitFor();
     assert(await native.locator("[data-protected-page]").evaluate(node => Boolean(node.closest("[inert]")))); assert.equal(await native.evaluate(() => window.fixture.business.openShift), 0); groups++; await native.close();

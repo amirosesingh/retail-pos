@@ -4,7 +4,7 @@ import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
  * against it, and the transfer lines it appeared on. Read-only history.
  */
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { dbRouter, type ReadSource } from "@/core/api/db-router";
@@ -203,9 +203,7 @@ export function ItemActivityDrawer({
             </div>
 
             {loading ? (
-              <p className="flex items-center gap-2 text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" /> Loading history…
-              </p>
+              <LoadingSkeleton label="Loading history…" rows={3} />
             ) : rows.length ? (
               <ul className="space-y-2">
                 {rows.map((r) => (
