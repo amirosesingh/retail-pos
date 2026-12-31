@@ -2,11 +2,29 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { uiFailureReference, isDeferredLayoutNotice } from "../ui-failure-reference";
+import { uiFailureReference, isDeferredLayoutNotice, isExtensionDisconnect } from "../ui-failure-reference";
 import { observeLayout } from "../observe-layout";
 import { ErrorNotifier } from "@/platforms/web/components/pos/ErrorNotifier";
 
 const notice = vi.hoisted(() => vi.fn());
+const disconnect = "A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received";
+it("separates confirmed Chrome extension disconnects from POS failures and unknown sources", () => {
+  const error = new Error(disconnect);
+  const event = { reason: error, isTrusted: true } as PromiseRejectionEvent;
+  const frame = "\n    at listen (chrome-extension://" + "a".repeat(32) + "/listener.js:14:8)";
+  error.stack = "Error: " + disconnect + frame;
+  expect(isExtensionDisconnect(event)).toBe(true);
+  expect(isExtensionDisconnect({ ...event, isTrusted: false })).toBe(false);
+  expect(isExtensionDisconnect({ ...event, reason: new Error("Checkout failed") })).toBe(false);
+  expect(isExtensionDisconnect({ ...event, reason: disconnect })).toBe(false);
+  error.stack += "\n    at commit (https://example.invalid/assets/pos.js:1:2)";
+  expect(isExtensionDisconnect(event)).toBe(false);
+  error.stack = "Error: " + disconnect;
+  expect(isExtensionDisconnect(event)).toBe(false);
+  expect(uiFailureReference("promise", error)).toBe("ASYNC-CHANNEL");
+  expect(uiFailureReference("event", error)).toBe("UI-ERROR");
+  expect(isExtensionDisconnect({ ...event, get reason() { throw Error(); } })).toBe(false);
+});
 vi.mock("../release-channel", () => ({ RELEASE_CHANNEL: "beta" }));
 vi.mock("../notify", () => ({ describeError: () => "Safe message", showNotification: notice }));
 vi.mock("../platform-config-ready", () => ({ hasRequiredPlatformConfig: async () => ({ready:true}) }));

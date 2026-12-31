@@ -1,3 +1,21 @@
+// Chromium ExtensionMessagePort reports this when the recipient disappears.
+// Message text alone is never proof that the rejection came from an extension.
+const chromeDisconnect = "A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received";
+
+export function isExtensionDisconnect(event: PromiseRejectionEvent) {
+  try {
+    const error = event.reason;
+    if (!event.isTrusted || !(error instanceof Error) || error.name !== "Error" ||
+        error.message !== chromeDisconnect || error.cause !== undefined ||
+        typeof error.stack !== "string" || error.stack.length > 8192) return false;
+    const [header, ...frames] = error.stack.split("\n");
+    return header === "Error: " + chromeDisconnect && frames.length > 0 &&
+      frames.every(line => /^\s+at (?:[\w.$<> ]+ \()?chrome-extension:\/\/[a-p]{32}\/[^\s()]+:\d+:\d+\)?$/.test(line));
+  } catch {
+    return false;
+  }
+}
+
 function layoutMessage(message: string) {
   return message === "ResizeObserver loop completed with undelivered notifications." ||
     message === "ResizeObserver loop limit exceeded";
@@ -15,6 +33,7 @@ export function uiFailureReference(source: "event" | "promise", error: unknown, 
   const prefix = source === "event" ? "UI" : "ASYNC";
   try {
     const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+    if (source === "promise" && message === chromeDisconnect) return "ASYNC-CHANNEL";
     if (event && event.error == null) {
       if (layoutMessage(message)) return "UI-LAYOUT";
       if (message === "Script error.") return "UI-SCRIPT";
