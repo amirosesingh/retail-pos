@@ -57,9 +57,11 @@ async function build() {
         import {Route} from "./src/routes/inventory";
         import {InventoryPreviewRows} from "./src/platforms/web/components/pos/InventoryPreviewRows";
         import {createInventoryPreview} from "./src/lib/inventory-preview";
+        import {InventorySearchBridge} from "./src/platforms/web/components/pos/InventorySearchBridge";
         const root=createRoot(document.getElementById("root"));
-        window.redraw=()=>root.render(<Route.component/>);
-        window.preview=()=>root.render(<InventoryPreviewRows/>);
+        const render=page=>root.render(<InventorySearchBridge scope={window.auth.can("can_view_inventory")?"a":null}>{page}</InventorySearchBridge>);
+        window.redraw=()=>render(<Route.component/>);
+        window.preview=()=>render(<InventoryPreviewRows/>);
         window.pos.inventoryPreview=createInventoryPreview("a",()=>true,new AbortController().signal);
         window.pos.navigationReady=true;
         window.preview();`,
@@ -197,10 +199,21 @@ async function exercise(browser, assets, width, height) {
   await page.addScriptTag({ content: assets.js });
   const preview = page.getByRole("region", {name:"Products received so far"});
   await page.getByRole("status", {name:"Loading inventory"}).waitFor();
+  const earlySearch = preview.getByRole("searchbox", {name:"Search products"});
+  await earlySearch.fill("Trail runner");
   await page.evaluate(() => {
     const {products} = window.pos.state;
     window.pos.inventoryPreview.append([products.at(-1), ...products.slice(0, 10)]);
   });
+  await expect(preview.locator("tbody tr")).toHaveCount(1);
+  await expect(preview).toContainText("Trail runner");
+  await earlySearch.fill("0000009000003");
+  await expect(preview).toContainText("Training shirt 3");
+  await earlySearch.fill("S10007");
+  await expect(preview).toContainText("Training shirt 7");
+  await earlySearch.fill("Foreign product");
+  await expect(preview).toContainText("No matches in loaded products yet");
+  await earlySearch.clear();
   await expect(preview.locator("tbody tr")).toHaveCount(10);
   await expect(preview).toContainText("Trail runner");
   await expect(preview).not.toContainText("Foreign product");
@@ -215,6 +228,14 @@ async function exercise(browser, assets, width, height) {
     window.preview();
   });
   await expect(preview).toHaveCount(0);
+  await page.evaluate(() => { window.auth.can=()=>true; window.preview(); });
+  await earlySearch.fill("ALIAS-011");
+  await expect(preview).toContainText("No matches in loaded products yet");
+  await page.evaluate(() => window.pos.inventoryPreview.append(window.pos.state.products.slice(2290,2292)));
+  await expect(preview).toContainText("Orchid runner");
+  await earlySearch.fill("Orchid jersey");
+  await expect(preview).toContainText("Orchid jersey");
+  await earlySearch.press("ArrowLeft");
   await page.evaluate(() => {
     window.pos.inventoryPreview.dispose();
     window.auth.can=()=>true;
@@ -222,6 +243,13 @@ async function exercise(browser, assets, width, height) {
     window.redraw();
   });
   const rows = page.locator("table.inventory-products tbody tr");
+  const fullSearch = page.getByRole("searchbox", {name:"Search products", exact:true});
+  await expect(fullSearch).toHaveValue("Orchid jersey");
+  await expect(fullSearch).toBeFocused();
+  await expect(fullSearch).toHaveJSProperty("selectionStart", 12);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Orchid jersey");
+  await fullSearch.clear();
   const button = (name) => page.getByRole("button", { name, exact: typeof name === "string" });
   const exportAction = page.getByRole("menuitem", { name: "Export to Excel", exact: true });
   const click = async (name) => {

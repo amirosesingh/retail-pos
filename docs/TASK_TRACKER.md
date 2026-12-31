@@ -7,9 +7,109 @@ separates release history from acceptance on a particular PC. A dated
 entry records the scope at that time. Follow its later decision and
 evidence before repeating a test or acting on an old approval.
 
+### Navigating during web sign-in
+
+- [ ] **31 December · Beta only.** Investigate the isolated return to Selling
+  and the Chrome message channel errors in separate PRs. Preserve explicit
+  password and PIN landing, deep links and real diagnostics. Enable product
+  search during authorized page delivery and keep the query through handoff.
+  Let verified users open other destinations while remaining data loads.
+  Test realistic slow delivery, changes of scope, permission and shift gates,
+  and hosted Beta. Verify every current check before each Beta merge.
+  No Production deployment, schema, installer or permission changes.
+  Baseline and live symptoms are in the #765 evidence below.
+- **Login landing.** A transient missing profile, failed form followed by
+  session restoration and a route change during sign-in all reproduced
+  unwanted navigation in the isolated landing test. Require an actual
+  password request on the same page for the web default. Native landing
+  stays unchanged. All 58 focused tests, 17 mounted shell groups and
+  TypeScript passed locally. This demonstrates a cause in isolation.
+  It does not establish which event occurred on the earlier live reload.
+- **Beta verification.** #766 at `99981aae9` merged as `a2bccc930` and
+  #767 at `861354298` merged as `877259342` after the 12 applicable
+  checks on each. Chromium's ExtensionMessagePort contains the reported
+  text. No extension messaging calls found in the POS. Only trusted
+  rejections with that message and exclusively extension frames stop
+  producing a POS failure toast. Keep console diagnostics and unknown
+  sources visible. Eight local tests, lint and type checks passed. The
+  individual browser add-on and its own response behavior are unverified.
+- **Early search.** Before changes, filling the search box timed out
+  during partial delivery. Verified early typing, name, SKU, leading zeros,
+  alternate barcode, archived arrivals, denied access, unrelated cluster
+  exclusion, pagination, focused handoff and clearing. Two full runs
+  passed at 320/390/800/1440 px with 2,293 products after an earlier
+  intermittent zero-row result switching existing filters to Match any.
+  No filter rule changes. Keep monitoring that unconfirmed issue.
+  62 focused checks, 17 mounted groups, lint and TypeScript passed.
+- **31 December · Inventory #768** passed 12 applicable checks at
+  `6339ebdcd` and merged as `cb50b27cb`. All three merged Beta builds
+  passed their post-merge checks. Verified the public search assets.
+- **Workspace and startup.** Seven menu tests reproduced the blank outlet
+  while products loaded. Global lock reads previously started after the
+  override round trip. Start them together for strict online web reads,
+  retaining both checks, and open verified link menus, the Selling
+  overview and Home navigation earlier. Keep pending register, wholesale
+  and business forms behind the data gate. The expanded 214 focused tests
+  and 20 mounted browser groups passed, including stale outlets, pending
+  search parameters, branch, role, shift, settings denial and retry.
+  Corrected the browser test's mock Link forwarding a router property to
+  the DOM. TypeScript and changed-file lint passed. Check the hosted site
+  after deployment. Revert the affected PR to restore its previous behavior.
+
 ### Skeleton loading and progressive Inventory
 
-- [ ] **31 December · stable sidebar.** The owner approved a separate
+- [x] **31 December · #765 web release.** The owner now approves the
+  reviewed `1f8968fc6` for main and web v1.4.127 after a fresh check.
+  This supersedes the preparation-only limit below. Verify the release
+  commit, tag and public web build. Use a separate Production tab for
+  read-only live Inventory timings, active and archived searches and
+  sidebar checks. Leave open forms, data, installers and devices alone.
+  No schema, stock or permission changes.
+- **Release evidence.** At unchanged head `1f8968fc6`, 20 applicable
+  checks passed and there were no unresolved review threads. Repeated
+  the four-width 2,293-product workflow, 17 branch and navigation groups
+  and 18 startup and version tests. The Production merge `e95ce99ac`
+  matched the trial tree. [Main checks](https://github.com/amirosesingh/retail-pos/actions/runs/52923589475)
+  and [release preparation](https://github.com/amirosesingh/retail-pos/actions/runs/52923989348)
+  passed. Main and [v1.4.127](https://github.com/amirosesingh/retail-pos/tree/v1.4.127)
+  resolved to `f16238e57`. Only version strings changed in the five
+  generated files including the SQL scripts. Installer dispatch skipped.
+  No database migration. The prior source is tagged `v1.4.126`.
+- **Deployed web acceptance.** Both Cloudflare checks succeeded.
+  The public root and /inventory changed from the v1.4.126 client to the
+  same `index-DF0rxehM.js` entry and v1.4.127 client. Verified AppShell,
+  Inventory preview, loading skeleton and six panel assets. Main and
+  the release tag still matched after testing. Only the web app shipped.
+- **Live Production · 361 Degree Sports · desktop Chrome.** Read-only
+  checks in a separate tab. 2,359 items = 1,362 active + 997 archived.
+  Five completed reloads measured from reload request to first preview /
+  full search, in milliseconds, including observation overhead:
+  4695/12486, 3810/11484, 4255/11957, 6278/11423, 3801/11346.
+  Medians 4,255 / 11,484. The first 250 loaded gave 20 preview rows.
+  Paging to 21–40 worked during loading. Observed progress to 2,359
+  before search. The previous full read took 11.82–12.38 s for 2,349
+  items. Earlier visibility confirmed. Full-load times still overlap.
+  A hub click during loading reached /inventory-hub but the catalogue
+  link needed a further 8.01 s. Measure the remaining read before
+  considering a separate improvement to hub or early search.
+- Six active/archived name, SKU and barcode checks repeated twice
+  returned the expected name, SKU and barcode (239–304 ms, median 252).
+  The initial standalone barcode check took 429 ms. Empty results,
+  last query wins, reset and both list counts passed. No visible
+  horizontal overflow. Inventory stayed at y=142.5 in sampled stages.
+  Both fixed-pointer tests reached the hub, one during loading and
+  one after the update cleared. No wrong destination on observed clicks.
+- **Unresolved observations.** One additional untimed reload attempt
+  ended on the Selling overview while waiting for the preview. Cause
+  unconfirmed. Four subsequent reloads including the same wait reached
+  Inventory. No default destination change in the release. Chrome logged
+  seven asynchronous message-channel disconnections on /inventory.
+  No new occurrences during later successful reloads and searches.
+  Compare in a clean Chrome profile and capture the navigation sequence
+  if it repeats. No app alert, stock edit, database repair or installer
+  operation. Physical devices were outside this web acceptance.
+
+- [x] **31 December · stable sidebar.** The owner approved a separate
   Beta fix from `a3f4114f0` after the navigation failure below. Put the
   shop update indicator inside the existing header. Keep the Inventory
   hit area and mobile menu stationary during loading, branch changes
@@ -43,7 +143,25 @@ evidence before repeating a test or acting on an old approval.
   1,134 register, shift and related checks with six opt-in integration
   tests skipped. TypeScript and focused ESLint passed. Recheck all CI.
 
-- [ ] **31 December · live acceptance and Production preparation.**
+- **Beta closeout · 31 December.** [#764](https://github.com/amirosesingh/retail-pos/pull/764)
+  passed all 12 applicable checks on `2b2408352`. Beta `1f8968fc6`
+  had the same tree. All nine post-merge checks passed, including
+  deployment. The new header, shared entry, preview, skeleton and six
+  page bundles were verified on the public site.
+- **Live retest · Beta Demo Shop.** Some initial automated Chrome clicks
+  were unresponsive while another tab was in use. No route change or
+  console error. Once input was working, five consecutive Dashboard
+  reloads followed by an early Inventory click opened /inventory-hub,
+  twice while the shop was updating. Two additional fixed-coordinate
+  clicks passed, including one across the update disappearing. The link
+  stayed at y=162 throughout this session. The hub opened /inventory.
+  Observed placeholders, then 13 preview rows, then 5 active and 8 archived.
+  Three reloads reached search in 1.89, 1.59 and 1.56 seconds. Six
+  alternating searches by SKU, name and barcode found the expected active
+  or archived row in 219–232 ms. Clear restored all five active rows.
+  No horizontal overflow or errors in the final tab. Read-only checks.
+
+- [x] **31 December · live acceptance and Production preparation.**
   The owner asks for signed-in Beta Demo Shop verification of loading,
   responsiveness during the product read and actual search results. Check
   the first navigation again, reconcile active and archived counts,
@@ -84,7 +202,17 @@ evidence before repeating a test or acting on an old approval.
   See the later approval for the sidebar fix above.
 - The local trial merge against `149a5f6b9` preserved all five main
   release files and included only the 61 files from #762 and #763.
-  No Production PR opened pending navigation acceptance.
+  Navigation acceptance subsequently passed as recorded above.
+- **Production preparation.** [#765](https://github.com/amirosesingh/retail-pos/pull/765)
+  proposes #762, #763 and #764 from Beta `1f8968fc6` into main
+  `149a5f6b9`. Its GitHub test merge matched the local trial tree
+  `1d6b0ab07` with all 64 changed files scoped to the proposed work.
+  No schema update. At preparation v1.4.126 remained live. No auto-merge.
+  All 20 applicable checks passed at that head, CodeRabbit skipped,
+  no unresolved threads, merge state clean. The package workflow paths
+  were unchanged. No Windows installer test or publication in this PR.
+  Approval and live web results followed as recorded above. Physical
+  phone and low-spec till performance have not been verified.
 
 - [x] **31 December 2026 · Beta implementation.** The owner clarified
   that this is skeleton loading throughout the POS. Keep routing, URLs,

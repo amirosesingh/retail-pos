@@ -66,6 +66,7 @@ const objectPatch = (value: unknown): SectionPatch | null => {
 export async function loadBranchSettings(
   ids: ScopeIds,
   strict = false,
+  parallelLocks = false,
 ): Promise<BranchSettingsState> {
   const state: BranchSettingsState = {
     overrides: { CLUSTER: {}, BRANCH: {}, TERMINAL: {} },
@@ -87,7 +88,12 @@ export async function loadBranchSettings(
           return result.data as unknown as Record<string, unknown>[];
         }
       : dbRouter.query;
-    const reads = await Promise.all([
+    const readLocks = () => query("settings_locks", {
+      columns: "section,locked",
+      orderBy: { column: "section", ascending: true },
+      limit: 200,
+    });
+    const overrides = Promise.all([
       ...SETTING_TIERS.map(async (tier) => {
         const scopeId = ids[tier];
         if (!scopeId) return { tier, rows: [] as OverrideRow[] };
@@ -100,17 +106,21 @@ export async function loadBranchSettings(
         return { tier, rows: rows as unknown as OverrideRow[] };
       }),
     ]);
+    // The verified web read can start the independent global request now.
+    // Wait for both results even on rejection so a retry cannot race them.
+    // Keep local SQL and best-effort callers on their original read order.
+    const parallel = strict && parallelLocks
+      ? await Promise.allSettled([overrides, readLocks()] as const) : null;
+    if (parallel?.[0].status === "rejected") throw parallel[0].reason;
+    if (parallel?.[1].status === "rejected") throw parallel[1].reason;
+    const reads = parallel ? parallel[0].value : await overrides;
     for (const { tier, rows } of reads) {
       for (const row of rows) {
         const patch = objectPatch(row.patch);
         if (patch) state.overrides[tier][row.section as SettingsSectionId] = patch;
       }
     }
-    const locks = await query("settings_locks", {
-      columns: "section,locked",
-      orderBy: { column: "section", ascending: true },
-      limit: 200,
-    });
+    const locks = parallel ? parallel[1].value : await readLocks();
     for (const row of locks as unknown as LockRow[]) {
       state.locks[row.section as SettingsSectionId] = !!row.locked;
     }

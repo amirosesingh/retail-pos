@@ -46,13 +46,13 @@ export function LoadingSkeleton({ label, layout = "table", rows = 5, className }
   </div>;
 }
 
-export function WorkspaceSkeleton({ path }: { path: string }) {
+export function WorkspaceSkeleton({ path, title }: { path: string; title?: string }) {
   const layout = /^\/(dashboard|analytics|all-shops)\/?$/.test(path) ? "summary"
     : /^\/(settings|inventory-hub|reports|marketing|selling)\/?$/.test(path) ? "cards"
     : path.startsWith("/settings/") ? "form"
     : path === "/" || path === "/register" ? "register" : "table";
   return <section aria-label="Preparing this page" aria-busy="true" className="w-full min-w-0 space-y-5 p-4 sm:p-6">
-    <Skeleton className="h-6 w-44 max-w-full" />
+    {title ? <h1 className="text-xl font-semibold">{title}</h1> : <Skeleton className="h-6 w-44 max-w-full" />}
     {(layout === "table" || layout === "register") && <Skeleton className="h-10 w-full max-w-xl" />}
     <LoadingSkeleton label="Loading this page" layout={layout} />
     {layout === "summary" && <Skeleton className="h-52 w-full rounded-xl" />}

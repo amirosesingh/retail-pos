@@ -8,6 +8,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import type { SheetAccess } from "@/lib/catalogue-update";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useDebounced } from "@/hooks/use-debounced";
+import { productQuery, useInventoryHandoff } from "@/lib/inventory-search-handoff";
 
 import {
   Archive,
@@ -334,7 +335,9 @@ function InventoryPage() {
   const [summaryOpen, setSummaryOpen] = useState(true);
   const [field, setField] = useState(allFields);
   const [order, setOrder] = useState<InventorySort | null>(null);
-  const [searchState, setSearchState] = useState<SearchState>(emptySearch);
+  const handoff = useInventoryHandoff();
+  const [searchState, setSearchState] = useState<SearchState>(() => productQuery(handoff?.read() ?? ""));
+  useEffect(() => { handoff?.finish(searchInput.current); }, [handoff]);
   const [filters, setFilters] = useState<InventoryFilters>(defaultFilters);
   const columnKey = JSON.stringify(exportColumns.map(column => inventoryHeading(column, currentStore.code)));
   const labels = useMemo<string[]>(() => JSON.parse(columnKey), [columnKey]);

@@ -46,7 +46,8 @@ import { shiftIsClosing } from "@/lib/branch-shift-state";
 import { ThemeToggle } from "@/platforms/web/components/pos/ThemeToggle";
 import { hydrateBillSequence } from "@/lib/bill-number";
 import { DbConnectionModal } from "@/platforms/windows/components/DbConnectionModal";
-import { canOpenReportsHub, canSeeNavigationItem, routePermissionForPath, type NavItem } from "@/platforms/web/components/pos/nav-config";
+import { canOpenReportsHub, canSeeNavigationItem, navGroups, routePermissionForPath, type NavItem } from "@/platforms/web/components/pos/nav-config";
+import { HomeShortcuts } from "./HomeShortcuts";
 import { setPrintStore, setPrintSettings, setServiceTerms } from "@/lib/pos-print";
 import { bookingRulesOf } from "@/core/types/pos-types";
 import {
@@ -91,6 +92,7 @@ import { WorkspaceSkeleton } from "@/components/shared/LoadingSkeleton";
 import { flushTicketDrafts } from "@/lib/session-draft";
 import { localDb } from "@/core/local-db/local-db";
 import { createLoginView } from "@/lib/login-view";
+import { InventorySearchBridge } from "./InventorySearchBridge";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
@@ -189,13 +191,28 @@ function AppShellFrame({ children }: { children: ReactNode }) {
     ready && dataReady && !settingsScopeLoading) === true;
   const branchContentPending = !dataReady || settingsScopeLoading;
   const location = useLocation();
-  const matchedRoute = useRouterState({ select: s => s.matches.at(-1)?.routeId });
+  const matchedRoute = useRouterState({ select: s => {
+    const match = s.matches.at(-1);
+    // The same route ID is shared by the overview and a live ticket,
+    // and by the Inventory menu and wholesale. Check resolved search too.
+    if ((match?.routeId === "/" || match?.routeId === "/inventory-hub") &&
+        Object.keys(match.search ?? {}).length) return undefined;
+    return match?.routeId;
+  } });
   const progressive = navigationReady && !isTerminalApp() && !dataReady && !settingsScopeError &&
     loadPhase !== "failed" && loadPhase !== "stalled";
   // Check both the target and the resolved outlet. A pending navigation must
   // never mount the old branch's route or a cashier's register early.
-  const earlyDashboard = progressive && location.pathname === "/dashboard" && matchedRoute === "/dashboard" &&
-    can("can_view_dashboard") && can("can_bypass_shift_lock");
+  const path = location.pathname.replace(/\/+$/, "") || "/";
+  const verifiedPage = progressive && can("can_bypass_shift_lock") && !!matchedRoute &&
+    (matchedRoute.replace(/\/+$/, "") || "/") === path;
+  const overviewOnly = !Object.keys(location.search ?? {}).length;
+  const earlyPage = verifiedPage && (
+    (path === "/dashboard" && can("can_view_dashboard")) ||
+    (path === "/" && overviewOnly) ||
+    (SECTION_HUBS.has(path) && (path !== "/inventory-hub" || overviewOnly)) ||
+    path === "/marketing" || path === "/reports" || path === "/settings"
+  );
   const { visibleRoute } = useVisibility();
   const inventoryRoute = location.pathname.replace(/\/+$/, "") === "/inventory";
   const canReadCatalogue = !dataReady && !!user && !isNative() && (isDesktop() || storesLoaded) &&
@@ -218,7 +235,18 @@ function AppShellFrame({ children }: { children: ReactNode }) {
 
   const navigate = useNavigate();
   const sawSignedOut = useRef(false);
+  const requestedLanding = useRef<string | null>(null);
   const handledIdentity = useRef<string | null>(null);
+  // A restored browser session can briefly have no profile. Only a real
+  // password submission in this tab requests the default landing page.
+  useEffect(() => loginView.subscribe(() => {
+    const form = loginView.getSnapshot();
+    if (form.error || form.failure) requestedLanding.current = null;
+    else if (form.busy) requestedLanding.current = location.href;
+  }), [loginView, location.href]);
+  useEffect(() => {
+    if (requestedLanding.current !== location.href) requestedLanding.current = null;
+  }, [location.href]);
   // Apply the default once per sign-in, not on navigation or permission refresh.
   // A restored session keeps its current page and any in-progress selling flow.
   useEffect(() => {
@@ -233,16 +261,16 @@ function AppShellFrame({ children }: { children: ReactNode }) {
       : authUserId ? `auth:${authUserId}` : `user:${user.email || user.staffId || user.name}`;
     if (handledIdentity.current === identity) return;
     handledIdentity.current = identity;
-    // Missing per-tab storage is not a sign-in event. A restored, verified
-    // session may open a deep link without that old landing marker. The real
-    // PIN/password forms render while ready and signed out, arming this flag.
-    const freshSignIn = sawSignedOut.current;
+    // Keep native PIN and supervisor transitions. On web a navigation made
+    // while verification was in flight takes precedence over the default.
+    const freshSignIn = sawSignedOut.current && (isTerminalApp() || requestedLanding.current === location.href);
+    requestedLanding.current = null;
     sawSignedOut.current = false;
     if (freshSignIn) {
       const to = signInDestination(isAdmin, can("can_view_dashboard"), visibleRoute("/dashboard"));
       void navigate({ to, search: {}, replace: true });
     }
-  }, [ready, user, authUserId, terminalUser?.userCode, isAdmin, can, visibleRoute, navigate]);
+  }, [ready, user, authUserId, terminalUser?.userCode, isAdmin, can, visibleRoute, navigate, location.href]);
 
   const appearance = usePersonalAppearance();
   usePersonalAppearanceSync(appearance.key, appearance.owner);
@@ -735,13 +763,22 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                   location.pathname.startsWith("/settings") ? "overflow-hidden" : "overflow-y-auto",
                 )}
               >
+                <InventorySearchBridge scope={inventoryRoute && shellScope && can("can_view_inventory") && visibleRoute("/inventory")
+                  ? JSON.stringify([shellScope, currentStore.id, currentStore.groupId, state.settings.visibility]) : null}>
                 {(() => {
                   // The surrounding shell remains stable during a view switch.
                   // Protected routes/popups stay unmounted until both current
                   // data and scoped settings are confirmed by their own readers.
-                  if (branchContentPending && !earlyDashboard) {
+                  if (branchContentPending && !earlyPage) {
                     if (!dataReady && catalogueDuringStartup) return catalogueDuringStartup;
-                    if (progressive) return <WorkspaceSkeleton path={location.pathname} />;
+                    if (progressive) {
+                      const link = navGroups.flatMap(group => group.items).find(item => item.to === path && canSee(item));
+                      const homeTab = verifiedPage && link && (path === "/all-shops" || path === "/analytics");
+                      return <>
+                        {homeTab && <div className="home-overview px-4 pt-4"><HomeShortcuts page={path} /></div>}
+                        <WorkspaceSkeleton path={path} title={link?.label} />
+                      </>;
+                    }
                     const failed = !dataReady
                       ? loadPhase === "failed" || loadPhase === "stalled"
                       : Boolean(settingsScopeError);
@@ -785,6 +822,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                   if (allowed) return <PermissionDenied title="Hidden for your role" flag={null} />;
                   return <PermissionDenied flag={required === "unknown" ? null : required} />;
                 })()}
+                </InventorySearchBridge>
               </main>
             </div>
           </div>

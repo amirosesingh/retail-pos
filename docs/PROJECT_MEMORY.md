@@ -1,5 +1,10 @@
 # POS project memory
 
+**31 December 2026 · [Navigation while loading](TASK_TRACKER.md#navigating-during-web-sign-in).**
+Allow searches as authorized catalogue pages arrive. Keep navigation usable
+after identity and access verification, with placeholders for unfinished
+data. Preserve explicit login destinations, selected routes and action gates.
+
 **31 December 2026 · [Skeleton loading](TASK_TRACKER.md#skeleton-loading-and-progressive-inventory).**
 Keep navigation unchanged. Show page-shaped placeholders during waits
 and let the operator see authorized Inventory rows as products arrive.
