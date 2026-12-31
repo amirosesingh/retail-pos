@@ -18,7 +18,8 @@ const sources = Object.fromEntries(["src/platforms/web/components/pos/AppShell.t
 function fixture() {
   const state = { ready: true, storesLoaded: true, navigationReady: false, matchedRoute: "/dashboard", settingsPending: false, phase: "ready", error: "", branch: "A",
     actor: "one", tenant: "one", mode: "online", epoch: 1, permitted: true, authenticated: true,
-    activeShift: null as null | { state: string }, checked: true, path: "/reports/sales", flags: null as null | Record<string,boolean> };
+    activeShift: null as null | { state: string }, checked: true, path: "/reports/sales", flags: null as null | Record<string,boolean>,
+    search: {} as Record<string, unknown>, hidden: "" };
   const user = () => state.authenticated ? { staffId: state.actor, email: "fixture@example.invalid", name: "Fixture", role: "admin", permissions: { report: state.permitted } } : null;
   let active = owner();
   const shellOwner = owner(), guardOwner = owner(), generic = new Map<string, Record<string, unknown>>();
@@ -54,15 +55,16 @@ function fixture() {
     "@/lib/personal-appearance": { usePersonalAppearance: () => ({ key: "test", owner: "test", profile: { language: "en" } }), usePersonalAppearanceSync: noop },
     "@/platforms/web/components/pos/settings/use-settings-nav": { useSettingsNav: () => ({ cards: [] }) },
     "@/platforms/web/components/pos/SidebarNav": { useSidebarCollapsed: () => [false, noop] },
-    "@/lib/ui-visibility": { useVisibility: () => ({ visibleRoute: () => true }) },
-    "@tanstack/react-router": { useLocation: () => ({ pathname: state.path }), useNavigate: () => noop,
-      useRouterState: () => state.matchedRoute },
+    "@/lib/ui-visibility": { useVisibility: () => ({ visibleRoute: (path:string) => path !== state.hidden }) },
+    "@tanstack/react-router": { useLocation: () => ({ pathname: state.path, search: state.search }), useNavigate: () => noop,
+      useRouterState: ({ select }: {select: (s: unknown) => unknown}) =>
+        select({matches: [{ routeId: state.matchedRoute, search: state.search }]}) },
     "@/lib/locations": { activeLocations: (rows: unknown[]) => rows },
     "@/lib/inventory-catalogue-locations": { catalogueCountLocations },
     "./InventoryDatabaseCatalogue": { InventoryDatabaseCatalogue: catalogue },
     "@/lib/utils": { cn: (...values: unknown[]) => values.filter(Boolean).join(" ") },
     "@/platforms/web/components/pos/nav-config": { routePermissionForPath: (path:string) => path === "/reports/inventory" ? "can_view_inventory" : path === "/reports/history" ? "can_view_audit_trail" : "can_view_sales_reports",
-      canOpenReportsHub: (can:(flag:string)=>boolean) => ["can_view_sales_reports","can_view_audit_trail","can_view_inventory"].some(can) },
+      navGroups: [], canOpenReportsHub: (can:(flag:string)=>boolean) => ["can_view_sales_reports","can_view_audit_trail","can_view_inventory"].some(can) },
   });
   const load = (path: string): Record<string, (...args: never[]) => Node> => {
     const module = { exports: {} };
@@ -106,7 +108,34 @@ describe("authorized branch-view presentation", () => {
     f.state.activeShift = { state: "open" };
     expect(trigger()?.type).toBe(before?.type);
   });
-  it("opens verified navigation and only the authorized dashboard before the full read", () => {
+  it.each(["/", "/inventory-hub", "/reports", "/marketing", "/customers", "/admin", "/sales"])(
+    "opens verified %s navigation while products are pending, never a stale or restricted outlet", path => {
+      const f = fixture();
+      const content = () => f.find(f.shell(), n => n === f.child);
+      Object.assign(f.state, { ready: false, phase: "loading", settingsPending: true, path,
+        matchedRoute: path === "/reports" ? "/reports/" : path });
+      expect(content()).toBeUndefined();
+      f.state.navigationReady = true;
+      expect(content()).toBe(f.child);
+      f.state.hidden = path;
+      expect(content()).toBeUndefined();
+      f.state.hidden = "";
+      f.state.flags = { can_view_sales_reports: true };
+      expect(content()).toBeUndefined();
+      f.state.flags = null;
+      f.state.matchedRoute = "/reports/sales";
+      expect(content()).toBeUndefined();
+    });
+  it("does not mount checkout, saved tickets, bookings or wholesale against partial data", () => {
+    const f = fixture();
+    for (const [path, search] of [["/", {sell:true}], ["/", {resume:"ticket"}], ["/", {booking:"general"}],
+      ["/inventory-hub", {section:"wholesale"}]] as const) {
+      Object.assign(f.state, { ready: false, phase: "loading", navigationReady: true, settingsPending: true,
+        path, matchedRoute: path, search });
+      expect(f.find(f.shell(), n => n === f.child)).toBeUndefined();
+    }
+  });
+  it("opens verified navigation and the authorized dashboard before the full read", () => {
     const f = fixture();
     Object.assign(f.state, { ready: false, phase: "loading", settingsPending: true, path: "/dashboard" });
     const content = () => f.find(f.shell(), n => n === f.child);

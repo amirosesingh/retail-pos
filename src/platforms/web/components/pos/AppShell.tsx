@@ -46,7 +46,8 @@ import { shiftIsClosing } from "@/lib/branch-shift-state";
 import { ThemeToggle } from "@/platforms/web/components/pos/ThemeToggle";
 import { hydrateBillSequence } from "@/lib/bill-number";
 import { DbConnectionModal } from "@/platforms/windows/components/DbConnectionModal";
-import { canOpenReportsHub, canSeeNavigationItem, routePermissionForPath, type NavItem } from "@/platforms/web/components/pos/nav-config";
+import { canOpenReportsHub, canSeeNavigationItem, navGroups, routePermissionForPath, type NavItem } from "@/platforms/web/components/pos/nav-config";
+import { HomeShortcuts } from "./HomeShortcuts";
 import { setPrintStore, setPrintSettings, setServiceTerms } from "@/lib/pos-print";
 import { bookingRulesOf } from "@/core/types/pos-types";
 import {
@@ -190,13 +191,28 @@ function AppShellFrame({ children }: { children: ReactNode }) {
     ready && dataReady && !settingsScopeLoading) === true;
   const branchContentPending = !dataReady || settingsScopeLoading;
   const location = useLocation();
-  const matchedRoute = useRouterState({ select: s => s.matches.at(-1)?.routeId });
+  const matchedRoute = useRouterState({ select: s => {
+    const match = s.matches.at(-1);
+    // The same route ID is shared by the overview and a live ticket,
+    // and by the Inventory menu and wholesale. Check resolved search too.
+    if ((match?.routeId === "/" || match?.routeId === "/inventory-hub") &&
+        Object.keys(match.search ?? {}).length) return undefined;
+    return match?.routeId;
+  } });
   const progressive = navigationReady && !isTerminalApp() && !dataReady && !settingsScopeError &&
     loadPhase !== "failed" && loadPhase !== "stalled";
   // Check both the target and the resolved outlet. A pending navigation must
   // never mount the old branch's route or a cashier's register early.
-  const earlyDashboard = progressive && location.pathname === "/dashboard" && matchedRoute === "/dashboard" &&
-    can("can_view_dashboard") && can("can_bypass_shift_lock");
+  const path = location.pathname.replace(/\/+$/, "") || "/";
+  const verifiedPage = progressive && can("can_bypass_shift_lock") && !!matchedRoute &&
+    (matchedRoute.replace(/\/+$/, "") || "/") === path;
+  const overviewOnly = !Object.keys(location.search ?? {}).length;
+  const earlyPage = verifiedPage && (
+    (path === "/dashboard" && can("can_view_dashboard")) ||
+    (path === "/" && overviewOnly) ||
+    (SECTION_HUBS.has(path) && (path !== "/inventory-hub" || overviewOnly)) ||
+    path === "/marketing" || path === "/reports" || path === "/settings"
+  );
   const { visibleRoute } = useVisibility();
   const inventoryRoute = location.pathname.replace(/\/+$/, "") === "/inventory";
   const canReadCatalogue = !dataReady && !!user && !isNative() && (isDesktop() || storesLoaded) &&
@@ -753,9 +769,16 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                   // The surrounding shell remains stable during a view switch.
                   // Protected routes/popups stay unmounted until both current
                   // data and scoped settings are confirmed by their own readers.
-                  if (branchContentPending && !earlyDashboard) {
+                  if (branchContentPending && !earlyPage) {
                     if (!dataReady && catalogueDuringStartup) return catalogueDuringStartup;
-                    if (progressive) return <WorkspaceSkeleton path={location.pathname} />;
+                    if (progressive) {
+                      const link = navGroups.flatMap(group => group.items).find(item => item.to === path && canSee(item));
+                      const homeTab = verifiedPage && link && (path === "/all-shops" || path === "/analytics");
+                      return <>
+                        {homeTab && <div className="home-overview px-4 pt-4"><HomeShortcuts page={path} /></div>}
+                        <WorkspaceSkeleton path={path} title={link?.label} />
+                      </>;
+                    }
                     const failed = !dataReady
                       ? loadPhase === "failed" || loadPhase === "stalled"
                       : Boolean(settingsScopeError);
