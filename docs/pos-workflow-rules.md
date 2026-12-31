@@ -993,6 +993,13 @@ Check current stock and permissions again on the server. Use the existing
 [retry instructions](#inventory-controls-on-desktop-tablet-and-phone)
 after an interrupted confirmation.
 
+For a shared stock change, calculate from the locked product and verify
+the saved location quantities and their total before confirming. Roll back
+an unconfirmed movement marker with its failed change. A retry must use
+the original identity and matching product, location and quantity. Do
+not reapply historical movements or duplicate an earlier intake to fix
+a discrepancy. Use an authorized physical count correction with a reason.
+
 The Additional stock workbook records a physical intake. Its
 [quantity review](../src/lib/fixed-report-quantity.ts) uses these fields.
 

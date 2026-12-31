@@ -323,6 +323,7 @@ describe("canonical Supabase SQL", () => {
         "supabase/migrations/20261225114500_fixed_report_quantities.sql",
         "supabase/migrations/20261225123500_regular_stock_transfers.sql",
         "supabase/migrations/20261230084500_zero_stock_report_intake.sql",
+        "supabase/migrations/20261230234151_verify_stock_delta_balance.sql",
       "supabase/reset.sql",
       "supabase/schema.sql",
       "supabase/sql/payment_commit_upgrade.sql",

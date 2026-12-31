@@ -7,6 +7,73 @@ separates release history from acceptance on a particular PC. A dated
 entry records the scope at that time. Follow its later decision and
 evidence before repeating a test or acting on an old approval.
 
+### Confirming shared stock movements
+
+- [ ] **31 December 2026 · Beta only.** The owner requested a separate
+  stock writer fix from Beta `4f5a1c744`. Preserve movement identities,
+  branch checks, retries and existing records. Test the timing race,
+  rollback, exact replay and the three #758 cases before promotion.
+  Obtain exact-file approval before including and applying the migration.
+  After verification use an audited application correction for QA758-02
+  only in Beta Demo Warehouse. Confirm one warehouse unit and zero in
+  Beta Demo Shop, then receive three separate units at the shop. Recheck
+  all three products without reposting successful intakes. Prepare a
+  Production PR only after hosted acceptance. No Production writes.
+- **#758 handoff.** Verified the previous Beta migration and merge.
+  With three labelled Beta products only, barcode entry restored the
+  archived item to one and took the regular item from two to seven
+  with five separate. Existing records in ten checked tables matched.
+  The second item's warehouse count recorded a +1 movement, but its
+  balance stayed at zero. The product timestamp was 16.07 ms newer than
+  the movement transaction. In isolated PostgreSQL the same timing
+  suppressed the stock update while the old writer returned success.
+  Replaying the same movement did not repair the missing unit. Hold
+  Production until balances and movement history agree.
+- **Isolated verification.** Five new regression tests failed before
+  the fix. With the change, 400 tests in 40 focused Vitest suites passed,
+  including stock counts, receipts, retry, transfer, checkout, access
+  and report intake. TypeScript and changed-file ESLint passed. The new
+  suite verifies refusal of a skipped or altered update, movement and
+  intake rollback, exact replay, changed payload rejection, migration
+  rollback on ledger failure and unchanged access grants.
+- On disposable PostgreSQL 17.12 and 18.6, a stock transaction blocked
+  behind a newer product edit returned 1 while saving 0 before the patch.
+  Afterward it returned and saved 1. Two distinct overlapping increments
+  of two raised 1 to 5. Concurrent retries of one increment of two raised
+  5 to 7. Both test servers stopped. Beta logs showed two product writes
+  and two stock requests around the failed count. They do not identify
+  which client initiated the overlapping write.
+- **Recovery.** The patch leaves prior stock and receipts intact. If a
+  deployment fails, stop the affected workflow, keep existing movement
+  IDs and verify the ledger and function before retry. Retain the old
+  definition with the exact movement proof as the recovery baseline.
+  Any rollback requires a reviewed migration and a balance check. Do
+  not replay or remove already accepted transactions.
+- **Beta approval.** The owner approved inclusion and application of
+  `20261230234151_verify_stock_delta_balance.sql` after checks on Retail POS
+  Beta `irjkmhgrjgcaoixcixut` (system `7703759698107299042`), SHA-256
+  `a0ad9dd0b072f64de6d72bceb7645d1b5db687c4580c91e7b4716fd9ea8660e6`.
+  This does not authorize Production changes.
+
+- **Initial [#759](https://github.com/amirosesingh/retail-pos/pull/759)
+  review.** Head `026eee4ae` passed all four test groups, stock, database,
+  Android compile, Windows renderer, Cloudflare and code review. The
+  [dependency audit](https://github.com/amirosesingh/retail-pos/actions/runs/52865297073/job/163656875949)
+  reported five high findings on unchanged Beta packages. The final
+  permissions job recorded tests, database and stock success with only
+  quality failed. Do not bypass the audit. Recheck all jobs on a new head
+  after a separately authorized dependency PR. No migration or correction
+  was attempted on this failed run. The approved Beta SQL must stay identical.
+
+- **Dependency clearance.** The owner authorized a separate dependency
+  PR before resuming #759. [#760](https://github.com/amirosesingh/retail-pos/pull/760)
+  passed all 13 applicable checks on `834d6b8b8`, including installer
+  validation and packaged startup, and merged as Beta `bc8221452`.
+  Recheck #759 on this base before applying the same approved migration.
+  The last read showed one recorded QA758-02 count with zero accepted
+  balance changes. Keep that record and reconcile only the missing unit
+  through the warehouse count screen. No new delivery or repeat receipt.
+
 ### Zero-stock intake and barcode entry
 
 - [ ] **30 December 2026 · Beta rollout.** The owner accepted the
