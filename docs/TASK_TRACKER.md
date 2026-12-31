@@ -55,6 +55,25 @@ evidence before repeating a test or acting on an old approval.
   `a0ad9dd0b072f64de6d72bceb7645d1b5db687c4580c91e7b4716fd9ea8660e6`.
   This does not authorize Production changes.
 
+- **Initial [#759](https://github.com/amirosesingh/retail-pos/pull/759)
+  review.** Head `026eee4ae` passed all four test groups, stock, database,
+  Android compile, Windows renderer, Cloudflare and code review. The
+  [dependency audit](https://github.com/amirosesingh/retail-pos/actions/runs/52865297073/job/163656875949)
+  reported five high findings on unchanged Beta packages. The final
+  permissions job recorded tests, database and stock success with only
+  quality failed. Do not bypass the audit. Recheck all jobs on a new head
+  after a separately authorized dependency PR. No migration or correction
+  was attempted on this failed run. The approved Beta SQL must stay identical.
+
+- **Dependency clearance.** The owner authorized a separate dependency
+  PR before resuming #759. [#760](https://github.com/amirosesingh/retail-pos/pull/760)
+  passed all 13 applicable checks on `834d6b8b8`, including installer
+  validation and packaged startup, and merged as Beta `bc8221452`.
+  Recheck #759 on this base before applying the same approved migration.
+  The last read showed one recorded QA758-02 count with zero accepted
+  balance changes. Keep that record and reconcile only the missing unit
+  through the warehouse count screen. No new delivery or repeat receipt.
+
 ### Zero-stock intake and barcode entry
 
 - [ ] **30 December 2026 · Beta rollout.** The owner accepted the
