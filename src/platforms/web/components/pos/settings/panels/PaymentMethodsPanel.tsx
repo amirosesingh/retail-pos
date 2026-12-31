@@ -8,6 +8,7 @@
  * they were taken on, so reports stay intact after a tender is retired.
  */
 import { useCallback, useEffect, useState } from "react";
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { CheckCircle2, Loader2, Plus, RefreshCw, Save, Search, Trash2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -103,11 +104,7 @@ export function PaymentMethodsPanel() {
   };
 
   if (loading) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" /> Loading payment methods…
-      </p>
-    );
+    return <LoadingSkeleton label="Loading payment methods…" rows={3} />;
   }
 
   if (loadError) {

@@ -1,4 +1,5 @@
 import { Boxes } from "lucide-react";
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import type { ReactNode } from "react";
 import type { InventoryMetrics } from "@/lib/inventory-metrics";
 import { formatMoney } from "@/lib/currency";
@@ -46,9 +47,11 @@ export function InventorySummaryCards({ homeLabel, metrics, ready, loadPhase, sh
     (homeLabel && metrics.products > 0 && item.label === "On-hand units" && item.value === 0));
   const hasCatalogue = metrics.products > 0 || metrics.categories > 0;
   return <section aria-label="Inventory summary" aria-busy={!ready} className="min-w-0 space-y-3">
-    {!ready ? <p role={loadPhase === "failed" ? "alert" : "status"} className="col-span-full rounded-lg border border-border p-4 text-sm text-muted-foreground">
-      {loadPhase === "failed" ? "Inventory summary unavailable. Reconnect to load the catalogue." : loadPhase === "stalled" ? "Inventory is taking longer to load…" : "Loading inventory summary…"}
-    </p> : <>
+    {!ready ? (loadPhase === "failed" || loadPhase === "stalled" ?
+      <p role={loadPhase === "failed" ? "alert" : "status"} className="col-span-full rounded-lg border border-border p-4 text-sm text-muted-foreground">
+        {loadPhase === "failed" ? "Inventory summary unavailable. Reconnect to load the catalogue." : "Inventory is taking longer to load…"}
+      </p> : <LoadingSkeleton layout="summary" label="Loading inventory summary…" />
+    ) : <>
       <StockCards homeLabel={homeLabel} detail={title => {
         // Only use the active branch's confirmed metrics and the same values
         // that passed the card visibility and cost checks above.

@@ -1,4 +1,5 @@
 import { mergeNotificationFeed, notificationArrivals } from "@/lib/notification-feed";
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { visibleActivityRows } from "@/lib/notification-visibility";
 import { activeBranchId } from "@/lib/active-branch";
@@ -444,7 +445,7 @@ export function ActivityBell({ compact: _compact }: { compact?: boolean }) {
             onChange={event => { setSearch(event.target.value); setDisplayLimit(30); }} className="h-11 rounded-lg pl-9 text-sm" />
         </div>
 
-        {refreshing && <p role="status" className="px-4 pt-3 text-xs text-muted-foreground">{rowsScope === preferenceScope ? "Checking for new notifications…" : "Loading notifications…"}</p>}
+        {refreshing && rowsScope === preferenceScope && <p role="status" className="px-4 pt-3 text-xs text-muted-foreground">Checking for new notifications…</p>}
         {loadError && <div role="alert" className="px-4 pt-3 text-xs text-destructive">{loadError}<Button size="sm" variant="ghost" disabled={refreshing} onClick={() => void refresh()}>Try again</Button></div>}
         {saving && <p role="status" className="px-4 pt-3 text-xs text-muted-foreground">Saving changes…</p>}
         <div className="min-h-0 max-h-[65dvh] flex-1 overflow-y-auto overscroll-contain p-3">
@@ -483,8 +484,10 @@ export function ActivityBell({ compact: _compact }: { compact?: boolean }) {
               items={displayedRows}
               getKey={activityKey}
               empty={
+                !saving && !loadError && rowsScope !== preferenceScope ?
+                <LoadingSkeleton label="Loading notifications…" rows={3} /> :
                 <p className="px-3 py-6 text-center text-xs text-muted-foreground">
-                  {saving ? "Notifications cleared from this view. Saving…" : loadError ? "Notifications are temporarily unavailable." : rowsScope !== preferenceScope ? "Loading notifications…" : searchQuery ? "No notifications match your search." : "You’re all caught up."}
+                  {saving ? "Notifications cleared from this view. Saving…" : loadError ? "Notifications are temporarily unavailable." : searchQuery ? "No notifications match your search." : "You’re all caught up."}
                 </p>
               }
               renderItem={(r) => (
