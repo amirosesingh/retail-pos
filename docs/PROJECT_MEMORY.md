@@ -4,6 +4,9 @@
 Keep navigation unchanged. Show page-shaped placeholders during waits
 and let the operator see authorized Inventory rows as products arrive.
 Incomplete results must never authorize changes or supply final counts.
+The owner approved keeping the shop update indicator in the existing
+header after the temporary banner moved navigation under the pointer.
+Keep the shift lock and branch authority unchanged.
 
 ## How to record decisions
 

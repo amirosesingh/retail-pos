@@ -66,18 +66,23 @@ afterEach(() => { vi.useRealTimers(); });
 
 it.each(["CLOSING_STARTED", "CASH_COUNT_REQUIRED"] as const)("keeps the bill mounted and inert during %s", state => {
   const ticket = "Unfinished bill";
-  type GuardView = ReactElement<{ children: [unknown, ReactElement<{ children: ReactNode; inert: boolean }>, ReactElement] }>;
+  type TicketWrapper = ReactElement<{ children: ReactNode; inert: boolean; "aria-hidden"?: boolean }>;
+  type GuardView = ReactElement<{ children: [TicketWrapper, ReactElement<{ open: boolean }> | false] }>;
   mocks.activeShift = shift("ACTIVE");
   const active = ShiftGuard({ children: ticket }) as GuardView;
   mocks.activeShift = shift(state);
   const closing = ShiftGuard({ children: ticket }) as GuardView;
   expect(shiftIsOpenForBranch(mocks.activeShift, "branch")).toBe(true);
   expect(closing.type).toBe(active.type);
-  expect(closing.props.children[1].type).toBe(active.props.children[1].type);
-  expect(closing.props.children[1].key).toBe(active.props.children[1].key);
-  expect(active.props.children[1].props).toMatchObject({ children: ticket, inert: false });
-  expect(closing.props.children[1].props).toMatchObject({ children: ticket, inert: true });
-  expect(closing.props.children[2].type).toBe(ShiftCloseDialog);
+  const [activeBill, activeDialog] = active.props.children;
+  const [closingBill, closingDialog] = closing.props.children;
+  expect(closingBill.type).toBe(activeBill.type);
+  expect(closingBill.key).toBe(activeBill.key);
+  expect(activeBill.props).toMatchObject({ children: ticket, inert: false });
+  expect(closingBill.props).toMatchObject({ children: ticket, inert: true, "aria-hidden": true });
+  expect(activeDialog).toBe(false);
+  expect(closingDialog && closingDialog.type).toBe(ShiftCloseDialog);
+  expect(closingDialog && closingDialog.props.open).toBe(true);
 });
 
 it.each(["ACTIVE", undefined] as const)("saves the draft when the lifecycle is %s", async state => {
