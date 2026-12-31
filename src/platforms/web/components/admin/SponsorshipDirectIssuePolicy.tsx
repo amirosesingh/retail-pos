@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useAuth } from "@/lib/pos-auth";
 import { getPosCallerAuth } from "@/lib/pos-caller-auth";
 import { getSponsorshipDirectPolicy, saveSponsorshipDirectPolicy } from "@/lib/sponsorship-client";
@@ -55,7 +56,7 @@ export function SponsorshipDirectIssuePolicy() {
         </p>
       )}
       {!loaded && !error ? (
-        <p role="status">Loading direct issuers…</p>
+        <LoadingSkeleton label="Loading direct issuers…" rows={2} />
       ) : (
         loaded && (
           <>

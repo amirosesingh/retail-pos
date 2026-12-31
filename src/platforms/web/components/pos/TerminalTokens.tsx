@@ -1,4 +1,5 @@
 import { copyText } from "@/platform-config/clipboard";
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { Switch } from "@/components/ui/switch";
 import { setTerminalApprovalEnabled } from "@/core/activation/terminal-tokens";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -691,9 +692,7 @@ export function TerminalTokens({
         )}
 
         {loading && !loaded ? (
-          <div className="flex items-center gap-2 px-5 py-6 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> Loading terminals…
-          </div>
+          <LoadingSkeleton label="Loading terminals…" className="p-5" rows={3} />
         ) : tokens.filter((t) => (only ? t.platform === only : true)).length === 0 && !error ? (
           <p className="px-5 py-6 text-sm text-muted-foreground">
             {only === "mobile"

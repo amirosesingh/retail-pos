@@ -9,7 +9,7 @@ evidence before repeating a test or acting on an old approval.
 
 ### Skeleton loading and progressive Inventory
 
-- [ ] **31 December 2026 · Beta implementation.** The owner clarified
+- [x] **31 December 2026 · Beta implementation.** The owner clarified
   that this is skeleton loading throughout the POS. Keep routing, URLs,
   sign-in and permissions intact. Start from Beta `50b034eec`. Replace
   blank waits with responsive placeholders and display verified, scoped
@@ -44,6 +44,32 @@ evidence before repeating a test or acting on an old approval.
   No physical device or live shop timing claim. Verify the exact CI
   revision and Beta deployment separately. Revert this PR to restore
   the previous presentation. No data rollback is required.
+- [#762](https://github.com/amirosesingh/retail-pos/pull/762) passed all
+  12 applicable checks at `9c1c892e9`. The Beta merge `b2c046c60` had the
+  same tree. The Beta worker deployed. Public root and Inventory shared
+  the new entry and both new components loaded. During cutover an old
+  shell URL gave a 404 once. A fresh read resolved the current files.
+  All 16 local startup checks passed. With 25,000 synthetic rows and
+  10 ms simulated request delays the first page was available in 23 ms
+  and the read completed in 826 ms. Overview median over five runs
+  changed from 45 to 19 ms with the same totals. These measurements
+  exclude browser paint and live database time.
+- [ ] **31 December · remaining panels.** Continue the same owner request
+  from `b2c046c60` in a separate Beta change. Cover Inventory summary,
+  history and import, notifications, settings, terminal list and issuer
+  panels. Retain refresh feedback, errors, cancel actions and permissions.
+  Check responsive rendering and dependent tests. No changes to routing,
+  login, Membership, database behavior, Production or installers.
+- **Panel verification.** The Inventory summary regression failed before
+  the change and passed afterward. Vitest passed 1,236 tests across 143
+  related suites. TypeScript and changed-file lint passed. The Inventory
+  workspace browser test passed at all four widths. An isolated Chrome
+  render with delayed demo reads checked payment methods, notification
+  rules, issuer access and item history at 320, 390, 800 and 1440 pixels.
+  Checked reduced motion, horizontal fit, non-admin issuer messaging and
+  retry buttons after failed reads. Terminal list and notification feed
+  still need signed-in device acceptance. Revert only the panel change
+  to restore its previous indicators. Post-merge checks for #762 passed.
 
 ### Confirming shared stock movements
 

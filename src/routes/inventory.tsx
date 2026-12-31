@@ -133,6 +133,7 @@ function InventoryImportDialog({ onOpenChange }: { onOpenChange: (open: boolean)
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader><DialogTitle>Loading Excel import…</DialogTitle></DialogHeader>
+        <LoadingSkeleton layout="form" label="Preparing import options" rows={2} />
         <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
       </DialogContent>
     </Dialog>
