@@ -91,6 +91,7 @@ import { WorkspaceSkeleton } from "@/components/shared/LoadingSkeleton";
 import { flushTicketDrafts } from "@/lib/session-draft";
 import { localDb } from "@/core/local-db/local-db";
 import { createLoginView } from "@/lib/login-view";
+import { InventorySearchBridge } from "./InventorySearchBridge";
 import { startSyncEngine } from "@/lib/sync-engine";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
@@ -746,6 +747,8 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                   location.pathname.startsWith("/settings") ? "overflow-hidden" : "overflow-y-auto",
                 )}
               >
+                <InventorySearchBridge scope={inventoryRoute && shellScope && can("can_view_inventory") && visibleRoute("/inventory")
+                  ? JSON.stringify([shellScope, currentStore.id, currentStore.groupId, state.settings.visibility]) : null}>
                 {(() => {
                   // The surrounding shell remains stable during a view switch.
                   // Protected routes/popups stay unmounted until both current
@@ -796,6 +799,7 @@ function AppShellFrame({ children }: { children: ReactNode }) {
                   if (allowed) return <PermissionDenied title="Hidden for your role" flag={null} />;
                   return <PermissionDenied flag={required === "unknown" ? null : required} />;
                 })()}
+                </InventorySearchBridge>
               </main>
             </div>
           </div>

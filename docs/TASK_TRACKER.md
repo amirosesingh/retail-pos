@@ -25,6 +25,22 @@ evidence before repeating a test or acting on an old approval.
   stays unchanged. All 58 focused tests, 17 mounted shell groups and
   TypeScript passed locally. This demonstrates a cause in isolation.
   It does not establish which event occurred on the earlier live reload.
+- **Beta verification.** #766 at `99981aae9` merged as `a2bccc930` and
+  #767 at `861354298` merged as `877259342` after the 12 applicable
+  checks on each. Chromium's ExtensionMessagePort contains the reported
+  text. No extension messaging calls found in the POS. Only trusted
+  rejections with that message and exclusively extension frames stop
+  producing a POS failure toast. Keep console diagnostics and unknown
+  sources visible. Eight local tests, lint and type checks passed. The
+  individual browser add-on and its own response behavior are unverified.
+- **Early search.** Before changes, filling the search box timed out
+  during partial delivery. Verified early typing, name, SKU, leading zeros,
+  alternate barcode, archived arrivals, denied access, unrelated cluster
+  exclusion, pagination, focused handoff and clearing. Two full runs
+  passed at 320/390/800/1440 px with 2,293 products after an earlier
+  intermittent zero-row result switching existing filters to Match any.
+  No filter rule changes. Keep monitoring that unconfirmed issue.
+  62 focused checks, 17 mounted groups, lint and TypeScript passed.
 
 ### Skeleton loading and progressive Inventory
 
