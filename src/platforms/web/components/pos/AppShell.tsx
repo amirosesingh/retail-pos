@@ -218,7 +218,18 @@ function AppShellFrame({ children }: { children: ReactNode }) {
 
   const navigate = useNavigate();
   const sawSignedOut = useRef(false);
+  const requestedLanding = useRef<string | null>(null);
   const handledIdentity = useRef<string | null>(null);
+  // A restored browser session can briefly have no profile. Only a real
+  // password submission in this tab requests the default landing page.
+  useEffect(() => loginView.subscribe(() => {
+    const form = loginView.getSnapshot();
+    if (form.error || form.failure) requestedLanding.current = null;
+    else if (form.busy) requestedLanding.current = location.href;
+  }), [loginView, location.href]);
+  useEffect(() => {
+    if (requestedLanding.current !== location.href) requestedLanding.current = null;
+  }, [location.href]);
   // Apply the default once per sign-in, not on navigation or permission refresh.
   // A restored session keeps its current page and any in-progress selling flow.
   useEffect(() => {
@@ -233,16 +244,16 @@ function AppShellFrame({ children }: { children: ReactNode }) {
       : authUserId ? `auth:${authUserId}` : `user:${user.email || user.staffId || user.name}`;
     if (handledIdentity.current === identity) return;
     handledIdentity.current = identity;
-    // Missing per-tab storage is not a sign-in event. A restored, verified
-    // session may open a deep link without that old landing marker. The real
-    // PIN/password forms render while ready and signed out, arming this flag.
-    const freshSignIn = sawSignedOut.current;
+    // Keep native PIN and supervisor transitions. On web a navigation made
+    // while verification was in flight takes precedence over the default.
+    const freshSignIn = sawSignedOut.current && (isTerminalApp() || requestedLanding.current === location.href);
+    requestedLanding.current = null;
     sawSignedOut.current = false;
     if (freshSignIn) {
       const to = signInDestination(isAdmin, can("can_view_dashboard"), visibleRoute("/dashboard"));
       void navigate({ to, search: {}, replace: true });
     }
-  }, [ready, user, authUserId, terminalUser?.userCode, isAdmin, can, visibleRoute, navigate]);
+  }, [ready, user, authUserId, terminalUser?.userCode, isAdmin, can, visibleRoute, navigate, location.href]);
 
   const appearance = usePersonalAppearance();
   usePersonalAppearanceSync(appearance.key, appearance.owner);
