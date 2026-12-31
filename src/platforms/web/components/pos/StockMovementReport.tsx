@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
@@ -196,7 +197,7 @@ export function StockMovementReport({ branchId: branch, branchName, refreshToken
         : <p className="sr-only" data-stock-report-print-summary>{verified ? "Verified product balances" : "Recorded activity, incomplete coverage"}</p>}
       {range.aggregateRequest ? <section className="space-y-3" aria-label="Verified movement balances">
         <h3 className="font-semibold">Verified movement balances</h3>
-        {!result && <p role="status" className="text-sm text-muted-foreground">Loading verified movement balances…</p>}
+        {!result && <LoadingSkeleton label="Loading verified movement balances…" rows={2} />}
         {result?.error && <p role="alert" className="text-sm text-destructive">{result.error}</p>}
         {result?.data && !verified && <p role="status" className="rounded-lg border p-4 text-sm text-muted-foreground">
           {result.data.reasons.map(stockHistoryExplanation).join(" ") || "Verified balances are unavailable for this date range."}</p>}
@@ -227,7 +228,7 @@ export function StockMovementReport({ branchId: branch, branchName, refreshToken
       {detail && <section className="space-y-3 rounded-lg border p-4" aria-labelledby={movementHeading}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 id={movementHeading} className="font-semibold">Movements for {detail.product.name}</h3>
           <Button type="button" variant="ghost" size="sm" onClick={() => setMovement(null)}>Close details</Button></div>
-        {!detailResult && <p role="status" className="text-sm text-muted-foreground">Loading product movements…</p>}
+        {!detailResult && <LoadingSkeleton label="Loading product movements…" rows={2} />}
         {detailResult?.error && <p role="alert" className="text-sm text-destructive">{detailResult.error}</p>}
         {movementPage?.status === "complete" && <>
           {timeline && <figure><figcaption className="mb-2 text-sm text-muted-foreground">Stock quantity through the {movementPage.next ? "movement entries shown" : "selected date"}</figcaption>
@@ -268,7 +269,7 @@ export function StockMovementReport({ branchId: branch, branchName, refreshToken
       <section className="space-y-3" aria-label="Recorded movement activity">
         <h3 className="font-semibold">Recorded movement activity</h3>
         <p className="text-sm text-muted-foreground">A dash in Before or After means that balance was missing from the activity log. Use verified movement balances when available.</p>
-        {activity.loading && <p role="status" className="text-sm text-muted-foreground">Loading recorded activity…</p>}
+        {activity.loading && <LoadingSkeleton label="Loading recorded activity…" rows={2} />}
         {activity.error && <p role="alert" className="text-sm text-destructive">{activity.error} <Button type="button" size="sm" variant="link" onClick={activity.firstPage}>Retry activity</Button></p>}
         {activity.page && <>
           <div className="max-h-[29rem] overflow-auto rounded-lg border"><Table aria-label="Recorded stock movements by date"

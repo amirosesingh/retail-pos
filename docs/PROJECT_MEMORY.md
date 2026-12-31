@@ -1,5 +1,10 @@
 # POS project memory
 
+**31 December 2026 · [Skeleton loading](TASK_TRACKER.md#skeleton-loading-and-progressive-inventory).**
+Keep navigation unchanged. Show page-shaped placeholders during waits
+and let the operator see authorized Inventory rows as products arrive.
+Incomplete results must never authorize changes or supply final counts.
+
 ## How to record decisions
 
 On 25 December 2026 the owner requested a single starting point for agent

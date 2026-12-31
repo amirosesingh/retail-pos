@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { matchesInventorySearch } from "@/lib/inventory-page-search";
 import { InventoryHeader, InventorySearch, StockMetrics } from "@/platforms/web/components/pos/InventoryWorkspace";
 import { notifyError } from "@/lib/notify";
@@ -64,12 +65,16 @@ function Suppliers() {
   const allowed = isAdmin || can("can_receive_purchase_order");
   const [columnTools, setColumnTools] = useState<HTMLDivElement | null>(null);
   const [list, setList] = useState<Supplier[]>(() => allowed ? cachedSuppliers() : []);
+  const [loading, setLoading] = useState(!list.length);
+  const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<Supplier | null>(null);
 
   useEffect(() => {
     if (!allowed) {
       setList([]);
+      setLoading(true);
+      setFailed(false);
       setDraft(null);
       return;
     }
@@ -77,9 +82,11 @@ function Suppliers() {
     const off = subscribePageDataRefresh(async () => {
       try {
         const next = await loadSuppliers();
-        if (active) setList(next);
+        if (active) { setList(next); setFailed(false); }
       } catch (cause) {
-        if (active) notifyError(cause, "Loading suppliers");
+        if (active) { setFailed(true); notifyError(cause, "Loading suppliers"); }
+      } finally {
+        if (active) setLoading(false);
       }
     }, ["suppliers"], { initial: true, allowOffline: true });
     return () => { active = false; off(); };
@@ -127,18 +134,20 @@ function Suppliers() {
           </Button>
         </InventoryHeader>
 
-        <StockMetrics values={[
+        {loading ? <LoadingSkeleton layout="summary" label="Loading supplier totals" />
+        : failed && !list.length ? <p role="alert">Supplier list unavailable. Reconnect to refresh.</p>
+        : <StockMetrics values={[
           ["All suppliers", list.length, Truck],
           ["Active", list.filter(s => s.active).length, CircleCheck],
           ["Inactive", list.filter(s => !s.active).length, CirclePause],
-        ]} />
+        ]} />}
         <div className="stock-panel">
           <div className="stock-toolbar">
             <InventorySearch label="Search suppliers" value={query} onChange={setQuery} />
-            <span className="text-sm text-muted-foreground" role="status">{rows.length} of {list.length} suppliers</span>
+            {!loading && !failed && <span className="text-sm text-muted-foreground" role="status">{rows.length} of {list.length} suppliers</span>}
             <div className="stock-column-tools" ref={setColumnTools} />
           </div>
-          <Table tableId="routes/suppliers#1" toolbarFilters controlsTarget={columnTools}>
+          <Table tableId="routes/suppliers#1" loading={loading} loadingLabel="Loading suppliers…" toolbarFilters controlsTarget={columnTools}>
             <TableHeader>
               <TableRow>
                 <TableHead>Supplier</TableHead>
@@ -216,13 +225,13 @@ function Suppliers() {
               {!rows.length && (
                 <TableRow>
                   <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                    {query ? "No suppliers match your search." : "No suppliers yet. Add your first one."}
+                    {failed && !list.length ? "No verified list available." : query ? "No suppliers match your search." : "No suppliers yet. Add your first one."}
                   </TableCell>
                 </TableRow>
               )}
             </TableBody>
           </Table>
-          <TablePagination {...pager} onPage={pager.setPage} onPageSize={pager.setPageSize} label="suppliers" />
+          {!loading && (!failed || list.length > 0) && <TablePagination {...pager} onPage={pager.setPage} onPageSize={pager.setPageSize} label="suppliers" />}
         </div>
       </div>
 

@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -309,12 +310,9 @@ export function ApprovalHistoryPanel({
         </div>
       )}
       {!error && !history.results.length && (
+        busy || loaded !== identity ? <LoadingSkeleton label="Loading approvals…" /> :
         <p role="status" className="py-10 text-center text-sm text-muted-foreground">
-          {busy || loaded !== identity
-            ? "Loading approvals…"
-            : history.active
-              ? "No matches in loaded approvals."
-              : "No completed approvals in this scope."}
+          {history.active ? "No matches in loaded approvals." : "No completed approvals in this scope."}
         </p>
       )}
       {more && loaded === identity && (

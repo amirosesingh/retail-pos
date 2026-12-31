@@ -7,6 +7,44 @@ separates release history from acceptance on a particular PC. A dated
 entry records the scope at that time. Follow its later decision and
 evidence before repeating a test or acting on an old approval.
 
+### Skeleton loading and progressive Inventory
+
+- [ ] **31 December 2026 · Beta implementation.** The owner clarified
+  that this is skeleton loading throughout the POS. Keep routing, URLs,
+  sign-in and permissions intact. Start from Beta `50b034eec`. Replace
+  blank waits with responsive placeholders and display verified, scoped
+  Inventory rows progressively without another catalogue download.
+  Keep partial rows separate from business state, final totals, exports
+  and writes. Check large reads, small screens, cancellation, revoked
+  access, retry, branch changes and complete final results in isolation.
+  No Production, schema, live transactions or installer changes.
+- **Local verification · 31 December.** Confirmed the web reader waited
+  for the last page before decoding products. Decode up to 250 on the
+  opening page and 500 thereafter. A separate read-only Inventory view
+  presents 20 eligible rows at a time. Keep actual prices and operations
+  behind the complete snapshot. Local SQL conversion yields for input
+  while keeping its single snapshot private. The overview shares one
+  quantity lookup across three calculations. Open the negative list on demand.
+  Shared loading placeholders include report tables and detail panels.
+  Preserve the login, recovery, error, permission and empty states.
+- Vitest passed 1,060 checks in 126 related suites. Included 25,000
+  synthetic products, delayed and invalid pages, parallel cursor ranges,
+  cancellation, operator changes and parity with previous totals. TypeScript
+  passed. The web build and approval boundary passed. The ten mixed import
+  warnings matched Beta. The Cloudflare build tool also reports its generated
+  entry point overrides the configured main. No deployment settings changed.
+- The initial shell fixture lacked the new early Inventory dependencies.
+  Split that panel out of the startup bundle. The Inventory fixture still
+  bundled server dialogs and expected Export in the previous toolbar.
+  Isolated those integrations and exercised the current Actions menu.
+  `node scripts/test-branch-switch-shell-ui.cjs --run` passed 13 groups.
+  `node scripts/test-inventory-workspace.cjs` passed at 320, 390, 800 and
+  1440 pixels with 2,293 demo products, incremental rows, permission
+  removal, search, counts, filters, exports and failure states.
+  No physical device or live shop timing claim. Verify the exact CI
+  revision and Beta deployment separately. Revert this PR to restore
+  the previous presentation. No data rollback is required.
+
 ### Confirming shared stock movements
 
 - [ ] **31 December 2026 · Beta only.** The owner requested a separate

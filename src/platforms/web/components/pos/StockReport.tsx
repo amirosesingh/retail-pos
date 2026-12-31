@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -65,9 +66,7 @@ function CurrentStock({ branchId, zeroOnly }: { branchId: string; zeroOnly: bool
 
   return <section className="space-y-3" aria-label="Current stock">
     <h2 className="text-lg font-semibold">Current stock</h2>
-    {!catalogueReady ? <p role="status" className="text-sm text-muted-foreground">
-      {loadPhase === "failed" ? "Current inventory could not be loaded." : "Loading current inventory…"}
-    </p> : <>
+    {!catalogueReady ? loadPhase === "failed" ? <p role="alert">Current inventory could not be loaded.</p> : <LoadingSkeleton label="Loading current inventory…" /> : <>
       <div className="overflow-x-auto rounded-md border">
         <Table aria-label="Current inventory">
           <TableHeader><TableRow><TableHead>Product</TableHead><TableHead>SKU / barcode</TableHead><TableHead className="text-right">Stock available</TableHead></TableRow></TableHeader>
@@ -601,7 +600,7 @@ export function StockReport({ branchId, branchName, initialView = "current", his
           <Button variant="ghost" size="sm" disabled={shownExporting} onClick={closeMovements}>Close movements</Button>
         </div>
         <p className="break-words text-xs text-muted-foreground">{visiblePage.period ? `From ${visiblePage.period.start}` : `After the verified opening at ${visiblePage.baselineAt}`} through {visiblePage.cutoff} (inclusive).</p>
-        {shownBusy && <p role="status" className="text-sm text-muted-foreground">Loading stock movements…</p>}
+        {shownBusy && <LoadingSkeleton label="Loading stock movements…" />}
         {visibleMovement.error && <p role="alert" className="text-sm text-destructive">{visibleMovement.error}</p>}
         {visibleMovement.page && (visibleMovement.page.status === "complete" ? <>
           {visibleMovement.page.rows.length ? <div className="overflow-x-auto"><Table aria-label="Verified stock movements">

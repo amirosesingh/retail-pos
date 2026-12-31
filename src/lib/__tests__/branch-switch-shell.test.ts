@@ -153,6 +153,23 @@ describe("authorized branch-view presentation", () => {
     expect(f.find(f.shell(), n => n.type === "aside")).toBeUndefined();
     expect(f.find(f.shell(), n => n === f.child)).toBeUndefined();
   });
+  it("only passes the read-only product view to a matching, verified Inventory screen", () => {
+    const f = fixture();
+    Object.assign(f.state, { ready: false, storesLoaded: true, phase: "loading", navigationReady: true,
+      path: "/inventory", matchedRoute: "/inventory", flags: { can_view_inventory: true, can_bypass_shift_lock: true } });
+    const catalogue = () => f.find(f.shell(), node => node.type === f.catalogue);
+    expect(catalogue()?.props.showProducts).toBe(true);
+    f.state.matchedRoute = "/dashboard";
+    expect(catalogue()?.props.showProducts).toBe(false);
+    f.state.matchedRoute = "/inventory";
+    f.state.flags = { can_view_inventory: true };
+    expect(catalogue()?.props.showProducts).toBe(false);
+    f.state.flags = { can_bypass_shift_lock: true };
+    expect(catalogue()).toBeUndefined();
+    f.state.flags = { can_view_inventory: true, can_bypass_shift_lock: true };
+    f.state.phase = "failed";
+    expect(catalogue()?.props.showProducts).toBe(false);
+  });
   it("shows independent catalogue counts with Inventory authority while the workspace is unavailable", () => {
     const f = fixture();
     f.state.path = "/inventory"; f.state.ready = false; f.state.phase = "failed";

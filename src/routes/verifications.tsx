@@ -123,7 +123,7 @@ function Verifications() {
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         <div className="overflow-x-auto rounded-lg border border-border">
-          <Table tableId="routes/verifications.native#1" clientDataControls={false} className="w-full text-sm">
+          <Table tableId="routes/verifications.native#1" loading={busy} loadingLabel="Loading verification codes…" clientDataControls={false} className="w-full text-sm">
             <thead className="bg-surface-2 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="px-3 py-2">Sent</th>

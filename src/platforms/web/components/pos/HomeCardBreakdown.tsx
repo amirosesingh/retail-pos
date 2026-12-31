@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useMemo } from "react";
 import type { Sale } from "@/core/types/pos-types";
 import { canonicalBranchId } from "@/lib/branch-id";
@@ -46,7 +47,7 @@ export function HomeCardBreakdown({
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">{period}</p>
       {!!rows.length && <FinancialBreakdown rows={rows} />}
-      {pending && <p role="status">Loading confirmed bills…</p>}
+      {pending && <LoadingSkeleton label="Loading confirmed bills…" rows={2} />}
       <div className="flex flex-wrap items-center gap-2">
         {bills && bills.length > 0 && (
           <HomeBills

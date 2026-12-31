@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { Table } from "@/components/ui/table";
 import { formatDateTime as posDisplayDateTime } from "@/lib/time-zone";
 import { createFileRoute } from "@tanstack/react-router";
@@ -94,7 +95,7 @@ function ActiveSessions() {
   const currentPage = Math.min(page, pageCount);
   const visibleRows = activeRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
-  if (loading) return <p className="text-sm text-muted-foreground">Loading sessions…</p>;
+  if (loading) return <LoadingSkeleton label="Loading sessions…" />;
   if (offline)
     return (
       <p className="text-sm text-muted-foreground">

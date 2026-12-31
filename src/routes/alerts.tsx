@@ -285,7 +285,7 @@ function AlertsHistory() {
             </span>
             <div ref={setAlertTools} className="rp-view-slot" />
           </div>
-          <Table tableId="routes/alerts#1" controlsTarget={alertTools} aria-label="Alerts" clientDataControls={false} className="report-table text-sm">
+          <Table tableId="routes/alerts#1" loading={busy} loadingLabel="Loading alerts…" controlsTarget={alertTools} aria-label="Alerts" clientDataControls={false} className="report-table text-sm">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[42%]">Alert</TableHead>

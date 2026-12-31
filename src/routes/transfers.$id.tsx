@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { transferReceiptReason } from "@/lib/transfer-history-view";
 import { CountReview } from "@/platforms/web/components/pos/TransferCountReview";
 import { hideDispatch } from "@/lib/stock-register";
@@ -79,7 +80,7 @@ function TransferDetail() {
   if (loading)
     return (
       <AppShell>
-        <p className="p-10 text-center text-sm text-muted-foreground">Loading transfer…</p>
+        <LoadingSkeleton label="Loading transfer…" layout="form" className="p-5" />
       </AppShell>
     );
 

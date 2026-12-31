@@ -1,4 +1,5 @@
 import "@/platforms/web/components/pos/review-workspace.css";
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { previewDecision } from "@/lib/approval-decision-preview";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApprovalMargin } from "@/platforms/web/components/pos/ApprovalMargin";
@@ -446,6 +447,7 @@ function ApprovalsPage() {
           </p>
         ) : null}
 
+        {loading && !error && !queue.results.length && <LoadingSkeleton label="Loading approval requests" />}
         {!loading && !error && queue.results.length === 0 ? (
           <Card role="status" className="border-dashed bg-muted/10 shadow-none">
             <CardContent className="flex flex-col items-center gap-2 px-4 py-8 text-center sm:py-10">

@@ -157,7 +157,7 @@ export function ReusableCodeActivity({ view }: { view: "issued" | "performance" 
           {error}
         </p>
       )}
-      <Table>
+      <Table loading={busy} loadingLabel="Loading reusable-code activity">
         <TableHeader>
           <TableRow>
             {(view === "issued"

@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useListSearch } from "@/platforms/web/components/pos/ListSearch";
 import { catalogColumnPositions, tableColumnHidden } from "@/lib/table-column-policy";
 import { usePersonalAppearance } from "@/lib/personal-appearance";
@@ -310,9 +311,7 @@ function CouponsPage() {
           <TabsContent value="campaigns" className="mt-4">
         <div className="rounded-xl border border-border bg-card">
           {loading ? (
-            <div className="flex justify-center py-12">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
+            <LoadingSkeleton label="Loading coupons" />
           ) : campaigns.length === 0 ? (
             <div className="p-12 text-center">
               <TicketPercent className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden />

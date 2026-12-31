@@ -124,6 +124,7 @@ import { branchDisplayName } from "./human-readable";
 import { activeLocations, archiveBlockers, canonicalLocations } from "./locations";
 import { applyCostChanges, purchaseCostOp, type CostChange, type CostProgress } from "./inventory-purchase-cost";
 import { branchOwnsNewCatalogue, branchPolicy, createCatalogueVisibility } from "./branch-policy";
+import { createInventoryPreview, type InventoryPreview } from "./inventory-preview";
 import { setActiveBranchSyncPolicy } from "./sync-policy";
 import { useWorkspaceRegion } from "./use-workspace-region";
 import {
@@ -317,6 +318,7 @@ type Ctx = {
   ready: boolean;
   /** Verified web navigation only. Never authorizes a sale or a settings write. */
   navigationReady: boolean;
+  inventoryPreview?: InventoryPreview;
   /**
    * Honest launch state. `stalled` means the first read is taking longer than
    * expected — it never means the data arrived. `failed` means the read
@@ -636,6 +638,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const [directoryHandoff] = useState(() => createStartupHandoff<Awaited<ReturnType<typeof loadLocationDirectory>>>());
   const [navigation, setNavigation] = useState<{
     identity: string; epoch: number; current: () => boolean; settings: AppSettings;
+    inventoryPreview?: InventoryPreview;
   } | null>(null);
   const [settingsSnapshotLoaded, setSettingsSnapshotLoaded] = useState(false);
   // Whether the location list has actually been answered for, so an empty list
@@ -868,6 +871,9 @@ export function PosProvider({ children }: { children: ReactNode }) {
           }
         }
         let fullSnapshotApplied = false;
+        const inventoryPreview = progressive
+          ? createInventoryPreview(bootstrapBranch, () => !fullSnapshotApplied && attempt.current(), controller.signal)
+          : undefined;
         const settingsRevision = settingsWrites.current.revision;
         let verifiedSettings: AppSettings | undefined;
         let directoryConfirmed = false;
@@ -875,7 +881,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
           if (!directoryConfirmed || !verifiedSettings || !readIdentity || fullSnapshotApplied ||
               !attempt.current() || settingsWrites.current.pending || settingsWrites.current.revision !== settingsRevision) return;
           setNavigation({ identity: readIdentity, epoch: scopeReadEpoch, current: attempt.current,
-            settings: mergeCloudSettings(verifiedSettings) });
+            settings: mergeCloudSettings(verifiedSettings), inventoryPreview });
         };
         const loadSnapshot = () => loadPrimaryState(bootstrapBranch || undefined, locationTask ?? undefined, (name) => {
           if (!attempt.current() || fullSnapshotApplied || settingsWrites.current.pending ||
@@ -887,7 +893,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
         }, true, {
           current: attempt.current, signal: controller.signal, progress,
           retryOnline: effectiveDatabaseMode() === "online",
-          ...(progressive ? { concurrency: 6, onSettings: (settings: AppSettings) => {
+          ...(progressive ? { concurrency: 6, onProducts: inventoryPreview?.append, onSettings: (settings: AppSettings) => {
             verifiedSettings = settings;
             publishNavigation();
           } } : {}),
@@ -934,6 +940,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
           throw error;
         }
         fullSnapshotApplied = true;
+        inventoryPreview?.dispose();
         setNavigation(null);
         setState((s) => attempt.current() ? applyCloud(s, cloud, pendingSalesRef.current) : s);
         setSnapshotIdentity((current) => attempt.current() ? readIdentity ?? null : current);
@@ -4747,6 +4754,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
   );
   const value: Ctx = {
     navigationReady: !!preview && regionReady,
+    inventoryPreview: preview && regionReady && can("can_view_inventory") ? navigation?.inventoryPreview : undefined,
     ready: !missingAssignedLocation && dataSnapshotReady(ready, signedIn, readIdentity, snapshotIdentity),
     loadPhase: missingAssignedLocation ? "failed" : loadPhase,
     storesLoaded,

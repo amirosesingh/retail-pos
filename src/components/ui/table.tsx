@@ -1,6 +1,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, ArrowUpDown, Filter, Loader2, Tickets, Shapes, CalendarClock, WalletCards, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Filter, Tickets, Shapes, CalendarClock, WalletCards, X } from "lucide-react";
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 
 import { cn } from "@/lib/utils";
 import { observeLayout } from "@/lib/observe-layout";
@@ -582,8 +583,8 @@ function loadingTableBodies(nodes: React.ReactNode, columns: number): React.Reac
   return React.Children.map(nodes, node => {
     if (!React.isValidElement<{children?:React.ReactNode}>(node)) return node;
     if (isTableComponent(node, TableBody, "TableBody")) return React.cloneElement(node, undefined,
-      <TableRow><TableCell colSpan={columns}><div aria-hidden="true" className="space-y-3 py-3">
-        {[0,1,2].map(index => <div key={index} className="h-6 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />)}
+      <TableRow><TableCell colSpan={columns}><div aria-hidden="true" className="min-w-0 py-1">
+        <LoadingSkeleton label="Loading rows…" rows={4} />
       </div></TableCell></TableRow>);
     return React.cloneElement(node, undefined, loadingTableBodies(node.props.children, columns));
   });
@@ -822,9 +823,8 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
     </div>;
     return (
       <TableControlsContext.Provider value={controls}>
-        {loading && !hasRows && <div role="status" className="flex items-center gap-2 border-b border-border/60 bg-muted/20 px-4 py-2 text-xs text-muted-foreground">
-          <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-primary motion-reduce:animate-none" />
-          {loadingLabel || (hasRows ? "Refreshing rows…" : "Loading rows…")}
+        {loading && !hasRows && <div role="status" className="sr-only">
+          {loadingLabel || "Loading rows…"}
         </div>}
         {toolbarToggle && controlsTarget && createPortal(toolbarToggle, controlsTarget)}
         {managed && controlsTarget && createPortal(columnMenu, controlsTarget)}

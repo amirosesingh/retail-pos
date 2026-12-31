@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useMemo, useState } from "react";
 import { Boxes, ChevronDown } from "lucide-react";
 import type { Store } from "@/core/types/pos-types";
@@ -57,7 +58,7 @@ function StockDisclosure({ scope, shops, metrics, showCost }: RowProps & { scope
         ? <StockRow key={scope} shops={shops} metrics={metrics} showCost={showCost} />
         : loadPhase === "failed"
           ? <p role="alert">Stock is unavailable. Reconnect to load the catalogue.</p>
-          : <p role="status">Loading current stock…</p>)}
+          : <LoadingSkeleton label="Loading current stock…" rows={2} />)}
     </div>
   );
 }
