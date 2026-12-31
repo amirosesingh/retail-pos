@@ -33,6 +33,15 @@ evidence before repeating a test or acting on an old approval.
   warning and its retry action on a failed refresh are unchanged.
   The login, branch, shift and permission checks retain their prior logic.
   Revert this UI change alone to restore the previous status banner.
+- **#764 CI correction.** At `c18831957` application group 4 failed
+  two register closing assertions at register-shift-closing.test.ts:76.
+  The permissions summary correctly blocked on that failure. Reproduced
+  both locally. The test indexed the removed status row. Check the bill
+  wrapper and dialog directly, retaining the key, type and disabled
+  state checks and additionally checking screen-reader isolation and
+  the open dialog. No change to checkout or shift logic. Vitest passed
+  1,134 register, shift and related checks with six opt-in integration
+  tests skipped. TypeScript and focused ESLint passed. Recheck all CI.
 
 - [ ] **31 December · live acceptance and Production preparation.**
   The owner asks for signed-in Beta Demo Shop verification of loading,
