@@ -7,6 +7,201 @@ separates release history from acceptance on a particular PC. A dated
 entry records the scope at that time. Follow its later decision and
 evidence before repeating a test or acting on an old approval.
 
+### Confirming shared stock movements
+
+- [ ] **31 December 2026 · Beta only.** The owner requested a separate
+  stock writer fix from Beta `4f5a1c744`. Preserve movement identities,
+  branch checks, retries and existing records. Test the timing race,
+  rollback, exact replay and the three #758 cases before promotion.
+  Obtain exact-file approval before including and applying the migration.
+  After verification use an audited application correction for QA758-02
+  only in Beta Demo Warehouse. Confirm one warehouse unit and zero in
+  Beta Demo Shop, then receive three separate units at the shop. Recheck
+  all three products without reposting successful intakes. Prepare a
+  Production PR only after hosted acceptance. No Production writes.
+- **#758 handoff.** Verified the previous Beta migration and merge.
+  With three labelled Beta products only, barcode entry restored the
+  archived item to one and took the regular item from two to seven
+  with five separate. Existing records in ten checked tables matched.
+  The second item's warehouse count recorded a +1 movement, but its
+  balance stayed at zero. The product timestamp was 16.07 ms newer than
+  the movement transaction. In isolated PostgreSQL the same timing
+  suppressed the stock update while the old writer returned success.
+  Replaying the same movement did not repair the missing unit. Hold
+  Production until balances and movement history agree.
+- **Isolated verification.** Five new regression tests failed before
+  the fix. With the change, 400 tests in 40 focused Vitest suites passed,
+  including stock counts, receipts, retry, transfer, checkout, access
+  and report intake. TypeScript and changed-file ESLint passed. The new
+  suite verifies refusal of a skipped or altered update, movement and
+  intake rollback, exact replay, changed payload rejection, migration
+  rollback on ledger failure and unchanged access grants.
+- On disposable PostgreSQL 17.12 and 18.6, a stock transaction blocked
+  behind a newer product edit returned 1 while saving 0 before the patch.
+  Afterward it returned and saved 1. Two distinct overlapping increments
+  of two raised 1 to 5. Concurrent retries of one increment of two raised
+  5 to 7. Both test servers stopped. Beta logs showed two product writes
+  and two stock requests around the failed count. They do not identify
+  which client initiated the overlapping write.
+- **Recovery.** The patch leaves prior stock and receipts intact. If a
+  deployment fails, stop the affected workflow, keep existing movement
+  IDs and verify the ledger and function before retry. Retain the old
+  definition with the exact movement proof as the recovery baseline.
+  Any rollback requires a reviewed migration and a balance check. Do
+  not replay or remove already accepted transactions.
+- **Beta approval.** The owner approved inclusion and application of
+  `20261230234151_verify_stock_delta_balance.sql` after checks on Retail POS
+  Beta `irjkmhgrjgcaoixcixut` (system `7703759698107299042`), SHA-256
+  `a0ad9dd0b072f64de6d72bceb7645d1b5db687c4580c91e7b4716fd9ea8660e6`.
+  This does not authorize Production changes.
+
+- **Initial [#759](https://github.com/amirosesingh/retail-pos/pull/759)
+  review.** Head `026eee4ae` passed all four test groups, stock, database,
+  Android compile, Windows renderer, Cloudflare and code review. The
+  [dependency audit](https://github.com/amirosesingh/retail-pos/actions/runs/52865297073/job/163656875949)
+  reported five high findings on unchanged Beta packages. The final
+  permissions job recorded tests, database and stock success with only
+  quality failed. Do not bypass the audit. Recheck all jobs on a new head
+  after a separately authorized dependency PR. No migration or correction
+  was attempted on this failed run. The approved Beta SQL must stay identical.
+
+- **Dependency clearance.** The owner authorized a separate dependency
+  PR before resuming #759. [#760](https://github.com/amirosesingh/retail-pos/pull/760)
+  passed all 13 applicable checks on `834d6b8b8`, including installer
+  validation and packaged startup, and merged as Beta `bc8221452`.
+  Recheck #759 on this base before applying the same approved migration.
+  The last read showed one recorded QA758-02 count with zero accepted
+  balance changes. Keep that record and reconcile only the missing unit
+  through the warehouse count screen. No new delivery or repeat receipt.
+
+### Zero-stock intake and barcode entry
+
+- [ ] **30 December 2026 · Beta rollout.** The owner accepted the
+  preview and requested completion on Beta `b923113f3`, followed by a
+  Production PR. This supersedes the preview-only hold. Verify active,
+  zero-stock and authorized archived intake, multiple barcodes, retry,
+  history, Excel and both dialog paths. Keep ordinary selling, payments,
+  full reporting and stock evidence intact. Use disposable transactions
+  unless separately approved. Obtain exact-file permission for Beta SQL.
+  No Production application, merge or release in this step.
+- **Beta candidate verified in isolation.** On `b923113f3` with the
+  pop-up changes, the focused Vitest run passed 299 tests in 44 suites,
+  including transfer restrictions, retry, allocation, returns, Inventory
+  and permissions. TypeScript and changed-file ESLint passed. Chrome at
+  320, 390, 680, 820 and 1440 px confirmed the same dialog dimensions
+  throughout. Ten-product entry, editing, retry and Excel price review
+  passed at 390, 820 and 1440 px.
+- The first combined test included a transfer migration without its
+  dispatch fixture. Ran the transfer test with its own fixture and
+  connected the dialog to disposable PostgreSQL for intake. Tested both
+  scanning and an Additional stock workbook with the archived example
+  on row 3. In each run, two regular plus five received gave seven on
+  hand, active zero plus three gave three and archived zero plus one
+  restored the same product with one unit. Losing the second response
+  and retrying recorded three adjustments for nine units with prices
+  unchanged. A failed ledger write rolled back the function change.
+  No real scanner or installed client was tested.
+- Both the clean Beta build and this candidate passed Vite and the
+  approval build check across 428 JavaScript files. The dynamic import,
+  module directive and timing warnings matched the baseline. The logic
+  scan produced the same eight informational findings. Read-only Beta
+  preflight matched the system ID and previous function body. The file
+  `20261230084500_zero_stock_report_intake.sql` requires exact approval
+  for inclusion and installation. Keep the previous writer and web
+  revision available. Rolling back the UI must never replay or reverse
+  a recorded stock movement.
+- **Owner approval for Beta only.** Include and apply the exact
+  `20261230084500_zero_stock_report_intake.sql` after checks on Retail POS
+  Beta `irjkmhgrjgcaoixcixut` (system `7703759698107299042`). Approved SHA-256
+  `aa3df3b8fba368e903767a94aa6f6dbd1cd0cea422cd49dff1f5e0eb74f6ba92`.
+  The owner approved three labelled products and stock tests in Beta Demo
+  Shop through Inventory. Verify original quantities, resulting quantities,
+  prices and evidence before integration. No sale or change to existing
+  products. After Beta verification prepare a separate Production PR only.
+
+- [ ] **31 December 2026 · Dependencies for the stock checks.** The owner
+  approved a separate Beta PR to fix the dependency audit that blocked
+  [#759](https://github.com/amirosesingh/retail-pos/pull/759) on unchanged
+  Beta packages. Verify the audit, application, web build and actual
+  Windows packaging and startup before merging. Keep the existing
+  Cloudflare and Electron tools, grants and CI gates. Recheck the stock
+  PR against the merged Beta branch before applying the approved SQL and
+  verifying QA758. No Production merge or publication.
+  On Node 24.21, clean npm ci, npm ls and npm audit passed (zero findings).
+  All 21 Windows builder/update tests and 58 focused Vitest tests passed.
+  Local WebSocket, YAML and Electron archive round trips passed. The
+  archive glob intentionally skips dot directories, verified by repeating
+  the same sample inside and outside .tmp. npm 11.19 warned about the
+  pinned npm version and the existing node-pty install script. Check the
+  full Windows package and runtime in CI before accepting the overrides.
+
+- [x] **30 December 2026 · Local dialog preview.** Start with a choice
+  between whole products and adding a hidden quantity. Keep one wide,
+  responsive size through selection and confirmation. Put the period
+  picker beside product search. Show review only after selection. Verify
+  both paths, Excel, dates, backing out and retry on three screen sizes.
+  This supersedes direct intake on Enter in the general product search.
+  No live writes, deployment or database change in this preview.
+- **Local preview verification on f3fede4c5 with uncommitted changes.**
+  TypeScript, scoped ESLint, diff checks and 238 focused Vitest tests
+  passed. Isolated Chrome at 320, 390, 680, 820 and 1440 px kept the
+  same dialog size across both paths, dates, review, restore, history
+  and Excel. Verified invalid ranges and wrong templates are rejected.
+  The three main widths also passed price review sizing, ten-product
+  retry, archived stock and size entry. The older single-item smoke
+  expected a second Back while the draft was still present. Updated
+  the harness to remove the unposted row first and verified no write.
+  Simulated browser and data only. No scanner or hosted verification.
+- [x] **30 December 2026 · Local preview follow-up.** Collect several
+  scanned products and quantities in one unposted list. Allow editing,
+  removing, rescanning the same barcode, and combining different sizes
+  before one review and confirmation. Verify five and ten products, a
+  mixed archive and active list, permission checks, and interrupted
+  confirmation without a second movement. Keep the hosted deployment,
+  checkout and the workbook flow unchanged during preview.
+- **Local list verification on f3fede4c5 plus uncommitted changes.**
+  The first render and button checks found a missing JSX delimiter and a
+  parameter on the wrong handler. Corrected both. Final TypeScript and
+  changed-file ESLint checks passed. Vitest passed 238 tests in 22 suites.
+  Chrome at 390, 820 and 1440 px exercised ten products, twelve units,
+  two sizes, an edited rescan, removing a draft row, review and back,
+  denied restoration and a simulated lost third confirmation. Retrying
+  left ten distinct operations with the expected quantities. The visible
+  example has five draft rows and ten units. No real scanner, posted
+  transaction, hosted migration or Beta merge. A single confirmation
+  retains the existing per-product saves and retry checkpoints.
+
+- [ ] **30 December 2026, Beta only.** The Additional stock workbook
+  rejected an existing zero-stock item with "Check the active stock
+  record." The same archive restriction blocks manual entry and the
+  database writer. Reproduce in isolation, then support explicitly
+  reviewed restocking of the existing record for authorized operators.
+  Test leading zeros, primary and size scans in Manage report visibility,
+  permissions, changed counts, replay, removal, linked returns and a
+  three-unit receipt split into two regular and one separate unit.
+  Preserve the full receipt, stock, payments and official reports.
+  No approval to change hosted stock or deploy database changes.
+- **Local verification only on Beta base f3fede4c5.** Reproduced the row
+  3 archive rejection with a synthetic workbook and the second refusal in
+  disposable PostgreSQL. No live product read. The proposed private writer
+  verifies stock and restore authority, matches product identity and requires
+  an explicit restore and zero stock across locations. It leaves existing
+  receipts and prices intact. Ordinary intake, reviewed restoration,
+  failed permission, stale count, retry, transfer restrictions, mixed sale
+  and refund ran against disposable fixtures. The focused Vitest run passed
+  236 tests in 22 suites, including fixed quantity, stock transfers, size
+  stock, report visibility, daily sales, filtered sales and permission tests.
+  TypeScript, changed-file ESLint and diff whitespace checks passed.
+- The owner selected exact-barcode entry in Manage report visibility and
+  requested a preview before rollout. The local React preview uses disposable
+  sample products and simulated saves. After warming Vite and correcting
+  the demo configuration for retry storage, Chrome tests at 390, 820 and
+  1440 px passed scan, focus, size selection, review and permission denial.
+  The scanner terminator tested is Enter. No physical scanner or installed
+  device check. Await design feedback before Beta PR or hosted work.
+  New SQL needs exact-file approval before inclusion or application.
+  Discard the local change to revert. No live stock to reverse.
+
 ### Last bill printing in More actions
 
 - [x] **30 December 2026 · Checkout register.** The owner requested

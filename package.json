@@ -208,14 +208,15 @@
     "cross-spawn": "7.1.1",
     "node-forge": "1.5.0",
     "tar": "8.2.3",
-    "ws": "8.23.0",
+    "ws": "8.23.4",
     "@xmldom/xmldom": "0.8.15",
     "plist": {
       ".": "5.0.1",
       "@xmldom/xmldom": "0.9.12"
     },
     "fast-uri": "3.1.9",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
+    "glob@^14": "15.0.20",
     "nanoid": "3.3.18",
     "sharp": "0.35.5",
     "undici": "7.30.1",
@@ -228,10 +229,10 @@
     },
     "app-builder-lib": {
       "semver@~7.7.3": "$semver",
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.31"
     },
     "@electron/universal": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.31"
     },
     "seroval": "1.6.11",
     "@azure/identity": {

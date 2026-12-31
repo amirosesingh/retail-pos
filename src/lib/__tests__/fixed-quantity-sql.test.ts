@@ -347,6 +347,103 @@ it("posts separate intake, allocates sales, and removes only unsold units with e
     await expect(
       call({ ...added, price: undefined, operation: crypto.randomUUID() }),
     ).rejects.toThrow(/Refresh/);
+    // Restocking needs explicit consent on the existing barcode. Check the old
+    // rejection above, then retry against the new writer in a disposable scope.
+    await ledger(file("20261230084500_zero_stock_report_intake"));
+    const restock = {
+      ...added,
+      price: undefined,
+      restoreArchived: true,
+      operation: crypto.randomUUID(),
+      counts: [{ code: "", qty: 0, units: 1 }],
+    };
+    await expect(call({ ...restock, restoreArchived: undefined })).rejects.toThrow(/Refresh/);
+    await expect(call({ ...restock, restoreArchived: "true" })).rejects.toThrow(/permissions/);
+    await expect(call({ ...restock, price: "1" })).rejects.toThrow(/permissions/);
+    await db.exec("SET fixture.denied='can_restore_product'");
+    expect(await call(read)).toMatchObject([{ restoreIntake: false }]);
+    await expect(call(restock)).rejects.toThrow(/permissions/);
+    await db.exec("SET fixture.denied='none'");
+    expect(await call(read)).toMatchObject([{ restoreIntake: true }]);
+    expect(await call(view)).toMatchObject([{ restoreIntake: false }]);
+    await expect(call({ ...restock, branches: ["C"] })).rejects.toThrow(/access/);
+    await expect(call({ ...restock, barcode: "00043" })).rejects.toThrow(/Refresh/);
+    await expect(call({ ...restock, counts: [{ code: "", qty: 1, units: 1 }] })).rejects.toThrow(
+      /stock/,
+    );
+    await db.exec("BEGIN");
+    await call(restock);
+    await call(restock);
+    await expect(call({ ...restock, operation: crypto.randomUUID() })).rejects.toThrow(
+      /Refresh|zero stock/,
+    );
+    await db.exec("ROLLBACK; SET ROLE authenticated; BEGIN");
+    await call(restock);
+    await call(restock);
+    expect(await status()).toEqual({ is_archived: false });
+    expect(
+      (
+        await db.query("SELECT stock_quantity, selling_price FROM products WHERE id=$1", [
+          added.product,
+        ])
+      ).rows,
+    ).toEqual([{ stock_quantity: 1, selling_price: "12.50" }]);
+    const mixed = crypto.randomUUID();
+    await ledger(`INSERT INTO item_activity_logs VALUES(gen_random_uuid(),'A','${added.product}','receive','00042',2);
+      SELECT public.stock_apply_delta(gen_random_uuid(),'${added.product}','A',2);
+      INSERT INTO sales(id,store_id,bill_number) VALUES ('${mixed}','A','MIX');
+      INSERT INTO sale_items(id,sale_id,product_id,quantity) VALUES(gen_random_uuid(),'${mixed}','${added.product}',3);
+      SELECT public.stock_apply_delta(gen_random_uuid(),'${added.product}','A',-3);
+      SET CONSTRAINTS ALL IMMEDIATE;`);
+    expect(await call({ ...view, receipts: [mixed] })).toMatchObject([
+      { qty: 3, prior: 2, separate: true },
+    ]);
+    expect(await status()).toEqual({ is_archived: true });
+    await ledger(`UPDATE sales SET is_refunded=true WHERE id='${mixed}';
+      SELECT public.stock_apply_delta(gen_random_uuid(),'${added.product}','A',3);`);
+    const restored = readVisibility(await call(read), ["A"], true)
+      .get("A")!
+      .sizes!.get(added.product)!
+      .at(-1)!;
+    expect(restored.balances).toMatchObject([{ onHand: 3, remaining: 2, left: 1 }]);
+    await db.exec("ROLLBACK; SET ROLE authenticated; BEGIN");
+    await ledger(`UPDATE pos_settings SET integration_settings='{"autoArchiveZeroStock":false}';
+      UPDATE products SET stock_by_store='{"A":0,"B":2}',stock_quantity=2 WHERE id='${added.product}';`);
+    await expect(call(restock)).rejects.toThrow(/zero stock/);
+    await db.exec("ROLLBACK; SET ROLE authenticated; BEGIN");
+    await ledger(`UPDATE pos_settings SET integration_settings='{"autoArchiveZeroStock":false}';`);
+    await call(restock);
+    expect(await status()).toEqual({ is_archived: false });
+    await db.exec("ROLLBACK; SET ROLE authenticated");
+    // Active products must not need a restore grant, even with no opening stock.
+    for (const opening of [0, 2]) {
+      await db.exec("BEGIN");
+      await ledger(`UPDATE pos_settings SET integration_settings='{"autoArchiveZeroStock":false}';
+        UPDATE products SET is_archived=false,stock_by_store=jsonb_build_object('A',${opening}),
+          stock_quantity=${opening} WHERE id='${added.product}';
+        SET fixture.denied='can_restore_product';`);
+      const active = {
+        ...more,
+        operation: crypto.randomUUID(),
+        run: undefined,
+        counts: [{ code: "", qty: opening, units: 5 }],
+      };
+      await call(active);
+      await call(active);
+      const check = readVisibility(await call(read), ["A"], true)
+        .get("A")!
+        .sizes!.get(added.product)!
+        .find((p) => p.run === active.operation)!;
+      expect(check.balances).toMatchObject([
+        { onHand: opening + 5, remaining: opening, fixed: 5, left: 5 },
+      ]);
+      expect(
+        (await db.query("SELECT stock_quantity, selling_price, is_archived FROM products WHERE id=$1", [
+          added.product,
+        ])).rows,
+      ).toEqual([{ stock_quantity: opening + 5, selling_price: "12.50", is_archived: false }]);
+      await db.exec("ROLLBACK; SET ROLE authenticated");
+    }
     await ledger(`UPDATE pos_settings SET integration_settings='{"autoArchiveZeroStock":false}';
       UPDATE products SET is_archived=false WHERE id='${added.product}';
       SELECT public.stock_apply_delta(gen_random_uuid(),'${added.product}','A',-1);`);

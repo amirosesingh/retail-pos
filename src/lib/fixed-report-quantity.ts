@@ -34,6 +34,14 @@ type Entry = { count: string; hidden: string; line?: number };
 export type QuantityReview = { name: string; change: SizeChange };
 const whole = /^(0|[1-9][0-9]{0,8})$/;
 
+export function archiveIntakeError(p: Product, canRestore: boolean | undefined) {
+  if (!p.archived) return;
+  if (!canRestore)
+    return "Restoring an archived product requires restore permission and an updated database.";
+  if (Object.values(p.stockByStore).some((n) => n !== 0))
+    return "Only archived products with zero stock can be restored here. Check Inventory.";
+}
+
 export function reviewQuantity(
   p: Product,
   branch: string,
@@ -52,7 +60,9 @@ export function reviewQuantity(
     throw Error("Review the existing rule in History first.");
   const stock = onHand(p, branch),
     codes = barcodes(p);
-  if (!Number.isSafeInteger(stock) || p.archived) throw Error("Check the active stock record.");
+  if (!Number.isSafeInteger(stock)) throw Error("Check the stock balance in Inventory.");
+  const blocked = archiveIntakeError(p, rule.restoreIntake);
+  if (blocked) throw Error(blocked);
   if (entries.length !== codes.length || !p.barcode?.trim())
     throw Error("Check the product barcodes.");
   const counts = codes.map(({ code, barcode }, i) => {
@@ -87,6 +97,7 @@ export function reviewQuantity(
       barcode: p.barcode,
       name: p.name,
       run: run?.run,
+      ...(p.archived ? { restoreArchived: true as const } : {}),
       counts,
       sizeAction: "intake",
     },
@@ -99,16 +110,7 @@ export const quantitySheet = (rows: Record<string, unknown>[]) =>
     ["hidden quantity", "counted quantity"].includes(key(k).replace(/[ _]+/g, " ")),
   );
 
-/** Match only an exact stock barcode. Aliases can't prove a size allocation.
- * A sheet is reviewed in full before the first product can be confirmed. */
-export function reviewQuantities(
-  rows: Record<string, unknown>[],
-  products: Product[],
-  branch: string,
-  rules: VisibilityRules,
-  create: boolean,
-) {
-  if (!rows.length) throw Error("Choose a sheet with quantities.");
+function quantityBarcodeIndex(products: Product[]) {
   const lookup = new Map<string, { p: Product; index: number } | null>();
   for (const p of products) {
     barcodes(p).forEach(({ barcode }, index) => {
@@ -122,6 +124,27 @@ export function reviewQuantities(
       const found = lookup.get(key(alias));
       if (found && found.p.id !== p.id) lookup.set(key(alias), null);
     }
+  return lookup;
+}
+
+export function scanQuantityBarcode(products: Product[], value: string) {
+  const match = quantityBarcodeIndex(products).get(key(value));
+  if (match === null) throw Error("Ambiguous barcode. Check Inventory.");
+  if (!match) throw Error("Scan the exact product or size barcode, or choose a product below.");
+  return { product: match.p, index: match.index };
+}
+
+/** Match only an exact stock barcode. Aliases can't prove a size allocation.
+ * A sheet is reviewed in full before the first product can be confirmed. */
+export function reviewQuantities(
+  rows: Record<string, unknown>[],
+  products: Product[],
+  branch: string,
+  rules: VisibilityRules,
+  create: boolean,
+) {
+  if (!rows.length) throw Error("Choose a sheet with quantities.");
+  const lookup = quantityBarcodeIndex(products);
   const groups = new Map<Product, Map<number, Entry>>();
   const unknown: Record<string, unknown>[] = [];
   const newUnits = new Map<number, number>();
@@ -237,4 +260,83 @@ export function reviewQuantities(
     }
   }
   return result;
+}
+
+/** One operation per product. Editing a size replaces the unposted product
+ * draft, never an already submitted operation. */
+export function stageQuantity(list: QuantityReview[], next: QuantityReview) {
+  const index = list.findIndex(({ change }) => change.product === next.change.product);
+  if (
+    list.some(({ change }, i) => i !== index && key(change.barcode!) === key(next.change.barcode!))
+  )
+    throw Error("This barcode is already in the list. Edit its quantity instead.");
+  return index < 0 ? [...list, next] : list.map((item, i) => (i === index ? next : item));
+}
+
+export const intakeUnits = ({ change }: QuantityReview) =>
+  change.counts?.reduce((sum, c) => sum + c.units, 0) ?? 0;
+
+/** Check the whole draft before starting any writes. Keep the reviewed IDs
+ * and counts even when a catalogue refresh has reordered the size list. */
+export function verifyQuantityList(
+  list: QuantityReview[],
+  products: Product[],
+  branch: string,
+  rules: VisibilityRules,
+  create: boolean,
+) {
+  const byId = new Map(products.map((p) => [recordId(p.id), p]));
+  const newProducts = list.filter(({ change }) => change.price !== undefined);
+  if (newProducts.length) {
+    const result = reviewHiddenRows(
+      newProducts.map(({ change }) => ({
+        Barcode: change.barcode,
+        "Product name": change.name,
+        "Selling price": change.price,
+      })),
+      products,
+      create,
+    );
+    const existing = result.rows.find((r) => r.price === undefined);
+    if (result.errors.length || existing) {
+      throw Error(
+        newProducts.map((item) => item.name).join(", ") +
+          " · " +
+          (result.errors[0] ?? "A barcode was added to Inventory. Review the list again."),
+      );
+    }
+  }
+  for (const { name, change } of list) {
+    if (change.price !== undefined) continue;
+    const p = byId.get(change.product);
+    const counts = change.counts ?? [];
+    const run = rules
+      .get(recordId(branch))
+      ?.sizes?.get(change.product)
+      ?.find((r) => !Number.isFinite(r.until));
+    if (
+      !p ||
+      p.barcode !== change.barcode ||
+      p.name !== name ||
+      !!p.archived !== !!change.restoreArchived ||
+      run?.run !== change.run ||
+      barcodes(p).length !== counts.length
+    )
+      throw Error(name + " · Inventory changed. Remove this row and scan it again.");
+    try {
+      reviewQuantity(
+        p,
+        branch,
+        rules,
+        barcodes(p).map(({ code }) => {
+          const c = counts.find((v) => v.code === code);
+          if (!c) throw Error("Size changed. Remove this row and scan it again.");
+          return { count: String(c.qty), hidden: String(c.units) };
+        }),
+      );
+    } catch (e) {
+      throw Error(name + " · " + (e as Error).message, { cause: e });
+    }
+  }
+  return list;
 }
