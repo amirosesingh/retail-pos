@@ -17,7 +17,7 @@ import { useEffect, useRef } from "react";
 import { describeError, showNotification } from "@/lib/notify";
 import { hasRequiredPlatformConfig } from "@/lib/platform-config-ready";
 import { RELEASE_CHANNEL } from "@/lib/release-channel";
-import { isDeferredLayoutNotice, uiFailureReference } from "@/lib/ui-failure-reference";
+import { isDeferredLayoutNotice, isExtensionDisconnect, uiFailureReference } from "@/lib/ui-failure-reference";
 
 export function ErrorNotifier() {
   // Assume the app is configured until the local check says otherwise, so a
@@ -60,7 +60,11 @@ export function ErrorNotifier() {
       lastAt = Date.now();
       showNotification(message, "error", reference);
     };
-    const onRejection = (event: PromiseRejectionEvent) => announce(event.reason);
+    const onRejection = (event: PromiseRejectionEvent) => {
+      // Never cancel Chrome reporting. A proven extension-only failure
+      // does not indicate that a sale or another business action failed.
+      if (!isExtensionDisconnect(event)) announce(event.reason);
+    };
     const onError = (event: ErrorEvent) => {
       // No POS operation failed. Preserve browser diagnostics and leave
       // other listeners and the browser's default reporting untouched.
