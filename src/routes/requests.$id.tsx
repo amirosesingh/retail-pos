@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import "@/platforms/web/components/pos/inventory-operations.css";
 import { useManagerGate } from "@/lib/manager-gate";
 import { mayApproveTransferRelease } from "@/lib/transfer-approval-policy";
@@ -69,7 +70,7 @@ function RequestDetail() {
   if (loading)
     return (
       <AppShell>
-        <p className="p-10 text-center text-sm text-muted-foreground">Loading request…</p>
+        <LoadingSkeleton label="Loading request…" layout="form" className="p-5" />
       </AppShell>
     );
 

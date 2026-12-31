@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useReportSheet } from "@/lib/use-report-sheet";
 import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
@@ -171,7 +172,7 @@ function EditHistoryReport() {
           Showing the latest 500 changes in this period. Narrow the dates to see earlier changes or export.
         </p>}
         {!valid ? <p role="status">Choose a valid date range.</p> : loading && !history.data ? (
-          <p className="text-sm text-muted-foreground">Loading the edit history…</p>
+          <LoadingSkeleton label="Loading the edit history…" />
         ) : error ? (
           <p className="text-sm text-destructive">{error}</p>
         ) : !filtered.length ? (

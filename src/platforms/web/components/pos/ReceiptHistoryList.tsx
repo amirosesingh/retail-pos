@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { memo, useState, type ReactNode } from "react";
 import { ChevronRight, ReceiptText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -76,10 +77,11 @@ export function ReceiptHistoryList({ rows, lens, cloudHistory, onSelect, hasOlde
             </span>
           ))}
         </div>
-        {!rows.length && (
+        {!rows.length && loading && <LoadingSkeleton label="Loading receipts…" />}
+        {!rows.length && !loading && (
           <div className="sticky left-0 grid min-h-32 place-content-center justify-items-center gap-2 px-4 py-8 text-center text-sm text-muted-foreground">
             <ReceiptText className="size-6" aria-hidden />
-            {loading ? "Loading receipts…" : empty}
+            {empty}
           </div>
         )}
         <ul className="divide-y divide-border">

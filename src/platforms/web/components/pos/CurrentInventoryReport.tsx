@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Boxes, Download, Layers3, Search, SlidersHorizontal, WalletCards } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -239,9 +240,9 @@ export function CurrentInventoryReport({ branchId, branchName, valuation = false
   }
 
   if (!mayRead || (valuation && !mayRequestValue)) return <p role="status" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Stock report permission is required.</p>;
-  if (!snapshotReady && !managementLocations) return <p role="status" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-    {loadPhase === "failed" ? "Current inventory is unavailable." : "Loading current inventory…"}
-  </p>;
+  if (!snapshotReady && !managementLocations) return loadPhase === "failed"
+    ? <p role="alert" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">Current inventory is unavailable.</p>
+    : <LoadingSkeleton label="Loading current inventory…" />;
   const summary = [
     { label: "Products / SKUs", value: quantityLabel(data.products), icon: Boxes },
     { label: "On-hand quantity", value: quantityLabel(data.quantity), icon: Layers3 },
@@ -293,9 +294,10 @@ export function CurrentInventoryReport({ branchId, branchName, valuation = false
       {Object.keys(draft).some(key => draft[key as keyof CurrentInventoryFilters] !== applied[key as keyof CurrentInventoryFilters]) &&
         <p role="status" className="text-xs text-muted-foreground">Generate report to apply your changes.</p>}
     </form>
-    {managementLocations && !snapshotReady ? <p role="status" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-      {localInventory?.ok === false ? localInventory.error : "Loading current inventory from local SQL Server…"}
-    </p> : valuation && !mayValue ? <p role="status" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+    {managementLocations && !snapshotReady ? (localInventory?.ok === false
+      ? <p role="alert" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">{localInventory.error}</p>
+      : <LoadingSkeleton label="Loading current inventory from local SQL Server…" />)
+    : valuation && !mayValue ? <p role="status" className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
       The verified Management account cannot read local stock costs.
     </p> : <>
     <div className="rp-stock-quick" role="group" aria-label="Stock availability">

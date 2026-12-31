@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useReportDownload } from "@/platforms/web/components/pos/use-report-download";
 import { useMemo, useState } from "react";
 import { Clock3, Download } from "lucide-react";
@@ -127,7 +128,7 @@ export function HomeBills({
         {error ? (
           <p role="alert">{error}</p>
         ) : pending ? (
-          <p role="status">Loading confirmed bills…</p>
+          <LoadingSkeleton label="Loading confirmed bills…" rows={2} />
         ) : (
           <>
             <div className="flex flex-wrap gap-1.5">

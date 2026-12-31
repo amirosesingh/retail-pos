@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import {useSponsorshipTotals} from "@/lib/use-sponsorship-totals";
 import { useViewedBranchShift } from "@/lib/use-viewed-branch-shift";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -206,7 +207,7 @@ export function TerminalWorkspaceHome() {
 
             {can("can_view_sales_reports") && (loading || error || (includeSponsorship && (sponsorship.loading || sponsorship.error))) &&
               <p role={error || sponsorship.error ? "alert" : "status"} className="text-sm text-muted-foreground">{error || sponsorship.error ? "Could not refresh totals" : "Updating…"}</p>}
-            {can("can_view_inventory") && !inventoryReady && <p role={loadPhase === "failed" ? "alert" : "status"} className="text-sm text-muted-foreground">{loadPhase === "failed" ? "Catalogue could not be loaded" : "Loading branch inventory…"}</p>}
+            {can("can_view_inventory") && !inventoryReady && (loadPhase === "failed" ? <p role="alert">Catalogue could not be loaded</p> : <LoadingSkeleton label="Loading branch inventory…" layout="summary" />)}
             {Object.values(currentMetrics).some(Boolean) && <SummaryCardRail label="Workspace overview" className="selling-overview" desktopClassName="lg:flex lg:flex-wrap" desktopItemClassName="lg:flex-[1_1_13rem]">
               {(["shift", "bills", "revenue", "stock"] as const).filter(key => currentMetrics[key]).map(key => currentMetrics[key])}
             </SummaryCardRail>}

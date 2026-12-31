@@ -597,7 +597,8 @@ function AuditPage() {
             </p>
           </div>
           <Separator />
-          <Table tableId="routes/audit#2" aria-label="Posted-record correction history" controlsTarget={correctionTools}>
+          <Table tableId="routes/audit#2" aria-label="Posted-record correction history" controlsTarget={correctionTools}
+            loading={correctionsLoading} loadingLabel="Loading corrections" >
             <TableHeader>
               <TableRow>
                 <TableHead>When</TableHead>

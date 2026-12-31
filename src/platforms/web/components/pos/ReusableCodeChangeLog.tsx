@@ -83,7 +83,7 @@ export function ReusableCodeChangeLog({ codeIds }: { codeIds: string[] }) {
           {error}
         </p>
       )}
-      <Table>
+      <Table loading={busy} loadingLabel="Loading code changes">
         <TableHeader>
           <TableRow>
             {["When", "Code", "Action", "Staff"].map((title) => (

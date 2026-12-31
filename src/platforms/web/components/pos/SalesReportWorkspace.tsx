@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { ReceiptText, Package, WalletCards, ChartColumn, ListFilter } from "lucide-react";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { effectiveTimeZone } from "@/lib/time-zone";
@@ -196,9 +197,7 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
           <div role="tabpanel" id="sales-report-panel" aria-labelledby={"sales-tab-" + view}>
             <Suspense
               fallback={
-                <p role="status" className="p-6 text-sm text-muted-foreground">
-                  Opening report view…
-                </p>
+                <LoadingSkeleton label="Opening report view…" className="p-4" />
               }
             >
               {!storeIds.length ? <p role="alert" className="p-6">No authorised branch is available.</p>
@@ -206,7 +205,7 @@ export function SalesReportWorkspace({ initialView = "bills" }: { initialView?: 
                 : history.error ? <div role="alert" className="flex flex-wrap items-center gap-3 p-6 text-sm">
                     {history.error}<Button type="button" variant="outline" onClick={history.refresh}>Retry</Button>
                   </div>
-                : history.loading ? <p role="status" className="p-6">Loading sales history…</p>
+                : history.loading ? <LoadingSkeleton label="Loading sales history…" className="p-4" />
                 : view === "filtered" && allowFilter ? <Filtered key={JSON.stringify([
                     pageDataScope(user), currentStore.id, terminalStoreId, storeIds, filters.storeId,
                     filters.from, filters.to, effectiveTimeZone(), filters.cashier,

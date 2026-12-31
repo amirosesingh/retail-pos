@@ -8,6 +8,8 @@ const XLSX = require("xlsx");
 
 async function build() {
   const mocks = {
+    "@/lib/screen-timing": "export const useScreenStart=()=>0,useScreenReady=()=>{};",
+    "@/platforms/web/components/pos/ReportVisibilityDialog": "export default function ReportVisibilityDialog(){return null}",
     "@tanstack/react-router":
       "export const createFileRoute=()=>x=>x, useNavigate=()=>x=>window.navigation=x, Link=({to, ...props})=><a href={to} {...props}/>;",
     "@/lib/pos-store":
@@ -37,6 +39,8 @@ async function build() {
   };
   for (const name of [
     "CatalogueAssignmentDialog",
+    "CatalogueUpdateDialog",
+    "PurchaseCostDialog",
     "MergeProductsDialog",
     "ProductDeleteBlockedDialog",
     "InventoryDatabaseCatalogue",
@@ -49,7 +53,16 @@ async function build() {
   }
   const result = await require("esbuild").build({
     stdin: {
-      contents: `import {createRoot} from "react-dom/client";import {Route} from "./src/routes/inventory";const root=createRoot(document.getElementById("root"));window.redraw=()=>root.render(<Route.component/>);window.redraw();`,
+      contents: `import {createRoot} from "react-dom/client";
+        import {Route} from "./src/routes/inventory";
+        import {InventoryPreviewRows} from "./src/platforms/web/components/pos/InventoryPreviewRows";
+        import {createInventoryPreview} from "./src/lib/inventory-preview";
+        const root=createRoot(document.getElementById("root"));
+        window.redraw=()=>root.render(<Route.component/>);
+        window.preview=()=>root.render(<InventoryPreviewRows/>);
+        window.pos.inventoryPreview=createInventoryPreview("a",()=>true,new AbortController().signal);
+        window.pos.navigationReady=true;
+        window.preview();`,
       resolveDir: process.cwd(),
       loader: "tsx",
     },
@@ -182,8 +195,35 @@ async function exercise(browser, assets, width, height) {
   await page.evaluate(fixture);
   await page.addStyleTag({ content: assets.css });
   await page.addScriptTag({ content: assets.js });
+  const preview = page.getByRole("region", {name:"Products received so far"});
+  await page.getByRole("status", {name:"Loading inventory"}).waitFor();
+  await page.evaluate(() => {
+    const {products} = window.pos.state;
+    window.pos.inventoryPreview.append([products.at(-1), ...products.slice(0, 10)]);
+  });
+  await expect(preview.locator("tbody tr")).toHaveCount(10);
+  await expect(preview).toContainText("Trail runner");
+  await expect(preview).not.toContainText("Foreign product");
+  await expect(preview).not.toContainText("B$");
+  await page.evaluate(() => window.pos.inventoryPreview.append(window.pos.state.products.slice(10, 250)));
+  await expect(preview.locator("tbody tr")).toHaveCount(20);
+  await preview.getByRole("button", {name:"Next products"}).click();
+  await expect(preview).toContainText("Training shirt 20");
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await page.evaluate(() => {
+    window.auth.can=()=>false;
+    window.preview();
+  });
+  await expect(preview).toHaveCount(0);
+  await page.evaluate(() => {
+    window.pos.inventoryPreview.dispose();
+    window.auth.can=()=>true;
+    window.pos.navigationReady=false;
+    window.redraw();
+  });
   const rows = page.locator("table.inventory-products tbody tr");
   const button = (name) => page.getByRole("button", { name, exact: typeof name === "string" });
+  const exportAction = page.getByRole("menuitem", { name: "Export to Excel", exact: true });
   const click = async (name) => {
     // Wide selections can move the column header controls behind the toggle even on desktop.
     if ((/^Search .* column$/.test(String(name)) || String(name).includes("Sort ")) &&
@@ -369,8 +409,9 @@ async function exercise(browser, assets, width, height) {
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("Orchid runner");
     if (width >= 920) {
-      await expect(button("Export to Excel")).toBeEnabled();
-      await click("Export to Excel");
+      await click("Inventory actions");
+      await expect(exportAction).toBeEnabled();
+      await exportAction.click();
       const results = page.waitForEvent("download");
       await click("Current results (1)");
       const book = XLSX.readFile(await (await results).path());
@@ -484,7 +525,8 @@ async function exercise(browser, assets, width, height) {
       await click(/^Price, .*Sort descending/);
       await expect(rows.first()).toContainText("Alpine water bottle");
       await click("Clear all");
-      await click("Export to Excel");
+      await click("Inventory actions");
+      await exportAction.click();
       const download = page.waitForEvent("download");
       await click("All active and archived");
       const book = XLSX.readFile(await (await download).path());
@@ -553,7 +595,10 @@ async function exercise(browser, assets, width, height) {
       };
       window.redraw();
     });
-    await expect(button("Export to Excel")).toBeVisible();
+    await click("Inventory actions");
+    await expect(exportAction).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
     await expect(button("Search Purchase Cost column")).toHaveCount(0);
     await click("Search in All columns");
     await expect(page.getByRole("menuitem", { name: "Purchase Cost" })).toHaveCount(0);
@@ -574,7 +619,10 @@ async function exercise(browser, assets, width, height) {
     });
     await expect(rows).toHaveCount(0);
     await expect(page.getByText("Loading catalogue…")).toBeVisible();
-    await expect(button("Export to Excel")).toBeDisabled();
+    await click("Inventory actions");
+    await expect(exportAction).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
     await page.evaluate(() => {
       window.pos.loadPhase = "failed";
       window.redraw();

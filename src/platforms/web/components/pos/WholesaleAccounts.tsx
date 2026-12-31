@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -92,7 +93,7 @@ export function Accounts({ api, select, open, initialId }: {
         </button>)}</div> : <p>No matching customers at this location.</p>)}
     </>}
     {error ? <p role="alert" className="text-destructive">{error} {!newId && <Button variant="outline" onClick={() => { reset(offset); reload(n => n+1); }}>Retry</Button>}</p> :
-      !newId && count === undefined && <p role="status">Loading accounts…</p>}
+      !newId && count === undefined && <LoadingSkeleton label="Loading accounts…" rows={2} />}
     {!newId && count !== undefined && (!!offset || count > size) && <div className="stock-actions">
       <Button variant="outline" disabled={!offset} onClick={() => reset(offset-size)}>Previous</Button>
       <Button variant="outline" disabled={count <= size} onClick={() => reset(offset+size)}>Next</Button>

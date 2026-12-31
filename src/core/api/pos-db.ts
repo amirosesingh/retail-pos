@@ -8,7 +8,7 @@ import { productMergeRevision } from "@/lib/stock-history-product-merge";
 import { withoutWorkspacePurpose } from "@/lib/retired-workspace-settings";
 import { commitRowCount, runProgressBatch, yieldToUi } from "@/lib/commit-progress";
 import { readPricePages, workspacePageProgress } from "@/lib/scoped-price-pages";
-import { readHostedCataloguePages } from "@/lib/catalogue-read";
+import { convertLocalCatalogue, projectHostedCataloguePages } from "@/lib/catalogue-read";
 import { createCataloguePageReader } from "@/lib/catalogue-batch";
 import { isTerminalApp } from "@/platform-config/platform";
 import { workspaceReader, type WorkspaceRead } from "@/lib/read-retry";
@@ -1395,7 +1395,12 @@ async function loadCloudLocationDirectory(): Promise<LocationDirectoryResult> {
  * updates cannot move a row between pages, which avoids the omissions caused
  * by offset windows ordered by mutable updated_at values.
  */
-async function loadCompleteProductCatalogue(client: typeof supabase, showProgress = false, attempt?: WorkspaceRead): Promise<PagedRead<Row>> {
+type WorkspaceSnapshotRead = WorkspaceRead & {
+  onSettings?: (settings: AppSettings) => void;
+  onProducts?: (products: readonly Product[]) => void;
+};
+
+async function loadCompleteProductCatalogue(client: typeof supabase, showProgress = false, attempt?: WorkspaceSnapshotRead): Promise<PagedRead<Product>> {
   const task = showProgress ? beginDataTask("Loading product catalogue") : null;
   try {
     return await readProductCatalogue(client, (completed, total) => {
@@ -1404,7 +1409,7 @@ async function loadCompleteProductCatalogue(client: typeof supabase, showProgres
     }, attempt);
   } finally { task?.finish(); }
 }
-async function readProductCatalogue(client: typeof supabase, report: (completed: number, total: number | null) => void, attempt?: WorkspaceRead): Promise<PagedRead<Row>> {
+async function readProductCatalogue(client: typeof supabase, report: (completed: number, total: number | null) => void, attempt?: WorkspaceSnapshotRead): Promise<PagedRead<Product>> {
   // Request the capacity check with the first bounded page. Do not introduce
   // a separate round trip before the first products can be displayed.
   const columns = productReadColumns();
@@ -1424,8 +1429,13 @@ async function readProductCatalogue(client: typeof supabase, report: (completed:
       return await query;
     }),
   );
-  return readHostedCataloguePages<Row>(read, report,
+  return projectHostedCataloguePages<Row, Product>(read, report,
     () => hasStaffSession() && (!attempt || (attempt.current() && !attempt.signal.aborted)),
+    page => {
+      const products = page.map(rowToProduct);
+      attempt?.onProducts?.(products);
+      return products;
+    },
     { parallelRanges: attempt?.retryOnline === true });
 }
 
@@ -1462,7 +1472,7 @@ export async function loadCloudState(
   locationTask?: Promise<LocationDirectoryResult>,
   onCompanyName?: (name: string) => void,
   showProgress = false,
-  attempt?: WorkspaceRead & { onSettings?: (settings: AppSettings) => void },
+  attempt?: WorkspaceSnapshotRead,
 ): Promise<CloudSlice> {
   const slice = workspaceReader(attempt);
   const pages = workspacePageProgress(rows => attempt?.progress(rows));
@@ -1611,9 +1621,7 @@ export async function loadCloudState(
   const activeStore = stores.ok ? stores.stores.find((store) => store.id === storeId) : undefined;
   return {
     products: applyScopedProductPrices(
-      // readCataloguePages has already verified strictly increasing IDs
-      // across every page. Avoid another catalogue-sized map and two arrays.
-      (products.data ?? []).map(rowToProduct),
+      products.data ?? [],
       (priceOverrides.data ?? []) as Row[],
       { branchId: storeId, terminalId: terminal?.tokenId, clusterId: activeStore?.groupId },
     ),
@@ -1639,7 +1647,7 @@ export async function loadPrimaryState(
   locationTask?: Promise<LocationDirectoryResult>,
   onCompanyName?: (name: string) => void,
   showProgress = false,
-  attempt?: WorkspaceRead & { onSettings?: (settings: AppSettings) => void },
+  attempt?: WorkspaceSnapshotRead,
 ): Promise<CloudSlice> {
   const bridge = localDb();
   if (effectiveDatabaseMode() === "local" && bridge?.snapshot) {
@@ -1781,6 +1789,7 @@ async function loadLocalState(cause: unknown, showProgress = false): Promise<Clo
           : "The local SQL Server snapshot could not be read."),
     );
   }
+  const localProducts = await convertLocalCatalogue(result.products ?? [], rowToProduct);
   tierIdByName = {};
   tierNameById = {};
   for (const tier of result.tiers ?? []) {
@@ -1789,7 +1798,7 @@ async function loadLocalState(cause: unknown, showProgress = false): Promise<Clo
     tierNameById[recordId(String(tier.id))] = name;
   }
   return {
-    products: (result.products ?? []).map(rowToProduct),
+    products: localProducts,
     members: (result.members ?? []).map((row) => rowToMember(row, tierName)),
     sales: (result.sales ?? []).map(rowToSale),
     promotions: [...(result.promotions ?? []).map(rowToPromotion), ...clearanceFromBuckets(result.clearanceBuckets ?? [])],

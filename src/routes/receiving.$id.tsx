@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { CountReview } from "@/platforms/web/components/pos/TransferCountReview";
 import { hideDispatch, physicalQuantity } from "@/lib/stock-register";
 import "@/platforms/web/components/pos/inventory-operations.css";
@@ -154,7 +155,7 @@ function ReceivingWorkspace() {
   if (loading)
     return (
       <AppShell>
-        <p className="p-10 text-center text-sm text-muted-foreground">Loading delivery…</p>
+        <LoadingSkeleton label="Loading delivery…" layout="form" className="p-5" />
       </AppShell>
     );
 

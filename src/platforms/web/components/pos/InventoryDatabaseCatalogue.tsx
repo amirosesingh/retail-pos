@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { MapPin, RefreshCw } from "lucide-react";
 import { effectiveDatabaseMode } from "@/core/local-db/db-mode";
 import { localDb } from "@/core/local-db/local-db";
@@ -11,8 +11,14 @@ import { isManagementDevice } from "@/lib/management-device";
 import { getPosCallerAuth } from "@/lib/pos-caller-auth";
 import { sessionEpoch } from "@/lib/session-epoch";
 import { InventoryCatalogueStatus } from "./InventoryCatalogueStatus";
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 
-export function InventoryDatabaseCatalogue({ locations, currentStoreId, scope, loadPhase, onRetryWorkspace }: {
+// Keep Inventory's column policy and formatter dependencies out of sign-in
+// and pages that only need the independent counts.
+const PreviewRows = lazy(() => import("./InventoryPreviewRows").then(m => ({ default: m.InventoryPreviewRows })));
+
+export function InventoryDatabaseCatalogue({ locations, currentStoreId, scope, loadPhase, onRetryWorkspace, showProducts }: {
+  showProducts?: boolean;
   locations: CatalogueLocation[];
   currentStoreId: string;
   scope: string;
@@ -64,7 +70,7 @@ export function InventoryDatabaseCatalogue({ locations, currentStoreId, scope, l
   }, [branchId, bridge, key, local]);
 
   const result = answer?.key === key ? answer : undefined;
-  return <section className={onRetryWorkspace ? "mx-auto w-full max-w-2xl space-y-4 p-5 sm:p-6" : "space-y-4"} aria-label="Inventory catalogue">
+  return <section className={onRetryWorkspace ? "w-full min-w-0 space-y-4 p-4 sm:p-6" : "space-y-4"} aria-label="Inventory catalogue">
     {onRetryWorkspace && <h1 className="text-xl font-semibold">Inventory catalogue</h1>}
     <div className="flex flex-wrap items-end justify-between gap-3">
       {locations.length > 1 ? <label className="min-w-0 flex-1 space-y-1 text-sm">
@@ -91,7 +97,12 @@ export function InventoryDatabaseCatalogue({ locations, currentStoreId, scope, l
       <p>{local ? "Source · Local SQL Server" : "Source · Central database"}</p>
       <p>Active products have positive stock at the selected location.</p>
     </div>}
-    {onRetryWorkspace && <p className="text-sm text-muted-foreground">{loadPhase === "failed"
+    {onRetryWorkspace && loadPhase === "loading" && (showProducts && branchId === currentStoreId
+      ? <Suspense fallback={<LoadingSkeleton label="Preparing inventory" />}>
+          <PreviewRows key={currentStoreId} />
+        </Suspense>
+      : <LoadingSkeleton label="Preparing inventory" />)}
+    {onRetryWorkspace && loadPhase !== "loading" && <p className="text-sm text-muted-foreground">{loadPhase === "failed"
       ? "The full Inventory workspace is unavailable. These totals are read independently."
       : "The full Inventory workspace is still being prepared."}</p>}
     {onRetryWorkspace && loadPhase !== "loading" && <Button variant="outline" size="sm" onClick={onRetryWorkspace}>Retry workspace</Button>}

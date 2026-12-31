@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { useRecordTools } from "@/platforms/web/components/pos/use-record-tools";
 import { useStockField } from "@/lib/use-stock-field";
 import { matchesInventorySearch } from "@/lib/inventory-page-search";
@@ -409,9 +410,7 @@ function StockOperationsPage() {
             </div>
 
             {loading ? (
-              <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                Loading records…
-              </p>
+              <LoadingSkeleton label="Loading records…" />
             ) : visible.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                 {query || statusFilter !== ALL ? "No counts match these filters." : "No stock count records yet. Start one with “New count”."}

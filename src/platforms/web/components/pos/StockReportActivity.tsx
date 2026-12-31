@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import type { Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -60,7 +61,7 @@ function TransactionTable({ title, navigation, view, products, format, blocked }
   return <section className="min-w-0 space-y-2" aria-label={title} aria-busy={view.loading}>
     <h4 className="text-sm font-medium">{title}</h4>
     {view.error && <p role="alert" className="text-xs text-destructive">{view.error} <Button variant="link" size="sm" className="h-auto px-1" disabled={view.loading} onClick={view.firstPage}>Retry activity</Button></p>}
-    {view.loading && <p role="status" className="text-xs text-muted-foreground">Loading inventory activity…</p>}
+    {view.loading && <LoadingSkeleton label="Loading inventory activity…" rows={2} />}
     {!blocked && view.page && (view.page.rows.length ? <div className="overflow-x-auto rounded-md border">
       <Table aria-label={title}>
         <TableHeader><TableRow><TableHead>Time</TableHead><TableHead>Product</TableHead><TableHead>Movement</TableHead>
