@@ -1,9 +1,18 @@
 # POS project memory
 
+**1 January 2027 · [Local project and Beta documentation](TASK_TRACKER.md#local-handoff-for-v14128).**
+Keep the original project on the requested Production version. Retain
+local edits and consolidate handoff notes from other worktrees. Send
+the reconciled guides through a separate documentation PR to Beta.
+
 **31 December 2026 · [Navigation while loading](TASK_TRACKER.md#navigating-during-web-sign-in).**
 Allow searches as authorized catalogue pages arrive. Keep navigation usable
 after identity and access verification, with placeholders for unfinished
 data. Preserve explicit login destinations, selected routes and action gates.
+Compare the time to enter a query, the first results and the complete
+workspace separately. Use the [Production observations](TASK_TRACKER.md#navigating-during-web-sign-in)
+for large-shop comparisons. Retain evidence of delays and diagnostics
+even when the screen becomes usable earlier.
 
 **31 December 2026 · [Skeleton loading](TASK_TRACKER.md#skeleton-loading-and-progressive-inventory).**
 Keep navigation unchanged. Show page-shaped placeholders during waits

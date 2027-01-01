@@ -389,6 +389,16 @@ A planned step or a historical test does not establish current deployment.
 
 ## Fleet recovery, checkout and presentation isolation
 
+- When checking an upgraded branch PC, record the installed version,
+  backup, registration and pending work before the first reconnect.
+  Compare original operation identities and accepted effects after
+  reconnect and restart. A zero queue count alone cannot establish
+  recovery. Preserve genuine conflicts and confirm a downloaded change
+  creates no echo upload. See the [upgrade drill](../TASK_TRACKER.md#windows-releases-and-pending-work-preservation)
+  and [WIN-LIVE](../TASK_TRACKER.md#pending-work).
+- Keep application tests, updater tests and packaged startup as separate
+  release gates. A failing command must prevent publication even when a
+  later command would succeed. Review the [Windows failure simulations](../TASK_TRACKER.md#windows-test-failure-propagation).
 - Routine recovery must run through the application for every applicable table.
   A PC reconnecting after a short or long offline period must not depend on an
   operator running per-PC history/count SQL. Use the existing durable jobs,
