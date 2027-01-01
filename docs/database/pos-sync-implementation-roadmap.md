@@ -1,5 +1,11 @@
 # POS sync implementation roadmap
 
+This roadmap describes the target architecture. Read the [delivery status](pos-sync-implementation-plan.md#delivery-status)
+before treating any stage as available. The latest [Windows release evidence](../TASK_TRACKER.md#windows-releases-and-pending-work-preservation)
+covers isolated upgrades. [Branch acceptance](../TASK_TRACKER.md#pending-work)
+still requires observation on the actual PC. The database inventory below
+is a historical snapshot. Verify both installations again before a pilot.
+
 Use one durable upload queue and one authorized cloud download feed. A committed business action wakes the uploader immediately. A private Supabase Realtime signal wakes connected clients to fetch committed cloud changes. The normal flow runs throughout the business day. Durable positions let a terminal catch up after a disconnect or missed signal. Source revisions remain internal and protect concurrent edits and repairs. A software release version has a separate role in client and server compatibility.
 
 ## Installed database and current paths
