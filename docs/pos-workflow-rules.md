@@ -600,6 +600,14 @@ Keep their status in the existing tracker; documentation does not close them.
 
 ### Home and navigation hubs
 
+On web, preserve the requested route through verified sign-in. Once
+identity, branch, role and required access checks permit it, let staff
+navigate while other data arrives. Show placeholders in unfinished panels.
+Use confirmed regional settings before showing dates, currency or totals.
+Keep checkout, wholesale and other writes gated on their verified inputs.
+Protect an unfinished bill before sign-out. Finish ending the previous
+session before accepting a new login. See [web acceptance](TASK_TRACKER.md#progressive-web-sign-in-and-sign-out).
+
 | Page and route | Required workflow |
 | --- | --- |
 | Dashboard `/dashboard` | Read the authorized branch/consolidated period using saved business timezone. Show true freshness/coverage. Preserve normal totals and protect cost/margin fields. |
@@ -857,9 +865,15 @@ the same role and personal column rules as Inventory. Show incoming rows
 only with Inventory access and a verified shift bypass while the shift
 check is pending. Keep these rows read-only and separate from all POS
 operations. The independent database counts may arrive first. The number
-of rows received is never a final count. Prices, filters, exports and
-edits require the complete scoped workspace. Discard partial results
-on a failed or superseded read. Local SQL snapshots stay atomic.
+of rows received is never a final count.
+
+Allow search on the permitted product name, SKU and barcode fields as
+pages arrive. Preserve leading zeros, the latest query and focus when the
+full list takes over. A pending read with no matches is inconclusive.
+Never carry another operator's or branch's partial results into the next
+session. Discard failed and superseded reads. Prices, advanced filters,
+exports and edits require the complete scoped workspace. Local SQL
+snapshots stay atomic. See [search acceptance](TASK_TRACKER.md#navigating-during-web-sign-in).
 
 For stock saves under Manage report visibility, keep the reviewed operation IDs,
 payloads and confirmed progress in the signed-in tab while rules reload or the

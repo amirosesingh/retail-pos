@@ -2,6 +2,30 @@
 
 ## Current handoff and release evidence
 
+### Local handoff for v1.4.128
+
+- [x] **1 January 2027 · Local update and consolidation.** The owner
+  requested an update of the original checkout from v1.4.121 to v1.4.128 with local work preserved. Reconcile
+  outstanding decisions, releases, test evidence and pending work across
+  worktrees. Check links, version metadata, the final application diff
+  and the documentation-only Beta PR. Merge into Beta after verification.
+  No Production promotion, installer release or database change.
+  - **Original checkout verified.** Main advanced from `bfa2c7dd9` to
+    `682bce595` by fast-forward. The Production tag and the deployed web
+    client at both the root and Inventory agreed on v1.4.128. Saved all
+    twelve overlapping paths locally before the update. The previous
+    Windows workflow and its regression test already match this release.
+    Preserve the local evidence separately from the shared guides.
+  - **Documentation scope.** Reconciled eight guides against Beta
+    `8c5e6cfd2`. See the [Beta documentation PR](https://github.com/amirosesingh/retail-pos/pulls?q=is%3Apr+head%3Acodex%2Fdocs-handoff-128)
+    for its final checks and merge status. See the [release index](#release-index)
+    for published versions and [pending work](#pending-work) for follow-up.
+  - **Local checks.** Verified all seven new index entries against Git
+    tags and the guide links against the proposed tree. Running Node with
+    `--test scripts/test-release-version.cjs scripts/test-startup-cloud.cjs`
+    passed all 15 tests on v1.4.128. Node reported its experimental
+    TypeScript stripping warning. No new live transaction or device test.
+
 Start with the [remaining checks](#pending-work). The register below
 separates release history from acceptance on a particular PC. A dated
 entry records the scope at that time. Follow its later decision and
@@ -9,7 +33,62 @@ evidence before repeating a test or acting on an old approval.
 
 ### Navigating during web sign-in
 
-- [ ] **31 December · Beta only.** Investigate the isolated return to Selling
+- [x] **31 December 2026 · [Production #770](https://github.com/amirosesingh/retail-pos/pull/770).**
+  The owner approved #766–#769 at Beta `8c5e6cfd2` for web only after
+  review against `f16238e57`. All 20 applicable checks passed. The
+  rehearsal covered 179 focused tests, 15 startup and version checks,
+  20 mounted browser groups, Inventory at four widths and a synthetic
+  2,358-product replay. Beta Demo Shop passed active and archived lookup
+  and navigation during loading. Use a reviewed revert against v1.4.127
+  if needed. Preserve the normal branch, shift and permission gates.
+- **Release verification.** At the unchanged revision, the approval was
+  recorded on #770. All applicable checks were green, with zero open
+  review threads. The Production merge `865d2e062` matched the reviewed
+  tree `2e008ea8b`. [Final checks](https://github.com/amirosesingh/retail-pos/actions/runs/52932755084)
+  and [release preparation](https://github.com/amirosesingh/retail-pos/actions/runs/52933121536)
+  passed. Both main and [v1.4.128](https://github.com/amirosesingh/retail-pos/tree/v1.4.128)
+  resolved to `682bce595`. Installer dispatch was skipped. Exact file
+  comparison showed version-only differences in the package metadata,
+  version module and both SQL downloads. No schema or business change.
+- **Deployed web acceptance.** Both Cloudflare checks succeeded, including
+  [Production](https://github.com/amirosesingh/retail-pos/runs/163880787686).
+  Root and /inventory served `index-DbIaG3rL.js` with the v1.4.128
+  external client, early search, loading placeholders and six dependent
+  panel assets. Rechecked both the site and main/tag after the live run.
+- **31 December · Live Production in Chrome.** Same 361 Degree Sports
+  catalogue as the v1.4.127 follow-up below (1,361 active and 997
+  archived). UI times include browser control overhead. The sign-in
+  button to dashboard heading took 3910, 2657 and 2378 ms (median 2657,
+  previous single 2403). The first run's update-end detector returned
+  early while the shop still showed Updating. Discarded that endpoint.
+  On repeat, the verified shop indicator cleared at 11166 ms versus
+  11196 before. No measured sign-in improvement. On the third login,
+  opening Inventory immediately reached search at 4968 ms from sign-in
+  and the complete list at 10935 ms. The active barcode carried through.
+  Ended the temporary test login. No business transactions.
+- **Inventory reloads.** Search input / first 20 rows / full editor in
+  milliseconds were 3577/4116/11743, 3140/3793/11324 and 3515/3948/11540.
+  Medians 3515/3948/11540 versus 11534/3787/11534. Search was available
+  8019 ms earlier. Full load unchanged. Separately entered an archived
+  barcode with zero rows at 3305 ms. Saw one match at 3752 ms. Input,
+  focus and exact result survived full load at 11494 ms. An active SKU
+  filtered to one match in 151 ms during the read. Completed-list
+  barcode/SKU/name filters reached one correct row in 282/271/273 ms
+  for active and 280/276/272 for archived. Clear restored 25 rows.
+- **Navigation during loading.** Inventory to visible Selling heading
+  took 949, 484, 835 and 404 ms (median 660 versus prior single 12229).
+  Home 896, Reports 992, Inventory hub 192–1054 ms. All opened during
+  Updating. No unwanted redirect, app failure or Try again observed.
+- [ ] **Monitor after release.** Search took 5574 ms on one return
+  from Selling. Repeats with and without a prior query reached it in
+  1032 and 1041 ms. Home reload to Inventory showed search 1103 ms
+  after opening the catalogue. Capture the phase if the delay repeats.
+  Nine Chrome message-channel errors in the Production test tab with no
+  confirmed source, other browser errors or visible POS failure. Keep
+  diagnostics intact. Further work on actual login and catalogue read
+  time needs phase measurements and a separate Beta change.
+
+- [x] **31 December · Beta only.** Investigate the isolated return to Selling
   and the Chrome message channel errors in separate PRs. Preserve explicit
   password and PIN landing, deep links and real diagnostics. Enable product
   search during authorized page delivery and keep the query through handoff.
@@ -53,8 +132,43 @@ evidence before repeating a test or acting on an old approval.
   and 20 mounted browser groups passed, including stale outlets, pending
   search parameters, branch, role, shift, settings denial and retry.
   Corrected the browser test's mock Link forwarding a router property to
-  the DOM. TypeScript and changed-file lint passed. Check the hosted site
-  after deployment. Revert the affected PR to restore its previous behavior.
+  the DOM. TypeScript and changed-file lint passed. Revert the affected
+  PR to restore its previous behavior.
+- **Production baseline before #770 · 31 December.** Measured the
+  deployed v1.4.127 site separately from Beta, read-only. In Chrome
+  at 361 Degree Sports, 1,361 active and
+  997 archived, one sign-in reached the dashboard and sidebar at 2.40 s,
+  updating cleared at 11.20 s. First 20 rows / full search across three
+  full page loads measured 3861/12066, 3787/11534 and 3660/11388 ms.
+  During another read a Selling click changed the address by 959 ms but
+  Retail workspace appeared only after 12,229 ms. Already-loaded barcode,
+  SKU and product name returned the expected product at 297/236/280 ms.
+  No Production tab warnings, errors or retry. Times include browser
+  observation overhead and measure UI availability, not database latency.
+- **Beta #769.** At `16585875e` 12 applicable checks passed. Merged as
+  `8c5e6cfd2`, same tree. Separate isolated Chrome replay of that build
+  using the real Inventory UI with synthetic rows matching Production's
+  counts at 390, 800 and 1440 pixels. Fifteen searches during six batches
+  took 200–236 ms. The last archived barcode arrived after entry and
+  matched on arrival. Focus and text survived handoff in 92–96 ms.
+  No observed browser long tasks in the preview. No Production records
+  copied. This is a rendering test without live network latency.
+- **Hosted Beta acceptance · 31 December.** All nine checks on the #769
+  merge passed, including Cloudflare. Confirmed the deployed entry
+  `index-JGb9ibru.js` and updated shell, preview and placeholder assets.
+  With the restored Admin session on Beta Demo Shop (5 active, 8 archived),
+  Inventory stayed on its own route across reloads. Clicked during
+  Inventory updating and timed the destination heading, including browser
+  control overhead. Selling took 864 ms, Home 1,010 ms and Reports 1,301 ms.
+  Home to Inventory hub took 695 ms on the first click after reload.
+  Catalogue search was available at 1,512 ms on a direct visit. Active and
+  archived codes, SKU and name returned the expected single product in
+  249–280 ms with focus retained. Clear restored the active filter.
+  The live shop fits one page. Only the isolated test measured search
+  during multi-page delivery in Beta. Production timings are separate.
+- **Follow-up.** The first Home to Inventory clicks stayed on Home once
+  on #768. The #769 reload and the Production tests above passed. If it
+  repeats, capture the selected route and access checks in a fresh session.
 
 ### Skeleton loading and progressive Inventory
 
@@ -294,7 +408,38 @@ evidence before repeating a test or acting on an old approval.
 
 ### Confirming shared stock movements
 
-- [ ] **31 December 2026 · Beta only.** The owner requested a separate
+- [x] **31 December · Final Beta result for #758–#760.** This supersedes
+  the initial failed audit and warehouse hold below. After #760, #759
+  merged as `50b034eec` with #758 included. The approved migrations
+  `20261230084500_zero_stock_report_intake.sql` and
+  `20261230234151_verify_stock_delta_balance.sql` were verified against
+  Beta ledger entries `20261230144126` and `20261231000824`. Checked
+  function definitions, access and the timestamp trigger. The ten tables
+  checked across installation retained their contents.
+  - Beta Demo Warehouse's first QA758-02 count had no accepted effect.
+    A single authorized Data correction through Stock Operations added
+    the missing unit. Keep both entries. Do not replay the first count.
+    This left an active product with zero units at Beta Demo Shop.
+    Barcode entry and Enter focused Hidden quantity. History, reload and
+    movement links confirmed one intake per product. QA758-01 had two
+    regular plus five separate units, QA758-02 had three separate at the
+    shop and one regular at the warehouse, and archived QA758-03 returned
+    to active with one separate unit. No sales or price changes. Other
+    records matched the baseline in the ten checked tables. The owner's
+    workbook was not posted. No physical scanner or installed POS test.
+- [x] **Production web v1.4.126 · [#761](https://github.com/amirosesingh/retail-pos/pull/761).**
+  Approval covered the reviewed Beta revision and the two exact files
+  above. Supabase showed a restorable backup from 30 December at
+  19:10:41 UTC. No restore was run. After each file, counts and content
+  fingerprints agreed across 17 checked tables. Verified ledger entries
+  `20261231021118` and `20261231021137`, hashes, three functions, grants
+  and the trigger. No live sale, replay or business repair in Production.
+  Merge `eebe76838` matched the trial tree. [Version preparation](https://github.com/amirosesingh/retail-pos/actions/runs/52884826522)
+  produced `149a5f6b9`. Both SQL downloads differed only in version text.
+  The deployed web client served the new dialog. Review any schema
+  rollback separately and preserve all stock movements.
+
+- [x] **31 December 2026 · Beta only.** The owner requested a separate
   stock writer fix from Beta `4f5a1c744`. Preserve movement identities,
   branch checks, retries and existing records. Test the timing race,
   rollback, exact replay and the three #758 cases before promotion.
@@ -354,14 +499,15 @@ evidence before repeating a test or acting on an old approval.
   PR before resuming #759. [#760](https://github.com/amirosesingh/retail-pos/pull/760)
   passed all 13 applicable checks on `834d6b8b8`, including installer
   validation and packaged startup, and merged as Beta `bc8221452`.
-  Recheck #759 on this base before applying the same approved migration.
-  The last read showed one recorded QA758-02 count with zero accepted
-  balance changes. Keep that record and reconcile only the missing unit
-  through the warehouse count screen. No new delivery or repeat receipt.
+  The recheck, approved application and one-unit correction are recorded
+  in the final Beta result above. The original count was preserved.
 
 ### Zero-stock intake and barcode entry
 
-- [ ] **30 December 2026 · Beta rollout.** The owner accepted the
+See the [three verified cases and final rollout](#confirming-shared-stock-movements)
+before acting on any earlier hold or request below.
+
+- [x] **30 December 2026 · Beta rollout.** The owner accepted the
   preview and requested completion on Beta `b923113f3`, followed by a
   Production PR. This supersedes the preview-only hold. Verify active,
   zero-stock and authorized archived intake, multiple barcodes, retry,
@@ -404,7 +550,7 @@ evidence before repeating a test or acting on an old approval.
   prices and evidence before integration. No sale or change to existing
   products. After Beta verification prepare a separate Production PR only.
 
-- [ ] **31 December 2026 · Dependencies for the stock checks.** The owner
+- [x] **31 December 2026 · Dependencies for the stock checks.** The owner
   approved a separate Beta PR to fix the dependency audit that blocked
   [#759](https://github.com/amirosesingh/retail-pos/pull/759) on unchanged
   Beta packages. Verify the audit, application, web build and actual
@@ -456,7 +602,7 @@ evidence before repeating a test or acting on an old approval.
   transaction, hosted migration or Beta merge. A single confirmation
   retains the existing per-product saves and retry checkpoints.
 
-- [ ] **30 December 2026, Beta only.** The Additional stock workbook
+- [x] **30 December 2026, Beta only.** The Additional stock workbook
   rejected an existing zero-stock item with "Check the active stock
   record." The same archive restriction blocks manual entry and the
   database writer. Reproduce in isolation, then support explicitly
@@ -487,6 +633,22 @@ evidence before repeating a test or acting on an old approval.
   New SQL needs exact-file approval before inclusion or application.
   Discard the local change to revert. No live stock to reverse.
 
+### Register web release v1.4.125
+
+- [x] **30 December 2026.** Beta #755 and #756 at `b923113f3` passed
+  the authorized Demo Shop check. Discount showed the item name and
+  closing the dialog kept the original amount due. A single simulated
+  cash sale with printing off reconciled to one bill, one payment, one
+  stock deduction and the expected shift increase. Reprint, Gift and
+  Kitchen appeared under the last bill in More actions. Receipt remained
+  separate. Physical printing is still unverified.
+- The owner approved [#757](https://github.com/amirosesingh/retail-pos/pull/757)
+  for web only. Merge `d4a0561fa` matched the reviewed tree. The
+  [release](https://github.com/amirosesingh/retail-pos/actions/runs/52723532697)
+  tagged `02f418b2e`. Both SQL downloads matched the rehearsal using
+  original Git line endings. The deployed register included both changes.
+  No schema or installer rollout.
+
 ### Last bill printing in More actions
 
 - [x] **30 December 2026 · Checkout register.** The owner requested
@@ -508,11 +670,12 @@ evidence before repeating a test or acting on an old approval.
   the last receipt sent the three expected templates to a test print
   destination with corresponding audit calls. An open cart stayed
   unchanged. Confirmed absent, denied, other-shop and locked cases.
-  Hosted acceptance, physical printing and promotion remain separate.
+  See the [hosted acceptance and promotion](#register-web-release-v14125).
+  Physical printing remains separate.
 
 ### Item discount heading
 
-- [ ] **30 December 2026 · Register display.** The owner wants Discount
+- [x] **30 December 2026 · Register display.** The owner wants Discount
   with the item name immediately below it in place of Line discount.
   Check switching between items, long names, the separate bill discount
   and campaign limits. Keep prices, calculations and approvals unchanged.
@@ -524,11 +687,28 @@ evidence before repeating a test or acting on an old approval.
   the subtitle changed with the item, an edited 10% discount and the
   40% limit kept their controls, long names wrapped, and Bill discount
   had no product subtitle. Used demo carts only. No payment or stock
-  movement. Verify the hosted register before Production.
+  movement in this local run. See the [hosted result](#register-web-release-v14125).
 
 ### Progressive web sign-in and sign-out
 
-- [ ] **30 December 2026 · Beta web.** Owner requests earlier login,
+- [x] **30 December · [Beta #753](https://github.com/amirosesingh/retail-pos/pull/753).**
+  The verified merge `f3fede4c5` passed nine push checks. Across six
+  completed cold visits per version, median time to usable login fell
+  from 2.81 s to 1.57 s. Beta Demo Shop reached Home in 2.40 s compared
+  with 4.02 s earlier. With a simulated 4.9 s catalogue delay, Home was
+  usable at 2.07 s and Inventory remained pending until 6.95 s. Sign-out
+  took 0.88 s and survived reload. The old sign-out time was unobserved.
+- [x] **[Production #754](https://github.com/amirosesingh/retail-pos/pull/754)**
+  shipped web v1.4.124 at `a2169c2cf` after approval. [Cloudflare](https://github.com/amirosesingh/retail-pos/runs/163144109738)
+  deployed the client. Both SQL downloads changed only in version text.
+  No installer or schema change. This was a signed-out Production check.
+- **Rollout follow-up.** During propagation the mobile dashboard still
+  referenced v1.4.123. The first document and its automatic reload hit
+  41 missing script responses. Manual refresh recovered. Two subsequent
+  sweeps of eight routes and 12 cold and warm Chrome visits passed.
+  Keep the mixed-version failure under [pending work](#pending-work).
+
+- [x] **30 December 2026 · Beta web.** Owner requests earlier login,
   progressive page readiness and a reliable sign-out. Compare the hosted
   baseline and candidate, test live Beta reads, slow/error paths, stale
   sessions, operator changes, role and branch restrictions, checkout safety
@@ -570,7 +750,7 @@ evidence before repeating a test or acting on an old approval.
 
 ### Branch recovery after v1.4.122
 
-- [ ] **29 December 2026 · Windows synchronization.** The owner authorized
+- [x] **29 December 2026 · Windows synchronization.** The owner authorized
   six linked Beta fixes after the branch review. Start with automatic
   recovery. Preserve verified progress, isolate independent tables, retry
   eligible uploads with the original identity, compare individual records,
@@ -596,11 +776,54 @@ evidence before repeating a test or acting on an old approval.
     affected suites passed (17 tests). Held bills and sign-in follow
     separately. No migration or live data change.
 
+### Windows releases and pending work preservation
+
+- [x] **29 December · [#748](https://github.com/amirosesingh/retail-pos/pull/748).**
+  #746 consolidated the guides at `f0e22eba4`. #747 separated the
+  Windows test steps at `1a4598a23`. After 21 applicable checks, merge
+  `b045690bc` led to v1.4.122 at `8168e92e8`. Tagged SQL downloads matched
+  the rehearsal. The owner separately approved [paired publication](https://github.com/amirosesingh/retail-pos/actions/runs/52461428091).
+  Windows passed 10,005 application tests (11 skipped), 61 updater and
+  14 additional checks plus isolated startup. Cloudflare build 8787,
+  both update feeds, manifests, public downloads and checksums verified.
+  The [intermittent loopback failure](#windows-test-failure-propagation)
+  remains a distinct investigation.
+- [x] **30 December · [#752](https://github.com/amirosesingh/retail-pos/pull/752).**
+  #749, #750 and #751 at `da8b5b9e0` passed 21 applicable checks before
+  approved merge `afa47e760`. [Release preparation](https://github.com/amirosesingh/retail-pos/actions/runs/52678851706)
+  produced v1.4.123 at `5f8fbb602`. Both SQL downloads matched the
+  rehearsal. Two eight-route checks passed after propagation.
+  [Windows and Android](https://github.com/amirosesingh/retail-pos/actions/runs/52679314037)
+  passed and published. Windows reported 10,020 application passes,
+  11 opt-in cases covered separately in isolation, 61 updater and
+  14 other checks. Cloudflare build 8801, feeds and public file hashes
+  verified. Both releases used signed Android and unsigned Windows
+  packages. Neither published iOS or installed software on a branch PC.
+  - **Upgrade drill.** On disposable Windows SQL, the v1.4.122 writer
+    created five pending records for one synthetic sale. Two v1.4.123
+    update runs and a restart preserved all keys, branch and payload.
+    A lost acknowledgement replay produced one receipt, one payment
+    and one deduction. Setup and operation used separate connections.
+    The full wizard fixture passed offline readiness, reconnect, repeat
+    installation and 25,000-product idle checks.
+  - **Historical fixture.** The optional v1.4.82 path stopped with 51028
+    on both revisions. Its schema 24 fixture already contained a schema 25
+    column. All 29 groups passed in isolation with the original installer
+    as input. Keep the production shape check. Correct the fixture
+    separately. No branch reconciliation was performed.
+
 ### Release index
 
 | Production | Delivered | Evidence boundary |
 | --- | --- | --- |
-| [v1.4.121](https://github.com/amirosesingh/retail-pos/tree/v1.4.121) · #744 · `bfa2c7dd9` | Windows startup and SQL status (#743), build dependency (#745). Web, Windows and Android published. | [Release checks](#windows-startup-release). Branch timing and reconciliation pending. Investigate the Windows test step. |
+| [v1.4.128](https://github.com/amirosesingh/retail-pos/tree/v1.4.128) · [#770](https://github.com/amirosesingh/retail-pos/pull/770) · `682bce595` | Early search and navigation during loading (#766–#769). Web only. | [Production timings](#navigating-during-web-sign-in). |
+| [v1.4.127](https://github.com/amirosesingh/retail-pos/tree/v1.4.127) · [#765](https://github.com/amirosesingh/retail-pos/pull/765) · `f16238e57` | Skeletons, progressive Inventory and stable sidebar (#762–#764). Web only. | [Live checks](#skeleton-loading-and-progressive-inventory). |
+| [v1.4.126](https://github.com/amirosesingh/retail-pos/tree/v1.4.126) · [#761](https://github.com/amirosesingh/retail-pos/pull/761) · `149a5f6b9` | Stock intake and verified balances (#758–#760). Web and two hosted migrations. | [Beta cases and Production ledger](#confirming-shared-stock-movements). |
+| [v1.4.125](https://github.com/amirosesingh/retail-pos/tree/v1.4.125) · [#757](https://github.com/amirosesingh/retail-pos/pull/757) · `02f418b2e` | Register print menu and item discount title (#755–#756). Web only. | [Hosted register check](#register-web-release-v14125). |
+| [v1.4.124](https://github.com/amirosesingh/retail-pos/tree/v1.4.124) · [#754](https://github.com/amirosesingh/retail-pos/pull/754) · `a2169c2cf` | Progressive login and sign-out (#753). Web only. | [Login and rollout checks](#progressive-web-sign-in-and-sign-out). |
+| [v1.4.123](https://github.com/amirosesingh/retail-pos/tree/v1.4.123) · [#752](https://github.com/amirosesingh/retail-pos/pull/752) · `5f8fbb602` | Recovery, dependency and session guards (#749–#751). Web, Windows and Android. | [Upgrade and installer evidence](#windows-releases-and-pending-work-preservation). |
+| [v1.4.122](https://github.com/amirosesingh/retail-pos/tree/v1.4.122) · [#748](https://github.com/amirosesingh/retail-pos/pull/748) · `8168e92e8` | Guides and Windows failure handling (#746–#747). Web, Windows and Android. | [Release verification](#windows-releases-and-pending-work-preservation). |
+| [v1.4.121](https://github.com/amirosesingh/retail-pos/tree/v1.4.121) · #744 · `bfa2c7dd9` | Windows startup and SQL status (#743), build dependency (#745). Web, Windows and Android published. | [Release checks](#windows-startup-release). Branch timing and reconciliation pending. Failure propagation shipped in #748. |
 | [v1.4.120](https://github.com/amirosesingh/retail-pos/tree/v1.4.120) · #742 · `dfbecfebb` | Navbar, Selling, shift permissions, held bills and barcode controls. Web, Windows and Android published. | [Beta register verification](#register-verification). Camera and scanner checks used simulation. |
 | [v1.4.119](https://github.com/amirosesingh/retail-pos/tree/v1.4.119) · #726 · `82039661c` | Table comparison, audit recovery, empty drawer proof and shift error handling. | [Recovery evidence](#recovery-and-review-evidence). The earlier [v1.4.118 observations](audit/windows-sync-coverage-v1.4.118.md) predate these fixes. |
 | [v1.4.118](https://github.com/amirosesingh/retail-pos/tree/v1.4.118) · #723 · `0dd987957` | Two-way comparison and eligible closing choices. | No general authority to overwrite financial or approval records. |
@@ -610,11 +833,11 @@ evidence before repeating a test or acting on an old approval.
 
 ### Windows packaging dependency check
 
-- [ ] **30 December 2026 · Owner authorized the separate Beta tar patch.**
+- [x] **30 December 2026 · Owner authorized the separate Beta tar patch.**
   #749 failed its high severity audit on the existing tar 8.0.2 pin.
   Update only that override and its lock entry, verify the audit and
   Windows packaging, and require passing Beta checks before integration.
-  No production release or installer publication.
+  Publication was handled later under [#752](#windows-releases-and-pending-work-preservation).
   On Beta base `1a4598a23` with tar 8.2.3, `npm ci` and
   `npm audit --audit-level=high` passed. The unrelated moderate minimatch
   advisory remains. Node 24.21 used npm 11.19 instead of the pinned 11.4.2.
@@ -645,7 +868,7 @@ evidence before repeating a test or acting on an old approval.
 
 ### Windows draft and shift recovery
 
-- [ ] **30 December 2026 · Follow-up to the six authorized Beta fixes.**
+- [x] **30 December 2026 · Follow-up to the six authorized Beta fixes.**
   Keep the shift and draft guards separate from #749. Verify the original
   branch, shift and held record under lock. Preserve an unsaved cart on a
   rejected save and refresh the verified session without writing to a
@@ -653,7 +876,8 @@ evidence before repeating a test or acting on an old approval.
   disposable Windows tills and applicable checks. No live repairs.
   #750 resolved the dependency audit blocker. Verified the Beta merge
   trees for #750 (`f88d502d4`) and #749 (`d4137c0e9`) against the tested
-  heads. No installer published. Keep WIN-LIVE pending.
+  heads. [Later installer publication](#windows-releases-and-pending-work-preservation)
+  left WIN-LIVE pending.
   - Six new regression cases initially failed. The first correction also
     delayed an immediate sign-out. After preserving its original ordering,
     229 focused tests, TypeScript and targeted lint passed. Repeated
@@ -2474,14 +2698,24 @@ without resetting registration, local SQL tracking or checkpoints.
 | Priority and status | Next check or decision |
 | --- | --- |
 | 1 · WIN-LIVE · Other branch PC | [Recovery shipped](#release-index). Verify installed version, backup, original branch, registration, SQL profile, startup time and fresh latency. Record pending IDs before and after normal reconnect. Verify each receipt, payment and stock change once, cloud downloads without echoes, and held conflicts without forced changes. Confirm the November closing and resolve any open versus closed discrepancy before trading on that shift. The previous live comparison was inconclusive. |
-| 1a · WIN-CI · Release follow-up | [Windows test steps](#windows-test-failure-propagation) now fail independently. Keep the original loopback reset investigation separate. Hosted Production adoption requires a later approved promotion. |
+| 1a · WIN-CI · Release follow-up | [Windows test steps](#windows-test-failure-propagation) now fail independently. Keep the original loopback reset investigation separate. Shipped with #748. Capture the failing loopback phase if it recurs. Repair the legacy v1.4.82 test fixture using the schema 24 installer. Preserve the shape guard. |
 | 1b · Deferred second register | [PRICE-710](#shop-price-verification) shipped in #712 after hosted Beta verification. Verify automatic pickup in an independent register and unchanged pricing at another authorized shop. Do not repeat the completed test sale. |
 | 2 · Report and speed measurements | Follow up on the 500-bill read above and time the first usable Inventory search, register and Home total on real devices. [An earlier sample](#25-december-2026--web-startup-and-catalogue-latency) saw 59 of 164 sales reads exceed two seconds. It predates this release. Measure fresh sessions before drawing conclusions. |
+| 2a · Web follow-up | [v1.4.128 timings](#navigating-during-web-sign-in) show earlier search. Login and complete catalogue time still need profiling. Capture the isolated 5.57 s return from Selling if it repeats. Check the Chrome channel messages in a clean profile. No source confirmed. |
+| 2b · Deployment | Recheck [mixed-version assets](#progressive-web-sign-in-and-sign-out) during rollout. Assess retention of previous hashed files and bounded retry separately. Never discard a draft or a pending operation on refresh. |
+| 2c · Stock integrity | The three QA758 cases passed. A deployed guard does not reconcile older stock differences. For any reported mismatch, verify movements against accepted effects before an authorized correction in the app. Never replay a posted intake by default. |
 | 3 · Installed device checks | [Windows package checks](#windows-package-checks-27-december-2026) used isolated storage. Physical scanner, Android camera, installed offline restart and live cross-device read-back still need their own evidence. The owner deferred two registered Beta tills. Do not set up a working PC for tests. Local SQL tills cannot post separate intake. Automated backup and restore work is deferred. |
 | 4 · Phone login, deferred | #709 addressed reduced-motion transitions. Forcing the browser root to 20 px at 390 px width still produced a one-frame panel height change on Beta. The local follow-up is outside #710. Retest before proposing it. |
 | 5 · Reporting decisions | More filtered management views and retirement of zero-stock intake products are deferred. Keep all source evidence. QA684 is an active Beta-only test rule. Restore only on a new instruction. See [findings](#report-findings). |
+| 5a · Stock As of Date | Keep the earlier Today follow-up deferred. On resumption, verify the authorized Current Stock view for the chosen location, including known zeros. Earlier cutoffs and closed shifts require historical evidence. Never invent an opening balance. Recheck the hosted [stock report cases](#23-december-2026--restore-standalone-browser-coverage). |
 | 6 · Security and capacity assessment | Recheck deployed session and cookie settings, rate limits, compression and permission coverage. Baseline real workloads before proposing more paging, caching or queue capacity. Session measurements do not establish fleet p95, end-to-end tracing, 728-branch capacity or a million concurrent users. |
 | 7 · Separate decisions and controls | [16 business recommendations](POS_FEATURE_CHECKLIST.md#highest-priority) still lack full acceptance, including several with existing partial workflows. Membership remains **on hold**. The [first stocktake](pos-workflow-rules.md#stock-report-integrity-and-the-first-beta-stocktake) has independent controls. |
+
+On 1 January 2027, five separate dependency proposals targeted Beta.
+Review #771 (Nitro), #772 (globals), #773 (Capacitor Core), #774 (Node
+types) and #775 (Radix Select) independently. Recheck their current state
+and applicable platform tests before acting. This handoff authorizes no
+dependency change.
 
 Use existing free Beta services only. No new charges or external sharing.
 Redis, managed export queues, hosted tracing and new edge controls have
@@ -15888,6 +16122,14 @@ The owner clarified the review. Restore a working Details action on each approve
 [Production #567](https://github.com/amirosesingh/retail-pos/pull/567) merged at 115a2225 after all four approved schema changes. Counts and content hashes matched for all 84 public application tables. The [post-merge audit](https://github.com/amirosesingh/retail-pos/actions/runs/49435827722) blocked release on GHSA-2mw9-3rwf-qwcg. Keep v1.4.93 live while fixing the single locked tedious dependency on Beta. Verify clean install, high-severity audit, native driver loading, sync, upgrades, web and Beta deployment. Keep the web-only setting, existing ODBC route and 1,000-item limit. Require separate promotion approval and successful main checks before confirming publication. Do not repeat any database changes.
 
 ### 15 December - Prepare v1.4.95 for Windows and mobile
+
+**Later result from 15 December.** The owner approved [#571](https://github.com/amirosesingh/retail-pos/pull/571).
+[Publication](https://github.com/amirosesingh/retail-pos/actions/runs/49459127274)
+completed for `ba85169fe`, build 8318, after an Android download retry.
+The iPhone package required signing. Cleanup at that time removed 61
+obsolete installer objects and 11 older iPhone bundles. The 153 other
+objects matched their recorded metadata. Both previously referenced
+iPhone bundles were retained. No continuing cleanup authorization.
 
 The owner selected v1.4.95 for the corrected installers. Preserve the live v1.4.94 web tag and all four completed database updates. Address the eight moderate audit entries from the installer tooling on Beta. Verify a clean dependency tree, Windows NSIS packaging and startup, SQL and sync tests, mobile builds and runtime checks. Record what runs on an actual device separately. This is preparation and testing only. Keep Production promotion, installer publication, offer activation and the larger clearance limit on hold.
 
