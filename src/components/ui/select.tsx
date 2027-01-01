@@ -65,10 +65,40 @@ const SelectScrollDownButton = React.forwardRef<
 ));
 SelectScrollDownButton.displayName = SelectPrimitive.ScrollDownButton.displayName;
 
+// Radix defers navigation with a timer. Keep focus in step with rapid keys so
+// the next Enter or Space reaches the intended option. Radix still selects it.
+function moveOptionFocus(event: React.KeyboardEvent<HTMLDivElement>) {
+  const { key, currentTarget: list, target } = event;
+  if (event.defaultPrevented || !["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
+  if (!(target instanceof HTMLElement) || target.closest('[role="listbox"]') !== list) return;
+  if (target !== list && target.getAttribute("role") !== "option") return;
+
+  event.preventDefault();
+  const options = Array.from(list.querySelectorAll<HTMLElement>('[role="option"]'))
+    .filter(option => option.closest('[role="listbox"]') === list);
+  const backwards = key === "ArrowUp" || key === "End";
+  const step = backwards ? -1 : 1;
+  const current = options.indexOf(target);
+  let index = current < 0 || key === "Home" || key === "End"
+    ? (backwards ? options.length - 1 : 0)
+    : current + step;
+  for (; index >= 0 && index < options.length; index += step) {
+    const option = options[index];
+    if (option.matches('[data-disabled], [aria-disabled="true"]')) continue;
+    if (option === target) return;
+    option.scrollIntoView({ block: "nearest" });
+    const viewport = option.closest<HTMLElement>("[data-radix-select-viewport]");
+    if (viewport && index === 0) viewport.scrollTop = 0;
+    if (viewport && index === options.length - 1) viewport.scrollTop = viewport.scrollHeight;
+    option.focus({ preventScroll: true });
+    return;
+  }
+}
+
 const SelectContent = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>
->(({ className, children, position = "popper", ...props }, ref) => (
+>(({ className, children, position = "popper", onKeyDown, ...props }, ref) => (
   <SelectPortal>
     <GateSelectContent
       ref={ref}
@@ -79,6 +109,10 @@ const SelectContent = React.forwardRef<
         className,
       )}
       position={position}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        moveOptionFocus(event);
+      }}
       {...props}
     >
       <SelectScrollUpButton />

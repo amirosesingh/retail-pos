@@ -50,6 +50,11 @@ only if the general instructions or the reading map change.
   edits and untracked files, reconcile overlapping documentation and verify
   the application diff afterward. Record any gaps in the tracker. A local
   update grants no authority to publish or modify a database.
+- At handoff, compare the [release index](docs/TASK_TRACKER.md#release-index)
+  with the tag, deployed web client and last published installers separately.
+  Reconcile newer evidence from other worktrees with the pending list. Keep
+  private observations local and link the shared result once. A shipped fix
+  can still require [device verification](docs/TASK_TRACKER.md#pending-work).
 - Reuse existing instructions and technical documents. Preserve applicable
   rules and explain any targeted correction. Do not create competing trackers.
 - New owner instructions and corrections must be recorded in the tracker before

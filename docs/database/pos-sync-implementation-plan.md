@@ -14,6 +14,13 @@ the all-site cutover nor retirement of legacy writers is established by
 that test. Follow the [pending device checks](../TASK_TRACKER.md#pending-work)
 and the [roadmap](pos-sync-implementation-roadmap.md) before planning a pilot.
 
+The [v1.4.123 upgrade drill](../TASK_TRACKER.md#windows-releases-and-pending-work-preservation)
+verified pending operations across two update runs and restart in isolation.
+The [draft and shift checks](../TASK_TRACKER.md#windows-draft-and-shift-recovery)
+also used disposable tills. Web releases through v1.4.128 did not publish
+new Windows or Android packages. Use the actual installed build and the
+[branch checklist](../TASK_TRACKER.md#pending-work) for the next live check.
+
 ## Target data flow
 
 For **two-way synchronization between SQL Server 2025 Express and Supabase

@@ -36,6 +36,12 @@ Existing tools are listed so that improvements extend the same workflow.
 These checks cover the named web actions only. Follow each evidence link
 for the tested environment, release status and remaining platform checks.
 
+- [x] **Web login and sign-out** — [#753](https://github.com/amirosesingh/retail-pos/pull/753), Beta `f3fede4c5`. [Home during a delayed catalogue read and sign-out across reload](TASK_TRACKER.md#progressive-web-sign-in-and-sign-out).
+- [x] **Register discount and last bill menu** — #755 and [#756](https://github.com/amirosesingh/retail-pos/pull/756), Beta `b923113f3`. [Item subtitle, last bill actions and one reconciled test sale](TASK_TRACKER.md#register-web-release-v14125). Paper printing remains unverified.
+- [x] **Additional stock at zero or with existing units** — #758 and [#759](https://github.com/amirosesingh/retail-pos/pull/759), Beta `50b034eec`. [Existing, active zero and archived zero cases](TASK_TRACKER.md#confirming-shared-stock-movements) agreed with accepted balances after the separate test count correction.
+- [x] **Loading placeholders and sidebar stability** — #762–[#764](https://github.com/amirosesingh/retail-pos/pull/764), Beta `1f8968fc6`. [Hosted checks and progressive rendering](TASK_TRACKER.md#skeleton-loading-and-progressive-inventory).
+- [x] **Search and navigation during web loading** — #766–[#769](https://github.com/amirosesingh/retail-pos/pull/769), Beta `8c5e6cfd2`. [Active and archived lookups and route changes](TASK_TRACKER.md#navigating-during-web-sign-in). Large multi-page delivery was simulated on Beta and measured separately in Production.
+
 - [x] **Shared-price checkout and stock refresh** — [#710](https://github.com/amirosesingh/retail-pos/pull/710), Beta `86da2380d`. Two browser sessions and one reconciled manual cash sale.
 - [x] **Shop price save and single-register checkout** — [#711](https://github.com/amirosesingh/retail-pos/pull/711), Beta `ee0648311`. The QA711 test reconciled the shop price, one payment and one stock deduction. Shared and online prices stayed unchanged. Web v1.4.115 shipped through #712. [Second register and other-shop checks remain open](TASK_TRACKER.md#pending-work).
 - [x] **Register search and cancellation of an unpaid hold** — [#740](https://github.com/amirosesingh/retail-pos/pull/740) and [#741](https://github.com/amirosesingh/retail-pos/pull/741), Beta `51b031225`. The [hosted check](TASK_TRACKER.md#register-verification) covered search, the held count, reopening and cancellation. Physical scanning remains separate.
