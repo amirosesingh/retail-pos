@@ -66,6 +66,8 @@ vi.mock("../session-expiry", async (loadOriginal) => ({
 import { pullDelta, runOpLive } from "../sync-engine";
 import { bumpSessionEpoch } from "../session-epoch";
 import { commitOps, db } from "@/core/api/pos-db";
+import { importFailureReason, isSystemicImportFailure, persistBatchWithIsolation } from "../product-import";
+import type { Product } from "@/core/types/pos-types";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -124,6 +126,36 @@ describe("catalogue saves with an authorized server session", () => {
     expect(mocks.ack).toHaveBeenCalledExactlyOnceWith("test-batch");
     expect(mocks.relay.mock.calls).toEqual([[op], [op]]);
     expect(mocks.from).not.toHaveBeenCalled();
+  });
+  it("does not resubmit an uncertain import when durable browser storage is unavailable", async () => {
+    mocks.staff.mockReturnValue(true);
+    mocks.persist.mockRejectedValue(new Error("Offline storage could not open"));
+    // The exact relay response for a write whose returned IDs did not confirm
+    // acceptance. The server may already have committed the original IDs.
+    mocks.relay.mockResolvedValueOnce({
+      ok: false, code: "SAVE_UNCONFIRMED",
+      error: "The server did not confirm the product save. Check Inventory before trying again.",
+    });
+    const products: Product[] = [1, 2].map(n => ({
+      id: `import-product-${n}`, name: `Test item ${n}`, sku: `SKU-${n}`, barcode: `000${n}`,
+      category: "Test", price: 10, cost: 5, stockByStore: { "branch-1": 0 },
+      reorderLevel: 10, taxRate: 0, ownerStoreId: "branch-1", archived: true,
+    }));
+    const saved = vi.fn(), failed = vi.fn();
+    await persistBatchWithIsolation(products, records => db.commitProducts(records), saved, failed);
+    expect(mocks.relay).toHaveBeenCalledOnce();
+    expect(mocks.relay.mock.calls[0][0]).toMatchObject({
+      table: "products", kind: "upsert",
+      rows: products.map(product => ({ id: product.id, sku: product.sku, barcode: product.barcode, owner_store_id: "branch-1" })),
+    });
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.ack).not.toHaveBeenCalled();
+    expect(mocks.wake).not.toHaveBeenCalled();
+    expect(saved).not.toHaveBeenCalled();
+    expect(failed).toHaveBeenCalledExactlyOnceWith(products, expect.objectContaining({ code: "SAVE_UNCONFIRMED" }));
+    const error = failed.mock.calls[0][1];
+    expect(isSystemicImportFailure(error)).toBe(true);
+    expect(importFailureReason(error)).toMatch(/confirm.*review.*before retrying/i);
   });
   it.each(["insert", "upsert"] as const)("routes a signed-in staff %s directly to the POS server", async kind => {
     mocks.staff.mockReturnValue(true);

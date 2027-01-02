@@ -150,6 +150,9 @@ export function isSystemicImportFailure(error: unknown): boolean {
     status === 403 ||
     code === "42501" ||
     code === "PGRST301" ||
+    // An unconfirmed write may have committed. Splitting it would submit the
+    // same products again rather than isolate a known-invalid row.
+    code === "SAVE_UNCONFIRMED" ||
     /jwt|session expired|not signed in|authentication|permission denied|row-level security/.test(message) ||
     /failed to fetch|network|offline|timeout|timed out|econn|connection lost/.test(message) ||
     /sql server.*(?:unavailable|not connected)|database bridge unavailable|local transaction storage unavailable/.test(message)
@@ -593,6 +596,8 @@ export function importFailureReason(error: unknown): string {
   const value = error as { message?: string; code?: string; status?: number } | undefined;
   const message = String(value?.message ?? error ?? "").trim();
   const lower = message.toLowerCase();
+  if (String(value?.code ?? "").toUpperCase() === "SAVE_UNCONFIRMED")
+    return "The product save could not be confirmed. Review the original import and stored products before retrying";
   if (!message) return "The database refused the batch without saying why";
   if (
     Number(value?.status ?? 0) === 401 ||
