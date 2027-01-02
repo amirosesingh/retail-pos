@@ -1,3 +1,4 @@
+import { IdentifiedInput } from "@/components/ui/identified-field";
 import { LoadingSkeleton } from "@/components/shared/LoadingSkeleton";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
@@ -145,8 +146,8 @@ function DailyWorkspace({ branch, zone, times }: { branch: string; zone: string;
       <div className="day-presets">{presets.map(item => <button type="button" key={item.name}
         onClick={() => changeRange({ from: item.from, to: item.to })} aria-pressed={from === item.from && to === item.to}>{item.name}</button>)}</div>
       <div className="day-range">
-        <label>From<input type="date" value={from} onChange={e => changeRange({from: e.target.value, to})} /></label>
-        <label>To<input type="date" value={to} onChange={e => changeRange({from, to: e.target.value})} /></label>
+        <label>From<IdentifiedInput type="date" value={from} onChange={e => changeRange({from: e.target.value, to})} /></label>
+        <label>To<IdentifiedInput type="date" value={to} onChange={e => changeRange({from, to: e.target.value})} /></label>
       </div>
     </div>
     {!valid ? <p role="alert">Choose a start and end date in order.</p> : sales.error ?
