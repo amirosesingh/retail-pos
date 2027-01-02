@@ -71,6 +71,24 @@ export function monthStart(day: string, delta = 0) {
 export function monthToDate(today: string): TradingWindow {
   return fullDays(monthStart(today), today);
 }
+/** Monthly graph history is separate from summary filters. The default is the
+ * current month plus up to twelve preceding calendar months; an explicit date
+ * filter is never widened, and a longer selected range is bounded to 13 months. */
+export function monthlyGraphWindow(period: TradingWindow, expandDefault: boolean): TradingWindow {
+  const floor = monthStart(period.to, -12);
+  const from = expandDefault ? floor : period.from < floor ? floor : period.from;
+  return { from, to: period.to, start: from === period.from ? period.start : "00:00", end: period.end };
+}
+
+/** Only after completeness is confirmed: trim leading no-trading months in the
+ * default history. Keep internal zero months, and keep at least the final month. */
+export function monthlyGraphDisplayWindow(period: TradingWindow, days: readonly string[], trimLeading: boolean): TradingWindow {
+  if (!trimLeading) return period;
+  const first = days.filter(day => day >= period.from && day <= period.to).sort()[0];
+  const from = monthStart(first ?? period.to);
+  return { ...period, from: from < period.from ? period.from : from };
+}
+
 export function periodOptions(today: string) {
   const quarter = (Number(today.slice(5, 7)) - 1) % 3;
   const yesterday = shiftCalendarDay(today, -1);

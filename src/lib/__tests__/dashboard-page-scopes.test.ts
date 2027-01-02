@@ -16,8 +16,9 @@ vi.mock("@/lib/pos-store", () => ({ money: (value: number) => value.toFixed(2), 
   ready: fixture.inventoryReady, loadPhase: fixture.inventoryReady ? "ready" : "loading", currentStore: stores.find(store => store.id === fixture.branch), stores, allStores: stores,
   state: { stores, products: [], sales: [], transfers: [], shifts: [], settings: { integrations: {} } },
 }) }));
-vi.mock("@/lib/use-report-sales", () => ({ useReportSales: (_seed: unknown, ids: string[]) => {
-  fixture.salesIds = ids; return { sales: fixture.sales.filter(sale => ids.includes(sale.storeId)), loading: fixture.loading, error: fixture.error, refreshing: false };
+vi.mock("@/lib/use-report-sales", () => ({ useReportSales: (_seed: unknown, ids: string[], _from: string, _to: string, enabled: boolean) => {
+  if (enabled) fixture.salesIds = ids;
+  return { sales: enabled ? fixture.sales.filter(sale => ids.includes(sale.storeId)) : [], loading: enabled && fixture.loading, error: enabled ? fixture.error : "", refreshing: false };
 } }));
 vi.mock("@/lib/use-all-shops-lifetime", () => ({ useAllShopsLifetime: (ids: string[]) => {
   fixture.lifetimeIds = ids; return { totals: Object.fromEntries(ids.map(id => [id, { revenue: 0, profit: 0, bills: 0 }])), loading: false, error: "" };
@@ -31,11 +32,19 @@ vi.mock("@/lib/ui-visibility", () => ({ useVisibility: () => ({ visible: () => t
 vi.mock("@/lib/page-data-cache", () => ({ PAGE_DATA_CACHE: {}, pageDataScope: () => ["scope"] }));
 vi.mock("@/core/activation/terminal-platform", () => ({ terminalRuntimePlatform: () => "web" }));
 vi.mock("@tanstack/react-router", () => ({ createFileRoute: () => (options: unknown) => ({ options }) }));
-vi.mock("@tanstack/react-query", () => ({ useQuery: (options: { queryKey: unknown[]; networkMode: string; meta: { liveRefresh?: unknown } }) => {
-  fixture.boardIds = String(options.queryKey[3]).split("|").filter(Boolean);
+vi.mock("@tanstack/react-query", () => ({ useQuery: (options: { queryKey: unknown[]; enabled: boolean; networkMode: string; meta: { liveRefresh?: unknown } }) => {
+  const history = options.queryKey[0] === "home-monthly-graph";
+  const ids = String(options.queryKey[history ? 2 : 3]).split("|").filter(Boolean);
   expect(options.networkMode).toBe(fixture.local ? "always" : "online");
-  expect(options.meta.liveRefresh).toEqual({ salesHints: true, storeIds: expect.arrayContaining(fixture.boardIds), ...(fixture.local && { allowOffline: true }) });
-  expect((options.meta.liveRefresh as { storeIds: string[] }).storeIds).toHaveLength(fixture.boardIds.length);
+  expect(options.meta.liveRefresh).toEqual({ salesHints: true, storeIds: expect.arrayContaining(ids), ...(fixture.local && { allowOffline: true }) });
+  expect((options.meta.liveRefresh as { storeIds: string[] }).storeIds).toHaveLength(ids.length);
+  if (history) {
+    // All these page cases start with Daily. The scope metadata still matches,
+    // but its additional monthly observer must not read or replace the board.
+    expect(options.enabled).toBe(false);
+    return { isLoading: false, isFetching: false, isError: false, data: undefined, refetch: vi.fn() };
+  }
+  fixture.boardIds = ids;
   return { isLoading: fixture.loading, isFetching: false, isError: !!fixture.error, error: new Error(fixture.error), refetch: vi.fn(),
     data: fixture.loading || fixture.error ? undefined : { storeDays: [], itemDays: [], bills: [], storeNames: {}, liveStoreIds: fixture.boardIds } };
 } }));

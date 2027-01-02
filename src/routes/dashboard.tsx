@@ -19,6 +19,7 @@ import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useReportSales } from "@/lib/use-report-sales";
+import { useHomeMonthlyGraph } from "@/lib/use-home-monthly-graph";
 import { HomePending } from "@/components/shared/HomePending";
 import { dashboardDailyTrading } from "@/lib/dashboard-trading";
 import { dashboardPageStores } from "@/lib/dashboard-scope";
@@ -130,6 +131,7 @@ function Dashboard() {
   // One shared profit helper, so this never drifts from the business report.
   const evidence = useMemo(() => showCostMargin ? firstCosts(state.products) : undefined, [state.products, showCostMargin]);
   const rules = state.settings.integrations.totalUnitCost;
+  const monthlyGraph = useHomeMonthlyGraph({grouping:chartGrouping,period,expandDefault:true,enabled:authReady&&storeIds.length>0,storeIds,stores:reportStores,seed:state.sales,products:state.products,ready:inventoryReady,showCost:showCostMargin,details:true,basis:pricing.basis,rules,source:cloudHome?"cloud":"auto"});
   const dayProfitReport = useMemo(() => profitReport(live, pricing.basis, rules, evidence), [live, pricing.basis, rules, evidence]);
   const profit = dayProfitReport.totals;
   const showDayProfit = showCostMargin && hasHomeProfitCard(dayProfitReport);
@@ -271,7 +273,7 @@ function Dashboard() {
           {showCostMargin && chartFrame && <div className="mb-2 text-xs text-muted-foreground">
             <ProfitCoverage label={pricing.basis === "total" ? "Chart · Total unit cost (est.)" : "Chart · Purchase cost"} report={chartFrame.coverage} />
           </div>}
-          {chartFrame && <ShopComparisonCharts rows={chartFrame.days} directory={reportStores} collections={chartFrame.dailySales}
+          {chartFrame && <ShopComparisonCharts monthlyHistory={monthlyGraph} rows={chartFrame.days} directory={reportStores} collections={chartFrame.dailySales}
             home={{period,stores:reportStores,receipts:confirmedCharts?.dailySales}}
             selectedIds={storeIds} childrenFirst showToolbar={false} controls={controls} showProfit={showChartProfit} scopeLabel={scopeLabel} range={chartFrame.range} requestedRange={{from:revenueFrom,to:revenueTo}}
             transactionHours={chartFrame.hours} profitHours={chartFrame.hours}
