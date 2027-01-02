@@ -1,3 +1,4 @@
+import { IdentifiedInput } from "@/components/ui/identified-field";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, Search, X } from "lucide-react";
@@ -28,7 +29,7 @@ export function ReportsCentre({ permitted }: { permitted: NavItem[] }) {
           <p className="mt-1 text-sm text-muted-foreground">Sales, stock, performance and activity</p></div>
         {permitted.length > 0 && <div className="report-finder">
           <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <input type="search" aria-label="Find a report" placeholder="Find a report" value={query} onChange={e => setQuery(e.target.value)} />
+          <IdentifiedInput type="search" aria-label="Find a report" placeholder="Find a report" value={query} onChange={e => setQuery(e.target.value)} />
           {query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X className="size-4" /></button>}
         </div>}
       </header>
