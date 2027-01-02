@@ -51,16 +51,17 @@ async function readPages<T>(
     pageSize?: number;
     maxRows?: number;
     onProgress?: (completed: number, total: number | null) => void;
+    exactCount?: boolean;
   } = {},
 ): Promise<PagedRead<T>> {
   const size = Math.max(1, opts.pageSize ?? PAGE);
   const ceiling = Math.max(size, opts.maxRows ?? MAX_ROWS);
 
-  const first = await build(0, size - 1, true);
+  const first = await build(0, size - 1, opts.exactCount !== false);
   if (first.error) return { data: null, error: first.error, total: null, capped: false };
 
   const rows = [...(first.data ?? [])];
-  const total = typeof first.count === "number" ? first.count : null;
+  const total = opts.exactCount !== false && typeof first.count === "number" ? first.count : null;
   opts.onProgress?.(rows.length, total);
   if (rows.length < size)
     return { data: rows, error: null, total: total ?? rows.length, capped: false };
@@ -99,7 +100,7 @@ async function readPages<T>(
 
 export async function readAllPages<T>(
   build: (from: number, to: number, withCount: boolean) => PromiseLike<PageResult<T>>,
-  opts: { pageSize?: number; maxRows?: number; showProgress?: boolean } = {},
+  opts: { pageSize?: number; maxRows?: number; showProgress?: boolean; exactCount?: boolean } = {},
 ): Promise<PagedRead<T>> {
   // Routine reads and live refreshes never take over the foreground UI.
   if (!opts.showProgress) return readPages(build, opts);

@@ -12,7 +12,7 @@ export function useAllShopsLifetime(storeIds: readonly string[],through:string,e
  const query=useQuery({queryKey:["all-shops-lifetime",scope,stores,through,includeProfit],enabled:active,networkMode:"always",
    ...PAGE_DATA_CACHE,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false,
    meta:{tables:["sales","sale_items","payment_transactions"],liveRefresh:{allowOffline:true,storeIds:stores.split("|"),salesHints:true}},
-   queryFn:()=>loadAllShopsLifetime(stores.split("|"),through,includeProfit)});
+   queryFn:({signal})=>loadAllShopsLifetime(stores.split("|"),through,includeProfit,signal)});
  return {totals:active ? query.data : undefined,loading:active && query.isPending,
    refreshing:active && query.isFetching,error:active && query.error ? query.error.message : ""};
 }
