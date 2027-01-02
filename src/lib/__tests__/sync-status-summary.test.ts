@@ -5,9 +5,10 @@ import { runInNewContext } from "node:vm";
 import * as recoveryProblems from "../../platforms/windows/components/recovery-problems";
 import { browserSyncSummary, heldTicketIssue, isNativeDatabaseSnapshot, nativeSyncSummary, type NativeSyncSnapshot } from "../sync-status-summary";
 import { readBrowserOutboxStatus } from "../browser-sync-outbox";
-const boundary = vi.hoisted(() => ({ cloud: vi.fn(), write: vi.fn() }));
+const boundary = vi.hoisted(() => ({ cloud: vi.fn(), write: vi.fn(), health: vi.fn() }));
 vi.mock("@/integrations/supabase/external-client", () => ({ supabaseExternal: { from: boundary.cloud, channel: boundary.cloud } }));
 vi.mock("../business-storage", () => ({ readBusinessValue: () => null, writeBusinessValue: boundary.write }));
+vi.mock("@/core/activation/connection-health", () => ({ checkHealth: boundary.health }));
 import { checkDatabase, checkSync } from "../system-health";
 
 beforeEach(() => { vi.clearAllMocks(); });
@@ -48,6 +49,24 @@ describe("native journal status presentation", () => {
     expect(failed.state).toBe("down");
     expect(failed.detail).not.toContain("private detail");
     boundary.cloud.mockReset();
+  });
+
+  it("reuses the shared web probe with its own verdict, timestamp and latency, without a second staff-client probe", async () => {
+    vi.stubGlobal("window", {});
+    boundary.health.mockResolvedValueOnce({ cloud: true, cloudVerdict: "verified", cloudDiagnosis: { issue: "none" }, at: 12345, cloudLatency: 1212 })
+      .mockResolvedValueOnce({ cloud: false, cloudVerdict: "rejected", cloudDiagnosis: { issue: "configuration", status: 401 }, at: 13557, cloudLatency: 15000 })
+      .mockResolvedValueOnce({ cloud: false, cloudVerdict: "unreachable", cloudDiagnosis: { issue: "timeout" }, at: 14567, cloudLatency: 30000 });
+    expect(await checkDatabase()).toMatchObject({ state: "ok", latency: 1212, at: new Date(12345).toISOString() });
+    expect(await checkDatabase()).toMatchObject({ state: "down", detail: "The central database rejected the configured connection." });
+    expect(await checkDatabase()).toMatchObject({ state: "down", detail: "Database check timed out." });
+    expect(boundary.cloud).not.toHaveBeenCalled();
+  });
+
+  it.each([403, 404])("keeps data read unconfirmed when the shared probe accepted the key but returned HTTP %s", async (status) => {
+    vi.stubGlobal("window", {});
+    boundary.health.mockResolvedValueOnce({ cloud: true, cloudVerdict: "verified", cloudDiagnosis: { issue: "none", status }, at: 12345, cloudLatency: 1212 });
+    expect(await checkDatabase()).toMatchObject({ state: "degraded", detail: "The configured database responded, but the public data read was not verified." });
+    expect(boundary.cloud).not.toHaveBeenCalled();
   });
 
   it("does not claim completion for zero queued rows while history recovery is failing", () => {
