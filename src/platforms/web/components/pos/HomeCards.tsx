@@ -1,3 +1,4 @@
+import { IdentifiedInput } from "@/components/ui/identified-field";
 import { Children, isValidElement, useState, type ReactNode } from "react";
 import {
   Pin,
@@ -393,7 +394,7 @@ export function HomeLocations({
               {count}
             </span>
           </div>
-          <input
+          <IdentifiedInput
             className="my-2 h-10 w-full rounded-xl border bg-card px-3 text-sm"
             value={search}
             placeholder="Find shop or cluster"
