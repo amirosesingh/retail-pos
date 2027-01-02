@@ -33,8 +33,9 @@ vi.mock("@/lib/analytics-board", () => ({
 vi.mock("@/platforms/web/components/pos/report-kit", () => ({
   StatCard: ({ label, value, hint, info }: { label: string; value: string; hint?: string; info?: ReactNode }) => h("article", null, h("p", null, label), h("p", null, value), hint && h("p", null, hint), info),
   ReportFilters: ({ children }: { children: ReactNode }) => children,
-  isoDay: () => "2026-10-27", downloadReport: vi.fn(),
 }));
+vi.mock("@/lib/report-date-range", () => ({ isoDay: () => "2026-10-27" }));
+vi.mock("@/lib/report-download", () => ({ downloadReport: vi.fn() }));
 vi.mock("@/platforms/web/components/pos/HomeShortcuts", () => ({ HomeShortcuts: () => null }));
 vi.mock("@/platforms/web/components/pos/AppShell", () => ({ AppShell: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/platforms/web/components/pos/AnalyticsCardRail", () => ({ AnalyticsCardRail: ({ children }: { children: ReactNode }) => children }));

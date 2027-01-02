@@ -45,7 +45,7 @@ vi.mock("@/lib/ui-visibility", () => ({
 }));
 vi.mock("@/lib/page-data-cache", () => ({ pageDataScope: () => ["test"] }));
 vi.mock("@/lib/pos-store", () => ({ money: (n: number) => String(n) }));
-vi.mock("@/platforms/web/components/pos/report-kit", () => ({ downloadReport: auth.save }));
+vi.mock("@/lib/report-download", () => ({ downloadReport: auth.save }));
 vi.mock("@/platforms/web/components/pos/ReportReceiptLink", () => ({
   ReportReceiptLink: ({ sale }: { sale: Sale }) => h("button", null, sale.receiptNo),
 }));

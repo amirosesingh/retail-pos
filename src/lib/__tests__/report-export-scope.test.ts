@@ -7,7 +7,7 @@ import { useReportDownload } from "@/platforms/web/components/pos/use-report-dow
 const fixture = vi.hoisted(() => ({
   download: vi.fn(), allowed: true, zone: "UTC", terminalStoreId: "a",
 }));
-vi.mock("@/platforms/web/components/pos/report-kit", () => ({ downloadReport: fixture.download }));
+vi.mock("@/lib/report-download", () => ({ downloadReport: fixture.download }));
 vi.mock("@/lib/page-data-cache", () => ({ pageDataScope: () => [fixture.allowed] }));
 vi.mock("@/lib/time-zone", () => ({ effectiveTimeZone: () => fixture.zone }));
 vi.mock("@/lib/pos-auth", () => ({

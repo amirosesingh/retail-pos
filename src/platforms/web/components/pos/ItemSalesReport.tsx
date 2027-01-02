@@ -20,13 +20,8 @@ import { TablePagination, usePagination } from "@/platforms/web/components/pos/T
 import { money, usePos } from "@/lib/pos-store";
 import { soldLines, sumLines } from "@/lib/sales-analytics";
 import { useReportSales } from "@/lib/use-report-sales";
-import {
-  ReportHeader,
-  StatCard,
-  defaultRange,
-  inRange,
-  stamp,
-} from "@/platforms/web/components/pos/report-kit";
+import { ReportHeader, StatCard } from "@/platforms/web/components/pos/report-kit";
+import { defaultRange, inRange, stamp } from "@/lib/report-date-range";
 import { branchDisplayName } from "@/lib/human-readable";
 
 

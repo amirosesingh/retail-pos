@@ -52,11 +52,8 @@ import { stockDisplayLocations } from "@/lib/all-shops-stock";
 import { canonicalBranchId, sameBranchId } from "@/lib/branch-id";
 import { useReportSales } from "@/lib/use-report-sales";
 import { useHomeMonthlyGraph } from "@/lib/use-home-monthly-graph";
-import {
-  isoDay,
-  inRange,
-  ReportFilters,
-} from "@/platforms/web/components/pos/report-kit";
+import { ReportFilters } from "@/platforms/web/components/pos/report-kit";
+import { isoDay, inRange } from "@/lib/report-date-range";
 import { ReportReceiptLink } from "@/platforms/web/components/pos/ReportReceiptLink";
 
 export const Route = createFileRoute("/all-shops")({

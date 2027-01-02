@@ -26,8 +26,10 @@ vi.mock("@/platforms/web/components/pos/FinancialInfo", () => ({ FinancialInfoTi
 vi.mock("@/platforms/web/components/pos/ReportReceiptLink", () => ({ ReportReceiptLink: () => null }));
 vi.mock("@/platforms/web/components/pos/report-kit", () => {
   const Part = ({ children }: { children?: ReactNode }) => h("div", null, children);
-  return { ReportTable: Part, ReportFrame: Part, ReportHeader: () => null, defaultRange: () => ({}), downloadReport: vi.fn(), inRange: () => true, stamp: () => "" };
+  return { ReportTable: Part, ReportFrame: Part, ReportHeader: () => null };
 });
+vi.mock("@/lib/report-date-range", () => ({ defaultRange: () => ({}), inRange: () => true, stamp: () => "" }));
+vi.mock("@/lib/report-download", () => ({ downloadReport: vi.fn() }));
 vi.mock("@/platforms/web/components/pos/TablePagination", () => ({ TablePagination: () => null, usePagination: () => ({ pageItems: [] }) }));
 vi.mock("@/components/ui/table", () => {
   const Part = ({ children }: { children?: ReactNode }) => h("div", null, children);

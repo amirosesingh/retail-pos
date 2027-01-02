@@ -14,13 +14,8 @@ import { TablePagination, usePagination } from "@/platforms/web/components/pos/T
 import { useAuditHistoryPresentation, useAuditLogs, type AuditLog } from "@/lib/audit-log";
 import { describeLog } from "@/lib/audit-format";
 import { money, usePos } from "@/lib/pos-store";
-import {
-  ReportHeader,
-  StatCard,
-  defaultRange,
-  inRange,
-  stamp,
-} from "@/platforms/web/components/pos/report-kit";
+import { ReportHeader, StatCard } from "@/platforms/web/components/pos/report-kit";
+import { defaultRange, inRange, stamp } from "@/lib/report-date-range";
 
 export const Route = createFileRoute("/reports/voids")({
   head: () => ({

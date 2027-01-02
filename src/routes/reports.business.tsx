@@ -25,12 +25,8 @@ import { TablePagination, usePagination } from "@/platforms/web/components/pos/T
 import { money, stockAt, usePos } from "@/lib/pos-store";
 import { useReportSales } from "@/lib/use-report-sales";
 import { lineCost, profitLineRevenues, profitRevenue } from "@/core/pricing/profit";
-import {
-  ReportHeader,
-  StatCard,
-  defaultRange,
-  inRange,
-} from "@/platforms/web/components/pos/report-kit";
+import { ReportHeader, StatCard } from "@/platforms/web/components/pos/report-kit";
+import { defaultRange, inRange } from "@/lib/report-date-range";
 import { loadCompleteReceivingHistory } from "@/core/api/pos-db";
 
 export const Route = createFileRoute("/reports/business")({

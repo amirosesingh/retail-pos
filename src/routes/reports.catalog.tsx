@@ -11,13 +11,8 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { useAuditHistoryPresentation, useAuditLogs } from "@/lib/audit-log";
 import { describeLog } from "@/lib/audit-format";
-import {
-  ReportHeader,
-  StatCard,
-  defaultRange,
-  inRange,
-  stamp,
-} from "@/platforms/web/components/pos/report-kit";
+import { ReportHeader, StatCard } from "@/platforms/web/components/pos/report-kit";
+import { defaultRange, inRange, stamp } from "@/lib/report-date-range";
 
 export const Route = createFileRoute("/reports/catalog")({
   head: () => ({

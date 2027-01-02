@@ -35,13 +35,8 @@ import { canonicalBranchId } from "@/lib/branch-id";
 import { comparisonShopSeries } from "@/lib/shop-comparison";
 import { useReportSales } from "@/lib/use-report-sales";
 import { profitRevenue } from "@/core/pricing/profit";
-import {
-  ReportHeader,
-  StatCard,
-  defaultRange,
-  inRange,
-  isoDay,
-} from "@/platforms/web/components/pos/report-kit";
+import { ReportHeader, StatCard } from "@/platforms/web/components/pos/report-kit";
+import { defaultRange, inRange, isoDay } from "@/lib/report-date-range";
 import { branchDisplayName } from "@/lib/human-readable";
 import { ANALYTICS_COLORS, compactChartNumber } from "@/lib/analytics-design";
 

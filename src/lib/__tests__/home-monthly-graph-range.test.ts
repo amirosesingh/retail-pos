@@ -71,9 +71,11 @@ vi.mock("@/platforms/web/components/pos/use-home-filters", () => ({ useHomeFilte
 }) }));
 vi.mock("@/platforms/web/components/pos/use-report-download", () => ({ useReportDownload: () => vi.fn() }));
 vi.mock("@/platforms/web/components/pos/use-sales-view", () => ({ useSalesView: () => ({ mode: "all" }) }));
-vi.mock("@/platforms/web/components/pos/report-kit", () => ({
+vi.mock("@/lib/report-date-range", () => ({
   isoDay: () => fixture.today,
   inRange: (date: string, from: string, to: string) => date.slice(0,10) >= from && date.slice(0,10) <= to,
+}));
+vi.mock("@/platforms/web/components/pos/report-kit", () => ({
   StatCard: () => null, ReportFilters: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("@/platforms/web/components/pos/AppShell", () => ({ AppShell: ({ children }: { children: ReactNode }) => children }));
