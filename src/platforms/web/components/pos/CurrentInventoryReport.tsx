@@ -29,7 +29,7 @@ import { formatDateTime } from "@/lib/time-zone";
 import { currentPlatform } from "@/platform-config/features";
 import type { Store } from "@/core/types/pos-types";
 import { ColumnResizer } from "./ColumnResizer";
-import { downloadCsv } from "./report-kit";
+import { downloadCsv } from "@/lib/report-download";
 import { TablePagination, usePagination } from "./TablePagination";
 import { ThemedSelect, type ThemedSelectOption } from "./ThemedSelect";
 

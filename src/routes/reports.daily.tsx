@@ -23,7 +23,8 @@ import { DailyDialog, DailyExport, type DailyDetail } from "@/platforms/web/comp
 import { SalesView } from "@/platforms/web/components/pos/SalesView";
 import { useSalesView } from "@/platforms/web/components/pos/use-sales-view";
 import { useReportVisibility } from "@/platforms/web/components/pos/use-report-visibility";
-import { defaultRange, ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
+import { ReportTable as Table } from "@/platforms/web/components/pos/report-kit";
+import { defaultRange } from "@/lib/report-date-range";
 import { TablePagination, usePagination } from "@/platforms/web/components/pos/TablePagination";
 import { ReportBack } from "@/platforms/web/components/pos/ReportBack";
 

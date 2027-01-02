@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { useAuth } from "@/lib/pos-auth";
 import { effectiveTimeZone } from "@/lib/time-zone";
-import { downloadReport } from "./report-kit";
+import { downloadReport } from "@/lib/report-download";
 
 // Compare small filter keys by value and the immutable report result by
 // identity. Never serialize the workbook or keep it in application storage.

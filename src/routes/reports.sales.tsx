@@ -21,12 +21,8 @@ import { salesReconciliation } from "@/lib/sales-reconciliation";
 import { ConfirmedMetricCards } from "@/platforms/web/components/pos/ConfirmedMetricCards";
 import { paymentsLabel, methodLabel } from "@/core/types/pos-types";
 import { useReportSales } from "@/lib/use-report-sales";
-import {
-  ReportHeader,
-  defaultRange,
-  inRange,
-  stamp,
-} from "@/platforms/web/components/pos/report-kit";
+import { ReportHeader } from "@/platforms/web/components/pos/report-kit";
+import { defaultRange, inRange, stamp } from "@/lib/report-date-range";
 
 export const Route = createFileRoute("/reports/sales")({
   validateSearch: (search: Record<string, unknown>) =>

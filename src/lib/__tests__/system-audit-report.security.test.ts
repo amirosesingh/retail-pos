@@ -79,7 +79,7 @@ describe("client audit report trust boundary", () => {
     }
   });
   it("neutralizes spreadsheet formulas in CSV exports", () => {
-    const reportKit = readFileSync("src/platforms/web/components/pos/report-kit.tsx", "utf8");
+    const reportKit = readFileSync("src/lib/report-download.ts", "utf8");
     expect(reportKit).toContain('/^[\\t\\r\\n ]*[=+\\-@]/');
     expect(reportKit).toContain("? `'${raw}` : raw");
   });

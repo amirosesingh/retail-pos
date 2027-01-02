@@ -46,7 +46,8 @@ import {
 } from "recharts";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { Button } from "@/components/ui/button";
-import { StatCard, isoDay } from "@/platforms/web/components/pos/report-kit";
+import { StatCard } from "@/platforms/web/components/pos/report-kit";
+import { isoDay } from "@/lib/report-date-range";
 import { money, usePos } from "@/lib/pos-store";
 import { useAuth } from "@/lib/pos-auth";
 import { AnalyticsErrorPanel } from "@/platforms/web/components/pos/AnalyticsErrorPanel";

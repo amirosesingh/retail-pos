@@ -26,7 +26,8 @@ import {
   noExclusions,
   prepareSalesView,
 } from "@/lib/filtered-sales";
-import { ReportTable, inRange, stamp } from "./report-kit";
+import { ReportTable } from "./report-kit";
+import { inRange, stamp } from "@/lib/report-date-range";
 import { ReportReceiptLink } from "./ReportReceiptLink";
 import { TablePagination, usePagination } from "./TablePagination";
 import { useReportVisibility } from "./use-report-visibility";

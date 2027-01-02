@@ -19,12 +19,8 @@ import { loadStockAdjustmentReport } from "@/lib/stock-adjustment-report";
 import { sameBranchId } from "@/lib/branch-id";
 import { effectiveTimeZone } from "@/lib/time-zone";
 import { STOCK_ADJUSTMENT_REASONS } from "@/core/types/pos-types";
-import {
-  ReportHeader,
-  StatCard,
-  defaultRange,
-  stamp,
-} from "@/platforms/web/components/pos/report-kit";
+import { ReportHeader, StatCard } from "@/platforms/web/components/pos/report-kit";
+import { defaultRange, stamp } from "@/lib/report-date-range";
 
 export const Route = createFileRoute("/reports/stock")({
   head: () => ({
