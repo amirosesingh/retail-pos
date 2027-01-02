@@ -91,6 +91,22 @@ describe("connection health", () => {
     const report = await checkHealth(true);
     expect(report.cloud).toBe(true);
     expect(cloudVerdict()).toBe("verified");
+    expect(report.cloudVerdict).toBe("verified");
+    expect(report.cloudDiagnosis).toEqual({ issue: "none", status: 403 });
+  });
+
+  it("shares a single timed cloud probe with concurrent and cached callers", async () => {
+    vi.useFakeTimers();
+    const response = vi.fn(async () => new Promise<Response>(resolve => setTimeout(() => resolve(Response.json([])), 250)));
+    vi.stubGlobal("fetch", response);
+    const first = checkHealth();
+    const concurrent = checkHealth(true);
+    expect(concurrent).toBe(first);
+    await vi.advanceTimersByTimeAsync(250);
+    const report = await first;
+    expect(report).toMatchObject({ cloud: true, cloudLatency: 250, cloudVerdict: "verified", cloudDiagnosis: { issue: "none" } });
+    expect(await checkHealth()).toBe(report);
+    expect(response).toHaveBeenCalledTimes(1);
   });
 
   it("still rejects a genuinely invalid publishable key", async () => {
