@@ -1,3 +1,4 @@
+import { IdentifiedSelect } from "@/components/ui/identified-field";
 import { useAuth } from "@/lib/pos-auth";
 import { homeReadings, type HomeReportOptions } from "@/lib/home-explorer";
 import { HomeTradingPanel } from "./HomeTradingPanel";
@@ -25,7 +26,7 @@ type GraphControls = { grouping: "daily" | "monthly"; kind: "line" | "bar";
 
 export function TradingGraphControls({ grouping, kind, onGroupingChange, onKindChange }: GraphControls) {
   return <>
-    <select aria-label="Shop chart grouping" value={grouping} onChange={event => onGroupingChange(event.target.value as "daily" | "monthly")} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"><option value="daily">Daily</option><option value="monthly">Monthly</option></select>
+    <IdentifiedSelect aria-label="Shop chart grouping" value={grouping} onChange={event => onGroupingChange(event.target.value as "daily" | "monthly")} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"><option value="daily">Daily</option><option value="monthly">Monthly</option></IdentifiedSelect>
     <div role="group" aria-label="Shop comparison chart" className="inline-flex items-center rounded-full border bg-card p-0.5">
       {(["line","bar"] as const).map(mode=>{
         const Icon=mode==="line"?ChartLine:ChartColumn;
@@ -168,10 +169,10 @@ export function ShopComparisonCharts({ rows: baseRows, directory, selectedIds, s
         </ResponsiveContainer>)}
       </TradingChartCard>}
       {financialVisible && <TradingChartCard title="Financial performance by shop" description={showProfit ? "Fully costed bills only. Margin % uses the right axis." : "Net revenue for the selected shops and dates."}
-        controls={<select aria-label="Financial chart measure" value={requestedFinancialView} onChange={event => setFinancialView(event.target.value as typeof financialView)} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
+        controls={<IdentifiedSelect aria-label="Financial chart measure" value={requestedFinancialView} onChange={event => setFinancialView(event.target.value as typeof financialView)} className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground">
           {([['compare', 'Compare'], ['revenue', 'Revenue'], ['cost', 'Cost'], ['profit', 'Gross profit'], ['marginPct', 'Margin %']] as const)
             .filter(([value]) => showProfit || value === "revenue").map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>}
+        </IdentifiedSelect>}
         footer={transition.phase !== "waiting" && showProfit && (effectiveFinancialView === "compare" || effectiveFinancialView === "marginPct") &&
           <ul aria-label="Gross margin by shop" className="flex flex-wrap gap-x-4 gap-y-1">{financial.filter(row => Number.isFinite(row.marginPct)).map(row =>
             <li key={row.id} className="min-w-0 break-words">{row.name} · <span className="numeric whitespace-nowrap">{row.marginPct.toFixed(1)}% margin</span></li>)}</ul>}>
