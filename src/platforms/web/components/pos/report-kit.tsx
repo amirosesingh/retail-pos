@@ -1,3 +1,4 @@
+import { IdentifiedInput } from "@/components/ui/identified-field";
 import { ChevronLeft, Download, Search, X, CalendarRange } from "lucide-react";
 import "./reports.css";
 import { posDayKey } from "@/lib/time-zone";
@@ -188,8 +189,8 @@ export function ReportHeader({
               onClick={() => { onFrom(period.from); onTo(period.to); }}>{period.label}</button>)}
           </div>
           <div className="day-range">
-            <label>From<input type="date" value={from} onChange={event => onFrom(event.target.value)} /></label>
-            <label>To<input type="date" value={to} onChange={event => onTo(event.target.value)} /></label>
+            <label>From<IdentifiedInput type="date" value={from} onChange={event => onFrom(event.target.value)} /></label>
+            <label>To<IdentifiedInput type="date" value={to} onChange={event => onTo(event.target.value)} /></label>
           </div>
         </div>
         {reversed && <p role="alert" className="text-sm text-destructive">The end date must be on or after the start date.</p>}
