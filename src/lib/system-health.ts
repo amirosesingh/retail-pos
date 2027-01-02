@@ -3,6 +3,8 @@
  * realtime listener, the public member / redeem subdomains and the outbound
  * sync queue. Everything here is diagnostic — nothing blocks checkout.
  */
+import { checkHealth } from "@/core/activation/connection-health";
+import { isWebShell } from "@/platform-config/features";
 import { readBusinessValue, writeBusinessValue } from "./business-storage";
 import { supabaseExternal } from "@/integrations/supabase/external-client";
 import { retryQuarantined } from "@/lib/sync-outbox";
@@ -75,6 +77,26 @@ const now = () => new Date().toISOString();
 
 /** Can we read from the central database with the configured key? */
 export async function checkDatabase(): Promise<ServiceCheck> {
+  // The web connectivity monitor already checks the configured public endpoint.
+  // Share its current result, never a duplicate request on the staff Auth lock.
+  // A permission/schema refusal can establish connectivity but cannot establish
+  // a successful public data read, let alone access to business data.
+  if (typeof window !== "undefined" && isWebShell()) {
+    const report = await checkHealth();
+    const readVerified = report.cloud && report.cloudDiagnosis?.issue === "none" && report.cloudDiagnosis.status === undefined;
+    const state: ServiceState = readVerified ? "ok" : report.cloud ? "degraded" : "down";
+    const detail = readVerified ? "The central database responded."
+      : report.cloud ? "The configured database responded, but the public data read was not verified."
+      : report.cloudVerdict === "rejected" ? "The central database rejected the configured connection."
+      : report.cloudVerdict === "unconfigured" ? "The central database connection is not configured."
+      : report.cloudDiagnosis?.issue === "timeout" ? "Database check timed out."
+      : "Could not verify the central database connection.";
+    if (state !== "ok") recordError("database", report.cloud ? "DB_PUBLIC_READ_UNCONFIRMED" : "DB_UNREACHABLE", detail);
+    return {
+      id: "database", label: "Central POS database", state, detail,
+      latency: report.cloudLatency, at: new Date(report.at).toISOString(),
+    };
+  }
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);

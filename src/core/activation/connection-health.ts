@@ -48,6 +48,11 @@ export type HealthReport = {
   anyOnline: boolean;
   /** When the probe ran (epoch ms). */
   at: number;
+  /** Elapsed cloud-probe time, including retry, without waiting on local SQL. */
+  cloudLatency?: number;
+  /** Verdict/diagnosis for this report, not for a later background probe. */
+  cloudVerdict?: CloudVerdict;
+  cloudDiagnosis?: CloudDiagnosis;
 };
 
 // A phone on mobile data regularly needs more than a second for the first
@@ -248,18 +253,27 @@ export function checkHealth(force = false): Promise<HealthReport> {
   if (inflight) return inflight;
   inflight = (async () => {
     const budget = probedOnce || isWindowsShell() ? cloudTimeout() : CLOUD_TIMEOUT_FIRST;
+    let cloudLatency = 0;
+    const timedCloud = async () => {
+      const started = Date.now();
+      try { return await probeCloudWithin(budget); }
+      finally { cloudLatency += Date.now() - started; }
+    };
     const [firstCloud, local] = await Promise.all([
-      probeCloudWithin(budget),
+      timedCloud(),
       withTimeout(probeLocal(), LOCAL_TIMEOUT),
     ]);
     // A single slow answer must not be recorded as "cannot be reached": that
     // verdict sends a configured terminal back to the connection screen.
     let cloud = firstCloud;
     if (!cloud && !local && verdict === "unreachable")
-      cloud = await probeCloudWithin(budget);
+      cloud = await timedCloud();
     probedOnce = true;
     settleVerdict(cloud);
-    const report: HealthReport = { cloud, local, anyOnline: cloud || local, at: Date.now() };
+    const report: HealthReport = {
+      cloud, local, anyOnline: cloud || local, at: Date.now(), cloudLatency,
+      cloudVerdict: verdict, cloudDiagnosis: { ...diagnosis },
+    };
     cached = report;
     inflight = null;
     for (const l of listeners) l(report);
