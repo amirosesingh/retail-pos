@@ -237,6 +237,24 @@ describe("batches", () => {
     expect(failed).toEqual([3]);
   });
 
+  it.each(["sync", "async"] as const)("never retries a committed batch after a %s checkpoint failure", async (kind) => {
+    const attempts: number[][] = [];
+    const failed: number[][] = [];
+    const checkpointError = new Error("checkpoint failure");
+    const failure = await persistBatchWithIsolation(
+      [1, 2, 3],
+      async (rows) => { attempts.push([...rows]); },
+      () => {
+        if (kind === "async") return Promise.reject(checkpointError);
+        throw checkpointError;
+      },
+      (rows) => { failed.push([...rows]); },
+    ).then(() => null, (error) => error);
+    expect(attempts).toEqual([[1, 2, 3]]);
+    expect(failed).toEqual([]);
+    expect(failure).toBe(checkpointError);
+  });
+
   it("does not retry an authentication failure one product at a time", async () => {
     const attempts: number[][] = [];
     const failed: number[][] = [];
