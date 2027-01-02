@@ -81,7 +81,6 @@ import { searchMembershipForPos } from "@/lib/membership-service.functions";
 import { AppShell } from "@/platforms/web/components/pos/AppShell";
 import { ActionButton } from "@/platforms/web/components/pos/ActionButton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { CatalogPanel } from "@/platforms/web/components/pos/CatalogPanel";
 import { ColumnResizer, usePanelWidth } from "@/platforms/web/components/pos/ColumnResizer";
 import { observeLayout } from "@/lib/observe-layout";
 import { ProductSearchDialog } from "@/platforms/web/components/pos/ProductSearchDialog";
