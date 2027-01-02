@@ -1,3 +1,4 @@
+import { IdentifiedSelect } from "@/components/ui/identified-field";
 import { useState } from "react";
 import { ListFilter } from "lucide-react";
 import {
@@ -59,7 +60,7 @@ export function ShopBreakdown({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <select
+          <IdentifiedSelect
             aria-label="Chart period"
             className="min-h-10 rounded-full border bg-card px-3 text-sm"
             value={point.label}
@@ -71,7 +72,7 @@ export function ShopBreakdown({
                   {p.label}
                 </option>
               ))}
-          </select>
+          </IdentifiedSelect>
           <b className="numeric text-sm">Total {format(total)}</b>
         </div>
         <div className="max-h-[min(50dvh,24rem)] divide-y overflow-y-auto overscroll-contain">
