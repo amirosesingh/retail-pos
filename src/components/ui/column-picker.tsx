@@ -1,3 +1,4 @@
+import { IdentifiedInput } from "@/components/ui/identified-field";
 import { useState } from "react";
 import { Columns3, LockKeyhole, RotateCcw, Search } from "lucide-react";
 import { Button } from "./button";
@@ -42,7 +43,7 @@ export function ColumnPicker({ name, columns, editable, layout, setLayout, onCha
       <div className="flex items-center gap-2">
         <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
           <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <input type="search" value={query} aria-label="Find a column" placeholder="Find a column" onChange={event => setQuery(event.target.value)}
+          <IdentifiedInput type="search" value={query} aria-label="Find a column" placeholder="Find a column" onChange={event => setQuery(event.target.value)}
             className="h-10 w-full min-w-0 bg-transparent text-sm outline-none" />
         </label>
         <Button variant="ghost" size="sm" type="button" className="text-primary" disabled={!editable || visible === columns.length} onClick={showAll}>Show all</Button>

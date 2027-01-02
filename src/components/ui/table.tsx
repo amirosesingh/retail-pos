@@ -1,3 +1,4 @@
+import { IdentifiedInput } from "@/components/ui/identified-field";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, ArrowUpDown, Filter, Tickets, Shapes, CalendarClock, WalletCards, X } from "lucide-react";
@@ -183,7 +184,7 @@ const TableHead = React.forwardRef<HTMLTableCellElement, TableHeadProps>(
             </div>
             {dataControls && controls.activeFilter === column && (
               <div className="flex items-center gap-1 pb-1">
-                <input
+                <IdentifiedInput
                   autoFocus
                   value={controls.filters[column] ?? ""}
                   onChange={(event) => controls.setFilter(column, event.target.value)}
