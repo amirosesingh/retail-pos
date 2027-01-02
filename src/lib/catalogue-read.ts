@@ -139,7 +139,9 @@ export function projectHostedCataloguePages<T extends { id?: unknown }, R>(
             // Retry this cursor, without repeating the optional full count.
             // The hard ceiling and the final empty-page probe still apply.
             limit = Math.min(limit, Math.max(50, Math.floor(limit / 2)));
-            maxPage = Math.min(maxPage, limit);
+            // A timeout on the optional count alone is not evidence that the
+            // ordinary uncounted pages need to use smaller limits.
+            if (!count) maxPage = Math.min(maxPage, limit);
             count = false;
           }
           failure = Object.assign(new Error(result.error.message), result.error, { status: result.status });
