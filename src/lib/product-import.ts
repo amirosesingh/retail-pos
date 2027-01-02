@@ -170,7 +170,6 @@ export async function persistBatchWithIsolation<T>(
   if (!rows.length) return;
   try {
     await save(rows);
-    await onSaved(rows);
   } catch (error) {
     if (isolateFailures && rows.length > 1 && !isSystemicImportFailure(error)) {
       const middle = Math.ceil(rows.length / 2);
@@ -179,7 +178,11 @@ export async function persistBatchWithIsolation<T>(
       return;
     }
     await onFailed(rows, error);
+    return;
   }
+  // A checkpoint after an acknowledged save is not a rejected database batch.
+  // Propagate the callback failure rather than re-submitting committed rows.
+  await onSaved(rows);
 }
 
 const headerKey = (h: string) => h.trim().toLowerCase().replace(/\s+/g, "_");
