@@ -1,3 +1,4 @@
+import { IdentifiedSelect } from "@/components/ui/identified-field";
 import { ListFilter } from "lucide-react";
 import { dailyViews, type DailyView } from "@/lib/daily-sales-visibility";
 
@@ -21,7 +22,7 @@ export function SalesView({
     >
       <ListFilter aria-hidden className="size-4" />
       {filtered && dailyViews[mode]}
-      <select
+      <IdentifiedSelect
         aria-label="Sales view"
         className="absolute inset-0 size-full cursor-pointer opacity-0"
         value={mode}
@@ -32,7 +33,7 @@ export function SalesView({
             {dailyViews[key]}
           </option>
         ))}
-      </select>
+      </IdentifiedSelect>
     </label>
   );
 }
