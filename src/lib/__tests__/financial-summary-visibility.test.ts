@@ -37,7 +37,6 @@ vi.mock("@/platforms/web/components/pos/report-kit", () => ({
 }));
 vi.mock("@/platforms/web/components/pos/HomeShortcuts", () => ({ HomeShortcuts: () => null }));
 vi.mock("@/platforms/web/components/pos/AppShell", () => ({ AppShell: ({ children }: { children: ReactNode }) => children }));
-vi.mock("@/platforms/web/components/pos/AnalyticsCardRail", () => ({ AnalyticsCardRail: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/platforms/web/components/pos/AnalyticsErrorPanel", () => ({ AnalyticsErrorPanel: () => h("p", { role: "alert" }, "Report could not be loaded") }));
 vi.mock("recharts", () => {
   const Chart = ({ children }: { children?: ReactNode }) => h("div", null, children);
