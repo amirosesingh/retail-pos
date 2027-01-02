@@ -37,7 +37,7 @@ describe("hosted catalogue during workspace loading", () => {
     const loading = readHostedCataloguePages(read, report, active);
     await vi.runAllTimersAsync();
     expect((await loading).data).toEqual([{ id: "a" }, { id: "b" }]);
-    expect(read.mock.calls).toEqual([["", 250, true], ["", 125, false], ["a", 125, false], ["a", 62, false], ["b", 62, false]]);
+    expect(read.mock.calls).toEqual([["", 250, true], ["", 125, false], ["a", 500, false], ["a", 250, false], ["b", 250, false]]);
     expect(report.mock.calls).toEqual([[1, null], [2, null]]);
   });
 
