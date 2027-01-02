@@ -1,3 +1,4 @@
+import { IdentifiedSelect } from "@/components/ui/identified-field";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Clock3, Info, ReceiptText } from "lucide-react";
 import {
@@ -474,7 +475,7 @@ export function HomeTradingPanel({
               </DialogContent>
             </Dialog>
           ) : (
-            <select
+            <IdentifiedSelect
               aria-label="Comparison period"
               value={comparison}
               onChange={(e) => selectPoint(Number(e.target.value))}
@@ -487,7 +488,7 @@ export function HomeTradingPanel({
                   </option>
                 ))
                 .reverse()}
-            </select>
+            </IdentifiedSelect>
           )}
         </div>
         {byHour && (
