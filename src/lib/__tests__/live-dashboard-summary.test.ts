@@ -1,5 +1,6 @@
 import { createElement as h, type ComponentType, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Sale } from "@/core/types/pos-types";
 
@@ -37,7 +38,11 @@ vi.mock("recharts", () => {
 });
 
 import { Route } from "@/routes/dashboard";
-const render = () => renderToStaticMarkup(h(Route.options.component as ComponentType));
+const render = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
+  try { return renderToStaticMarkup(h(QueryClientProvider, { client, children: h(Route.options.component as ComponentType) })); }
+  finally { client.clear(); }
+};
 const sale = (patch: Partial<Sale> = {}): Sale => ({
   id: "sale", receiptNo: "R1", storeId: "a", shiftId: "shift", createdAt: "2026-10-27T12:00:00Z", cashier: "C",
   lines: [{ productId: "p", name: "Item", price: 100, cost: 40, qty: 1, discount: 0, taxRate: 0 }],

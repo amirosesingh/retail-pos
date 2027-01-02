@@ -3,6 +3,7 @@ import { homeReadings, type HomeReportOptions } from "@/lib/home-explorer";
 import { HomeTradingPanel } from "./HomeTradingPanel";
 import { pageDataScope } from "@/lib/page-data-cache";
 import { useChartTransition } from "@/lib/use-chart-transition";
+import type { MonthlyChartHistory } from "@/lib/use-home-monthly-graph";
 import { Children, useMemo, useState, type ReactNode } from "react";
 import { ChartLine, ChartColumn } from "lucide-react";
 import { ShopBreakdown } from "./ShopBreakdown";
@@ -37,14 +38,22 @@ export function TradingGraphControls({ grouping, kind, onGroupingChange, onKindC
 }
 
 /** Presentation of already confirmed, authorized rows; controls issue no database reads. */
-export function ShopComparisonCharts({ rows: incomingRows, directory, selectedIds, showProfit, grain = "daily", scopeLabel,
-  home, billAction, collections, transactionHours: incomingHours, profitHours: incomingProfitHours, hourlyError, financialRows: incomingFinancial, range: incomingRange, requestedRange, children, childrenFirst = false, controls, showToolbar = true }:
+export function ShopComparisonCharts({ rows: baseRows, directory, selectedIds, showProfit: baseShowProfit, grain = "daily", scopeLabel,
+  home: baseHome, billAction, collections: baseCollections, transactionHours: baseHours, profitHours: baseProfitHours, hourlyError: baseHourlyError, financialRows: baseFinancial, range: baseRange, requestedRange, children, childrenFirst = false, controls, showToolbar = true, monthlyHistory }:
   { rows: readonly StoreDayRow[]; directory: readonly ComparisonShop[]; selectedIds: readonly string[];
     showProfit: boolean; grain?: "daily" | "monthly"; scopeLabel: string;
     collections?: readonly CollectedBill[]; billAction?: ReactNode; transactionHours?: readonly StoreHourRow[]; profitHours?: readonly StoreHourRow[] | null;
-    home?: HomeReportOptions; hourlyError?: string; financialRows?: readonly FinancialShopRow[]; range?: { from: string; to: string }; children?: ReactNode; childrenFirst?: boolean; controls?: GraphControls; showToolbar?: boolean; requestedRange?: {from:string;to:string} }) {
+    home?: HomeReportOptions; hourlyError?: string; financialRows?: readonly FinancialShopRow[]; range?: { from: string; to: string }; children?: ReactNode; childrenFirst?: boolean; controls?: GraphControls; showToolbar?: boolean; requestedRange?: {from:string;to:string}; monthlyHistory?: MonthlyChartHistory }) {
   const [localGrouping, setGrouping] = useState(grain);
   const requestedGrouping = controls?.grouping ?? localGrouping;
+  const monthly=baseHome&&requestedGrouping==="monthly"&&monthlyHistory?.requested?monthlyHistory.data:null;
+  const home=baseHome&&monthly?{...baseHome,period:monthly.period,receipts:monthly.receipts,loadReceipts:undefined,receiptError:undefined}:baseHome;
+  const incomingRows=monthly?.rows??baseRows, collections=monthly?.collections??baseCollections;
+  const incomingHours=monthly?.hours??baseHours, incomingProfitHours=monthly?monthly.profitHours:baseProfitHours;
+  const incomingFinancial=monthly?.financial??baseFinancial, incomingRange=monthly?.period??baseRange;
+  const showProfit=monthly?.showProfit??baseShowProfit, hourlyError=monthly?.hourlyError??baseHourlyError;
+  // The existing confirmed daily plot stays mounted while longer history is fetched.
+  const dataGrouping=baseHome&&requestedGrouping==="monthly"&&monthlyHistory?.requested&&!monthly?"daily":requestedGrouping;
   const [localKind, setKind] = useState<"line" | "bar">(home?"bar":"line");
   const requestedKind = controls?.kind ?? localKind;
   const [financialView, setFinancialView] = useState<"compare" | "revenue" | "cost" | "profit" | "marginPct">("compare");
@@ -64,8 +73,8 @@ export function ShopComparisonCharts({ rows: incomingRows, directory, selectedId
   const prepared=useMemo(()=>{
     const selected=new Set<string>(JSON.parse(selectedKey));
     const shown=directorySeries.filter(shop=>selected.has(shop.id));
-    const effectiveGrain=comparisonGrain(incomingRows,requestedGrouping,stableRange);
-    return {shown,effectiveGrain,grouping:requestedGrouping,kind:plotKind,financialView:plotMeasure,range:stableRange,
+    const effectiveGrain=comparisonGrain(incomingRows,dataGrouping,stableRange);
+    return {shown,effectiveGrain,grouping:dataGrouping,kind:plotKind,financialView:plotMeasure,range:stableRange,
       collected:dailyCollections?comparisonPoints(dailyCollections,directorySeries,[...selected],"revenue",effectiveGrain,stableRange):[],
       revenue:comparisonPoints(incomingRows,directorySeries,[...selected],"revenue",effectiveGrain,stableRange),
       profit:showProfit?comparisonPoints(incomingRows,directorySeries,[...selected],"profit",effectiveGrain,stableRange):[],
@@ -74,10 +83,13 @@ export function ShopComparisonCharts({ rows: incomingRows, directory, selectedId
       hasTransactions:!!incomingHours,hasProfitHours:!!incomingProfitHours,
       financial:(incomingFinancial??[]).filter(row=>selected.has(canonicalBranchId(row.id))).map(({id,name,revenue,cost,profit,marginPct})=>({id,name,revenue,cost,profit,marginPct})),
     };
-  },[dailyCollections,selectedKey,directorySeries,incomingRows,incomingHours,incomingProfitHours,incomingFinancial,requestedGrouping,plotKind,plotMeasure,stableRange,showProfit]);
+  },[dailyCollections,selectedKey,directorySeries,incomingRows,incomingHours,incomingProfitHours,incomingFinancial,dataGrouping,plotKind,plotMeasure,stableRange,showProfit]);
   // Exact semantic signature of bounded plot DTOs, never raw sales/history.
   const incoming=useMemo(()=>({key:JSON.stringify([stableRange,requestedGrouping,plotKind,plotMeasure]),value:prepared,signature:JSON.stringify(prepared)}),[prepared,stableRange,requestedGrouping,plotKind,plotMeasure]);
-  const transition=useChartTransition(authority,target,incoming);
+  const transitioned=useChartTransition(home?null:authority,target,incoming);
+  // Home uses already confirmed data in place; no exit/enter animation or
+  // loading replacement on a same-authority grouping or drawing change.
+  const transition=home?{data:authority?prepared:null,phase:"ready" as const,stamp:0}:transitioned;
   const source=transition.data??prepared;
   const {revenue,profit,transactions,hourlyProfit,financial,range,grouping,shown,effectiveGrain}=source;
   const kind=home?requestedKind:source.kind;
@@ -184,8 +196,9 @@ export function ShopComparisonCharts({ rows: incomingRows, directory, selectedId
   if(home){
     if(!authority)return null;
     return <section aria-label="Shop comparison charts" className="min-w-0 space-y-3">
+      {requestedGrouping==="monthly"&&monthlyHistory?.requested&&!monthly&&<p role="status" className="text-xs text-muted-foreground">{monthlyHistory.error?"Monthly history unavailable; showing the last confirmed period.":"Updating monthly history… Showing the current confirmed period."}</p>}
       {report ? stage(<HomeTradingPanel
-        key={JSON.stringify([authority,homePeriod,effectiveGrain])}
+        key={authority}
         report={report} shops={shops} options={home} showProfit={showProfit} grain={effectiveGrain}
         kind={kind} toolbar={toolbar} hourlyError={hourlyError} />) :
         <div className="home-graph space-y-3"><div className="hg-tools justify-end">{toolbar}</div>

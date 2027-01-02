@@ -15,7 +15,7 @@ export const PAGE_DATA_CACHE = {
 export function invalidateMissedBillReports(client: QueryClient) {
   return client.invalidateQueries({
     predicate: ({ queryKey }) =>
-      ["report-sales", "analytics-board", "all-shops-lifetime"].includes(String(queryKey[0])),
+      ["report-sales", "analytics-board", "all-shops-lifetime", "home-monthly-graph"].includes(String(queryKey[0])),
     refetchType: "none",
   });
 }

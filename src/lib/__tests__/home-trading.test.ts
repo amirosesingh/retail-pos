@@ -10,6 +10,8 @@ import {
   fullDays,
   periodOptions,
   monthToDate,
+  monthlyGraphWindow,
+  monthlyGraphDisplayWindow,
   withinPeriod,
   windowBounds,
 } from "../home-trading";
@@ -94,6 +96,17 @@ const click = async (name: string) => {
     button.click();
   });
 };
+it("expands only the default monthly graph up to thirteen calendar months, preserving explicit filters",()=>{
+  const current=fullDays("2027-01-01","2027-01-02");
+  expect(monthlyGraphWindow(current,true)).toEqual(fullDays("2026-01-01","2027-01-02"));
+  const custom={...fullDays("2026-11-30","2027-01-02"),start:"10:30",end:"15:00"};
+  expect(monthlyGraphWindow(custom,false)).toEqual(custom);
+  expect(monthlyGraphWindow({...custom,from:"2025-01-01"},false)).toEqual({...custom,from:"2026-01-01",start:"00:00"});
+  const history=monthlyGraphWindow(current,true);
+  expect(monthlyGraphDisplayWindow(history,["2026-05-10","2026-08-01"],true).from).toBe("2026-05-01");
+  expect(monthlyGraphDisplayWindow(history,[],true).from).toBe("2027-01-01");
+  expect(monthlyGraphDisplayWindow(custom,[],false)).toEqual(custom);
+});
 it("keeps the whole final minute and rejects inverted or nonexistent times", () => {
   const p = { from: "2026-11-30", to: "2026-12-01", start: "23:59", end: "00:00" };
   const rows = ["15:58:59.999", "15:59:00", "16:00:59.999", "16:01:00"].map((time, i) =>

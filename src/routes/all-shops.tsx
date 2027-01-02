@@ -51,6 +51,7 @@ import { createCatalogueVisibility } from "@/lib/branch-policy";
 import { stockDisplayLocations } from "@/lib/all-shops-stock";
 import { canonicalBranchId, sameBranchId } from "@/lib/branch-id";
 import { useReportSales } from "@/lib/use-report-sales";
+import { useHomeMonthlyGraph } from "@/lib/use-home-monthly-graph";
 import {
   isoDay,
   inRange,
@@ -157,6 +158,7 @@ function AllShops() {
   /** Group-wide live performance — administrators only. */
   const evidence = useMemo(() => showCostMargin ? firstCosts(state.products) : undefined, [state.products, showCostMargin]);
   const rules = state.settings?.integrations?.totalUnitCost;
+  const monthlyGraph = useHomeMonthlyGraph({grouping:controls.grouping,period,expandDefault:!selectedPeriod,enabled:isAdmin,storeIds:periodStoreIds,stores:totalStores,seed:state.sales,products:state.products,ready:inventoryReady,showCost:showCostMargin,details:true,basis:pricing.basis,rules});
   const live = useMemo(() => {
     const visibleStoreIds = new Set(totalStores.map((store) => canonicalBranchId(store.id)));
     const todays = withinPeriod(history.sales,period).filter(
@@ -397,7 +399,7 @@ function AllShops() {
 
         {isAdmin && (
           <section aria-label={"Sales performance · "+scopeLabel} className="min-w-0 space-y-3">
-            {graphFrame && <ShopComparisonCharts controls={controls} rows={comparisonDays} collections={comparisonFeed} directory={stores}
+            {graphFrame && <ShopComparisonCharts monthlyHistory={monthlyGraph} controls={controls} rows={comparisonDays} collections={comparisonFeed} directory={stores}
               home={{period,stores,receipts:confirmedLive?.feed}}
               selectedIds={periodStoreIds} showProfit={showChartProfit}
               range={graphFrame.range} requestedRange={{from,to}}

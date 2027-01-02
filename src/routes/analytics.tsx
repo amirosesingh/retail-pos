@@ -12,6 +12,7 @@ import { HomeCardBreakdown } from "@/platforms/web/components/pos/HomeCardBreakd
 import { HomeCards, HomeLocations } from "@/platforms/web/components/pos/HomeCards";
 import { positiveHomeAmount as hasMoney, monthToDate, homeStores, wholeDays, withinPeriod } from "@/lib/home-trading";
 import { useReportSales } from "@/lib/use-report-sales";
+import { useHomeMonthlyGraph } from "@/lib/use-home-monthly-graph";
 import { useVisibility } from "@/lib/ui-visibility";
 import { timedBoard } from "@/lib/home-timed-board";
 import { useConfirmedPresentation } from "@/lib/use-confirmed-presentation";
@@ -143,6 +144,7 @@ function LiveBoard() {
   );
   const evidence = useMemo(() => showCostMargin ? firstCosts(state.products) : undefined, [state.products, showCostMargin]);
   const rules = state.settings?.integrations?.totalUnitCost;
+  const monthlyGraph = useHomeMonthlyGraph({grouping:controls.grouping,period,expandDefault:!selectedPeriod,enabled:allowed,storeIds,stores:selectedStores,seed:state.sales,products:state.products,ready:inventoryReady,showCost:showCostMargin,details:allowDetails||timed,basis:pricing.basis,rules});
   const report = useMemo(() => profitReport(selectedBills, pricing.basis, rules, evidence),
     [selectedBills, pricing.basis, rules, evidence]);
   const data=useMemo(()=>timed?(complete?timedBoard(selectedBills,state.products,selectedStores,showCostMargin,report.costed):undefined):query.data,
@@ -338,7 +340,7 @@ function LiveBoard() {
 
         {loading && <HomePending label="Loading live figures…" refreshing={!!confirmedBoard} />}
 
-            {graphFrame && <ShopComparisonCharts controls={controls} rows={graphFrame.board.storeDays} collections={graphFrame.board.bills} directory={allStores}
+            {graphFrame && <ShopComparisonCharts monthlyHistory={monthlyGraph} controls={controls} rows={graphFrame.board.storeDays} collections={graphFrame.board.bills} directory={allStores}
               home={{period,stores:allStores,receipts:allowDetails&&complete?selectedBills:undefined,
                 loadReceipts:allowDetails?()=>setInspect(true):undefined,receiptError:detail.error||undefined}}
               selectedIds={filter ? [...filter] : storeIds} showProfit={showChartProfit}

@@ -1,5 +1,6 @@
 import { createElement, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { setPosTimeZone } from "../time-zone";
 import { Route } from "@/routes/dashboard";
@@ -58,10 +59,13 @@ it("keeps month-to-date graphs without a period card or an inherited hidden date
     subtotal: 10, tax: 0, total: 10, discount: 0, payments: [{ method: "cash", amount: 10 }],
     lines: [{ productId: "item", price: 10, discount: 0, cost: 3, qty: 1, taxRate: 0 }],
   };
-  const render = () => renderToStaticMarkup(createElement(Route.options.component as ComponentType));
+  const client = new QueryClient({defaultOptions:{queries:{gcTime:0,retry:false}}});
+  const render = () => renderToStaticMarkup(createElement(QueryClientProvider,{client,children:createElement(Route.options.component as ComponentType)}));
   fixture.report.mockReturnValue({ sales: [sale] });
   const quiet = render();
   expect(fixture.report.mock.calls[0].slice(1, 4)).toEqual([["shop"], "2026-12-01", "2026-12-22"]);
+  expect(fixture.report.mock.calls[1][4]).toBe(false);
+  expect(client.getQueryCache().find({queryKey:["home-monthly-graph"],exact:false})?.state.fetchStatus).toBe("idle");
   expect(quiet).toContain("Stock summary");
   expect(quiet).toContain("Chart bills 1, profit true");
   expect(quiet).not.toMatch(/Gross profit for period|Gross profit today|Trading period|This month/);
