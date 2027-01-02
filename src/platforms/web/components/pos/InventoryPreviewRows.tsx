@@ -14,6 +14,8 @@ import { useAuth } from "@/lib/pos-auth";
 import { stockAt, usePos } from "@/lib/pos-store";
 
 const pageSize = 20;
+const subscribeEmpty = () => () => {};
+const emptyCount = () => 0;
 
 /** The normal editor mounts only after stock, prices and permissions agree. */
 export function InventoryPreviewRows() {
@@ -46,20 +48,25 @@ export function PreviewTable({ stream, visible, columns, branch }: {
   const [query, setQuery] = useState(() => handoff?.read() ?? "");
   const term = useDebounced(query.trim(), 100);
   const fields = columns.filter(key => key !== "Stock ·").join("|");
-  // A fresh query replays the current read one page per turn. Later pages
-  // join the same subscription. Never consult prices or other shops.
+  const searching = query.trim() !== term;
+  const unavailable = !!query.trim() && !fields;
+  // A new query cannot show a previous query's rows while it settles. If
+  // none of its identifier columns are permitted, don't turn it into an
+  // unfiltered read. Replay only confirmed pages when a usable query settles.
   const view = useMemo(() => {
-    if (!term || !fields) return stream.view(branch, visible);
+    if (searching || unavailable) return undefined;
+    if (!term) return stream.view(branch, visible);
     const search = compileInventorySearch(productQuery(term), fields.split("|"), {
       storeCode: "", quantity: () => 0, sources: () => ({ quantity: 0, names: [] }),
     });
     return stream.view(branch, (item, id) => visible(item, id) && search.matches(item, 0));
-  }, [stream, visible, branch, term, fields]);
-  const count = useSyncExternalStore(view.subscribe, view.count, () => 0);
+  }, [stream, visible, branch, term, fields, searching, unavailable]);
+  const count = useSyncExternalStore(view?.subscribe ?? subscribeEmpty, view?.count ?? emptyCount, emptyCount);
   const [page, setPage] = useState(0);
   const start = Math.max(0, Math.min(page, Math.floor((count - 1) / pageSize))) * pageSize;
-  const rows = view.rows(start, pageSize);
-  const status = query.trim() !== term ? "Searching…" :
+  const rows = view?.rows(start, pageSize) ?? [];
+  const status = searching ? "Searching…" :
+    unavailable ? "Search unavailable in received columns" :
     !term ? count.toLocaleString() + " loaded" :
     !count ? "No matches in loaded products yet" :
     count.toLocaleString() + (count === 1 ? " match so far" : " matches so far");
