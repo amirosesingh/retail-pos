@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   record: vi.fn(),
+  rememberBanks: vi.fn(),
   print: vi.fn(),
   drawer: vi.fn(),
   reset: vi.fn(),
@@ -43,7 +44,7 @@ vi.mock("@/lib/whatsapp", () => ({
 vi.mock("@/lib/audit-log", () => ({ logger: { log: vi.fn() } }));
 vi.mock("@/lib/coupons", () => ({ redeemVoucher: vi.fn() }));
 vi.mock("@/lib/customer-display", () => ({ publishDisplay: vi.fn(), displayRounding: () => ({}) }));
-vi.mock("@/platforms/web/components/pos/TenderSplit", () => ({ rememberBanks: vi.fn() }));
+vi.mock("@/lib/recent-banks", () => ({ rememberBanks: mocks.rememberBanks }));
 vi.mock("@/core/api/pos-db", () => ({ db: { saleAttemptExists: async () => "no" } }));
 vi.mock("@/core/local-db/local-db", () => ({ localDb: () => null }));
 vi.mock("@/lib/notify", () => ({ notifyError: vi.fn(), describeError: () => "failure" }));
@@ -231,6 +232,7 @@ describe("per-bill receipt choice", () => {
   it("does not add a drawer pulse for a card-only bill", async () => {
     await checkout(false, "card").completeSale();
     expect(mocks.record).toHaveBeenCalledOnce();
+    expect(mocks.rememberBanks).toHaveBeenCalledExactlyOnceWith(["Bank"]);
     expect(mocks.drawer).not.toHaveBeenCalled();
     expect(mocks.print).not.toHaveBeenCalled();
   });
