@@ -113,6 +113,8 @@ export default defineConfig({
         "**/dist-desktop/**",
         "**/capacitor-shell/**",
         "**/android/app/build/**",
+        // Project-local skill assets are tooling, not application source.
+        "**/.agents/skills/**",
       ],
     },
   },
