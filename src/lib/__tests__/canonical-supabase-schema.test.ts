@@ -324,12 +324,51 @@ describe("canonical Supabase SQL", () => {
         "supabase/migrations/20261225123500_regular_stock_transfers.sql",
         "supabase/migrations/20261230084500_zero_stock_report_intake.sql",
         "supabase/migrations/20261230234151_verify_stock_delta_balance.sql",
+      "supabase/migrations/20270102053937_catalogue_feature_permission_statement_scope.sql",
+      "supabase/migrations/20270102061833_catalogue_location_set_scope.sql",
+      "supabase/migrations/20270102070316_direct_transfer_confirmation.sql",
+      "supabase/migrations/20270102075406_catalogue_receipt_candidate_scope.sql",
+      "supabase/migrations/20270102083524_catalogue_incremental_page.sql",
       "supabase/reset.sql",
       "supabase/schema.sql",
       "supabase/sql/payment_commit_upgrade.sql",
       "supabase/sql/trigger_sync_upgrade.sql",
       "supabase/sql/verify_purchase_order_uuid_sync.sql",
     ].sort());
+  });
+  it("includes the exact reviewed product feature-read optimization in the installer", () => {
+    const migration = read("supabase/migrations/20270102053937_catalogue_feature_permission_statement_scope.sql").trim();
+    const schema = read("supabase/schema.sql");
+    const begin = "-- CATALOGUE_FEATURE_STATEMENT_SCOPE_BEGIN", end = "-- CATALOGUE_FEATURE_STATEMENT_SCOPE_END";
+    expect(schema.split(begin + "\n")[1]?.split("\n" + end)[0]).toBe(migration);
+    expect(schema.split(begin)).toHaveLength(2);
+  });
+  it("includes the exact Beta-ledger catalogue location set optimization in the installer", () => {
+    const migration = read("supabase/migrations/20270102061833_catalogue_location_set_scope.sql").trim();
+    const schema = read("supabase/schema.sql");
+    const begin = "-- CATALOGUE_LOCATION_SET_SCOPE_BEGIN", end = "-- CATALOGUE_LOCATION_SET_SCOPE_END";
+    expect(schema.split(begin + "\n")[1]?.split("\n" + end)[0]).toBe(migration);
+    expect(schema.split(begin)).toHaveLength(2);
+  });
+  it("mirrors the direct transfer migration while preserving confirmation evidence on installer reruns", () => {
+    const migration = read("supabase/migrations/20270102070316_direct_transfer_confirmation.sql").trim()
+      .replace("CREATE TABLE private.direct_transfer_releases", "CREATE TABLE IF NOT EXISTS private.direct_transfer_releases")
+      .replaceAll("CREATE FUNCTION ", "CREATE OR REPLACE FUNCTION ");
+    const schema = read("supabase/schema.sql");
+    const begin = "-- DIRECT_TRANSFER_CONFIRMATION_BEGIN", end = "-- DIRECT_TRANSFER_CONFIRMATION_END";
+    expect(schema.split(begin + "\n")[1]?.split("\n" + end)[0]).toBe(migration);
+    expect(schema.split(begin)).toHaveLength(2);
+  });
+  it("keeps the optional catalogue RPC optimization in the exact Beta migration ledger", () => {
+    expect(read("supabase/migrations/20270102075406_catalogue_receipt_candidate_scope.sql")).toBe(read("docs/database/catalogue-receipt-candidates-review.sql"));
+    // The batched RPC and its private cost tables are migration-installed,
+    // not part of the older base installer. Do not call its guard there.
+    expect(read("supabase/schema.sql")).not.toContain("CREATE OR REPLACE FUNCTION private.catalogue_page_receipts");
+  });
+  it("keeps the additive incremental catalogue RPC in the exact approved Beta ledger", () => {
+    expect(read("supabase/migrations/20270102083524_catalogue_incremental_page.sql")).toBe(read("docs/database/catalogue-incremental-review.sql"));
+    // The receipt/cost prerequisites belong to the migration chain, not the older base installer.
+    expect(read("supabase/schema.sql")).not.toContain("CREATE FUNCTION public.pos_catalogue_delta_page");
   });
   it("keeps unfinished stock-history preparation outside the canonical installer", () => {
     expect(read("supabase/migrations/20261105113916_stock_history_effective_ledger.sql"))
