@@ -1,3 +1,4 @@
+import { IdentifiedInput } from "@/components/ui/identified-field";
 import { useEffect, useState } from "react";
 import { usePersonalAppearance } from "@/lib/personal-appearance";
 import type { PersonalAppearance } from "@/lib/personal-appearance-schema";
@@ -211,7 +212,7 @@ export function DisplayScalingSettings({ bare = false }: { bare?: boolean }) {
           ))}
         </div>
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
-          <input
+          <IdentifiedInput
             type="color"
             aria-label="Custom accent colour"
             value={accent ?? palettePrimary}
